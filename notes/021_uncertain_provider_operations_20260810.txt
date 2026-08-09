@@ -1,0 +1,380 @@
+Recovery after uncertain provider API operations
+================================================
+
+Status: design decision for a follow-up implementation
+Date: 2026-08-10
+
+Purpose
+-------
+
+A provider request can reach Server A even when the provider never receives the
+response. A timeout, lost connection, or 502 therefore does not tell the
+provider whether the operation happened.
+
+The provider must not guess, and it must not turn that uncertainty into a
+reconciliation hold. It must keep the operation unresolved until it obtains the
+kind of evidence that is strong enough for that operation.
+
+The common rule is:
+
+    Temporary delivery failure remains an operational problem. Retry or
+    re-observe from the operation's existing owner. Enter a reconciliation hold
+    only after Server A returns a valid, authoritative fact that still
+    contradicts the operation's required outcome.
+
+This is one recovery rule, not one generic retry mechanism. Different
+operations need different evidence, and their existing owners must keep their
+own persistence, pacing, shutdown, and status policy.
+
+The rule applies to recovery from uncertain Server A operations. It does not
+remove independent holds caused by scientific indeterminacy, explicit failure
+policy, invalid local result facts, or another already-authoritative lifecycle
+condition.
+
+Kinds of failure
+----------------
+
+The implementation must keep three classes separate.
+
+1. Operational unavailability
+
+   Examples are transport failure, timeout, and API or edge 500, 502, 503, or
+   504 responses. These responses do not prove whether a mutation committed.
+   The owner retries, re-reads, restarts from a safe boundary, or stops the
+   process while preserving the unresolved remote work for startup recovery.
+
+   Operational unavailability is not reconciliation evidence by itself.
+
+2. Authoritative API answers
+
+   A valid receipt, point-read snapshot, 404, or 409 is an answer from
+   Server A.
+   Its meaning depends on the operation. A 409 is not automatically success and
+   is not automatically a hold.
+
+3. Provider or contract faults
+
+   Examples are malformed or drifting success responses, authentication or
+   authorization failure, an impossible adapter result, corrupt retained state,
+   and violated local invariants. These fail closed and may make the provider
+   unready or fatal while an existing durable obligation remains retained. They
+   must not be disguised as temporary unavailability, successful recovery, or a
+   normal authoritative conflict.
+
+Current main
+------------
+
+Several current owners already provide most of the required mechanics:
+
+* ``terminal_delivery.py`` retains exact complete and fail commands, retries
+  unavailable delivery, validates command-bound receipts, and clears an intent
+  only after such a receipt. Preserve that behavior.
+* ``provider_process.py`` already republishes a newly prepared complete hello
+  snapshot after each publication interval. Hello needs tests, not a retry
+  abstraction.
+* ``provider_attempt_recovery.py`` already retries unavailable inventory and
+  point reads.
+
+The remaining mismatches are local:
+
+* ``controller.py`` turns a commit-possible start outage into
+  ``StartReconciliationNeeded`` instead of replaying the prepared start
+  command.
+  It also treats every replayed in-progress receipt as unrelated existing work,
+  even when that receipt answers uncertainty created by the same live campaign.
+* ``provider_attempt_recovery.py`` currently applies receipt-only terminal
+  handling to both historical scientific slots and the dedicated cleanup slot,
+  then holds on every reconciliation result.
+* ``analysis_execution.py`` lets a transport exception from ordinary progress
+  reporting become ``PROGRESS_REPORTING_FAILURE`` even though represented
+  unavailable responses are only recorded as unconfirmed.
+* ``attempt_observation.py`` reports ``unavailable_too_long`` after the maximum
+  gap, and the controller currently turns that operational cutoff into
+  reconciliation.
+* ``terminal_delivery.py`` is not the gap and must not be weakened to fix the
+  cleanup case.
+
+Operation-specific recovery
+---------------------------
+
+Reads
+~~~~~
+
+A failed read is not an answer. If the fact is still needed, the owner must
+issue another authoritative read.
+
+This does not require one coroutine to live forever. A caller may abandon the
+current selection, stop local work, or exit the process at a safe boundary. It
+must not claim that Server A returned a conflicting fact when Server A returned
+no fact at all.
+
+Hello publication
+~~~~~~~~~~~~~~~~~
+
+Hello publishes a complete current provider presentation. A later complete
+publication supersedes an earlier publication whose response was lost.
+
+There is no backlog of old hello commands and no need to replay an obsolete
+snapshot. After an outage, the existing hello owner publishes the latest
+complete snapshot again.
+
+Progress
+~~~~~~~~
+
+Progress is advisory. A transport failure or unavailable response must produce
+``ProgressUnconfirmed`` and must not, by itself, stop the scientific analysis.
+
+This rule is limited to operational delivery uncertainty. A 404 or 409 is an
+authoritative lifecycle fact, and malformed, drifting, authentication, or
+contract responses are provider faults. Those cases must not all be flattened
+into ``ProgressUnconfirmed``.
+
+Attempt start
+~~~~~~~~~~~~~
+
+The start command is canonical and contains the stable
+``provider_attempt_key``. Prepare it once for the current start campaign.
+
+If delivery is proven not to have committed, the controller may return to a
+safe admission boundary. If delivery may have committed, the controller must
+resend the exact same start command until it receives a valid command-bound
+receipt or an authoritative contradiction.
+
+A replayed in-progress receipt after uncertainty in this same start campaign is
+success. It proves that the one intended Attempt exists, so the controller must
+continue with that Attempt rather than classify it as unrelated pre-existing
+work. A replayed terminal receipt also resolves start without creating another
+Attempt or starting new analysis.
+
+The existing conservative rule still applies when the first start response,
+without prior uncertainty in this campaign, says that an Attempt was already in
+progress. That remains evidence of work not known to be owned by this live
+campaign.
+
+Treating the replay as current-campaign ownership relies on the existing
+deployment rule that only one active process uses a provider identity. Without
+a Server A fencing token, two concurrent processes sharing one credential
+cannot prove which process owns an identical start replay.
+
+An exact start replay should return a replay receipt. A 409 after replaying the
+same command is therefore not replay success. It means that another Job already
+owns the provider key, the replay was not exact, or the deployed API violated
+its pinned contract. That case may hold.
+
+No new durable start journal is required. If the process exits while start is
+uncertain, startup Attempt recovery is the successor campaign: it finds any
+committed in-progress Attempt and closes it before new work starts.
+
+Live completion and failure
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A live scientific complete or fail command carries exact result or failure
+facts. The provider already retains that exact command durably before first
+delivery.
+
+Only a receipt bound to those exact command facts may retire the retained
+intent. An authoritative point read that merely says ``succeeded`` or
+``failed`` is not enough, because it does not prove which result bytes or
+failure facts were accepted.
+
+Therefore:
+
+* unavailable delivery causes exact redelivery;
+* a matching fresh or replay receipt retires the intent;
+* 409 after uncertain delivery retains the intent and holds;
+* a terminal point read must not be used to turn that 409 into success.
+
+``terminal_delivery.py`` must remain strict about this rule.
+
+Startup cleanup
+~~~~~~~~~~~~~~~
+
+Startup cleanup has a narrower goal. Its retained fail command asks Server A to
+close an Attempt abandoned by an earlier provider process, but the required
+outcome is only:
+
+    the Attempt is no longer in progress
+
+A command-bound fail receipt is still the strongest proof. However, after a 409
+or 404, startup cleanup may point-read the exact Attempt until it receives an
+authoritative answer.
+
+The result is interpreted as follows:
+
+* ``succeeded`` or ``failed`` satisfies the cleanup outcome. Clear the cleanup
+  intent and continue startup.
+* authoritative not-found also satisfies cleanup. The API's deletion boundary
+  means there is no live Attempt left to close.
+* ``in_progress`` does not satisfy cleanup. Together with the preceding
+  conflict, it is an authoritative unresolved contradiction, so retain the
+  intent and hold.
+* read unavailability remains operational. Pace and read again; do not hold
+  because of the outage.
+* an invalid or identity-drifting read is a provider or contract fault and must
+  not retire the intent.
+
+When observation, rather than the fail receipt, resolves cleanup, the event log
+must say so. It must not emit ``AttemptFailed`` or otherwise claim that the
+cleanup command won.
+
+Preserve the startup-slot distinction
+-------------------------------------
+
+The current startup sequence handles three different kinds of retained slots:
+
+* configured lane slots, recovered by their lane service;
+* discovered historical lane slots from removed implementations;
+* the dedicated
+  ``.startup-attempt-recovery-terminal-intent.v1.json`` slot.
+
+Configured and historical lane slots may contain exact scientific complete or
+fail commands. They remain receipt-only obligations.
+
+Only the dedicated startup-cleanup slot may use the broader
+"Attempt is no longer in progress" observation rule.
+
+Before implementing observation-based cleanup retirement,
+``provider_process.py`` and ``provider_attempt_recovery.py`` must preserve that
+role explicitly in their call structure. They must not pass historical
+scientific slots through the cleanup-specific resolution path.
+
+No terminal-intent schema change is needed. The durable slot role and its
+caller already provide the required provenance. Adding a generic
+``discharge_proof`` field, inferring policy from failure text, or weakening
+``terminal_delivery.py`` would add unnecessary design and would make it easier
+to retire a scientific result incorrectly.
+
+Observation gaps
+----------------
+
+The maximum cancellation-observation gap remains a valid local safety policy.
+The provider may withdraw readiness, stop analysis safely, or terminate the
+process when it can no longer observe cancellation within that bound.
+
+The elapsed gap is still not an authoritative Server A contradiction. It must
+not, by itself, publish ``held:reconciliation``. If the process stops, startup
+recovery owns any Attempt left in progress. If the process remains alive and
+still needs the fact, it must continue authoritative observation.
+
+Required scenario tests
+-----------------------
+
+Add cross-owner scenario tests before changing implementation. Assert
+commands, receipts, retained state, status, events, and whether analysis runs.
+Do not make retry counts or callback plumbing the contract.
+
+The minimum scenarios are:
+
+1. Start: 502 or lost response, exact replay, replayed in-progress receipt.
+   Exactly one Attempt exists, analysis continues, and no hold is published.
+
+2. Start: uncertain delivery followed by a replayed terminal receipt. No second
+   Attempt or analysis run is created, and no hold is published.
+
+3. Start: uncertain delivery followed by 409. The campaign holds; 409 is not
+   treated as a replay receipt.
+
+4. Live complete and live fail: unavailable delivery followed by a matching
+   replay receipt. The exact retained command is retired without a hold.
+
+5. Live complete and live fail: unavailable delivery followed by 409. The
+   retained command remains and the lane holds even if a point read is
+   terminal.
+
+6. Startup cleanup: unavailable fail delivery followed by a matching replay
+   receipt. The dedicated cleanup intent is retired without a hold.
+
+7. Startup cleanup: unavailable fail delivery, then 409, then a succeeded or
+   failed point read. The dedicated cleanup intent is cleared, startup
+   continues, and no event claims that cleanup failure committed.
+
+8. Startup cleanup: unavailable fail delivery, then 404, then authoritative
+   not-found. The dedicated cleanup intent is cleared and startup continues.
+
+9. Startup cleanup: conflict followed by an in-progress point read. The intent
+   remains and startup holds.
+
+10. Startup cleanup: conflict followed by one or more read outages, then a
+    terminal point read. Observation retries through the outage and does not
+    hold until an authoritative answer is available.
+
+11. Historical scientific slot: unavailable delivery followed by 409. It
+    remains receipt-only and holds; the cleanup point-read exception is not
+    applied.
+
+12. Progress: transport or unavailable delivery produces
+    ``ProgressUnconfirmed`` and the processor continues. Authoritative conflict
+    and contract-fault cases are tested separately.
+
+13. Hello: an outage is followed by publication of the latest complete
+    presentation. No obsolete hello backlog is replayed.
+
+14. Observation gap: a read outage may stop the local campaign, but the outage
+    alone does not publish a reconciliation hold.
+
+15. Crash recovery: an uncertain cleanup command recovered from the dedicated
+    slot retains the cleanup observation rule, while a recovered lane or
+    historical slot remains receipt-only.
+
+Implementation ownership
+------------------------
+
+Keep the work with the existing owners:
+
+* ``controller.py`` owns exact start replay and the distinction between a
+  replay belonging to this start campaign and unrelated existing work.
+* ``terminal_delivery.py`` continues to own exact retained complete/fail
+  delivery and command-bound receipt validation. It remains receipt-only.
+* ``provider_attempt_recovery.py`` owns the cleanup-specific point-read and
+  observation-based retirement rule.
+* ``provider_process.py`` keeps historical scientific slots separate from the
+  dedicated cleanup slot.
+* ``analysis_execution.py`` keeps operational progress failure best-effort
+  without hiding authoritative or contract failures.
+* ``attempt_observation.py`` owns read pacing and maximum-gap safety, while its
+  callers keep operational failure distinct from reconciliation.
+* the existing hello supervisor continues to republish the latest complete
+  snapshot.
+
+Non-goals
+---------
+
+Do not add:
+
+* a universal retry manager;
+* a callback registry or generic effect protocol;
+* a shared operation state machine;
+* a generic "terminal means success" rule;
+* a generic "409 means hold" rule;
+* a new terminal-intent record version;
+* a durable start journal;
+* weaker validation of complete or fail receipts.
+
+API contract dependency
+-----------------------
+
+The pinned API contract returns a positive receipt with ``replayed = true`` for
+an exact start, complete, or fail replay. For complete and fail, 409 means that
+stored terminal facts do not match the command or that the opposite terminal
+outcome won. For start, 409 is a provider-key conflict, not a replay receipt.
+
+The provider must test and pin those distinctions. A 502 followed by 409 is not
+normal exact replay. Startup cleanup may still accept a later terminal or
+not-found point read because its required outcome is broad. Live scientific
+terminal delivery may not.
+
+Exit condition
+--------------
+
+The change is complete when the scenario suite proves all of the following:
+
+* no timeout, lost response, or unavailable response creates a reconciliation
+  hold by itself;
+* exact start replay does not create a second Attempt or hold the same
+  campaign;
+* only the dedicated cleanup slot may be retired by terminal or not-found
+  observation;
+* live scientific terminal intents still require exact command-bound receipts;
+* progress transport uncertainty does not block analysis;
+* hello converges by publishing the latest complete snapshot;
+* no generic retry or effect framework has been introduced.
