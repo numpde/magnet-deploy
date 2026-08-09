@@ -1,8 +1,8 @@
 Recovery after uncertain provider API operations
 ================================================
 
-Status: design decision and implementation target; current main does not yet
-fully conform
+Status: implemented for live start replay, progress, observation gaps, hello,
+and startup cleanup; cross-process ambiguous-start handoff remains unresolved
 Date: 2026-08-10
 
 Purpose
@@ -394,26 +394,23 @@ selected-Job boundary. It is not a reason to centralize the other owners.
 Current gaps on main
 --------------------
 
-At the time of this note, current main does not yet meet the rule in several
-places:
+Current main implements the owner-local recovery rules in this note:
 
-* a start whose delivery may have committed is held instead of first replaying
-  the exact start command;
-* the controller does not distinguish a replayed ``in_progress`` receipt that
-  resolves uncertainty in this live campaign from unrelated existing work;
-* transfer of an uncertain start across process exit has no explicit proof
-  against a late commit after the final startup inventory read;
-* startup cleanup holds on every terminal-delivery conflict instead of applying
-  its broader terminal-state outcome;
-* startup recovery does not preserve the different proof rules of historical
-  scientific slots and the dedicated cleanup slot;
-* progress handling mixes operational uncertainty with provider and contract
-  faults;
-* expiry of the maximum Attempt-observation gap can become reconciliation even
-  though only an outage was observed.
+* one live start campaign replays its exact command after ambiguous delivery;
+* progress outages remain advisory while provider and contract faults fail;
+* observation-gap expiry stops safely without inventing reconciliation;
+* hello republishes the latest complete snapshot rather than an obsolete
+  backlog;
+* historical terminal slots remain receipt-only;
+* the dedicated startup-cleanup slot may use a bound terminal Attempt snapshot
+  after conflict and retires through the normal exact-intent store loop.
 
-These are local implementation gaps. They are not reasons to add a recovery
-framework or weaken command-bound terminal receipts.
+One proof obligation remains open: transfer of an uncertain start across
+process exit has no explicit proof against a late commit after the final
+startup inventory read. Closing that race requires the smallest start-specific
+durable replay obligation or a Server A fence/order guarantee described above.
+It is not a reason to add a recovery framework or weaken command-bound terminal
+receipts.
 
 Non-goals
 ---------

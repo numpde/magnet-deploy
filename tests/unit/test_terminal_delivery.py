@@ -43,6 +43,8 @@ from magnet_provider.run_outcome import (
 from magnet_provider.terminal_delivery import (
     deliver_retained_terminal_intent,
     retain_and_deliver_terminal_command,
+    retain_terminal_command,
+    retire_terminal_intent,
     terminal_intent_matches_replayable_reconciliation,
 )
 from magnet_provider.terminal_intent import (
@@ -199,6 +201,33 @@ async def _unexpected_redelivery() -> bool:
 
 
 class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retention_and_retirement_primitives_preserve_exact_intent(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        store = _MemoryStore(calls)
+        intent = await retain_terminal_command(
+            event_logging=ProviderEventLogging.load(),
+            terminal_intents=store,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=_fail_command(),
+            wait_before_retention_retry=_unexpected_store_retry,
+        )
+
+        self.assertIs(intent, store.intent)
+        self.assertEqual(calls, ["retain"])
+
+        await retire_terminal_intent(
+            intent,
+            event_logging=ProviderEventLogging.load(),
+            terminal_intents=store,
+            wait_before_retirement_retry=_unexpected_store_retry,
+        )
+
+        self.assertEqual(calls, ["retain", "clear"])
+        self.assertEqual(store.cleared, [intent])
+
     def test_replayability_predicate_accepts_complete_and_fail_uncertainty(self) -> None:
         for command in (_complete_command(), _fail_command()):
             intent = TerminalIntent(

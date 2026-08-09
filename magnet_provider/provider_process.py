@@ -166,7 +166,10 @@ async def _run_provider_lifecycle(
     credential: ProviderSigningCredential,
     provider_client: ProviderHttpClient,
     services: tuple[AnalysisLaneService, ...],
-    attempt_recovery_terminal_intents: tuple[FileTerminalIntentStore, ...],
+    receipt_only_attempt_recovery_terminal_intents: tuple[
+        FileTerminalIntentStore, ...
+    ],
+    startup_cleanup_terminal_intents: FileTerminalIntentStore,
     status_board: ProviderStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
@@ -187,7 +190,10 @@ async def _run_provider_lifecycle(
 
     recovery_exit = await _attempt_recovery.recover_interrupted_provider_attempts(
         policy=configured.shared.startup_attempt_recovery,
-        retained_terminal_intents=attempt_recovery_terminal_intents,
+        receipt_only_terminal_intents=(
+            receipt_only_attempt_recovery_terminal_intents
+        ),
+        startup_cleanup_terminal_intents=startup_cleanup_terminal_intents,
         provider_client=provider_client,
         status_board=status_board,
         forced_shutdown=forced_shutdown,
@@ -239,7 +245,10 @@ async def _run_provider(
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
     services: list[AnalysisLaneService] = []
-    attempt_recovery_terminal_intents: list[FileTerminalIntentStore] = []
+    receipt_only_attempt_recovery_terminal_intents: list[
+        FileTerminalIntentStore
+    ] = []
+    startup_cleanup_terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
         STATUS_PATH,
@@ -287,20 +296,18 @@ async def _run_provider(
                 | {_ATTEMPT_RECOVERY_TERMINAL_INTENT_SLOT.name}
             ),
         ):
-            attempt_recovery_terminal_intents.append(
+            receipt_only_attempt_recovery_terminal_intents.append(
                 FileTerminalIntentStore(
                     path,
                     server_a_origin=provider_client.origin,
                     provider_ref=credential.provider_ref,
                 )
             )
-        attempt_recovery_terminal_intents.append(
-            FileTerminalIntentStore(
-                _TERMINAL_INTENT_DIRECTORY
-                / _ATTEMPT_RECOVERY_TERMINAL_INTENT_SLOT,
-                server_a_origin=provider_client.origin,
-                provider_ref=credential.provider_ref,
-            )
+        startup_cleanup_terminal_intents = FileTerminalIntentStore(
+            _TERMINAL_INTENT_DIRECTORY
+            / _ATTEMPT_RECOVERY_TERMINAL_INTENT_SLOT,
+            server_a_origin=provider_client.origin,
+            provider_ref=credential.provider_ref,
         )
         operations = (
             (
@@ -311,8 +318,11 @@ async def _run_provider(
                     credential=credential,
                     provider_client=provider_client,
                     services=tuple(services),
-                    attempt_recovery_terminal_intents=(
-                        tuple(attempt_recovery_terminal_intents)
+                    receipt_only_attempt_recovery_terminal_intents=(
+                        tuple(receipt_only_attempt_recovery_terminal_intents)
+                    ),
+                    startup_cleanup_terminal_intents=(
+                        startup_cleanup_terminal_intents
                     ),
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
@@ -377,8 +387,13 @@ async def _run_provider(
                 loop,
                 tuple(installed_signal_handlers),
                 cleanup_failures,
-                process_terminal_intents=tuple(
-                    attempt_recovery_terminal_intents
+                process_terminal_intents=(
+                    tuple(receipt_only_attempt_recovery_terminal_intents)
+                    + (
+                        (startup_cleanup_terminal_intents,)
+                        if startup_cleanup_terminal_intents is not None
+                        else ()
+                    )
                 ),
             ),
             name="provider-final-cleanup",

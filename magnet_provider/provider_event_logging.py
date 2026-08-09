@@ -66,6 +66,7 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.ServerAUnavailable: logging.INFO,
         _events.StartupAttemptRecoveryUnavailable: logging.INFO,
         _events.StartupAttemptRecoveryRecovered: logging.INFO,
+        _events.StartupAttemptRecoveryTerminalObserved: logging.INFO,
         _events.JobFeedUnavailable: logging.INFO,
         _events.JobFeedInvalid: logging.INFO,
         _events.UnexpectedInternalException: logging.INFO,

@@ -212,8 +212,9 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
         )
         self.assertEqual(
             _called_attributes_on_name(retained, "terminal_intents"),
-            {"clear"},
+            set(),
         )
+        self.assertIn("retire_terminal_intent", _called_names(retained))
         self.assertFalse(
             {"retain", "load", "acquire_runtime_ownership", "close"}
             & _called_attributes_on_name(retained, "terminal_intents")

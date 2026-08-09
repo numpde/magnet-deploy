@@ -53,7 +53,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
             Counter(
                 {
                     logging.DEBUG: 1,
-                    logging.INFO: 39,
+                logging.INFO: 40,
                     logging.WARNING: 11,
                     logging.ERROR: 5,
                 }

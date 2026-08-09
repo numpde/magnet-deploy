@@ -89,7 +89,8 @@ class _StartupRecoveryCutoff(RuntimeError):
 async def recover_interrupted_provider_attempts(
     *,
     policy: StartupAttemptRecoveryPolicy,
-    retained_terminal_intents: tuple[TerminalIntentRuntimeStore, ...],
+    receipt_only_terminal_intents: tuple[TerminalIntentRuntimeStore, ...],
+    startup_cleanup_terminal_intents: TerminalIntentRuntimeStore,
     provider_client: ProviderAttemptRecoveryClient,
     status_board: ProviderAttemptRecoveryStatusBoard,
     forced_shutdown: asyncio.Event,
@@ -101,14 +102,14 @@ async def recover_interrupted_provider_attempts(
         raise TypeError("startup Attempt recovery policy is invalid")
     if policy.disposition is not StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED:
         raise ValueError("startup Attempt recovery disposition is unsupported")
-    if (
-        type(retained_terminal_intents) is not tuple
-        or not retained_terminal_intents
-    ):
-        raise TypeError("startup Attempt recovery terminal stores are invalid")
-    retained_terminal_intents = tuple(
+    if type(receipt_only_terminal_intents) is not tuple:
+        raise TypeError("receipt-only terminal stores are invalid")
+    receipt_only_terminal_intents = tuple(
         require_terminal_intent_runtime_store(store)
-        for store in retained_terminal_intents
+        for store in receipt_only_terminal_intents
+    )
+    startup_cleanup_terminal_intents = require_terminal_intent_runtime_store(
+        startup_cleanup_terminal_intents
     )
     provider_client = require_provider_attempt_recovery_client(provider_client)
     status_board = require_provider_attempt_recovery_status_board(status_board)
@@ -120,22 +121,6 @@ async def recover_interrupted_provider_attempts(
         return 0
 
     event_logging = ProviderEventLogging.load()
-    for terminal_intents in retained_terminal_intents:
-        slot_exit = await _recover_process_terminal_slot(
-            terminal_intents=terminal_intents,
-            provider_client=provider_client,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-            pace=pace,
-            retry_interval=policy.retry_interval_seconds,
-            event_logging=event_logging,
-        )
-        if slot_exit is not None:
-            return slot_exit
-
-    if stop_event.is_set():
-        return 0
-
     unavailable_operations: set[str] = set()
 
     def report_unavailable(operation: str) -> None:
@@ -158,6 +143,39 @@ async def recover_interrupted_provider_attempts(
             unavailable_operations.remove(operation)
         if not unavailable_operations:
             status_board.set_attempt_recovery_server_available(True)
+
+    for terminal_intents in receipt_only_terminal_intents:
+        slot_exit = await _recover_process_terminal_slot(
+            terminal_intents=terminal_intents,
+            startup_cleanup=False,
+            provider_client=provider_client,
+            status_board=status_board,
+            forced_shutdown=forced_shutdown,
+            pace=pace,
+            retry_interval=policy.retry_interval_seconds,
+            event_logging=event_logging,
+            report_unavailable=report_unavailable,
+            report_recovered=report_recovered,
+        )
+        if slot_exit is not None:
+            return slot_exit
+    cleanup_slot_exit = await _recover_process_terminal_slot(
+        terminal_intents=startup_cleanup_terminal_intents,
+        startup_cleanup=True,
+        provider_client=provider_client,
+        status_board=status_board,
+        forced_shutdown=forced_shutdown,
+        pace=pace,
+        retry_interval=policy.retry_interval_seconds,
+        event_logging=event_logging,
+        report_unavailable=report_unavailable,
+        report_recovered=report_recovered,
+    )
+    if cleanup_slot_exit is not None:
+        return cleanup_slot_exit
+
+    if stop_event.is_set():
+        return 0
 
     while True:
         if stop_event.is_set():
@@ -199,7 +217,8 @@ async def recover_interrupted_provider_attempts(
 
         item = page.attempts[0]
         snapshot = await _read_current_attempt(
-            item,
+            execution_attempt_ref=item.execution_attempt_ref,
+            job_ref=item.job_ref,
             provider_client=provider_client,
             status_board=status_board,
             stop_event=stop_event,
@@ -216,7 +235,7 @@ async def recover_interrupted_provider_attempts(
 
         outcome = await _fail_interrupted_attempt(
             item,
-            terminal_intents=terminal_intents,
+            terminal_intents=startup_cleanup_terminal_intents,
             provider_client=provider_client,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
@@ -224,14 +243,17 @@ async def recover_interrupted_provider_attempts(
             pace=pace,
             retry_interval=policy.retry_interval_seconds,
             event_logging=event_logging,
+            report_unavailable=report_unavailable,
+            report_recovered=report_recovered,
         )
         if outcome is not None:
             return outcome
 
 
 async def _read_current_attempt(
-    item: InProgressExecutionAttempt,
     *,
+    execution_attempt_ref: str,
+    job_ref: str,
     provider_client: ProviderAttemptRecoveryClient,
     status_board: ProviderAttemptRecoveryStatusBoard,
     stop_event: asyncio.Event,
@@ -245,7 +267,7 @@ async def _read_current_attempt(
         if stop_event.is_set():
             return 0
         outcome = await provider_client.read_execution_attempt(
-            item.execution_attempt_ref
+            execution_attempt_ref
         )
         if type(outcome) is _provider_protocol.ExecutionAttemptReadUnavailable:
             report_unavailable("attempt_read")
@@ -270,8 +292,8 @@ async def _read_current_attempt(
         try:
             snapshot = parse_attempt_read_response(
                 outcome,
-                expected_execution_attempt_ref=item.execution_attempt_ref,
-                expected_job_ref=item.job_ref,
+                expected_execution_attempt_ref=execution_attempt_ref,
+                expected_job_ref=job_ref,
             )
         except AttemptReadError as error:
             return _recovery_failed(
@@ -294,6 +316,8 @@ async def _fail_interrupted_attempt(
     pace: ProviderPace,
     retry_interval: float,
     event_logging: ProviderEventLogging,
+    report_unavailable: Callable[[str], None],
+    report_recovered: Callable[[str], None],
 ) -> int | None:
     if stop_event.is_set():
         return 0
@@ -309,15 +333,22 @@ async def _fail_interrupted_attempt(
         retry_interval=retry_interval,
         event_logging=event_logging,
     )
+    intent: TerminalIntent | None = None
     try:
-        outcome = await _terminal_delivery.retain_and_deliver_terminal_command(
+        intent = await _terminal_delivery.retain_terminal_command(
             event_logging=event_logging,
             terminal_intents=terminal_intents,
             provider_attempt_key=item.provider_attempt_key,
             job_ref=item.job_ref,
             command=command,
-            provider_client=provider_client,
             wait_before_retention_retry=callbacks.wait_before_retention_retry,
+        )
+        outcome = await _terminal_delivery.deliver_retained_terminal_intent(
+            intent,
+            event_logging=event_logging,
+            terminal_intents=terminal_intents,
+            provider_client=provider_client,
+            prior_delivery_commit_possible=False,
             wait_before_redelivery=callbacks.wait_before_redelivery,
             wait_before_retirement_retry=callbacks.wait_before_retirement_retry,
         )
@@ -328,7 +359,7 @@ async def _fail_interrupted_attempt(
     except _run_outcome.FatalRunError as error:
         return await _interpret_terminal_failure(
             error,
-            intent=None,
+            intent=intent,
             command=command,
             provider_attempt_key=item.provider_attempt_key,
             job_ref=item.job_ref,
@@ -336,6 +367,29 @@ async def _fail_interrupted_attempt(
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             event_logging=event_logging,
+        )
+    if (
+        type(outcome) is _run_outcome.FailReconciliationNeeded
+        and outcome.reason
+        is _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+    ):
+        if intent is None:
+            raise _run_outcome.FatalRunError(
+                "startup_attempt_cleanup_intent_missing"
+            )
+        return await _resolve_cleanup_conflict(
+            intent,
+            outcome,
+            provider_client=provider_client,
+            terminal_intents=terminal_intents,
+            status_board=status_board,
+            stop_event=stop_event,
+            pace=pace,
+            retry_interval=retry_interval,
+            event_logging=event_logging,
+            callbacks=callbacks,
+            report_unavailable=report_unavailable,
+            report_recovered=report_recovered,
         )
     if _run_outcome.is_reconciliation_evidence(outcome):
         return await _hold_reconciliation(
@@ -345,6 +399,67 @@ async def _fail_interrupted_attempt(
         )
     if not _run_outcome.is_authoritative_terminal_outcome(outcome):
         raise _run_outcome.FatalRunError("startup_attempt_recovery_outcome")
+    status_board.set_attempt_recovery_terminal_redelivery(False)
+    return None
+
+
+async def _resolve_cleanup_conflict(
+    intent: TerminalIntent,
+    evidence: _run_outcome.FailReconciliationNeeded,
+    *,
+    provider_client: ProviderAttemptRecoveryClient,
+    terminal_intents: TerminalIntentRuntimeStore,
+    status_board: ProviderAttemptRecoveryStatusBoard,
+    stop_event: asyncio.Event,
+    pace: ProviderPace,
+    retry_interval: float,
+    event_logging: ProviderEventLogging,
+    callbacks: _TerminalRetryCallbacks,
+    report_unavailable: Callable[[str], None],
+    report_recovered: Callable[[str], None],
+) -> int | None:
+    snapshot = await _read_current_attempt(
+        execution_attempt_ref=intent.command.execution_attempt_ref,
+        job_ref=intent.job_ref,
+        provider_client=provider_client,
+        status_board=status_board,
+        stop_event=stop_event,
+        pace=pace,
+        retry_interval=retry_interval,
+        event_logging=event_logging,
+        report_unavailable=report_unavailable,
+        report_recovered=report_recovered,
+    )
+    if type(snapshot) is int:
+        return snapshot
+    if snapshot is None or snapshot.attempt_state == "in_progress":
+        return await _hold_reconciliation(
+            evidence,
+            status_board=status_board,
+            event_logging=event_logging,
+        )
+    event_logging.emit(
+        _events.StartupAttemptRecoveryTerminalObserved(
+            provider_attempt_key=intent.provider_attempt_key,
+            execution_attempt_ref=intent.command.execution_attempt_ref,
+            attempt_state=snapshot.attempt_state,
+        )
+    )
+    try:
+        await _terminal_delivery.retire_terminal_intent(
+            intent,
+            event_logging=event_logging,
+            terminal_intents=terminal_intents,
+            wait_before_retirement_retry=callbacks.wait_before_retirement_retry,
+        )
+    except _StartupRecoveryCutoff:
+        return 1
+    except _run_outcome.FatalRunError as error:
+        return _recovery_failed(
+            status_board,
+            event_logging=event_logging,
+            reason=error.reason,
+        )
     status_board.set_attempt_recovery_terminal_redelivery(False)
     return None
 
@@ -419,12 +534,15 @@ class _TerminalRetryCallbacks:
 async def _recover_process_terminal_slot(
     *,
     terminal_intents: TerminalIntentRuntimeStore,
+    startup_cleanup: bool,
     provider_client: ProviderAttemptRecoveryClient,
     status_board: ProviderAttemptRecoveryStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
     retry_interval: float,
     event_logging: ProviderEventLogging,
+    report_unavailable: Callable[[str], None],
+    report_recovered: Callable[[str], None],
 ) -> int | None:
     phases: set[str] = set()
 
@@ -544,6 +662,26 @@ async def _recover_process_terminal_slot(
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             event_logging=event_logging,
+        )
+    if (
+        startup_cleanup
+        and type(outcome) is _run_outcome.FailReconciliationNeeded
+        and outcome.reason
+        is _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+    ):
+        return await _resolve_cleanup_conflict(
+            intent,
+            outcome,
+            provider_client=provider_client,
+            terminal_intents=terminal_intents,
+            status_board=status_board,
+            stop_event=status_board.stop_event,
+            pace=pace,
+            retry_interval=retry_interval,
+            event_logging=event_logging,
+            callbacks=callbacks,
+            report_unavailable=report_unavailable,
+            report_recovered=report_recovered,
         )
     if _run_outcome.is_reconciliation_evidence(outcome):
         return await _hold_reconciliation(

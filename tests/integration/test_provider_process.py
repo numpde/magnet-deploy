@@ -841,7 +841,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         configured = _process_plan(drain_timeout=330)
         credential = _signing_credential()
         provider_client = sentinel.provider_client
-        terminal_intents = sentinel.terminal_intents
+        historical_terminal_intents = sentinel.historical_terminal_intents
+        cleanup_terminal_intents = sentinel.cleanup_terminal_intents
         status_board = ProviderStatusBoard(
             Path("/unused"), ("first", "second"), asyncio.Event()
         )
@@ -855,8 +856,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 configured.shared.startup_attempt_recovery,
             )
             self.assertEqual(
-                arguments["retained_terminal_intents"],
-                (terminal_intents,),
+                arguments["receipt_only_terminal_intents"],
+                (historical_terminal_intents,),
+            )
+            self.assertIs(
+                arguments["startup_cleanup_terminal_intents"],
+                cleanup_terminal_intents,
             )
             self.assertIs(arguments["provider_client"], provider_client)
             self.assertIs(arguments["status_board"], status_board)
@@ -889,7 +894,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 credential=credential,
                 provider_client=provider_client,
                 services=tuple(services),
-                attempt_recovery_terminal_intents=(terminal_intents,),
+                receipt_only_attempt_recovery_terminal_intents=(
+                    historical_terminal_intents,
+                ),
+                startup_cleanup_terminal_intents=cleanup_terminal_intents,
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
             )
@@ -928,26 +936,51 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_hello_unavailability_repeats_at_configured_cadence(self) -> None:
         accepted_at = datetime(2026, 7, 29, tzinfo=UTC)
         client = Mock()
-        client.publish_hello = AsyncMock(
-            side_effect=(ProviderHelloUnavailable(), accepted_at)
-        )
         pace = AsyncMock(side_effect=(False, True))
         stop = asyncio.Event()
-        with patch(
-            "magnet_provider.provider_process._prepare_configured_provider_hello",
-            return_value=sentinel.command,
-        ):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = (
+                Path(temporary) / "first.md",
+                Path(temporary) / "second.md",
+            )
+            for path, text in zip(paths, ("first old", "second old"), strict=True):
+                path.write_text(text, encoding="utf-8")
+            configured = _multi_implementation_plan(
+                _product_with_hello_descriptions(paths)
+            )
+
+            async def publish(_command: object) -> object:
+                if client.publish_hello.await_count == 1:
+                    for path, text in zip(
+                        paths,
+                        ("first latest", "second latest"),
+                        strict=True,
+                    ):
+                        path.write_text(text, encoding="utf-8")
+                    return ProviderHelloUnavailable()
+                return accepted_at
+
+            client.publish_hello = AsyncMock(side_effect=publish)
             with self.assertLogs("magnet_provider", logging.INFO) as logs:
                 result = await _publish_provider_hello(
                     pace,
-                    configured=_process_plan(drain_timeout=330),
+                    configured=configured,
                     provider_ref=_signing_credential().provider_ref,
                     provider_client=client,
                     stop_event=stop,
                 )
 
         self.assertEqual(result, 0)
-        self.assertEqual(client.publish_hello.await_count, 2)
+        self.assertEqual(
+            [
+                _hello_descriptions(call.args[0])
+                for call in client.publish_hello.await_args_list
+            ],
+            [
+                ["first old", "second old"],
+                ["first latest", "second latest"],
+            ],
+        )
         self.assertEqual(pace.await_args_list, [call(stop, 60.0), call(stop, 60.0)])
         self.assertEqual(
             [_logged_event(record) for record in logs.records],

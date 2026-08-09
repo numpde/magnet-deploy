@@ -420,6 +420,29 @@ async def deliver_retained_terminal_intent(
         ) from None
     if not _run_outcome.is_authoritative_terminal_outcome(outcome):
         return outcome
+    await retire_terminal_intent(
+        intent,
+        event_logging=event_logging,
+        terminal_intents=terminal_intents,
+        wait_before_retirement_retry=wait_before_retirement_retry,
+    )
+    return outcome
+
+
+async def retire_terminal_intent(
+    intent: TerminalIntent,
+    /,
+    *,
+    event_logging: ProviderEventLogging,
+    terminal_intents: TerminalIntentRetirementStore,
+    wait_before_retirement_retry: TerminalIntentStoreRetryWait,
+) -> None:
+    """Retire one exact terminal obligation through the owned store loop."""
+
+    if type(intent) is not TerminalIntent:
+        raise _run_outcome.FatalRunError("terminal_intent_type")
+    require_terminal_intent_retirement_store(terminal_intents)
+    _require_callable_callbacks(wait_before_retirement_retry)
     while True:
         try:
             retirement_result = terminal_intents.clear(intent)
@@ -427,7 +450,7 @@ async def deliver_retained_terminal_intent(
                 raise _run_outcome.FatalRunError(
                     "terminal_intent_retirement_result"
                 )
-            return outcome
+            return
         except TerminalIntentUnavailable as error:
             try:
                 retry = await _retry_decision(
@@ -451,29 +474,21 @@ async def deliver_retained_terminal_intent(
             ) from None
 
 
-async def retain_and_deliver_terminal_command(
+async def retain_terminal_command(
     *,
     event_logging: ProviderEventLogging,
     terminal_intents: TerminalIntentStore,
     provider_attempt_key: str,
     job_ref: str,
     command: TerminalCommand,
-    provider_client: TerminalDeliveryProviderClient,
     wait_before_retention_retry: TerminalIntentStoreRetryWait,
-    wait_before_redelivery: TerminalRedeliveryWait,
-    wait_before_retirement_retry: TerminalIntentStoreRetryWait,
-) -> _run_outcome.TerminalIntentOutcome:
-    """Retain an exact complete/fail command before its first delivery."""
+) -> TerminalIntent:
+    """Retain one exact complete/fail command before any provider mutation."""
 
     require_terminal_intent_store(terminal_intents)
-    provider_client = require_terminal_delivery_provider_client(provider_client)
     if not is_terminal_command(command):
         raise _run_outcome.FatalRunError("terminal_intent_command_type")
-    _require_callable_callbacks(
-        wait_before_retention_retry,
-        wait_before_redelivery,
-        wait_before_retirement_retry,
-    )
+    _require_callable_callbacks(wait_before_retention_retry)
 
     while True:
         try:
@@ -500,7 +515,7 @@ async def retain_and_deliver_terminal_command(
                         ),
                     ),
                 ) from None
-            break
+            return intent
         except TerminalIntentUnavailable as error:
             try:
                 retry = await _retry_decision(
@@ -546,6 +561,39 @@ async def retain_and_deliver_terminal_command(
                     ),
                 ),
             ) from None
+
+
+async def retain_and_deliver_terminal_command(
+    *,
+    event_logging: ProviderEventLogging,
+    terminal_intents: TerminalIntentStore,
+    provider_attempt_key: str,
+    job_ref: str,
+    command: TerminalCommand,
+    provider_client: TerminalDeliveryProviderClient,
+    wait_before_retention_retry: TerminalIntentStoreRetryWait,
+    wait_before_redelivery: TerminalRedeliveryWait,
+    wait_before_retirement_retry: TerminalIntentStoreRetryWait,
+) -> _run_outcome.TerminalIntentOutcome:
+    """Retain, deliver, and retire one exact complete/fail command."""
+
+    require_terminal_intent_store(terminal_intents)
+    provider_client = require_terminal_delivery_provider_client(provider_client)
+    if not is_terminal_command(command):
+        raise _run_outcome.FatalRunError("terminal_intent_command_type")
+    _require_callable_callbacks(
+        wait_before_retention_retry,
+        wait_before_redelivery,
+        wait_before_retirement_retry,
+    )
+    intent = await retain_terminal_command(
+        event_logging=event_logging,
+        terminal_intents=terminal_intents,
+        provider_attempt_key=provider_attempt_key,
+        job_ref=job_ref,
+        command=command,
+        wait_before_retention_retry=wait_before_retention_retry,
+    )
     return await deliver_retained_terminal_intent(
         intent,
         event_logging=event_logging,

@@ -14,6 +14,8 @@ _PUBLIC_NAMES = frozenset(
     {
         "TerminalIntentStoreRetryWait",
         "TerminalRedeliveryWait",
+        "retain_terminal_command",
+        "retire_terminal_intent",
         "retain_and_deliver_terminal_command",
         "deliver_retained_terminal_intent",
         "terminal_intent_matches_replayable_reconciliation",

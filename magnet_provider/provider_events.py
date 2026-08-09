@@ -856,6 +856,19 @@ class StartupAttemptRecoveryRecovered(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class StartupAttemptRecoveryTerminalObserved(ProviderEvent):
+    EVENT_CODE = "startup_attempt_recovery_terminal_observed"
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    attempt_state: str
+
+    def _validate_shape(self) -> None:
+        if self.attempt_state not in {"succeeded", "failed"}:
+            raise ProviderEventError("startup_attempt_recovery_attempt_state")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class JobFeedUnavailable(ProviderEvent):
     EVENT_CODE = "job_feed_unavailable"
 
@@ -977,6 +990,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     ServerAUnavailable,
     StartupAttemptRecoveryUnavailable,
     StartupAttemptRecoveryRecovered,
+    StartupAttemptRecoveryTerminalObserved,
     JobFeedUnavailable,
     JobFeedInvalid,
     UnexpectedInternalException,

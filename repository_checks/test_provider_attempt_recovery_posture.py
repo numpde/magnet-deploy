@@ -122,6 +122,23 @@ class ProviderAttemptRecoveryPostureTests(unittest.TestCase):
         ]
         self.assertEqual(len(declarations), 1)
         self.assertIn("discover_file_terminal_intent_slots", source)
+        recovery = _parse(_RECOVERY)
+        operation = next(
+            node
+            for node in recovery.body
+            if isinstance(node, ast.AsyncFunctionDef)
+            and node.name == _PUBLIC_OPERATION
+        )
+        keyword_names = {argument.arg for argument in operation.args.kwonlyargs}
+        self.assertIn("receipt_only_terminal_intents", keyword_names)
+        self.assertIn("startup_cleanup_terminal_intents", keyword_names)
+        self.assertNotIn("retained_terminal_intents", keyword_names)
+        process_source = source
+        self.assertIn(
+            "receipt_only_attempt_recovery_terminal_intents",
+            process_source,
+        )
+        self.assertIn("startup_cleanup_terminal_intents", process_source)
 
     def test_direct_focused_calls_have_one_test_owner(self) -> None:
         owners = []

@@ -442,6 +442,16 @@ _EVENT_CASES = (
         "provider_event='startup_attempt_recovery_recovered'; "
         "operation='attempt_read'",
     ),
+    (
+        events.StartupAttemptRecoveryTerminalObserved(
+            provider_attempt_key="attempt-key",
+            execution_attempt_ref="execution:one",
+            attempt_state="succeeded",
+        ),
+        "provider_event='startup_attempt_recovery_terminal_observed'; "
+        "provider_attempt_key='attempt-key'; "
+        "execution_attempt_ref='execution:one'; attempt_state='succeeded'",
+    ),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
     (
         events.JobFeedInvalid(reason="page_shape"),
@@ -504,7 +514,7 @@ _EVENT_CASES = (
 
 class ProviderEventCatalogueTests(unittest.TestCase):
     def test_exhaustive_operator_message_golden(self) -> None:
-        self.assertEqual(len(_EVENT_CASES), 56)
+        self.assertEqual(len(_EVENT_CASES), 57)
         self.assertEqual(
             tuple(type(event) for event, _message in _EVENT_CASES),
             events.PROVIDER_EVENT_TYPES,
@@ -524,8 +534,8 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             (event_type.EVENT_FIELD, event_type.EVENT_CODE)
             for event_type in events.PROVIDER_EVENT_TYPES
         }
-        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 56)
-        self.assertEqual(len(identities), 56)
+        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 57)
+        self.assertEqual(len(identities), 57)
         self.assertEqual(
             [
                 event_type

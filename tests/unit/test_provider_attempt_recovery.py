@@ -8,8 +8,17 @@ from unittest.mock import AsyncMock, Mock, patch
 import unittest
 
 import magnet_provider.provider_attempt_recovery as recovery
-from magnet_provider.attempt_outcome import AttemptFailReceipt, prepare_attempt_fail
-from magnet_provider.attempt_read import AttemptSnapshot
+from magnet_provider.attempt_outcome import (
+    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+    AttemptFailReceipt,
+    prepare_attempt_fail,
+)
+from magnet_provider.attempt_read import (
+    ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+    AttemptReadError,
+    AttemptSnapshot,
+)
+from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.execution_attempt_inventory import (
     ExecutionAttemptInventoryPage,
     ExecutionAttemptInventoryUnavailable,
@@ -19,6 +28,7 @@ from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_events import (
     FatalRun,
     ReconciliationRequired,
+    StartupAttemptRecoveryTerminalObserved,
     StartupAttemptRecoveryRecovered,
     StartupAttemptRecoveryUnavailable,
     TerminalIntentRecovered,
@@ -30,6 +40,7 @@ from magnet_provider.provider_policy import (
 )
 from magnet_provider.provider_pacing import ProviderPacingError
 from magnet_provider.provider_http_contract import PROVIDER_HTTP_CONTRACT_ID
+import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.run_outcome import (
     CompleteReconciliationNeeded,
     FailReconciliationNeeded,
@@ -82,6 +93,37 @@ def _intent() -> TerminalIntent:
     )
 
 
+def _attempt_read_response(
+    attempt_state: str,
+    *,
+    execution_attempt_ref: str = _ATTEMPT_REF,
+    job_ref: str = "job:test",
+) -> bytes:
+    return canonical_json_bytes(
+        {
+            "execution_attempt_ref": execution_attempt_ref,
+            "job_ref": job_ref,
+            "job_state": "open",
+            "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+            "state": attempt_state,
+        }
+    )
+
+
+def _fail_response(intent: TerminalIntent, *, replayed: bool) -> bytes:
+    command = intent.command
+    return canonical_json_bytes(
+        {
+            "committed_at": "2026-01-02T00:00:00Z",
+            "execution_attempt_ref": command.execution_attempt_ref,
+            "failure_code": command.failure_code,
+            "failure_message": command.failure_message,
+            "replayed": replayed,
+            "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+        }
+    )
+
+
 class _Store:
     def __init__(self, intent: TerminalIntent | None = None) -> None:
         self.intent = intent
@@ -95,10 +137,25 @@ class _Store:
         return self.intent
 
     def retain(self, **_arguments: object) -> TerminalIntent:
-        raise AssertionError("real retention was not expected")
+        self.calls.append("retain")
+        intent = TerminalIntent(
+            server_a_origin="https://api.example.test",
+            provider_http_contract_id=PROVIDER_HTTP_CONTRACT_ID,
+            provider_ref="provider:test",
+            provider_attempt_key=_arguments["provider_attempt_key"],
+            job_ref=_arguments["job_ref"],
+            command=_arguments["command"],
+        )
+        if self.intent is not None and self.intent != intent:
+            raise AssertionError("test terminal slot is occupied")
+        self.intent = intent
+        return intent
 
-    def clear(self, _intent: TerminalIntent, /) -> None:
-        raise AssertionError("real retirement was not expected")
+    def clear(self, intent: TerminalIntent, /) -> None:
+        self.calls.append("clear")
+        if self.intent != intent:
+            raise AssertionError("test terminal intent does not match")
+        self.intent = None
 
     def close(self) -> None:
         self.calls.append("close")
@@ -110,6 +167,7 @@ class _Client:
             ExecutionAttemptInventoryPage(attempts=(), next_cursor=None)
         ]
         self.reads: list[object] = []
+        self.failures: list[object] = []
         self.calls: list[tuple[str, object]] = []
 
     async def read_execution_attempt_inventory_page(
@@ -125,8 +183,9 @@ class _Client:
     async def complete_attempt(self, _command: object, /) -> object:
         raise AssertionError("complete was not expected")
 
-    async def fail_attempt(self, _command: object, /) -> object:
-        raise AssertionError("direct fail was not expected")
+    async def fail_attempt(self, command: object, /) -> object:
+        self.calls.append(("fail", command))
+        return self.failures.pop(0)
 
 
 class _Status:
@@ -151,6 +210,7 @@ class _Status:
 async def _recover(
     *,
     store: object | None = None,
+    receipt_only_stores: tuple[object, ...] = (),
     client: object | None = None,
     status: object | None = None,
     forced: object | None = None,
@@ -162,8 +222,9 @@ async def _recover(
     with patch.object(ProviderEventLogging, "load", return_value=logger):
         return await recovery.recover_interrupted_provider_attempts(
             policy=_policy() if policy is None else policy,
-            retained_terminal_intents=(
-                _Store() if store is None else store,
+            receipt_only_terminal_intents=receipt_only_stores,
+            startup_cleanup_terminal_intents=(
+                _Store() if store is None else store
             ),
             provider_client=_Client() if client is None else client,
             status_board=_Status() if status is None else status,
@@ -178,9 +239,11 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
         client = _Client()
         status = _Status()
         pace = AsyncMock(return_value=False)
+        logger = Mock(spec=ProviderEventLogging)
         arguments: dict[str, object] = {
             "policy": _policy(),
-            "retained_terminal_intents": (store,),
+            "receipt_only_terminal_intents": (),
+            "startup_cleanup_terminal_intents": store,
             "provider_client": client,
             "status_board": status,
             "forced_shutdown": asyncio.Event(),
@@ -209,7 +272,8 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(ProviderEventLogging, "load") as load:
             result = await recovery.recover_interrupted_provider_attempts(
                 policy=_policy(),
-                retained_terminal_intents=(store,),
+                receipt_only_terminal_intents=(),
+                startup_cleanup_terminal_intents=store,
                 provider_client=client,
                 status_board=status,
                 forced_shutdown=asyncio.Event(),
@@ -256,7 +320,8 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await recovery.recover_interrupted_provider_attempts(
                 policy=_policy(),
-                retained_terminal_intents=(orphan, dedicated),
+                receipt_only_terminal_intents=(orphan,),
+                startup_cleanup_terminal_intents=dedicated,
                 provider_client=client,
                 status_board=status,
                 forced_shutdown=asyncio.Event(),
@@ -272,6 +337,91 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
             [type(call.args[0]) for call in logger.emit.call_args_list],
             [TerminalIntentRecovered, recovery._events.TerminalIntentRetired],
         )
+
+    async def test_receipt_only_fail_conflict_does_not_use_cleanup_observation(
+        self,
+    ) -> None:
+        historical = _Store(_intent())
+        dedicated = _Store()
+        client = _Client()
+        status = _Status()
+        conflict = FailReconciliationNeeded(
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256="sha256:" + "3" * 64,
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+        )
+        with (
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
+                new=AsyncMock(return_value=conflict),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retire_terminal_intent",
+                new=AsyncMock(),
+            ) as retire,
+        ):
+            result = await recovery.recover_interrupted_provider_attempts(
+                policy=_policy(),
+                receipt_only_terminal_intents=(historical,),
+                startup_cleanup_terminal_intents=dedicated,
+                provider_client=client,
+                status_board=status,
+                forced_shutdown=asyncio.Event(),
+                pace=AsyncMock(return_value=False),
+            )
+
+        self.assertEqual(result, 1)
+        self.assertEqual(client.calls, [])
+        retire.assert_not_awaited()
+        self.assertEqual(dedicated.calls, [])
+        self.assertIn(("reconciliation", None), status.calls)
+
+    async def test_retained_cleanup_replay_receipt_retires_normally(self) -> None:
+        retained = _intent()
+        dedicated = _Store(retained)
+        client = _Client()
+        client.failures = [_fail_response(retained, replayed=True)]
+        logger = Mock(spec=ProviderEventLogging)
+
+        self.assertIsNone(
+            await _recover(
+                store=dedicated,
+                client=client,
+                event_logging=logger,
+            )
+        )
+
+        self.assertIsNone(dedicated.intent)
+        self.assertEqual(dedicated.calls, ["claim", "load", "clear"])
+        self.assertEqual(
+            [name for name, _value in client.calls],
+            ["fail", "inventory"],
+        )
+        self.assertTrue(
+            any(
+                type(call.args[0]) is recovery._events.AttemptFailed
+                and call.args[0].replayed is True
+                for call in logger.emit.call_args_list
+            )
+        )
+
+    async def test_restarted_cleanup_slot_keeps_terminal_observation_authority(
+        self,
+    ) -> None:
+        retained = _intent()
+        dedicated = _Store(retained)
+        client = _Client()
+        client.failures = [_provider_protocol.ExecutionAttemptConflict()]
+        client.reads = [_attempt_read_response("failed")]
+
+        self.assertIsNone(await _recover(store=dedicated, client=client))
+
+        self.assertIsNone(dedicated.intent)
+        self.assertEqual(dedicated.calls, ["claim", "load", "clear"])
+        self.assertEqual(client.calls[1], ("read", _ATTEMPT_REF))
 
     async def test_malformed_retained_store_results_fail_before_inventory(
         self,
@@ -411,9 +561,14 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ) as parse,
             patch.object(
                 recovery._terminal_delivery,
-                "retain_and_deliver_terminal_command",
+                "retain_terminal_command",
+                new=AsyncMock(return_value=_intent()),
+            ) as retain,
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
                 new=AsyncMock(return_value=_receipt()),
-            ) as deliver,
+            ),
         ):
             result = await _recover(client=client, status=status)
         self.assertIsNone(result)
@@ -422,18 +577,390 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
             expected_execution_attempt_ref=_ATTEMPT_REF,
             expected_job_ref="job:test",
         )
-        command = deliver.await_args.kwargs["command"]
+        command = retain.await_args.kwargs["command"]
         self.assertEqual(command.failure_code, "provider_execution_interrupted")
         self.assertEqual(
             command.failure_message,
             "The provider process was interrupted before this execution completed.",
         )
-        self.assertEqual(deliver.await_args.kwargs["provider_attempt_key"], _ATTEMPT_KEY)
-        self.assertEqual(deliver.await_args.kwargs["job_ref"], "job:test")
+        self.assertEqual(retain.await_args.kwargs["provider_attempt_key"], _ATTEMPT_KEY)
+        self.assertEqual(retain.await_args.kwargs["job_ref"], "job:test")
         self.assertEqual(
             [call for call in client.calls if call[0] == "inventory"],
             [("inventory", (1, None)), ("inventory", (1, None))],
         )
+
+    async def test_cleanup_conflict_terminal_observation_retires_and_relists(
+        self,
+    ) -> None:
+        for attempt_state in ("succeeded", "failed"):
+            with self.subTest(attempt_state=attempt_state):
+                timeline: list[str] = []
+
+                class TrackingStore(_Store):
+                    def clear(self, intent: TerminalIntent, /) -> None:
+                        timeline.append("retire")
+                        super().clear(intent)
+
+                class TrackingStatus(_Status):
+                    def set_attempt_recovery_terminal_redelivery(
+                        self, active: bool, /
+                    ) -> None:
+                        super().set_attempt_recovery_terminal_redelivery(active)
+                        if not active:
+                            timeline.append("ready")
+
+                client = _Client()
+                client.inventory = [
+                    ExecutionAttemptInventoryPage(
+                        attempts=(_ITEM,), next_cursor=None
+                    ),
+                    ExecutionAttemptInventoryPage(attempts=(), next_cursor=None),
+                ]
+                client.reads = [
+                    _attempt_read_response("in_progress"),
+                    _attempt_read_response(attempt_state),
+                ]
+                client.failures = [_provider_protocol.ExecutionAttemptConflict()]
+                store = TrackingStore()
+                status = TrackingStatus()
+                logger = Mock(spec=ProviderEventLogging)
+
+                def emit(event: object) -> None:
+                    if type(event) is StartupAttemptRecoveryTerminalObserved:
+                        timeline.append("terminal_observed")
+
+                logger.emit.side_effect = emit
+                result = await _recover(
+                    store=store,
+                    client=client,
+                    status=status,
+                    event_logging=logger,
+                )
+
+                self.assertIsNone(result)
+                self.assertIsNone(store.intent)
+                self.assertEqual(store.calls, ["claim", "load", "retain", "clear"])
+                self.assertEqual(
+                    timeline[-3:],
+                    ["terminal_observed", "retire", "ready"],
+                )
+                observed = [
+                    call.args[0]
+                    for call in logger.emit.call_args_list
+                    if type(call.args[0])
+                    is StartupAttemptRecoveryTerminalObserved
+                ]
+                self.assertEqual(len(observed), 1)
+                self.assertEqual(observed[0].provider_attempt_key, _ATTEMPT_KEY)
+                self.assertEqual(observed[0].execution_attempt_ref, _ATTEMPT_REF)
+                self.assertEqual(observed[0].attempt_state, attempt_state)
+                self.assertFalse(
+                    any(
+                        type(call.args[0]) is recovery._events.AttemptFailed
+                        for call in logger.emit.call_args_list
+                    )
+                )
+                self.assertNotIn(("reconciliation", None), status.calls)
+
+    async def test_cleanup_conflict_in_progress_keeps_intent_and_holds(self) -> None:
+        client = _Client()
+        client.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(_ITEM,), next_cursor=None)
+        ]
+        client.reads = [b"before-cleanup", b"after-conflict"]
+        status = _Status()
+        retained = _intent()
+        conflict = FailReconciliationNeeded(
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256="sha256:" + "3" * 64,
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+        )
+        with (
+            patch.object(
+                recovery,
+                "parse_attempt_read_response",
+                side_effect=(
+                    AttemptSnapshot(
+                        _ATTEMPT_REF, "job:test", "in_progress", "open"
+                    ),
+                    AttemptSnapshot(
+                        _ATTEMPT_REF, "job:test", "in_progress", "open"
+                    ),
+                ),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retain_terminal_command",
+                new=AsyncMock(return_value=retained),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
+                new=AsyncMock(return_value=conflict),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retire_terminal_intent",
+                new=AsyncMock(),
+            ) as retire,
+        ):
+            self.assertEqual(await _recover(client=client, status=status), 1)
+        retire.assert_not_awaited()
+        self.assertIn(("reconciliation", None), status.calls)
+
+    async def test_cleanup_conflict_retries_observation_outage_without_hold(
+        self,
+    ) -> None:
+        client = _Client()
+        client.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(_ITEM,), next_cursor=None),
+            ExecutionAttemptInventoryPage(attempts=(), next_cursor=None),
+        ]
+        client.reads = [
+            b"before-cleanup",
+            _provider_protocol.ExecutionAttemptReadUnavailable(),
+            b"after-outage",
+        ]
+        status = _Status()
+        pace = AsyncMock(return_value=False)
+        logger = Mock(spec=ProviderEventLogging)
+        retained = _intent()
+        conflict = FailReconciliationNeeded(
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256="sha256:" + "3" * 64,
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+        )
+        with (
+            patch.object(
+                recovery,
+                "parse_attempt_read_response",
+                side_effect=(
+                    AttemptSnapshot(
+                        _ATTEMPT_REF, "job:test", "in_progress", "open"
+                    ),
+                    AttemptSnapshot(
+                        _ATTEMPT_REF, "job:test", "succeeded", "open"
+                    ),
+                ),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retain_terminal_command",
+                new=AsyncMock(return_value=retained),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
+                new=AsyncMock(return_value=conflict),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retire_terminal_intent",
+                new=AsyncMock(),
+            ) as retire,
+        ):
+            self.assertIsNone(
+                await _recover(
+                    client=client,
+                    status=status,
+                    pace=pace,
+                    event_logging=logger,
+                )
+            )
+        retire.assert_awaited_once()
+        pace.assert_awaited_once_with(status.stop_event, 12.0)
+        self.assertNotIn(("reconciliation", None), status.calls)
+        availability_events = [
+            call.args[0]
+            for call in logger.emit.call_args_list
+            if type(call.args[0])
+            in {
+                StartupAttemptRecoveryUnavailable,
+                StartupAttemptRecoveryRecovered,
+            }
+        ]
+        self.assertEqual(
+            [type(event) for event in availability_events],
+            [StartupAttemptRecoveryUnavailable, StartupAttemptRecoveryRecovered],
+        )
+        self.assertEqual(
+            [event.operation for event in availability_events],
+            ["attempt_read", "attempt_read"],
+        )
+
+    async def test_cleanup_conflict_not_found_remains_unresolved(self) -> None:
+        client = _Client()
+        client.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(_ITEM,), next_cursor=None)
+        ]
+        client.reads = [
+            b"before-cleanup",
+            _provider_protocol.ExecutionAttemptNotFound(),
+        ]
+        status = _Status()
+        retained = _intent()
+        conflict = FailReconciliationNeeded(
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256="sha256:" + "3" * 64,
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+        )
+        with (
+            patch.object(
+                recovery,
+                "parse_attempt_read_response",
+                return_value=AttemptSnapshot(
+                    _ATTEMPT_REF, "job:test", "in_progress", "open"
+                ),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retain_terminal_command",
+                new=AsyncMock(return_value=retained),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
+                new=AsyncMock(return_value=conflict),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "retire_terminal_intent",
+                new=AsyncMock(),
+            ) as retire,
+        ):
+            self.assertEqual(await _recover(client=client, status=status), 1)
+        retire.assert_not_awaited()
+        self.assertIn(("reconciliation", None), status.calls)
+
+    async def test_cleanup_conflict_invalid_observation_never_retires(
+        self,
+    ) -> None:
+        failure = _provider_protocol.ProviderProtocolFailure(
+            reason=_provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
+            commit_certainty=(
+                _provider_protocol.ExecutionAttemptCommitCertainty
+                .PROVEN_NOT_COMMITTED
+            ),
+        )
+        for second_read, parse_error, expected_reason in (
+            (object(), None, "startup_attempt_read_result"),
+            (failure, None, "startup_attempt_read:bad_request"),
+            (b"invalid", AttemptReadError("response_shape"),
+             "startup_attempt_read:response_shape"),
+        ):
+            with self.subTest(expected_reason=expected_reason):
+                client = _Client()
+                client.inventory = [
+                    ExecutionAttemptInventoryPage(
+                        attempts=(_ITEM,), next_cursor=None
+                    )
+                ]
+                client.reads = [b"before-cleanup", second_read]
+                logger = Mock(spec=ProviderEventLogging)
+                retained = _intent()
+                conflict = FailReconciliationNeeded(
+                    provider_attempt_key=_ATTEMPT_KEY,
+                    execution_attempt_ref=_ATTEMPT_REF,
+                    terminal_command_sha256="sha256:" + "3" * 64,
+                    reason=(
+                        TerminalReconciliationReason
+                        .EXECUTION_ATTEMPT_CONFLICT
+                    ),
+                )
+                parse_outcomes: list[object] = [
+                    AttemptSnapshot(
+                        _ATTEMPT_REF, "job:test", "in_progress", "open"
+                    )
+                ]
+                if parse_error is not None:
+                    parse_outcomes.append(parse_error)
+
+                def parse(*_args: object, **_kwargs: object) -> AttemptSnapshot:
+                    outcome = parse_outcomes.pop(0)
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+
+                with (
+                    patch.object(
+                        recovery,
+                        "parse_attempt_read_response",
+                        side_effect=parse,
+                    ),
+                    patch.object(
+                        recovery._terminal_delivery,
+                        "retain_terminal_command",
+                        new=AsyncMock(return_value=retained),
+                    ),
+                    patch.object(
+                        recovery._terminal_delivery,
+                        "deliver_retained_terminal_intent",
+                        new=AsyncMock(return_value=conflict),
+                    ),
+                    patch.object(
+                        recovery._terminal_delivery,
+                        "retire_terminal_intent",
+                        new=AsyncMock(),
+                    ) as retire,
+                ):
+                    self.assertEqual(
+                        await _recover(client=client, event_logging=logger),
+                        1,
+                    )
+
+                retire.assert_not_awaited()
+                fatal = next(
+                    call.args[0]
+                    for call in logger.emit.call_args_list
+                    if type(call.args[0]) is FatalRun
+                )
+                self.assertEqual(fatal.reason, expected_reason)
+
+    async def test_cleanup_conflict_identity_drift_is_fatal_and_retained(
+        self,
+    ) -> None:
+        client = _Client()
+        client.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(_ITEM,), next_cursor=None)
+        ]
+        client.reads = [
+            _attempt_read_response("in_progress"),
+            _attempt_read_response("failed", job_ref="job:other"),
+        ]
+        client.failures = [_provider_protocol.ExecutionAttemptConflict()]
+        store = _Store()
+        status = _Status()
+        logger = Mock(spec=ProviderEventLogging)
+
+        self.assertEqual(
+            await _recover(
+                store=store,
+                client=client,
+                status=status,
+                event_logging=logger,
+            ),
+            1,
+        )
+
+        self.assertIs(type(store.intent), TerminalIntent)
+        self.assertNotIn("clear", store.calls)
+        self.assertNotIn(("reconciliation", None), status.calls)
+        self.assertFalse(
+            any(
+                type(call.args[0]) is StartupAttemptRecoveryTerminalObserved
+                for call in logger.emit.call_args_list
+            )
+        )
+        fatal = next(
+            call.args[0]
+            for call in logger.emit.call_args_list
+            if type(call.args[0]) is FatalRun
+        )
+        self.assertEqual(fatal.reason, "startup_attempt_read:job_ref_mismatch")
 
     async def test_stop_after_point_read_prevents_terminal_retention(self) -> None:
         client = _Client()
@@ -451,13 +978,13 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
             patch.object(recovery, "parse_attempt_read_response", side_effect=snapshot),
             patch.object(
                 recovery._terminal_delivery,
-                "retain_and_deliver_terminal_command",
+                "retain_terminal_command",
                 new=AsyncMock(),
-            ) as deliver,
+            ) as retain,
         ):
             result = await _recover(client=client, status=status)
         self.assertEqual(result, 0)
-        deliver.assert_not_awaited()
+        retain.assert_not_awaited()
 
     async def test_terminal_retry_callbacks_preserve_interrupt_authority(self) -> None:
         client = _Client()
@@ -469,7 +996,7 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
         status = _Status()
         pace = AsyncMock(return_value=False)
 
-        async def deliver(**arguments: object) -> AttemptFailReceipt:
+        async def retain(**arguments: object) -> TerminalIntent:
             self.assertTrue(
                 await arguments["wait_before_retention_retry"](
                     TerminalIntentUnavailable(
@@ -477,6 +1004,9 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
             )
+            return _intent()
+
+        async def deliver(_intent: TerminalIntent, **arguments: object) -> AttemptFailReceipt:
             self.assertTrue(await arguments["wait_before_redelivery"]())
             return _receipt()
 
@@ -490,7 +1020,12 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(
                 recovery._terminal_delivery,
-                "retain_and_deliver_terminal_command",
+                "retain_terminal_command",
+                side_effect=retain,
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
                 side_effect=deliver,
             ),
         ):
@@ -525,7 +1060,12 @@ class ProviderAttemptRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(
                 recovery._terminal_delivery,
-                "retain_and_deliver_terminal_command",
+                "retain_terminal_command",
+                new=AsyncMock(return_value=_intent()),
+            ),
+            patch.object(
+                recovery._terminal_delivery,
+                "deliver_retained_terminal_intent",
                 new=AsyncMock(return_value=evidence),
             ),
         ):

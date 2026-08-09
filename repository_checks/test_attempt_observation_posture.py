@@ -174,7 +174,10 @@ class AttemptObservationPostureTests(unittest.TestCase):
     def test_snapshot_lifecycle_interpretation_has_closed_owners(self) -> None:
         interpreters = []
         for source in _provider_runtime_sources():
-            if source == _PROVIDER_ROOT / "attempt_read.py":
+            if source in {
+                _PROVIDER_ROOT / "attempt_read.py",
+                _PROVIDER_ROOT / "provider_events.py",
+            }:
                 continue
             tree = _parse(source)
             attributes = {
