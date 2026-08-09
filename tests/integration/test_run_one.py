@@ -57,6 +57,7 @@ from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
+    AttemptObservationGapExpired,
     CompleteReconciliationNeeded,
     DriftingStartResponseEvidence,
     FatalRunError,
@@ -1321,11 +1322,8 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 ExecutionAttemptReadUnavailable(),
             ),
         )
-        with (
-            self.assertLogs("magnet_provider", level="WARNING") as logs,
-            self.assertRaises(FatalRunError) as raised,
-        ):
-            await _run_one(
+        with self.assertLogs("magnet_provider", level="WARNING") as logs:
+            outcome = await _run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -1335,11 +1333,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 maximum_cancellation_observation_gap_seconds=0.01,
             )
 
-        self.assertEqual(
-            raised.exception.reason,
-            "attempt_observation_gap_expired",
-        )
-        self.assertIsNone(raised.exception.reconciliation)
+        self.assertIs(type(outcome), AttemptObservationGapExpired)
         self.assertEqual(availability, [False])
         self.assertTrue(processor.joined.is_set())
         self.assertIsNone(client.complete_command)

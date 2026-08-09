@@ -85,6 +85,11 @@ class AnalysisProcessorUnavailable:
 
 
 @dataclass(frozen=True, slots=True)
+class AttemptObservationGapExpired:
+    """Attempt observation was unavailable beyond the configured bound."""
+
+
+@dataclass(frozen=True, slots=True)
 class JobCancelled:
     """Server A cancelled the Job and local analysis has reached a stop."""
 
@@ -332,6 +337,7 @@ RunOneOutcome: TypeAlias = (
     | StaleSelection
     | InputReadUnavailable
     | AnalysisProcessorUnavailable
+    | AttemptObservationGapExpired
     | StartConflict
     | StartNotDelivered
     | StartReconciliationNeeded

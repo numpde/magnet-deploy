@@ -13,6 +13,7 @@ from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.run_outcome import (
     _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
     AnalysisProcessorUnavailable,
+    AttemptObservationGapExpired,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
     AuthoritativeTerminalOutcome,
@@ -96,6 +97,7 @@ class RunOutcomeTests(unittest.TestCase):
             StaleSelection: (),
             InputReadUnavailable: (),
             AnalysisProcessorUnavailable: (),
+            AttemptObservationGapExpired: (),
             JobCancelled: ("provider_attempt_key", "execution_attempt_ref"),
             StartConflict: ("provider_attempt_key",),
             StartNotDelivered: (),
@@ -216,6 +218,7 @@ class RunOutcomeTests(unittest.TestCase):
                     StaleSelection,
                     InputReadUnavailable,
                     AnalysisProcessorUnavailable,
+                    AttemptObservationGapExpired,
                     StartConflict,
                     StartNotDelivered,
                     StartReconciliationNeeded,

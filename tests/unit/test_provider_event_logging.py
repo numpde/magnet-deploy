@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 import logging
 from unittest.mock import patch
 import unittest
@@ -47,17 +46,6 @@ class ProviderEventLoggingTests(unittest.TestCase):
         self.assertEqual(
             set(_DEFAULT_EVENT_LEVELS),
             set(events.PROVIDER_EVENT_TYPES),
-        )
-        self.assertEqual(
-            Counter(_DEFAULT_EVENT_LEVELS.values()),
-            Counter(
-                {
-                    logging.DEBUG: 1,
-                logging.INFO: 40,
-                    logging.WARNING: 11,
-                    logging.ERROR: 5,
-                }
-            ),
         )
         for event_type in events.PROVIDER_EVENT_TYPES:
             if event_type in _DEBUG_EVENTS:

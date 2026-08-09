@@ -127,6 +127,7 @@ from magnet_provider.analysis_lane_service import (
 
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
+    AttemptObservationGapExpired,
     CompleteReconciliationNeeded,
     ExistingTerminal,
     FailReconciliationNeeded,
@@ -642,9 +643,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         with patch(
             "magnet_provider.controller.run_one",
-            AsyncMock(
-                side_effect=FatalRunError("attempt_observation_gap_expired")
-            ),
+            AsyncMock(return_value=AttemptObservationGapExpired()),
         ), patch(
             "magnet_provider.controller._lane_hold.hold_analysis_lane",
             hold,

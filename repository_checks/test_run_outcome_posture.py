@@ -23,6 +23,7 @@ _OUTCOME_NAMES = frozenset(
         "StaleSelection",
         "InputReadUnavailable",
         "AnalysisProcessorUnavailable",
+        "AttemptObservationGapExpired",
         "JobCancelled",
         "StartConflict",
         "StartNotDelivered",

@@ -1,4 +1,4 @@
-"""Recover provider-owned interrupted Attempts before analysis activation."""
+"""Replay process terminal obligations, then close interrupted Attempts."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ async def recover_interrupted_provider_attempts(
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
 ) -> int | None:
-    """Retire every API-owned Attempt abandoned by the predecessor process."""
+    """Recover receipt-only and cleanup slots before inventorying stale work."""
 
     if type(policy) is not StartupAttemptRecoveryPolicy:
         raise TypeError("startup Attempt recovery policy is invalid")
@@ -333,7 +333,6 @@ async def _fail_interrupted_attempt(
         retry_interval=retry_interval,
         event_logging=event_logging,
     )
-    intent: TerminalIntent | None = None
     try:
         intent = await _terminal_delivery.retain_terminal_command(
             event_logging=event_logging,
@@ -343,6 +342,24 @@ async def _fail_interrupted_attempt(
             command=command,
             wait_before_retention_retry=callbacks.wait_before_retention_retry,
         )
+    except _StartupRecoveryStopped:
+        return 0
+    except _StartupRecoveryCutoff:
+        return 1
+    except _run_outcome.FatalRunError as error:
+        return await _interpret_terminal_failure(
+            error,
+            intent=None,
+            command=command,
+            provider_attempt_key=item.provider_attempt_key,
+            job_ref=item.job_ref,
+            terminal_intents=terminal_intents,
+            status_board=status_board,
+            forced_shutdown=forced_shutdown,
+            event_logging=event_logging,
+        )
+
+    try:
         outcome = await _terminal_delivery.deliver_retained_terminal_intent(
             intent,
             event_logging=event_logging,
@@ -352,8 +369,6 @@ async def _fail_interrupted_attempt(
             wait_before_redelivery=callbacks.wait_before_redelivery,
             wait_before_retirement_retry=callbacks.wait_before_retirement_retry,
         )
-    except _StartupRecoveryStopped:
-        return 0
     except _StartupRecoveryCutoff:
         return 1
     except _run_outcome.FatalRunError as error:
@@ -373,10 +388,6 @@ async def _fail_interrupted_attempt(
         and outcome.reason
         is _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
     ):
-        if intent is None:
-            raise _run_outcome.FatalRunError(
-                "startup_attempt_cleanup_intent_missing"
-            )
         return await _resolve_cleanup_conflict(
             intent,
             outcome,

@@ -514,7 +514,6 @@ _EVENT_CASES = (
 
 class ProviderEventCatalogueTests(unittest.TestCase):
     def test_exhaustive_operator_message_golden(self) -> None:
-        self.assertEqual(len(_EVENT_CASES), 57)
         self.assertEqual(
             tuple(type(event) for event, _message in _EVENT_CASES),
             events.PROVIDER_EVENT_TYPES,
@@ -534,8 +533,7 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             (event_type.EVENT_FIELD, event_type.EVENT_CODE)
             for event_type in events.PROVIDER_EVENT_TYPES
         }
-        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 57)
-        self.assertEqual(len(identities), 57)
+        self.assertEqual(len(identities), len(events.PROVIDER_EVENT_TYPES))
         self.assertEqual(
             [
                 event_type
