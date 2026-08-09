@@ -9,6 +9,7 @@ import unittest
 from hashlib import sha256
 from dataclasses import dataclass
 from typing import Any
+from unittest.mock import AsyncMock
 
 import magnet_provider.analysis_execution as _analysis_execution
 import magnet_provider.analysis_contract as _analysis_contract
@@ -24,6 +25,14 @@ from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_event_logging as _event_logging
 import magnet_provider.provider_events as _events
+from magnet_provider.provider_protocol import (
+    ExecutionAttemptCommitCertainty,
+    ExecutionAttemptConflict,
+    ExecutionAttemptNotFound,
+    ExecutionAttemptUnavailable,
+    ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
+)
 
 _PROVIDER_ATTEMPT_KEY = "provider:attempt:analysis-exec"
 _ANALYSIS_KIND_REF = "embedded_fixture"
@@ -31,6 +40,15 @@ _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "1" * 64
 _IMPLEMENTATION_REF = "e01"
 _RESULT_SCHEMA_ID = "test.provider.analysis_result.v1"
 _CANONICAL_RESULT = canonical_json_bytes({"result": "value"})
+
+
+def _capturing_event_logging(messages: list[str]) -> ProviderEventLogging:
+    return ProviderEventLogging(
+        _destinations={
+            event_type: messages.append
+            for event_type in _event_logging._DEFAULT_EVENT_LEVELS
+        }
+    )
 
 
 def _analysis_request() -> _analysis_contract.AnalysisRequest:
@@ -334,7 +352,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
             _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
         )
 
-    async def test_retry_condition_delivery_failure_is_best_effort(self) -> None:
+    async def test_retry_condition_adapter_exception_is_a_provider_fault(self) -> None:
         calls: list[str] = []
 
         class _BadRetryConditionClient(_ProtocolClient):
@@ -361,8 +379,8 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 _analysis_contract.AnalysisSucceeded(_RESULT_SCHEMA_ID, _CANONICAL_RESULT),
             ),
         )
-        with self.assertLogs("magnet_provider", level=logging.WARNING) as logs:
-            outcome = await _analysis_execution.execute_analysis_until_available(
+        with self.assertRaises(_analysis_execution.AnalysisExecutionError) as caught:
+            await _analysis_execution.execute_analysis_until_available(
                 _analysis_request(),
                 event_logging=ProviderEventLogging.load(),
                 implementation_ref=_IMPLEMENTATION_REF,
@@ -373,10 +391,9 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 report_availability=availability,
                 wait_before_retry=retry,
             )
-        self.assertIs(type(outcome), _analysis_contract.AnalysisSucceeded)
         self.assertEqual(
-            sum("condition_delivery_exception" in line for line in logs.output),
-            1,
+            caught.exception.reason,
+            _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
         )
 
     async def test_progress_duplicate_suppression(self) -> None:
@@ -436,7 +453,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls.count("attempt.progress:preparing"), 1)
         self.assertEqual(calls.count("attempt.progress:running"), 1)
 
-    async def test_invalid_progress_response_is_observational(self) -> None:
+    async def test_invalid_progress_response_is_a_provider_fault(self) -> None:
         async def availability(_v: bool) -> bool:
             return True
 
@@ -468,10 +485,11 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        with self.assertLogs("magnet_provider", level=logging.WARNING) as logs:
-            outcome = await _analysis_execution.execute_analysis_until_available(
+        messages: list[str] = []
+        with self.assertRaises(_analysis_execution.AnalysisExecutionError) as caught:
+            await _analysis_execution.execute_analysis_until_available(
                 _analysis_request(),
-                event_logging=ProviderEventLogging.load(),
+                event_logging=_capturing_event_logging(messages),
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
@@ -481,10 +499,18 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 wait_before_retry=wait,
             )
 
-        self.assertIs(type(outcome), _analysis_contract.AnalysisSucceeded)
-        self.assertIn("invalid_response:invalid_phase", "\n".join(logs.output))
+        self.assertEqual(
+            caught.exception.reason,
+            _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
+        )
+        self.assertFalse(
+            any(
+                "provider_event='progress_unconfirmed'" in message
+                for message in messages
+            )
+        )
 
-    async def test_drifting_progress_response_is_observational(self) -> None:
+    async def test_drifting_progress_response_is_a_provider_fault(self) -> None:
         async def availability(_available: bool) -> bool:
             return True
 
@@ -515,10 +541,11 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         )
-        with self.assertLogs("magnet_provider", level=logging.WARNING) as logs:
-            outcome = await _analysis_execution.execute_analysis_until_available(
+        messages: list[str] = []
+        with self.assertRaises(_analysis_execution.AnalysisExecutionError) as caught:
+            await _analysis_execution.execute_analysis_until_available(
                 _analysis_request(),
-                event_logging=ProviderEventLogging.load(),
+                event_logging=_capturing_event_logging(messages),
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
@@ -527,8 +554,115 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 report_availability=availability,
                 wait_before_retry=wait,
             )
-        self.assertIs(type(outcome), _analysis_contract.AnalysisSucceeded)
-        self.assertIn("response_drift:execution_attempt_ref_mismatch", "\n".join(logs.output))
+        self.assertEqual(
+            caught.exception.reason,
+            _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
+        )
+        self.assertFalse(
+            any("provider_event='progress_unconfirmed'" in message for message in messages)
+        )
+
+    async def test_progress_outcomes_without_state_authority_are_advisory(
+        self,
+    ) -> None:
+        for progress_outcome, expected_reason in (
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                "delivery_unavailable:commit_possible",
+            ),
+            (ExecutionAttemptNotFound(), "attempt_not_found"),
+            (ExecutionAttemptConflict(), "attempt_conflict"),
+        ):
+            with self.subTest(progress_outcome=type(progress_outcome).__name__):
+                calls: list[str] = []
+                messages: list[str] = []
+                processor = _Processor(
+                    calls,
+                    (
+                        _analysis_contract.AnalysisUnavailable(
+                            "interpreter_unavailable"
+                        ),
+                        _analysis_contract.AnalysisSucceeded(
+                            _RESULT_SCHEMA_ID,
+                            _CANONICAL_RESULT,
+                        ),
+                    ),
+                )
+
+                outcome = await (
+                    _analysis_execution.execute_analysis_until_available(
+                        _analysis_request(),
+                        event_logging=_capturing_event_logging(messages),
+                        implementation_ref=_IMPLEMENTATION_REF,
+                        analysis_kind_ref=_ANALYSIS_KIND_REF,
+                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+                        provider_client=_ProtocolClient(
+                            calls,
+                            (progress_outcome,),
+                        ),
+                        analysis_processor=processor,
+                        report_availability=AsyncMock(return_value=True),
+                        wait_before_retry=AsyncMock(return_value=True),
+                    )
+                )
+
+                self.assertIs(type(outcome), _analysis_contract.AnalysisSucceeded)
+                unconfirmed = [
+                    message
+                    for message in messages
+                    if "provider_event='progress_unconfirmed'" in message
+                ]
+                self.assertEqual(len(unconfirmed), 1)
+                self.assertIn(
+                    f"reason='{expected_reason}'",
+                    unconfirmed[0],
+                )
+
+    async def test_protocol_and_impossible_progress_results_are_faults(self) -> None:
+        for result in (
+            ProviderProtocolFailure(
+                ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ),
+            object(),
+        ):
+            with self.subTest(result_type=type(result).__name__):
+                calls: list[str] = []
+                messages: list[str] = []
+                with self.assertRaises(
+                    _analysis_execution.AnalysisExecutionError
+                ) as caught:
+                    await _analysis_execution.execute_analysis_until_available(
+                        _analysis_request(),
+                        event_logging=_capturing_event_logging(messages),
+                        implementation_ref=_IMPLEMENTATION_REF,
+                        analysis_kind_ref=_ANALYSIS_KIND_REF,
+                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+                        provider_client=_ProtocolClient(calls, (result,)),
+                        analysis_processor=_Processor(
+                            calls,
+                            (
+                                _analysis_contract.AnalysisUnavailable(
+                                    "interpreter_unavailable"
+                                ),
+                            ),
+                        ),
+                        report_availability=AsyncMock(return_value=True),
+                        wait_before_retry=AsyncMock(return_value=True),
+                    )
+
+                self.assertEqual(
+                    caught.exception.reason,
+                    _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
+                )
+                self.assertFalse(
+                    any(
+                        "provider_event='progress_unconfirmed'" in message
+                        for message in messages
+                    )
+                )
 
     async def test_first_unavailability_recovery_path(self) -> None:
         calls: list[str] = []

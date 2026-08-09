@@ -47,10 +47,6 @@ class _ProgressReportingError(RuntimeError):
     """A progress-reporting sequence cannot be projected as analysis result."""
 
 
-class _ProgressAdapterRaised(_ProgressReportingError):
-    """Provider-adapter progress mutation failed before durable evidence."""
-
-
 @dataclass(slots=True)
 class _AttemptProgressState:
     last_attempted_phase: _attempt_progress.AttemptProgressPhase | None = None
@@ -118,13 +114,10 @@ class _BoundAttemptProgressReporter:
         self._state.last_attempted_phase = command.phase
         self._state.last_attempted_condition_code = command.condition_code
 
-        delivery_failed = False
         try:
             delivery = await self.provider_client.report_attempt_progress(command)
         except Exception:
-            delivery_failed = True
-        if delivery_failed:
-            raise _ProgressAdapterRaised
+            raise _ProgressReportingError from None
 
         if type(delivery) is bytes:
             try:
@@ -132,10 +125,11 @@ class _BoundAttemptProgressReporter:
                     delivery,
                     command=command,
                 )
-            except _attempt_progress.InvalidProgressResponse as error:
-                reason = f"invalid_response:{error.reason}"
-            except _attempt_progress.ProgressResponseDrift as error:
-                reason = f"response_drift:{error.reason}"
+            except (
+                _attempt_progress.InvalidProgressResponse,
+                _attempt_progress.ProgressResponseDrift,
+            ):
+                raise _ProgressReportingError from None
             else:
                 self.event_logging.emit(
                     _events.ProgressConfirmed(
@@ -154,9 +148,7 @@ class _BoundAttemptProgressReporter:
         elif type(delivery) is _provider_protocol.ExecutionAttemptConflict:
             reason = "attempt_conflict"
         elif type(delivery) is _provider_protocol.ProviderProtocolFailure:
-            reason = (
-                f"protocol:{delivery.reason.value}:{delivery.commit_certainty.value}"
-            )
+            raise _ProgressReportingError
         else:
             raise _ProgressReportingError
 
@@ -295,23 +287,6 @@ async def _execute_analysis_until_available(
     retry_count = 0
     retry_started = False
 
-    async def report_retry_condition_best_effort(
-        condition_code: str | None,
-    ) -> None:
-        try:
-            await progress.report_condition(condition_code)
-        except _ProgressAdapterRaised:
-            event_logging.emit(
-                _events.ProgressUnconfirmed(
-                    request_provider_attempt_key=request.provider_attempt_key,
-                    execution_attempt_ref=execution_attempt_ref,
-                    retry_condition_code=condition_code,
-                    reason="condition_delivery_exception",
-                    implementation_ref=implementation_ref,
-                    analysis_kind_ref=analysis_kind_ref,
-                )
-            )
-
     async def return_after_recovery(
         outcome: AnalysisExecutionOutcome,
     ) -> AnalysisExecutionOutcome:
@@ -331,7 +306,7 @@ async def _execute_analysis_until_available(
                 )
             )
             return _analysis.AnalysisIndeterminate()
-        await report_retry_condition_best_effort(None)
+        await progress.report_condition(None)
         event_logging.emit(
             _events.AnalysisRetryRecovered(
                 provider_attempt_key=request.provider_attempt_key,
@@ -405,7 +380,7 @@ async def _execute_analysis_until_available(
                         )
                     )
                     return _analysis.AnalysisIndeterminate()
-                await report_retry_condition_best_effort(unavailability_kind)
+                await progress.report_condition(unavailability_kind)
                 event_logging.emit(
                     _events.AnalysisRetryStarted(
                         provider_attempt_key=request.provider_attempt_key,
@@ -419,7 +394,7 @@ async def _execute_analysis_until_available(
             elif unavailability_kind != outcome.kind:
                 previous_unavailability_kind = unavailability_kind
                 unavailability_kind = outcome.kind
-                await report_retry_condition_best_effort(unavailability_kind)
+                await progress.report_condition(unavailability_kind)
                 event_logging.emit(
                     _events.AnalysisRetryKindChanged(
                         provider_attempt_key=request.provider_attempt_key,

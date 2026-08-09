@@ -22,7 +22,6 @@ _MOVED = {
     "_AttemptProgressState",
     "_BoundAttemptProgressReporter",
     "_ProgressReportingError",
-    "_ProgressAdapterRaised",
     "_AnalysisRetryLoopExit",
     "_AnalysisAvailability",
     "_AnalysisRetryWait",
@@ -134,20 +133,33 @@ class AnalysisExecutionPostureTests(unittest.TestCase):
     def test_execution_contract_and_progress_ownership_are_exact(self) -> None:
         execution = (_ROOT / "analysis_execution.py").read_text(encoding="utf-8")
         controller = (_ROOT / "controller.py").read_text(encoding="utf-8")
-        self.assertNotIn("invalid_progress_response:", execution)
-        self.assertNotIn("progress_response_drift:", execution)
-        self.assertIn("invalid_response:", execution)
-        self.assertIn("response_drift:", execution)
         self.assertEqual(
             execution.count("ProgressUnconfirmed("),
-            2,
+            1,
+        )
+        for advisory_type in (
+            "ExecutionAttemptUnavailable",
+            "ExecutionAttemptNotFound",
+            "ExecutionAttemptConflict",
+        ):
+            self.assertIn(
+                f"type(delivery) is _provider_protocol.{advisory_type}",
+                execution,
+            )
+        protocol_failure = execution.index(
+            "type(delivery) is _provider_protocol.ProviderProtocolFailure"
+        )
+        unconfirmed = execution.index("_events.ProgressUnconfirmed(")
+        self.assertLess(protocol_failure, unconfirmed)
+        self.assertIn(
+            "raise _ProgressReportingError",
+            execution[protocol_failure:unconfirmed],
         )
         reporter_start = execution.index("class _BoundAttemptProgressReporter")
         reporter_end = execution.index("async def execute_analysis_until_available")
         reporter = execution[reporter_start:reporter_end]
         self.assertNotIn("implementation_ref", reporter)
         self.assertNotIn("analysis_kind_ref", reporter)
-        self.assertIn("async def report_retry_condition_best_effort", execution)
         self.assertIn("_ANALYSIS_EXECUTION_FAILURE_PROJECTION", controller)
         self.assertNotIn("else:\n            reason =", controller)
         self.assertIn("set(_ANALYSIS_EXECUTION_FAILURE_PROJECTION)", controller)
