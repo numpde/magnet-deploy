@@ -1,0 +1,298 @@
+Provider recovery after uncertain API calls
+===========================================
+
+Status: target behavior; not yet fully implemented
+Date: 2026-08-10
+
+Scope
+-----
+
+This note explains what the provider should do when an API call may have
+reached Server A but no trustworthy reply came back.
+
+It revises only the uncertainty and hold rules in:
+
+* ``notes/019_selected_job_lifecycle_ownership_20260808.txt``;
+* ``notes/020_provider_attempt_startup_recovery_20260808.txt``.
+
+It does not change the lifecycle owners established there. Selected-Job work
+still belongs to ``controller.py``. Startup cleanup still belongs to
+``provider_attempt_recovery.py``. Exact terminal-command storage and delivery
+still belong to ``terminal_intent.py`` and ``terminal_delivery.py``.
+
+The rule
+--------
+
+A timeout, lost connection, gateway error such as 502, or temporary service
+failure does not tell us whether Server A applied the request. It is missing
+evidence, not a contradiction.
+
+The provider must therefore leave the operation unresolved until it obtains the
+strongest proof that operation can support. Depending on the operation, that
+proof may be:
+
+* a receipt bound to the exact command that was sent;
+* an authoritative read of the state that the operation was meant to establish;
+* acceptance of a later complete snapshot that replaces an older one; or
+* an explicit record that an advisory update was not confirmed.
+
+A reconciliation hold is justified only when a valid authoritative response
+shows that the required outcome is still unresolved and cannot safely be
+accepted. A timeout or unavailable read is never enough by itself.
+
+Authentication failure, authorization failure, an incompatible API contract,
+a malformed response, a corrupt durable record, or a broken local invariant is
+a different kind of problem. It may still stop or unready the provider, but it
+is not evidence that the scientific campaign reached a contradictory state. It
+must not be used to retire an unresolved command.
+
+There is no universal retry policy
+----------------------------------
+
+The shared rule is about evidence, not about loops or sleep intervals.
+
+Each existing owner keeps its own replay, observation, persistence, pacing,
+shutdown, and status policy. This decision does not justify a retry manager,
+generic callback protocol, operation registry, or effect state machine.
+
+"Keep the operation unresolved" also does not mean that one coroutine must run
+forever. A process may stop. When it does, a durable obligation must remain
+available to the next process, or the existing startup design must provide a
+safe replacement campaign. The proof standard must not become weaker merely
+because a task or process ended.
+
+Reads
+-----
+
+An unavailable read proves nothing.
+
+It is too broad to say that every read must retry forever. A feed read or Job
+input read may be abandoned and restarted from a stronger discovery boundary
+when no remote mutation is waiting to be resolved. That is a local lifecycle
+decision.
+
+A read that is the only allowed proof for an outstanding mutation is different.
+For example, after startup cleanup receives a conflict, the point read of that
+Attempt is the only safe way to decide whether cleanup is still needed. An
+outage on that read must remain an outage: retry the observation, or stop while
+preserving the cleanup obligation. Do not turn the outage into a hold.
+
+Provider hello
+--------------
+
+Hello publishes one complete provider-directory snapshot. A later complete
+snapshot replaces an older one.
+
+After an outage, the hello owner should publish the latest complete snapshot.
+It need not first obtain a receipt for every older snapshot that was attempted.
+This is replacement by newer authority, not exact command replay.
+
+Attempt progress
+----------------
+
+Progress is advisory. A missing or rejected progress receipt does not invalidate
+an otherwise valid scientific run.
+
+When a progress update cannot be confirmed because delivery was unavailable,
+the provider records ``ProgressUnconfirmed`` and continues scientific work. A
+separate Attempt observer remains the authority for cancellation and terminal
+state.
+
+This rule must cover an adapter transport exception as well as an explicit
+unavailable result. It must not hide authentication, protocol-shape, response-
+binding, or local-programming faults as ordinary progress unavailability.
+
+Attempt start
+-------------
+
+The start owner prepares one canonical start command using the stable
+``provider_attempt_key`` before the first send.
+
+If delivery may have committed, the owner replays that exact command. It must
+not create a fresh key, prepare a different body, or return the Job to fresh
+admission while the first start remains uncertain.
+
+A valid start receipt ends the uncertainty. The receipt may say that the start
+was replayed and that the existing Attempt is still in progress or has already
+become terminal. All of those are command-bound answers to the exact replay.
+
+A conflict or another authoritative non-receipt after exact replay is not proof
+of success. Under the pinned API contract, an exact successful replay should
+return a replay receipt. A conflict therefore means that another outcome won,
+the request or identity facts differ, or the deployed API violates its
+contract. The selected-Job owner must not start another Attempt and must not
+silently continue.
+
+This decision does not require a new durable start journal. If the process ends
+while start is uncertain, the existing provider-wide startup inventory and
+cleanup campaign is the safe successor: it finds and closes any Attempt that
+was actually created. It must never turn the uncertain start into a second
+fresh Attempt.
+
+Live scientific completion and failure
+---------------------------------------
+
+A scientific complete or fail command contains facts that are not visible in
+the current Attempt point-read response. The provider therefore retains the
+exact command before first delivery and replays only those retained bytes.
+
+The obligation ends only after a receipt is validated against that exact
+command and the durable intent is retired.
+
+A point read saying only ``succeeded`` or ``failed`` is not enough. It does not
+prove the exact result document, failure code, or failure message that this
+provider submitted. A conflict after uncertain delivery therefore remains a
+reconciliation hold for live scientific completion or failure, even if a point
+read is terminal.
+
+Startup cleanup of an interrupted Attempt
+-----------------------------------------
+
+Startup cleanup has a deliberately weaker postcondition than live scientific
+failure. Its job is only to ensure that the interrupted Attempt is no longer
+``in_progress``. It does not need to prove that its own
+``provider_execution_interrupted`` command won the race.
+
+The cleanup owner still prepares, retains, and replays one exact fail command.
+A matching fail receipt is the preferred proof and retires the obligation in
+the normal way.
+
+If exact replay returns a conflict, startup cleanup then reads the same bound
+Attempt and Job:
+
+* ``succeeded`` or ``failed`` proves that cleanup is no longer needed. Retire
+  the cleanup obligation and continue startup;
+* ``in_progress`` proves that the conflict left the cleanup postcondition
+  unsatisfied. Keep the obligation and enter reconciliation hold;
+* an unavailable read proves nothing. Keep retrying the point read without
+  entering a hold.
+
+Do not report that the cleanup fail command was accepted when a terminal point
+read was the actual proof. The audit trail must distinguish "accepted by exact
+receipt" from "cleanup no longer needed because terminal state was observed".
+
+This exception is only for startup cleanup. It must not be applied to every
+retained fail command.
+
+Keep terminal-slot purpose explicit
+-----------------------------------
+
+The process can recover several kinds of terminal slot:
+
+* configured and historical implementation slots may contain a scientific
+  complete or fail command and remain receipt-only;
+* the dedicated process startup-cleanup slot may contain the interruption fail
+  command and may use terminal observation after conflict.
+
+The process root already knows which slot has which role. It should preserve
+that fact when it calls startup recovery instead of passing all retained fail
+commands through one weaker rule. In particular, cleanup purpose must not be
+inferred merely from the command being a failure or from a failure-code string.
+
+The existing dedicated cleanup-slot boundary may be sufficient to preserve this
+fact across restart. Add a new versioned field to the durable intent only if the
+implementation cannot recover the slot's role safely from that existing owner
+boundary. Do not add generic effect metadata in anticipation of other uses.
+
+What should cause a hold
+------------------------
+
+Examples of authoritative unresolved contradiction are:
+
+* exact start replay returns a conflict instead of a replay receipt;
+* startup cleanup replay conflicts and the bound point read still says
+  ``in_progress``;
+* live complete or fail replay returns a conflict or another authoritative
+  non-receipt.
+
+The following are not, by themselves, reasons for a reconciliation hold:
+
+* timeout, connection loss, 502, 503, or an unavailable API result;
+* an outage while reading an Attempt after cleanup conflict;
+* an unconfirmed progress update;
+* an unavailable hello publication.
+
+Contract, authentication, persistence-integrity, and local-invariant failures
+may stop the provider through their existing fatal or unready paths. They are
+not silently retried as ordinary outages and are not mislabeled as scientific
+contradictions.
+
+Required scenario tests
+-----------------------
+
+The cross-owner scenario suite should establish at least these cases:
+
+1. Start returns an ambiguous gateway failure, exact replay returns a replay
+   receipt, only one Attempt exists, and no hold is entered.
+2. Startup cleanup returns an ambiguous gateway failure, exact replay returns a
+   fail receipt, and the retained cleanup obligation is retired.
+3. Startup cleanup returns an ambiguous failure, exact replay conflicts, and a
+   terminal point read retires the obsolete cleanup obligation and lets startup
+   continue without claiming that cleanup won.
+4. The same cleanup sequence followed by an ``in_progress`` point read retains
+   the obligation and enters hold.
+5. Cleanup conflict followed by a point-read outage retries observation and
+   does not enter hold.
+6. Live complete and live fail each recover from an ambiguous delivery through
+   an exact replay receipt and retire their durable intent.
+7. Live complete or fail followed by conflict retains the exact intent and
+   enters hold; a terminal point read cannot retire it.
+8. A progress transport outage records ``ProgressUnconfirmed`` and scientific
+   work continues.
+9. A hello outage followed by a changed provider snapshot eventually publishes
+   the newest complete snapshot.
+10. After restart, the dedicated cleanup slot still admits observation-based
+    retirement, while a historical scientific fail slot remains receipt-only.
+11. Authentication, malformed-response, and corrupt-store cases are not
+    accidentally treated as ordinary outages or as successful recovery.
+
+These tests should assert the command identity, retained obligation, accepted
+proof, hold state, and duplicate-effect boundary. They should not couple the
+rule to retry counts, exact sleep calls, or one owner's internal loop shape.
+
+Implementation placement
+------------------------
+
+Implementation remains with the current owners:
+
+* ``controller.py`` replays the exact start command before considering a hold;
+* ``terminal_delivery.py`` keeps exact complete/fail replay and receipt binding;
+* ``provider_attempt_recovery.py`` applies the broader cleanup postcondition
+  after conflict;
+* ``analysis_execution.py`` keeps genuine progress delivery uncertainty
+  advisory;
+* the hello supervisor republishes the latest complete snapshot;
+* ``provider_process.py`` keeps receipt-only and cleanup terminal-slot roles
+  distinct when composing startup recovery.
+
+The common authority is this rule and its scenario suite. Replay, observation,
+persistence, pacing, and stop policy remain local.
+
+Current gaps on main
+--------------------
+
+At the time of this note, main still enters reconciliation too early in three
+places:
+
+* a start whose delivery may have committed is held instead of first replaying
+  the exact start command;
+* startup cleanup holds on every terminal-delivery conflict instead of applying
+  its terminal-state postcondition;
+* some progress adapter exceptions can become a scientific progress-reporting
+  failure instead of ``ProgressUnconfirmed``.
+
+These are implementation gaps against this note. They are not reasons to add a
+new recovery framework or to weaken command-bound terminal receipts.
+
+Non-goals
+---------
+
+This decision does not add:
+
+* one retry mechanism for all API operations;
+* a callback registry or generic operation protocol;
+* an effect state machine;
+* a rule that every terminal state proves every terminal command;
+* a rule that every 409 means success;
+* Attempt takeover, leasing, or fencing;
+* speculative durable fields without a first necessary consumer.
