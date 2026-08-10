@@ -64,6 +64,9 @@ class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
         self.inventory_script: list[object] = []
         self.inventory_reads = 0
         self.failed_keys: list[str] = []
+        self.read_gate: asyncio.Event | None = None
+        self.fail_gate: asyncio.Event | None = None
+        self.fail_started = asyncio.Event()
 
     async def read_execution_attempt_inventory_page(
         self,
@@ -100,6 +103,8 @@ class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
         if item is None:
             raise AssertionError("the scenario read an absent Attempt")
         self._events.append(f"read:{item.provider_attempt_key}")
+        if self.read_gate is not None:
+            await self.read_gate.wait()
         return canonical_json_bytes(
             {
                 "execution_attempt_ref": item.execution_attempt_ref,
@@ -121,6 +126,9 @@ class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
             if candidate.execution_attempt_ref == command.execution_attempt_ref
         )
         self._events.append(f"fail:{item.provider_attempt_key}")
+        self.fail_started.set()
+        if self.fail_gate is not None:
+            await self.fail_gate.wait()
         self.failed_keys.append(item.provider_attempt_key)
         del self.attempts[item.provider_attempt_key]
         return canonical_json_bytes(
@@ -157,6 +165,61 @@ class _LaneService:
 class DisposableProviderReconciliationScenarios(
     unittest.IsolatedAsyncioTestCase
 ):
+    async def test_cleanup_claim_excludes_lane_until_cleanup_finishes(self) -> None:
+        configured = _process_fixture._process_plan(drain_timeout=330)
+        identity = configured.lanes[0].implementation.identity
+        candidate = _attempt(
+            _CURRENT_KEY,
+            execution_attempt_ref="execution_attempt:sha256:" + "e" * 64,
+            job_ref="job:claimed-by-cleanup",
+            analysis_kind_ref=identity.analysis_kind_ref,
+        )
+        events: list[str] = []
+        client = _MutableAttemptAPI(events)
+        client.attempts[_CURRENT_KEY] = candidate
+        client.read_gate = asyncio.Event()
+        client.fail_gate = asyncio.Event()
+        stop_event = asyncio.Event()
+
+        async def run_lane(
+            *_args: object,
+            attempt_ownership: object,
+            **_kwargs: object,
+        ) -> int:
+            await _wait_until(lambda: f"read:{_CURRENT_KEY}" in events)
+            self.assertFalse(attempt_ownership.claim(_CURRENT_KEY))
+            client.read_gate.set()
+            await client.fail_started.wait()
+            self.assertFalse(attempt_ownership.claim(_CURRENT_KEY))
+            client.fail_gate.set()
+
+            claimed = False
+
+            def claim_after_cleanup() -> bool:
+                nonlocal claimed
+                claimed = attempt_ownership.claim(_CURRENT_KEY)
+                return claimed
+
+            await _wait_until(claim_after_cleanup)
+            attempt_ownership.release(_CURRENT_KEY)
+            stop_event.set()
+            return 0
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            await asyncio.sleep(0)
+            return stop_event.is_set()
+
+        result = await _run_lifecycle(
+            configured=configured,
+            client=client,
+            service=_LaneService(identity, run_lane),
+            stop_event=stop_event,
+            pace=pace,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(client.failed_keys, [_CURRENT_KEY])
+
     async def test_replacement_cleans_late_predecessor_without_gating_work(
         self,
     ) -> None:

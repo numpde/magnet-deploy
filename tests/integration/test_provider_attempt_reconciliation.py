@@ -129,7 +129,10 @@ class _ScriptedAttemptAPI:
         self.failures: list[object] = []
         self.calls: list[tuple[str, object]] = []
         self.block_inventory = False
+        self.block_read = False
+        self.read_started = asyncio.Event()
         self.stop_after_inventory: asyncio.Event | None = None
+        self.stop_after_read: asyncio.Event | None = None
 
     async def read_execution_attempt_inventory_page(
         self,
@@ -147,6 +150,11 @@ class _ScriptedAttemptAPI:
 
     async def read_execution_attempt(self, execution_attempt_ref: str, /) -> object:
         self.calls.append(("read", execution_attempt_ref))
+        self.read_started.set()
+        if self.block_read:
+            await asyncio.Event().wait()
+        if self.stop_after_read is not None:
+            self.stop_after_read.set()
         return self.reads.pop(0)
 
     async def complete_attempt(self, _command: object, /) -> object:
@@ -318,6 +326,57 @@ class ProviderAttemptReconciliationBehaviorTests(
         self.assertEqual(_calls(api, "read"), 0)
         self.assertEqual(_calls(api, "fail"), 0)
 
+    async def test_stop_after_point_read_prevents_cleanup_mutation(self) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        status = _Status()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.reads = [_snapshot(item, "in_progress")]
+        api.stop_after_read = status.stop_event
+        ownership = _LiveAttemptOwnership()
+
+        result = await _run(api, status=status, ownership=ownership)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(_calls(api, "read"), 1)
+        self.assertEqual(_calls(api, "fail"), 0)
+        self.assertTrue(ownership.claim(_ATTEMPT_KEY))
+        ownership.release(_ATTEMPT_KEY)
+
+    async def test_stop_after_uncertain_fail_prevents_resend(self) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        status = _Status()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.reads = [_snapshot(item, "in_progress")]
+        api.failures = [
+            _protocol.ExecutionAttemptUnavailable(
+                _protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            )
+        ]
+        ownership = _LiveAttemptOwnership()
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            status.stop_event.set()
+            return True
+
+        result = await _run(
+            api,
+            status=status,
+            pace=pace,
+            ownership=ownership,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(_calls(api, "fail"), 1)
+        self.assertEqual(_calls(api, "read"), 1)
+        self.assertTrue(ownership.claim(_ATTEMPT_KEY))
+        ownership.release(_ATTEMPT_KEY)
+
     async def test_all_paginated_abandoned_attempts_are_cleaned(self) -> None:
         first = _item("b")
         second = _item(
@@ -383,6 +442,26 @@ class ProviderAttemptReconciliationBehaviorTests(
         self.assertEqual(api.calls, calls_after_cancellation)
         self.assertEqual(_calls(api, "fail"), 0)
 
+    async def test_cancellation_releases_candidate_ownership(self) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.reads = [_snapshot(item, "in_progress")]
+        api.block_read = True
+        ownership = _LiveAttemptOwnership()
+        task = asyncio.create_task(_run(api, ownership=ownership))
+        await _wait_until(api.read_started.is_set, task=task)
+        self.assertFalse(ownership.claim(_ATTEMPT_KEY))
+
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        self.assertTrue(ownership.claim(_ATTEMPT_KEY))
+        ownership.release(_ATTEMPT_KEY)
+
 
 async def _run_one_sweep(api: _ScriptedAttemptAPI) -> int:
     status = _Status()
@@ -398,10 +477,12 @@ async def _run(
     *,
     status: _Status | None = None,
     pace: ProviderPace | None = None,
+    ownership: _LiveAttemptOwnership | None = None,
 ) -> int:
     """Invoke the desired campaign with one process-local ownership authority."""
 
     status = _Status() if status is None else status
+    ownership = _LiveAttemptOwnership() if ownership is None else ownership
     if pace is None:
         async def pace(_interrupt: object, _interval: float) -> bool:
             return False
@@ -415,7 +496,7 @@ async def _run(
                 ),
                 retry_interval_seconds=12,
             ),
-            attempt_ownership=_LiveAttemptOwnership(),
+            attempt_ownership=ownership,
             provider_client=api,
             status_board=status,
             pace=pace,
