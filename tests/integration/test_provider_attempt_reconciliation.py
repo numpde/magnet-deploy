@@ -1,0 +1,454 @@
+"""Specify continual Attempt cleanup from Server A's current facts.
+
+The reconciler may act only after a current point read proves that an Attempt
+not claimed by the live process remains in progress. Inventory is discovery,
+not authority.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from datetime import UTC, datetime
+import unittest
+from unittest.mock import Mock, patch
+
+from magnet_provider.attempt_outcome import (
+    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+    PreparedAttemptFail,
+)
+from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
+from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.execution_attempt_inventory import (
+    ExecutionAttemptInventoryPage,
+    InProgressExecutionAttempt,
+)
+import magnet_provider.provider_attempt_recovery as _reconciliation
+from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_pacing import ProviderPace
+from magnet_provider.provider_policy import (
+    StartupAttemptRecoveryDisposition,
+    StartupAttemptRecoveryPolicy,
+)
+import magnet_provider.provider_protocol as _protocol
+
+
+_ATTEMPT_KEY = "magnet-provider.v1:" + "a" * 64
+_SCENARIO_TIMEOUT_SECONDS = 1.0
+
+
+def _item(
+    suffix: str = "b",
+    *,
+    provider_attempt_key: str = _ATTEMPT_KEY,
+) -> InProgressExecutionAttempt:
+    return InProgressExecutionAttempt(
+        analysis_kind_ref="fixture_analysis",
+        execution_attempt_ref="execution_attempt:sha256:" + suffix * 64,
+        job_ref=f"job:{suffix}",
+        provider_attempt_key=provider_attempt_key,
+        started_at=datetime(2026, 8, 10, tzinfo=UTC),
+    )
+
+
+def _snapshot(item: InProgressExecutionAttempt, state: str) -> bytes:
+    return canonical_json_bytes(
+        {
+            "execution_attempt_ref": item.execution_attempt_ref,
+            "job_ref": item.job_ref,
+            "job_state": "open",
+            "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+            "state": state,
+        }
+    )
+
+
+def _fail_receipt(command: PreparedAttemptFail) -> bytes:
+    return canonical_json_bytes(
+        {
+            "committed_at": "2026-08-10T12:00:03Z",
+            "execution_attempt_ref": command.execution_attempt_ref,
+            "failure_code": command.failure_code,
+            "failure_message": command.failure_message,
+            "replayed": False,
+            "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+        }
+    )
+
+
+class _Status:
+    """Expose status callbacks without retesting their projection.
+
+    These scenarios observe cleanup decisions and reconciliation reporting.
+    Fatal publication remains forbidden on their resilient paths.
+    """
+
+    def __init__(self) -> None:
+        self.stop_event = asyncio.Event()
+        self.reconciliation_reports = 0
+
+    def set_attempt_recovery_server_available(
+        self,
+        _available: bool,
+        /,
+    ) -> None:
+        return None
+
+    def set_attempt_recovery_terminal_redelivery(self, _active: bool, /) -> None:
+        return None
+
+    def publish_attempt_recovery_reconciliation(self) -> None:
+        self.reconciliation_reports += 1
+
+    def publish_fatal(self) -> None:
+        raise AssertionError("these reconciliation scenarios must not be fatal")
+
+
+class _LiveAttemptOwnership:
+    """Model the live process's transient claims on Attempt identities."""
+
+    def __init__(self) -> None:
+        self.owned: set[str] = set()
+
+    def claim(self, provider_attempt_key: str, /) -> bool:
+        if provider_attempt_key in self.owned:
+            return False
+        self.owned.add(provider_attempt_key)
+        return True
+
+    def release(self, provider_attempt_key: str, /) -> None:
+        self.owned.remove(provider_attempt_key)
+
+
+class _ScriptedAttemptAPI:
+    """Supply exact Server A observations independently of cleanup policy."""
+
+    def __init__(self) -> None:
+        self.inventory: list[object] = []
+        self.reads: list[object] = []
+        self.failures: list[object] = []
+        self.calls: list[tuple[str, object]] = []
+        self.block_inventory = False
+        self.stop_after_inventory: asyncio.Event | None = None
+
+    async def read_execution_attempt_inventory_page(
+        self,
+        *,
+        limit: int,
+        cursor: str | None,
+    ) -> object:
+        self.calls.append(("inventory", cursor))
+        if self.block_inventory:
+            await asyncio.Event().wait()
+        result = self.inventory.pop(0)
+        if self.stop_after_inventory is not None:
+            self.stop_after_inventory.set()
+        return result
+
+    async def read_execution_attempt(self, execution_attempt_ref: str, /) -> object:
+        self.calls.append(("read", execution_attempt_ref))
+        return self.reads.pop(0)
+
+    async def complete_attempt(self, _command: object, /) -> object:
+        raise AssertionError("reconciliation must never complete an Attempt")
+
+    async def fail_attempt(self, command: PreparedAttemptFail, /) -> object:
+        self.calls.append(("fail", command))
+        outcome = self.failures.pop(0)
+        return _fail_receipt(command) if outcome == "receipt" else outcome
+
+
+class ProviderAttemptReconciliationBehaviorTests(
+    unittest.IsolatedAsyncioTestCase
+):
+    async def test_candidate_is_revalidated_before_cleanup(self) -> None:
+        item = _item()
+        for observed, expected_failures in (
+            ("in_progress", 1),
+            ("succeeded", 0),
+            ("failed", 0),
+            (_protocol.ExecutionAttemptNotFound(), 0),
+        ):
+            with self.subTest(observed=observed):
+                api = _ScriptedAttemptAPI()
+                api.inventory = [
+                    ExecutionAttemptInventoryPage(
+                        attempts=(item,), next_cursor=None
+                    )
+                ]
+                api.reads = [
+                    _snapshot(item, observed)
+                    if type(observed) is str
+                    else observed
+                ]
+                api.failures = ["receipt"]
+                await _run_one_sweep(api)
+                self.assertEqual(_calls(api, "fail"), expected_failures)
+                if observed == "in_progress":
+                    operations = [name for name, _value in api.calls]
+                    self.assertLess(
+                        operations.index("inventory"),
+                        operations.index("read"),
+                    )
+                    self.assertLess(
+                        operations.index("read"),
+                        operations.index("fail"),
+                    )
+                    command = _values(api, "fail")[0]
+                    self.assertEqual(
+                        command.execution_attempt_ref,
+                        item.execution_attempt_ref,
+                    )
+                    _assert_interruption_command(command)
+
+    async def test_attempt_read_outage_never_causes_blind_cleanup(self) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.reads = [
+            _protocol.ExecutionAttemptReadUnavailable(),
+            _snapshot(item, "succeeded"),
+        ]
+        status = _Status()
+
+        pace_calls = 0
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            nonlocal pace_calls
+            pace_calls += 1
+            api.calls.append(("pace", pace_calls))
+            return pace_calls == 2
+
+        await _run(api, status=status, pace=pace)
+
+        self.assertEqual(_calls(api, "read"), 2)
+        self.assertEqual(_calls(api, "fail"), 0)
+        operations = [name for name, _value in api.calls]
+        read_positions = [
+            index for index, name in enumerate(operations) if name == "read"
+        ]
+        self.assertIn(
+            "pace",
+            operations[read_positions[0] + 1 : read_positions[1]],
+        )
+        self.assertEqual(status.reconciliation_reports, 0)
+
+    async def test_uncertain_cleanup_is_resolved_from_current_api_state(
+        self,
+    ) -> None:
+        item = _item()
+        for later_observation, expected_failures in (
+            ("succeeded", 1),
+            (_protocol.ExecutionAttemptNotFound(), 1),
+            ("in_progress", 2),
+        ):
+            with self.subTest(later_observation=later_observation):
+                api = _ScriptedAttemptAPI()
+                api.inventory = [
+                    ExecutionAttemptInventoryPage(
+                        attempts=(item,), next_cursor=None
+                    )
+                ]
+                api.reads = [
+                    _snapshot(item, "in_progress"),
+                    _snapshot(item, later_observation)
+                    if type(later_observation) is str
+                    else later_observation,
+                ]
+                api.failures = [
+                    _protocol.ExecutionAttemptUnavailable(
+                        _protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                    ),
+                    "receipt",
+                ]
+                status = _Status()
+                pace_calls = 0
+
+                async def pace(_interrupt: object, _interval: float) -> bool:
+                    nonlocal pace_calls
+                    pace_calls += 1
+                    api.calls.append(("pace", pace_calls))
+                    return pace_calls == 2
+
+                await _run(api, status=status, pace=pace)
+                self.assertEqual(_calls(api, "fail"), expected_failures)
+                operations = [name for name, _value in api.calls]
+                first_fail = operations.index("fail")
+                read_positions = [
+                    index
+                    for index, name in enumerate(operations)
+                    if name == "read"
+                ]
+                confirming_read = read_positions[1]
+                self.assertIn(
+                    "pace",
+                    operations[first_fail + 1 : confirming_read],
+                )
+                if later_observation == "in_progress":
+                    second_fail = operations.index("fail", first_fail + 1)
+                    self.assertLess(confirming_read, second_fail)
+                commands = _values(api, "fail")
+                for command in commands:
+                    _assert_interruption_command(command)
+                self.assertTrue(
+                    all(
+                        command.execution_attempt_ref
+                        == item.execution_attempt_ref
+                        for command in commands
+                    )
+                )
+                if len(commands) == 2:
+                    self.assertEqual(commands[0], commands[1])
+                self.assertEqual(status.reconciliation_reports, 0)
+
+    async def test_stop_after_inventory_prevents_candidate_work(self) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        status = _Status()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.stop_after_inventory = status.stop_event
+
+        result = await _run(api, status=status)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(_calls(api, "read"), 0)
+        self.assertEqual(_calls(api, "fail"), 0)
+
+    async def test_all_paginated_abandoned_attempts_are_cleaned(self) -> None:
+        first = _item("b")
+        second = _item(
+            "c",
+            provider_attempt_key="magnet-provider.v1:" + "c" * 64,
+        )
+        api = _ScriptedAttemptAPI()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(first,), next_cursor="YQ"),
+            ExecutionAttemptInventoryPage(attempts=(second,), next_cursor=None),
+        ]
+        api.reads = [
+            _snapshot(first, "in_progress"),
+            _snapshot(second, "in_progress"),
+        ]
+        api.failures = ["receipt", "receipt"]
+
+        await _run_one_sweep(api)
+
+        self.assertEqual(
+            [command.execution_attempt_ref for command in _values(api, "fail")],
+            [first.execution_attempt_ref, second.execution_attempt_ref],
+        )
+        self.assertEqual(
+            [value for operation, value in api.calls if operation == "inventory"],
+            [None, "YQ"],
+        )
+
+    async def test_graceful_shutdown_stops_future_reconciliation(self) -> None:
+        api = _ScriptedAttemptAPI()
+        status = _Status()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(), next_cursor=None)
+        ]
+        pacing = asyncio.Event()
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            pacing.set()
+            await status.stop_event.wait()
+            return True
+
+        task = asyncio.create_task(_run(api, status=status, pace=pace))
+        await _wait_until(pacing.is_set, task=task)
+        status.stop_event.set()
+
+        self.assertEqual(await task, 0)
+        self.assertEqual(_calls(api, "inventory"), 1)
+
+    async def test_cancellation_interrupts_reconciliation(self) -> None:
+        api = _ScriptedAttemptAPI()
+        api.block_inventory = True
+        task = asyncio.create_task(_run(api))
+        await _wait_until(
+            lambda: _calls(api, "inventory") == 1,
+            task=task,
+        )
+
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        calls_after_cancellation = list(api.calls)
+        await asyncio.sleep(0)
+        self.assertEqual(api.calls, calls_after_cancellation)
+        self.assertEqual(_calls(api, "fail"), 0)
+
+
+async def _run_one_sweep(api: _ScriptedAttemptAPI) -> int:
+    status = _Status()
+
+    async def pace(_interrupt: object, _interval: float) -> bool:
+        return True
+
+    return await _run(api, status=status, pace=pace)
+
+
+async def _run(
+    api: _ScriptedAttemptAPI,
+    *,
+    status: _Status | None = None,
+    pace: ProviderPace | None = None,
+) -> int:
+    """Invoke the desired campaign with one process-local ownership authority."""
+
+    status = _Status() if status is None else status
+    if pace is None:
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            return False
+
+    logger = Mock(spec=ProviderEventLogging)
+    with patch.object(ProviderEventLogging, "load", return_value=logger):
+        return await _reconciliation.reconcile_provider_attempts(
+            policy=StartupAttemptRecoveryPolicy(
+                disposition=(
+                    StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED
+                ),
+                retry_interval_seconds=12,
+            ),
+            attempt_ownership=_LiveAttemptOwnership(),
+            provider_client=api,
+            status_board=status,
+            pace=pace,
+        )
+
+
+def _calls(api: _ScriptedAttemptAPI, operation: str) -> int:
+    return sum(name == operation for name, _value in api.calls)
+
+
+def _values(api: _ScriptedAttemptAPI, operation: str) -> list[object]:
+    return [value for name, value in api.calls if name == operation]
+
+
+def _assert_interruption_command(command: PreparedAttemptFail) -> None:
+    if command.failure_code != "provider_execution_interrupted":
+        raise AssertionError("cleanup used the wrong failure code")
+    if command.failure_message != (
+        "The provider process was interrupted before this execution completed."
+    ):
+        raise AssertionError("cleanup used the wrong failure message")
+
+
+async def _wait_until(
+    predicate: Callable[[], bool],
+    *,
+    task: asyncio.Task[int] | None = None,
+) -> None:
+    deadline = asyncio.get_running_loop().time() + _SCENARIO_TIMEOUT_SECONDS
+    while asyncio.get_running_loop().time() < deadline:
+        if predicate():
+            return
+        if task is not None and task.done():
+            await task
+        await asyncio.sleep(0)
+    raise AssertionError("scenario did not reach its expected state")

@@ -1,136 +1,335 @@
-"""Specify cross-process safety after an ambiguous Attempt start."""
+"""Specify continual reconciliation beside disposable-provider work.
+
+Inventory outages and an initially empty inventory do not gate lane admission.
+The live process protects its own Attempt only for the duration of its claim.
+"""
 
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
 
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.attempt_outcome import (
+    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+    PreparedAttemptFail,
+)
+from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
+from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.execution_attempt_inventory import (
     ExecutionAttemptInventoryPage,
+    ExecutionAttemptInventoryUnavailable,
     InProgressExecutionAttempt,
 )
 from magnet_provider.provider_process import _run_provider_lifecycle
+from magnet_provider.provider_pacing import ProviderPace
+from magnet_provider.provider_product import ConfiguredProvider
 from magnet_provider.provider_status import ProviderStatusBoard
 
 import test_provider_process as _process_fixture
 
 
-class _LateCommittingStartClient(_process_fixture._TrackedProviderClient):
-    """Model Server A committing a predecessor start after an empty read."""
+_PREDECESSOR_KEY = "magnet-provider.v1:" + "a" * 64
+_CURRENT_KEY = "magnet-provider.v1:" + "c" * 64
+_OBSERVATION_TIMEOUT_SECONDS = 0.5
+_SCENARIO_TIMEOUT_SECONDS = 1.0
 
-    def __init__(self, events: list[str], *, analysis_kind_ref: str) -> None:
+
+def _attempt(
+    provider_attempt_key: str,
+    *,
+    execution_attempt_ref: str,
+    job_ref: str,
+    analysis_kind_ref: str,
+) -> InProgressExecutionAttempt:
+    return InProgressExecutionAttempt(
+        analysis_kind_ref=analysis_kind_ref,
+        execution_attempt_ref=execution_attempt_ref,
+        job_ref=job_ref,
+        provider_attempt_key=provider_attempt_key,
+        started_at=datetime(2026, 8, 10, tzinfo=UTC),
+    )
+
+
+class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
+    """Expose mutable Server A facts to concurrent lane and cleanup work."""
+
+    def __init__(self, events: list[str]) -> None:
         super().__init__(events)
-        self._analysis_kind_ref = analysis_kind_ref
-        self._committed_attempt: InProgressExecutionAttempt | None = None
-        self.predecessor_committed = asyncio.Event()
-        self.predecessor_resolved = asyncio.Event()
+        self.attempts: dict[str, InProgressExecutionAttempt] = {}
+        self.inventory_script: list[object] = []
+        self.inventory_reads = 0
+        self.failed_keys: list[str] = []
 
     async def read_execution_attempt_inventory_page(
         self,
         *,
         limit: int,
         cursor: str | None,
-    ) -> ExecutionAttemptInventoryPage:
-        if (limit, cursor) != (1, None):
-            raise AssertionError("startup inventory query changed")
-        attempts = (
-            ()
-            if self._committed_attempt is None
-            else (self._committed_attempt,)
+    ) -> object:
+        self._events.append("inventory")
+        self.inventory_reads += 1
+        if self.inventory_script:
+            return self.inventory_script.pop(0)
+        self._events.extend(
+            f"inventory:{provider_attempt_key}"
+            for provider_attempt_key in self.attempts
         )
-        if not attempts:
-            self._events.append("inventory:empty")
-            asyncio.get_running_loop().call_soon(self._commit_predecessor_start)
         return ExecutionAttemptInventoryPage(
-            attempts=attempts,
+            attempts=tuple(self.attempts.values()),
             next_cursor=None,
         )
 
-    def _commit_predecessor_start(self) -> None:
-        self._committed_attempt = InProgressExecutionAttempt(
-            analysis_kind_ref=self._analysis_kind_ref,
-            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-            job_ref="job:predecessor",
-            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-            started_at=datetime(2026, 8, 10, tzinfo=UTC),
+    async def read_execution_attempt(
+        self,
+        execution_attempt_ref: str,
+        /,
+    ) -> object:
+        item = next(
+            (
+                candidate
+                for candidate in self.attempts.values()
+                if candidate.execution_attempt_ref == execution_attempt_ref
+            ),
+            None,
         )
-        self._events.append("predecessor:committed")
-        self.predecessor_committed.set()
+        if item is None:
+            raise AssertionError("the scenario read an absent Attempt")
+        self._events.append(f"read:{item.provider_attempt_key}")
+        return canonical_json_bytes(
+            {
+                "execution_attempt_ref": item.execution_attempt_ref,
+                "job_ref": item.job_ref,
+                "job_state": "open",
+                "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+                "state": "in_progress",
+            }
+        )
+
+    async def fail_attempt(
+        self,
+        command: PreparedAttemptFail,
+        /,
+    ) -> object:
+        item = next(
+            candidate
+            for candidate in self.attempts.values()
+            if candidate.execution_attempt_ref == command.execution_attempt_ref
+        )
+        self._events.append(f"fail:{item.provider_attempt_key}")
+        self.failed_keys.append(item.provider_attempt_key)
+        del self.attempts[item.provider_attempt_key]
+        return canonical_json_bytes(
+            {
+                "committed_at": "2026-08-10T12:00:03Z",
+                "execution_attempt_ref": command.execution_attempt_ref,
+                "failure_code": command.failure_code,
+                "failure_message": command.failure_message,
+                "replayed": False,
+                "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+            }
+        )
 
 
-class UncertainStartRestartScenarioTests(unittest.IsolatedAsyncioTestCase):
-    async def test_empty_inventory_does_not_authorize_lanes_before_old_start_is_resolved(
+class _LaneService:
+    """Represent a lane whose retained-terminal recovery is already complete."""
+
+    def __init__(
+        self,
+        identity: AnalysisImplementationIdentity,
+        run: Callable[..., Awaitable[int]],
+    ) -> None:
+        self.identity = identity
+        self.run = run
+
+    async def recover_terminal_intent(
+        self,
+        *_args: object,
+        **_kwargs: object,
+    ) -> None:
+        return None
+
+
+class DisposableProviderReconciliationScenarios(
+    unittest.IsolatedAsyncioTestCase
+):
+    async def test_replacement_cleans_late_predecessor_without_gating_work(
         self,
     ) -> None:
-        """A new process must close the predecessor start race before admission."""
-
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
-        events: list[str] = []
-        client = _LateCommittingStartClient(
-            events,
+        predecessor = _attempt(
+            _PREDECESSOR_KEY,
+            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            job_ref="job:predecessor",
             analysis_kind_ref=identity.analysis_kind_ref,
         )
+        events: list[str] = []
+        client = _MutableAttemptAPI(events)
+        stop_event = asyncio.Event()
+        lane_admitted = asyncio.Event()
 
         async def run_lane(*_args: object, **_kwargs: object) -> int:
             events.append("lane:admitted")
-            return 1
+            lane_admitted.set()
+            await _wait_until(lambda: _PREDECESSOR_KEY in client.failed_keys)
+            stop_event.set()
+            return 0
 
-        service = SimpleNamespace(
-            identity=identity,
-            recover_terminal_intent=AsyncMock(return_value=None),
-            run=run_lane,
+        service = _LaneService(identity, run_lane)
+
+        def commit_after_first_scan() -> None:
+            client.attempts[_PREDECESSOR_KEY] = predecessor
+            events.append("predecessor:committed")
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            if client.inventory_reads == 1 and not client.attempts:
+                await lane_admitted.wait()
+                commit_after_first_scan()
+            await asyncio.sleep(0)
+            return stop_event.is_set()
+
+        result = await _run_lifecycle(
+            configured=configured,
+            client=client,
+            service=service,
+            stop_event=stop_event,
+            pace=pace,
         )
-        stop_event = asyncio.Event()
-        forced_shutdown = asyncio.Event()
-        pace = AsyncMock(return_value=False)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            status_board = ProviderStatusBoard(
-                Path(temporary) / "status",
-                (identity.implementation_ref,),
-                stop_event,
+        self.assertEqual(result, 0)
+        self.assertLess(
+            events.index("lane:admitted"),
+            events.index("predecessor:committed"),
+        )
+        self.assertLess(
+            events.index("predecessor:committed"),
+            events.index(f"fail:{_PREDECESSOR_KEY}"),
+        )
+
+    async def test_inventory_outage_does_not_gate_normal_work(self) -> None:
+        configured = _process_fixture._process_plan(drain_timeout=330)
+        identity = configured.lanes[0].implementation.identity
+        events: list[str] = []
+        client = _MutableAttemptAPI(events)
+        client.inventory_script = [
+            ExecutionAttemptInventoryUnavailable(),
+            ExecutionAttemptInventoryPage(attempts=(), next_cursor=None),
+        ]
+        stop_event = asyncio.Event()
+
+        async def run_lane(*_args: object, **_kwargs: object) -> int:
+            events.append("lane:admitted")
+            await _wait_until(lambda: client.inventory_reads >= 2)
+            stop_event.set()
+            return 0
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            await asyncio.sleep(0)
+            return stop_event.is_set()
+
+        result = await _run_lifecycle(
+            configured=configured,
+            client=client,
+            service=_LaneService(identity, run_lane),
+            stop_event=stop_event,
+            pace=pace,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertLess(events.index("lane:admitted"), events.index("inventory", 1))
+        self.assertEqual(client.failed_keys, [])
+
+    async def test_current_process_attempt_is_cleaned_only_after_release(
+        self,
+    ) -> None:
+        configured = _process_fixture._process_plan(drain_timeout=330)
+        identity = configured.lanes[0].implementation.identity
+        current = _attempt(
+            _CURRENT_KEY,
+            execution_attempt_ref="execution_attempt:sha256:" + "d" * 64,
+            job_ref="job:current",
+            analysis_kind_ref=identity.analysis_kind_ref,
+        )
+        events: list[str] = []
+        client = _MutableAttemptAPI(events)
+        stop_event = asyncio.Event()
+
+        async def run_lane(
+            *_args: object,
+            attempt_ownership: object,
+            **_kwargs: object,
+        ) -> int:
+            self.assertTrue(attempt_ownership.claim(_CURRENT_KEY))
+            client.attempts[_CURRENT_KEY] = current
+            await _wait_until(
+                lambda: f"inventory:{_CURRENT_KEY}" in events,
             )
-            lifecycle = asyncio.create_task(
-                _run_provider_lifecycle(
-                    pace,
-                    configured=configured,
-                    credential=_process_fixture._signing_credential(),
-                    provider_client=client,
-                    services=(service,),
-                    receipt_only_attempt_recovery_terminal_intents=(),
-                    startup_cleanup_terminal_intents=(
-                        _process_fixture._NoTerminalIntents()
-                    ),
-                    status_board=status_board,
-                    forced_shutdown=forced_shutdown,
-                )
-            )
-            try:
-                await asyncio.wait_for(
-                    client.predecessor_committed.wait(),
-                    timeout=1,
-                )
-                await asyncio.sleep(0)
-                self.assertEqual(
-                    events[:2],
-                    ["inventory:empty", "predecessor:committed"],
-                )
-                self.assertFalse(client.predecessor_resolved.is_set())
-                self.assertNotIn(
-                    "lane:admitted",
-                    events,
-                    "fresh lane work began while the predecessor start "
-                    "remained unresolved",
-                )
-            finally:
-                if not lifecycle.done():
-                    lifecycle.cancel()
-                with suppress(asyncio.CancelledError):
-                    await lifecycle
+            self.assertEqual(client.failed_keys, [])
+            attempt_ownership.release(_CURRENT_KEY)
+            await _wait_until(lambda: _CURRENT_KEY in client.failed_keys)
+            stop_event.set()
+            return 0
+
+        async def pace(_interrupt: object, _interval: float) -> bool:
+            await asyncio.sleep(0)
+            return stop_event.is_set()
+
+        result = await _run_lifecycle(
+            configured=configured,
+            client=client,
+            service=_LaneService(identity, run_lane),
+            stop_event=stop_event,
+            pace=pace,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(client.failed_keys, [_CURRENT_KEY])
+
+
+async def _run_lifecycle(
+    *,
+    configured: ConfiguredProvider,
+    client: _MutableAttemptAPI,
+    service: _LaneService,
+    stop_event: asyncio.Event,
+    pace: ProviderPace,
+) -> int:
+    """Bound one process scenario so broken composition cannot strand tests."""
+
+    forced_shutdown = asyncio.Event()
+    with tempfile.TemporaryDirectory() as temporary:
+        status_board = ProviderStatusBoard(
+            Path(temporary) / "status",
+            (service.identity.implementation_ref,),
+            stop_event,
+        )
+        return await asyncio.wait_for(
+            _run_provider_lifecycle(
+                pace,
+                configured=configured,
+                credential=_process_fixture._signing_credential(),
+                provider_client=client,
+                services=(service,),
+                receipt_only_attempt_recovery_terminal_intents=(),
+                startup_cleanup_terminal_intents=(
+                    _process_fixture._NoTerminalIntents()
+                ),
+                status_board=status_board,
+                forced_shutdown=forced_shutdown,
+            ),
+            timeout=_SCENARIO_TIMEOUT_SECONDS,
+        )
+
+
+async def _wait_until(predicate: Callable[[], bool]) -> None:
+    deadline = asyncio.get_running_loop().time() + _OBSERVATION_TIMEOUT_SECONDS
+    while asyncio.get_running_loop().time() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("scenario did not reach its expected state")
