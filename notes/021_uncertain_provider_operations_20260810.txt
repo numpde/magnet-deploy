@@ -412,6 +412,10 @@ durable replay obligation or a Server A fence/order guarantee described above.
 It is not a reason to add a recovery framework or weaken command-bound terminal
 receipts.
 
+Those mechanisms remain speculative and tentative. The normative restart
+scenario requires the race to be closed before fresh lane work begins, without
+yet selecting fencing, ordering, or start-specific durable replay as its owner.
+
 Non-goals
 ---------
 
