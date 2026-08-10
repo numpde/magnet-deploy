@@ -1,7 +1,7 @@
 Provider Attempt startup recovery
 =================================
 
-Status: current runtime architecture
+Status: obsolete design record; retained for historical context
 Date: 2026-08-08
 
 Purpose

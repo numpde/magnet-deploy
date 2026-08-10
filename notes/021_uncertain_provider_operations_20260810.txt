@@ -1,8 +1,7 @@
 Recovery after uncertain provider API operations
 ================================================
 
-Status: implemented for live start replay, progress, observation gaps, hello,
-and startup cleanup; cross-process ambiguous-start handoff remains unresolved
+Status: obsolete design record; retained for historical context
 Date: 2026-08-10
 
 Purpose
