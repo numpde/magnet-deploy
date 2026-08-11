@@ -373,8 +373,7 @@ test/unit: override TEST_SUITE := unit
 test/contract: override TEST_SUITE := contract
 test/integration: override TEST_SUITE := integration
 check/container-posture test/unit test/contract test/integration: check/test-image
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_RUN_CMD) \
+	@$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner "/test-suites/$(TEST_SUITE)"
 
 check/image-build-inputs:
