@@ -10,3 +10,6 @@ Typically you can copy-paste from your annotation software.
 
 Current constraints: proton NMR only with fixed generation settings.
 Results are candidate proposals, not validated structure assignments.
+
+The model was trained on the NMRexp dataset (CC BY 4.0):
+https://doi.org/10.1038/s41597-025-06245-5
