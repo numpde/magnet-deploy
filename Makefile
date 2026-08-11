@@ -272,15 +272,10 @@ provider/deployment/down: override PROVIDER_DEPLOYMENT_ACTION := down
 provider/image/build runner/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/config/localhost provider/deployment/up/localhost provider/deployment/status provider/logs provider/deployment/down runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
-# The composition proof consumes the selected runner's own input check, the
-# current reviewed probe image, and one exact prebuilt runner image. It neither
-# rebuilds nor pulls either image; the operation freezes both local identities.
-runner/test/runtime: check/test-image
-	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
-
-# This is the aggregate boundary proof: the production provider process talks
-# HTTPS to a run-local peer and UDS to the selected production runner image.
-provider/test/runtime provider/test/resilience: check/test-image
+# Runtime proofs share the reviewed probe image prerequisite, then each action
+# selects its campaign. The runner proof freezes one prebuilt runner identity;
+# provider proofs exercise HTTPS to a run-local peer and UDS to that runner.
+runner/test/runtime provider/test/runtime provider/test/resilience: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
