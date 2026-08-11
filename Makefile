@@ -141,7 +141,7 @@ help:
 		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
-		'                                Restart recovers retained terminal delivery, then fails API-indexed orphaned Attempts before new work.' \
+		'                                Continual reconciliation retires API-indexed orphaned Attempts without gating normal lane work.' \
 		'  make provider/deployment/config/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host-gateway mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
@@ -165,7 +165,7 @@ help:
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
 		'                                Stop and remove the provider and all selected runner containers.' \
-		'                                Safe to repeat; preserves project volumes and the private terminal-delivery record.' \
+		'                                Safe to repeat; preserves project volumes.' \
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'' \
 		'Runner component proof (prebuilt image, networkless runtime):' \
@@ -208,9 +208,11 @@ help:
 		'                                Replace copied E01 source and its source identity (default: ~/repos/magnet).' \
 		'' \
 		'Focused checks (included by make test):' \
+		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
 		'  make check/provider-credential-install Verify host credential installation semantics.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
+		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
@@ -243,19 +245,13 @@ check/test-image:
 	$(TEST_COMPOSE_CMD) config --quiet; \
 	$(TEST_COMPOSE_CMD) build python-unit-test-runner
 
-provider/lock/write:
-	@scripts/dependency-lock.sh write
-
-provider/lock/check:
-	@scripts/dependency-lock.sh check
+provider/lock/write provider/lock/check:
+	@scripts/dependency-lock.sh "$(@F)"
 
 # The script owns literal-selector validation and the no-partial-write boundary.
 # Keeping it behind Make preserves one reviewed operator entrypoint.
-runner/lock/write: override RUNNER_LOCK_ACTION := write
-runner/lock/check: override RUNNER_LOCK_ACTION := check
-runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
-	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
+	@scripts/runner-lock.sh "$(@F)"
 
 provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
 runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
@@ -372,7 +368,14 @@ provider-contract-migration/accept: upstream-contracts/check
 e01-closure/check e01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_01_jvae_nmrexp/render_magnet_closure.sh "--$(@F)"
 
+check/container-posture: override TEST_SUITE := repository
+test/unit: override TEST_SUITE := unit
+test/contract: override TEST_SUITE := contract
+test/integration: override TEST_SUITE := integration
 check/container-posture test/unit test/contract test/integration: check/test-image
+	@$(NON_ROOT_GUARD); \
+	$(TEST_COMPOSE_RUN_CMD) \
+		python-unit-test-runner "/test-suites/$(TEST_SUITE)"
 
 check/image-build-inputs:
 	@repository_checks/check-image-build-inputs.sh
@@ -382,11 +385,6 @@ check/provider-credential-install:
 
 check/operator-git:
 	@repository_checks/check-operator-git.sh
-
-check/container-posture:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_RUN_CMD) \
-		python-unit-test-runner /test-suites/repository
 
 # Exercise GNU Make itself: command-line variables are recursive Make syntax,
 # so a shell-only selector test cannot prove that capture is non-evaluating.
@@ -422,21 +420,6 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi
-
-test/unit:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_RUN_CMD) \
-		python-unit-test-runner /test-suites/unit
-
-test/contract:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_RUN_CMD) \
-		python-unit-test-runner /test-suites/contract
-
-test/integration:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_RUN_CMD) \
-		python-unit-test-runner /test-suites/integration
 
 interpreter/model-behavior:
 	@$(NON_ROOT_GUARD); \

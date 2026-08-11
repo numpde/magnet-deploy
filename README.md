@@ -52,7 +52,7 @@ The provider never mounts these live inputs. Deployment startup copies the
 exact selected inputs into a private provider-readable generation, validates
 that generation, and retains it for container restart. Each deployment name
 owns its config, credentials, Compose project, lifecycle lock, containers, and
-retained terminal-delivery state; provider and runner images remain shared.
+retained runner state; provider and runner images remain shared.
 
 ### Build the deployment images
 
@@ -140,17 +140,15 @@ that was started. It does not need the target, CA, configuration, or credentials
 make provider/deployment/down DEPLOYMENT=prod
 ```
 
-`down` stops and removes both containers and their project network. It preserves
-images, operator-owned configuration and secrets, model artifacts, and the two
-project volumes, including the provider state that may contain an exact terminal
-API delivery awaiting reconciliation. A later `up` can therefore resume safely.
+`down` stops and removes the provider, its selected runner containers, and their
+project network. It preserves images, operator-owned configuration and secrets,
+model artifacts, and runner volumes. A later `up` recreates the deployment from
+those retained inputs.
 
-There is deliberately no blanket `clean` target. Removing that retained volume
-could discard the provider's sole local copy of an undelivered terminal command;
-removing images or operator-owned secrets is also a different administrative
-decision. Use `down` for normal cleanup. Complete host retirement requires those
-resources to be reviewed and removed explicitly after confirming that no
-terminal delivery remains outstanding.
+There is deliberately no blanket `clean` target. Removing project volumes,
+images, or operator-owned secrets is a separate administrative decision. Use
+`down` for normal cleanup; complete host retirement requires those retained
+resources to be reviewed and removed explicitly.
 
 The supported verification command is:
 
