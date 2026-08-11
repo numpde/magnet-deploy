@@ -36,6 +36,20 @@ require_pinned_git_revision fixture "$checkout" "$present_revision" origin main 
 [[ ! -s "$work/present.err" ]] ||
     fail 'available pinned revision emitted an operator diagnostic'
 
+set +e
+require_selected_git_revision nmr-api-v1-candidate "$checkout" "$missing_revision" \
+    > "$work/missing-candidate.out" 2> "$work/missing-candidate.err"
+status=$?
+set -e
+[[ "$status" == 2 ]] || fail "missing candidate returned status $status"
+grep -Fqx 'Selected nmr-api-v1-candidate revision is not available in the selected checkout.' \
+    "$work/missing-candidate.err" || fail 'missing candidate was described as a pin'
+grep -Fqx 'Fetch or otherwise make that exact commit available in the checkout, then retry.' \
+    "$work/missing-candidate.err" || fail 'missing candidate did not give exact-commit remediation'
+if grep -Fq 'pinned' "$work/missing-candidate.err"; then
+    fail 'missing candidate diagnostic retained pin terminology'
+fi
+
 # A configured remediation remote is optional. Missing configuration should
 # explain how to inspect remotes rather than printing a doomed fetch command.
 set +e
@@ -137,5 +151,16 @@ grep -Fqx 'This is a repository configuration error; update the reviewed pin bef
 if grep -Fq 'fatal:' "$work/malformed.err"; then
     fail 'malformed pin leaked a raw Git fatal diagnostic'
 fi
+
+set +e
+require_selected_git_revision nmr-api-v1-candidate "$checkout" not-a-commit origin main \
+    > "$work/malformed-candidate.out" 2> "$work/malformed-candidate.err"
+status=$?
+set -e
+[[ "$status" == 2 ]] || fail "malformed candidate returned status $status"
+grep -Fqx 'Selected nmr-api-v1-candidate revision is not one full lowercase Git commit ID.' \
+    "$work/malformed-candidate.err" || fail 'malformed candidate was described as a pin'
+grep -Fqx 'Select one exact candidate commit before retrying.' \
+    "$work/malformed-candidate.err" || fail 'malformed candidate did not give operator remediation'
 
 printf '%s\n' 'operator Git diagnostics are actionable'

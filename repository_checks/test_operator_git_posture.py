@@ -61,19 +61,20 @@ class OperatorGitPostureTests(unittest.TestCase):
                     all(name.startswith("operator_git__") for name in names)
                 )
 
-    def test_external_pinned_consumers_delegate_to_shared_preflight(self) -> None:
+    def test_external_revision_consumers_delegate_to_shared_preflight(self) -> None:
         makefile = _read(_MAKEFILE)
-        upstream = makefile.split(
-            "upstream-contracts/check upstream-contracts/write:", 1
-        )[1].split("e01-closure/check e01-closure/write:", 1)[0]
         closure = _read(_E01_CLOSURE)
 
-        self.assertIn(". scripts/operator-git.sh;", upstream)
+        self.assertIn(". scripts/operator-git.sh;", makefile)
         self.assertIn(
             "require_pinned_git_revision nmr-api-v1 ",
-            upstream,
+            makefile,
         )
-        self.assertIn(" origin main || exit $$?;", upstream)
+        self.assertIn(
+            "require_selected_git_revision nmr-api-v1-candidate ",
+            makefile,
+        )
+        self.assertIn(" origin main || exit $$?;", makefile)
         self.assertIn(
             "Missing pins print a copy-pasteable fetch command; checks never fetch automatically.",
             makefile,
@@ -86,7 +87,7 @@ class OperatorGitPostureTests(unittest.TestCase):
         )
 
         raw_commit_probe = re.compile(r"cat-file\s+-e\s+[^\n]*\^\{commit\}")
-        self.assertIsNone(raw_commit_probe.search(upstream))
+        self.assertIsNone(raw_commit_probe.search(makefile))
         self.assertIsNone(raw_commit_probe.search(closure))
 
 

@@ -47,10 +47,12 @@ override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
 override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
 override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
+override NMR_API_V1_CANDIDATE_REVISION_INPUT := $(value NMR_API_V1_CANDIDATE_REVISION)
+override NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN := $(origin NMR_API_V1_CANDIDATE_REVISION)
 override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export PROFILE_INPUT PROFILE_INPUT_ORIGIN PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
@@ -61,13 +63,14 @@ export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_LOCALHOST
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
+export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/check e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -196,6 +199,10 @@ help:
 		'                                Missing pins print a copy-pasteable fetch command; checks never fetch automatically.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
+		'  make upstream-contracts/diff NMR_API_V1_DIR=/abs/path NMR_API_V1_CANDIDATE_REVISION=<full-sha>' \
+		'                                Explain projected candidate changes without writing or deciding compatibility.' \
+		'  make provider-contract-migration/check NMR_API_V1_DIR=/abs/path' \
+		'                                Check the accepted projection, then run the complete local proof lane.' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'                                Check copied E01 source and its source/artifact identities (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
@@ -286,25 +293,37 @@ provider/test/runtime provider/test/resilience: check/test-image
 check/product-runner-inputs:
 	@scripts/check-product-runner-inputs.sh
 
-# Exporting the pinned Git object makes dirty or newer sibling worktrees
-# irrelevant. Python still runs only in the reviewed networkless container;
-# the interoperability probe imports the pinned signature parser, not the app.
-upstream-contracts/check upstream-contracts/write:
+# Exporting one exact Git object makes sibling worktree state irrelevant. Python
+# still runs only in the reviewed networkless container. Check and write also
+# verify the pinned signature parser; candidate diff renders projection inputs
+# only, so compatibility drift cannot hide the facts the operator needs to see.
+upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 	@$(NON_ROOT_GUARD); \
 	action='$(@F)'; \
 	. scripts/operator-input.sh; \
 	. scripts/operator-git.sh; \
-	NMR_API_V1_DIR=''; \
+	NMR_API_V1_DIR=''; revision='$(NMR_API_V1_REVISION)'; \
 	resolve_operator_input NMR_API_V1_DIR NMR_API_V1_DIR \
 		"$${NMR_API_V1_DIR_INPUT_ORIGIN:-}" "$${NMR_API_V1_DIR_INPUT:-}"; \
 	if [[ -z "$$NMR_API_V1_DIR" || "$$NMR_API_V1_DIR" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
-	require_pinned_git_revision nmr-api-v1 "$$NMR_API_V1_DIR" '$(NMR_API_V1_REVISION)' origin main || exit $$?; \
+	case "$$action" in \
+	diff) \
+		candidate_revision=''; \
+		resolve_operator_input candidate_revision NMR_API_V1_CANDIDATE_REVISION \
+			"$${NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN:-}" "$${NMR_API_V1_CANDIDATE_REVISION_INPUT:-}"; \
+		revision="$$candidate_revision"; \
+		require_selected_git_revision nmr-api-v1-candidate "$$NMR_API_V1_DIR" "$$revision" || exit $$?; \
+		;; \
+	check|write) \
+		require_pinned_git_revision nmr-api-v1 "$$NMR_API_V1_DIR" "$$revision" origin main || exit $$?; \
+		;; \
+	*) printf '%s\n' "Unknown upstream-contracts action: $$action" >&2; exit 2 ;; \
+	esac; \
 	$(MAKE) --no-print-directory check/test-image; \
 	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
-	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
-		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas \
-		nmr_api/provider/openapi/openapi.v1.json \
+	source_paths=(nmr_api/provider/schemas nmr_api/provider/openapi/openapi.v1.json); \
+	if [[ "$$action" != diff ]]; then source_paths+=( \
 		nmr_api/datetimes.py \
 		nmr_api/request_ids.py \
 		nmr_api/security/_validation.py \
@@ -313,24 +332,41 @@ upstream-contracts/check upstream-contracts/write:
 		nmr_api/security/authentication/_rfc9421_profile.py \
 		nmr_api/security/authentication/_rfc9421_target.py \
 		nmr_api/security/authentication/_rfc9421_types.py \
-		nmr_api/security/authentication/errors.py; \
+		nmr_api/security/authentication/errors.py \
+	); fi; \
+	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
+		"$$revision" -- "$${source_paths[@]}"; \
 	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
-	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --entrypoint python \
-		--volume "$$tmp/source:/upstream:ro" \
-		python-unit-test-runner -P /test-suites/repository/verify_upstream_http_signing.py \
-		--source /upstream; \
+	if [[ "$$action" != diff ]]; then \
+		$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --entrypoint python \
+			--volume "$$tmp/source:/upstream:ro" \
+			python-unit-test-runner -P /test-suites/repository/verify_upstream_http_signing.py \
+			--source /upstream; \
+	fi; \
 	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
 		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \
-		--source /upstream --output-parent /rendered --source-revision $(NMR_API_V1_REVISION); \
-	if [[ "$$action" == check ]]; then \
+		--source /upstream --output-parent /rendered --source-revision "$$revision"; \
+	case "$$action" in \
+	check) \
 		diff -ru contracts/upstream/nmr_api_v1 "$$tmp/rendered/nmr_api_v1"; \
-	else \
+		;; \
+	diff) \
+		$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --entrypoint python \
+			--volume "$$tmp/rendered:/rendered:ro" \
+			python-unit-test-runner -P /test-suites/repository/report_upstream_projection_delta.py \
+			--base /contracts/upstream/nmr_api_v1 --candidate /rendered/nmr_api_v1; \
+		;; \
+	write) \
 		stage="contracts/upstream/.nmr_api_v1.tmp.$$$$"; old="contracts/upstream/.nmr_api_v1.old.$$$$"; \
 		trap 'rm -rf "$$tmp" "$$stage"; if [[ -d "$$old" && ! -e contracts/upstream/nmr_api_v1 ]]; then mv "$$old" contracts/upstream/nmr_api_v1; fi' EXIT; \
 		cp -a "$$tmp/rendered/nmr_api_v1" "$$stage"; \
 		mv contracts/upstream/nmr_api_v1 "$$old"; mv "$$stage" contracts/upstream/nmr_api_v1; rm -rf "$$old"; \
-	fi
+		;; \
+	esac
+
+provider-contract-migration/check: upstream-contracts/check
+	@$(MAKE) --no-print-directory check
 
 # This external-sibling projection is intentionally outside `make check`: a
 # deploy checkout does not imply that the research checkout is present.

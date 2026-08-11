@@ -42,7 +42,7 @@ require_git_checkout() {
         operator_git_error \
             "$operator_git__label source is not a Git checkout." \
             "  checkout: $operator_git__checkout" \
-            'This operation needs Git history because it reads an exact pinned revision, not only current worktree files.'
+            'This operation needs Git history because it reads an exact revision, not only current worktree files.'
         return
     }
 }
@@ -59,6 +59,35 @@ require_pinned_git_revision() {
             'This is a repository configuration error; update the reviewed pin before retrying.'
         return
     }
+    operator_git_require_revision_available \
+        "$operator_git__label" "$operator_git__checkout" \
+        "$operator_git__revision" Pinned \
+        "$operator_git__fetch_remote" "$operator_git__fetch_ref"
+}
+
+require_selected_git_revision() {
+    [[ $# -eq 3 || $# -eq 5 ]] || return 2
+    local operator_git__label=$1 operator_git__checkout=$2 operator_git__revision=$3
+    local operator_git__fetch_remote=${4:-} operator_git__fetch_ref=${5:-}
+
+    [[ "$operator_git__revision" =~ ^[0-9a-f]{40}$ ]] || {
+        operator_git_error \
+            "Selected $operator_git__label revision is not one full lowercase Git commit ID." \
+            "  revision: $operator_git__revision" \
+            'Select one exact candidate commit before retrying.'
+        return
+    }
+    operator_git_require_revision_available \
+        "$operator_git__label" "$operator_git__checkout" \
+        "$operator_git__revision" Selected \
+        "$operator_git__fetch_remote" "$operator_git__fetch_ref"
+}
+
+operator_git_require_revision_available() {
+    [[ $# -eq 6 ]] || return 2
+    local operator_git__label=$1 operator_git__checkout=$2 operator_git__revision=$3
+    local operator_git__ownership=$4 operator_git__fetch_remote=$5 operator_git__fetch_ref=$6
+
     require_git_checkout "$operator_git__label" "$operator_git__checkout" || return
 
     if GIT_NO_REPLACE_OBJECTS=1 \
@@ -70,7 +99,7 @@ require_pinned_git_revision() {
     local operator_git__shallow=''
     printf -v operator_git__checkout_q '%q' "$operator_git__checkout"
     local -a operator_git__diagnostic=(
-        "Pinned $operator_git__label revision is not available in the selected checkout."
+        "$operator_git__ownership $operator_git__label revision is not available in the selected checkout."
         "  checkout: $operator_git__checkout"
         "  revision: $operator_git__revision"
         ''
@@ -102,7 +131,7 @@ require_pinned_git_revision() {
                 "The expected Git remote '$operator_git__fetch_remote' is not configured in that checkout."
                 'Inspect the configured remotes:'
                 "  git -C $operator_git__checkout_q remote -v"
-                'Fetch the pinned revision from the appropriate remote, then retry.'
+                'Fetch the exact revision from the appropriate remote, then retry.'
             )
         fi
     else

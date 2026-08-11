@@ -758,6 +758,14 @@ copies the exact schemas from that Git object. It never reads uncommitted
 sibling files. The Makefile pin and rendered manifest remain the build-time
 compatibility authorities; runtime does not compare revisions.
 
+`make upstream-contracts/diff` renders an explicitly selected candidate Git
+commit through that same authority and explains route, schema, enum, limit, and
+description changes against the checked-in projection. The report is read-only
+and makes no compatibility decision. After the reviewed pin and projection are
+updated, `make provider-contract-migration/check` checks their exact agreement
+and runs the complete local proof lane. It does not maintain a second list of
+contract consumers; `make check` remains the repository's test authority.
+
 The relevant sibling authorities are:
 
 - `~/repos/nmr-api-v1/nmr_api/provider/starter_providers.py` and
