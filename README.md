@@ -155,7 +155,7 @@ terminal delivery remains outstanding.
 The supported verification command is:
 
 ```text
-make check
+make test
 ```
 
 The command rebuilds current source in the reviewed CPU test image and runs

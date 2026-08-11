@@ -70,19 +70,18 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/check e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration test
 
 help:
 	@printf '%s\n' \
 		'Magnet provider' \
 		'' \
 		'Verify this checkout:' \
-		'  make check                    Rebuild current source and run all supported local checks.' \
+		'  make test                     Rebuild current source and run all supported local tests and checks.' \
 		'                                Uses no network, credentials, OpenAI, GPU, sibling checkout, or lock resolution.' \
-		'                                Check lanes do not write the checkout.' \
-		'  make test                     Exact alias for make check.' \
+		'                                Test and check lanes do not write the checkout.' \
 		'  make test-image/base/build    Build the exact local test dependency base after checkout or lock/base changes.' \
-		'                                This explicit preparation is networked; make check itself is not.' \
+		'                                This explicit preparation is networked; make test itself is not.' \
 		'' \
 		'Operating boundary:' \
 		'  Proof lanes refuse root; production operations prefer one designated non-root account per Docker daemon.' \
@@ -163,7 +162,7 @@ help:
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
 		'  make provider/test/resilience TARGET=<target>' \
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
-		'                                and completion inside the same Attempt. Opt-in; excluded from make check.' \
+		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
 		'                                Stop and remove the provider and all selected runner containers.' \
 		'                                Safe to repeat; preserves project volumes and the private terminal-delivery record.' \
@@ -186,7 +185,7 @@ help:
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [REPEATS=1]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
 		'                                Evaluate every configured model independently against the measured 1H fixture.' \
-		'                                This lane is potentially billable and is excluded from make check and CI.' \
+		'                                This lane is potentially billable and is excluded from make test and CI.' \
 		'  Example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d" REPEATS=1' \
 		'' \
 		'Provider dependency lock (networked; also reused by the test image):' \
@@ -201,14 +200,14 @@ help:
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
 		'  make upstream-contracts/diff NMR_API_V1_DIR=/abs/path NMR_API_V1_CANDIDATE_REVISION=<full-sha>' \
 		'                                Explain projected candidate changes without writing or deciding compatibility.' \
-		'  make provider-contract-migration/check NMR_API_V1_DIR=/abs/path' \
+		'  make provider-contract-migration/accept NMR_API_V1_DIR=/abs/path' \
 		'                                Check the accepted projection, then run the complete local proof lane.' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'                                Check copied E01 source and its source/artifact identities (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
 		'                                Replace copied E01 source and its source identity (default: ~/repos/magnet).' \
 		'' \
-		'Focused checks (included by make check):' \
+		'Focused checks (included by make test):' \
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
 		'  make check/provider-credential-install Verify host credential installation semantics.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
@@ -365,10 +364,10 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 		;; \
 	esac
 
-provider-contract-migration/check: upstream-contracts/check
-	@$(MAKE) --no-print-directory check
+provider-contract-migration/accept: upstream-contracts/check
+	@$(MAKE) --no-print-directory test
 
-# This external-sibling projection is intentionally outside `make check`: a
+# This external-sibling projection is intentionally outside `make test`: a
 # deploy checkout does not imply that the research checkout is present.
 e01-closure/check e01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_01_jvae_nmrexp/render_magnet_closure.sh "--$(@F)"
@@ -468,6 +467,4 @@ interpreter/model-behavior:
 		/test-suites/model_behavior/run_e01_interpreter.py \
 		--config-dir /run/interpreter-config --repeats "$$repeats"
 
-check: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration
-
-test: check
+test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration

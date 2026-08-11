@@ -53,7 +53,7 @@ lane still emits directories at `0755` and files at Git `0644`/`0755`; a later
 checkout may add or remove non-identity permission bits through its umask. The
 completed-install-plus-saved-old recovery vector also converged to this tree.
 Both targets share the same renderer and remain outside default
-`make check` because a deploy checkout does not imply the sibling Git object is
+`make test` because a deploy checkout does not imply the sibling Git object is
 available.
 
 

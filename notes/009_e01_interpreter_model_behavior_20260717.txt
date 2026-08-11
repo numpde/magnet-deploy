@@ -12,7 +12,7 @@ Purpose and boundary
 --------------------
 
 Qualify real interpreter models in a credentialed, networked lane separate
-from deterministic repository verification. `make check` remains offline and
+from deterministic repository verification. `make test` remains offline and
 model-independent. The new lane observes the current endpoint, model, prompts,
 and service behavior; it is opt-in, potentially billable, and excluded from CI.
 
