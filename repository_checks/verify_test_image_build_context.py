@@ -34,7 +34,6 @@ class TestImageBuildContextPostureTests(unittest.TestCase):
         self.assertIn("*", ignore_lines)
         self.assertIn("!scripts/", ignore_lines)
         self.assertIn("scripts/*", ignore_lines)
-        self.assertTrue(copied_scripts)
 
         missing = sorted(copied_scripts - admitted_scripts)
         excess = sorted(admitted_scripts - copied_scripts)

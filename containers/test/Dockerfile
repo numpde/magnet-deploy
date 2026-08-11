@@ -124,9 +124,9 @@ COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/
 COPY --chown=65532:65532 containers/runner-lock/seed-and-compile.sh /reviewed-root/containers/runner-lock/seed-and-compile.sh
 COPY --chown=65532:65532 containers/provider/Dockerfile /reviewed-root/containers/provider/Dockerfile
 COPY --chown=65532:65532 config/provider.toml.example /reviewed-root/config/provider.toml.example
-# Validate the deny-by-default script allowlist before any per-script COPY can
-# fail inside BuildKit with a low-level "source not found" diagnostic.
-RUN python -P /test-suites/repository/test_test_image_build_context_posture.py
+# Accept the reviewed image only when its explicit script COPYs and
+# deny-by-default build-context admissions agree.
+RUN python -P /test-suites/repository/verify_test_image_build_context.py
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
 COPY --chown=65532:65532 scripts/operator-input.sh /reviewed-root/scripts/operator-input.sh
