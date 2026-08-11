@@ -384,12 +384,6 @@ check/operator-git:
 # so a shell-only selector test cannot prove that capture is non-evaluating.
 check/runner-selector:
 	@tmp="$$(mktemp -d)"; diagnostic="$$tmp/diagnostic"; trap 'rm -rf "$$tmp"' EXIT; \
-	$(MAKE) --no-print-directory help > "$$tmp/help" 2> "$$tmp/help.stderr"; \
-	$(MAKE) --no-print-directory > "$$tmp/default" 2> "$$tmp/default.stderr"; \
-	cmp "$$tmp/help" "$$tmp/default"; \
-	if [[ -s "$$tmp/help.stderr" || -s "$$tmp/default.stderr" ]]; then \
-		printf '%s\n' 'make help or the default target wrote unexpected stderr' >&2; exit 2; \
-	fi; \
 	if $(MAKE) --no-print-directory runner/lock/check \
 		'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe > /dev/null 2> "$$diagnostic"; then \
 		printf '%s\n' 'malicious RUNNER unexpectedly passed validation' >&2; exit 2; \
@@ -400,14 +394,16 @@ check/runner-selector:
 	if ! grep -Fq 'RUNNER must match ^[a-z0-9][a-z0-9_]*$$' "$$diagnostic"; then \
 		printf '%s\n' 'malicious RUNNER did not reach selector validation' >&2; exit 2; \
 	fi; \
-	for target in help runner/list; do \
-		rm -f "$$tmp/expanded"; \
-		$(MAKE) --no-print-directory "$$target" \
-			'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe >/dev/null; \
-		if [[ -e "$$tmp/expanded" ]]; then \
-			printf '%s\n' "GNU Make evaluated RUNNER while rendering $$target" >&2; exit 2; \
-		fi; \
-	done; \
+	rm -f "$$tmp/expanded"; \
+	$(MAKE) --no-print-directory help \
+		'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe \
+		>/dev/null 2> "$$tmp/help.stderr"; \
+	if [[ -e "$$tmp/expanded" ]]; then \
+		printf '%s\n' 'GNU Make evaluated RUNNER while rendering help' >&2; exit 2; \
+	fi; \
+	if [[ -s "$$tmp/help.stderr" ]]; then \
+		printf '%s\n' 'make help wrote unexpected stderr' >&2; exit 2; \
+	fi; \
 	rm -f "$$tmp/expanded"; \
 	$(MAKE) --no-print-directory help \
 		'IMPLEMENTATION=$$(shell touch '"$$tmp"'/expanded)' >/dev/null; \

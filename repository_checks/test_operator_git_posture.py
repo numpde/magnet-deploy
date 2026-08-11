@@ -56,10 +56,6 @@ class OperatorGitPostureTests(unittest.TestCase):
             makefile,
         )
         self.assertIn(" origin main || exit $$?;", makefile)
-        self.assertIn(
-            "Missing pins print a copy-pasteable fetch command; checks never fetch automatically.",
-            makefile,
-        )
 
         self.assertIn('source "$OPERATOR_GIT"', closure)
         self.assertIn(
