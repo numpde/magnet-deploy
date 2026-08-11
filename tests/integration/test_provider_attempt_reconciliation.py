@@ -23,6 +23,7 @@ from magnet_provider.execution_attempt_inventory import (
     ExecutionAttemptInventoryPage,
     ExecutionAttemptInventoryUnavailable,
     InProgressExecutionAttempt,
+    MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
 )
 import magnet_provider.provider_attempt_recovery as _reconciliation
 from magnet_provider.provider_event_logging import ProviderEventLogging
@@ -48,6 +49,17 @@ def _item(
         execution_attempt_ref="execution_attempt:sha256:" + suffix * 64,
         job_ref=f"job:{suffix}",
         provider_attempt_key=provider_attempt_key,
+        started_at=datetime(2026, 8, 10, tzinfo=UTC),
+    )
+
+
+def _indexed_item(index: int) -> InProgressExecutionAttempt:
+    fingerprint = f"{index:064x}"
+    return InProgressExecutionAttempt(
+        analysis_kind_ref="fixture_analysis",
+        execution_attempt_ref="execution_attempt:sha256:" + fingerprint,
+        job_ref=f"job:{index}",
+        provider_attempt_key="magnet-provider.v1:" + fingerprint,
         started_at=datetime(2026, 8, 10, tzinfo=UTC),
     )
 
@@ -105,6 +117,7 @@ class _ScriptedAttemptAPI:
         self.reads: list[object] = []
         self.failures: list[object] = []
         self.calls: list[tuple[str, object]] = []
+        self.inventory_requests: list[tuple[int, str | None]] = []
         self.block_inventory = False
         self.block_read = False
         self.read_started = asyncio.Event()
@@ -120,6 +133,7 @@ class _ScriptedAttemptAPI:
         cursor: str | None,
     ) -> object:
         self.calls.append(("inventory", cursor))
+        self.inventory_requests.append((limit, cursor))
         if self.block_inventory:
             await asyncio.Event().wait()
         result = self.inventory.pop(0)
@@ -473,31 +487,36 @@ class ProviderAttemptReconciliationBehaviorTests(
         ownership.release(_ATTEMPT_KEY)
 
     async def test_all_paginated_abandoned_attempts_are_cleaned(self) -> None:
-        first = _item("b")
-        second = _item(
-            "c",
-            provider_attempt_key="magnet-provider.v1:" + "c" * 64,
+        attempts = tuple(
+            _indexed_item(index)
+            for index in range(1, MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS + 2)
         )
         api = _ScriptedAttemptAPI()
         api.inventory = [
-            ExecutionAttemptInventoryPage(attempts=(first,), next_cursor="YQ"),
-            ExecutionAttemptInventoryPage(attempts=(second,), next_cursor=None),
+            ExecutionAttemptInventoryPage(
+                attempts=attempts[:MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS],
+                next_cursor="YQ",
+            ),
+            ExecutionAttemptInventoryPage(
+                attempts=attempts[MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS:],
+                next_cursor=None,
+            ),
         ]
-        api.reads = [
-            _snapshot(first, "in_progress"),
-            _snapshot(second, "in_progress"),
-        ]
-        api.failures = ["receipt", "receipt"]
+        api.reads = [_snapshot(item, "in_progress") for item in attempts]
+        api.failures = ["receipt"] * len(attempts)
 
         await _run_one_sweep(api)
 
         self.assertEqual(
             [command.execution_attempt_ref for command in _values(api, "fail")],
-            [first.execution_attempt_ref, second.execution_attempt_ref],
+            [item.execution_attempt_ref for item in attempts],
         )
         self.assertEqual(
-            [value for operation, value in api.calls if operation == "inventory"],
-            [None, "YQ"],
+            api.inventory_requests,
+            [
+                (MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS, None),
+                (MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS, "YQ"),
+            ],
         )
 
     async def test_graceful_shutdown_stops_future_reconciliation(self) -> None:

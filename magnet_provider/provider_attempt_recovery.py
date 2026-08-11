@@ -28,6 +28,7 @@ from magnet_provider.execution_attempt_inventory import (
     ExecutionAttemptInventoryPage,
     ExecutionAttemptInventoryUnavailable,
     InProgressExecutionAttempt,
+    MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
     ProviderExecutionAttemptInventoryClient,
     require_provider_execution_attempt_inventory_client,
 )
@@ -49,7 +50,6 @@ from magnet_provider.provider_status import (
 from magnet_provider.run_outcome import FatalRunError
 
 
-_INVENTORY_LIMIT = 1
 _FAILURE_CODE = "provider_execution_interrupted"
 _FAILURE_MESSAGE = (
     "The provider process was interrupted before this execution completed."
@@ -203,7 +203,7 @@ async def _inventory_page(
 ) -> ExecutionAttemptInventoryPage:
     while not stop_event.is_set():
         page = await provider_client.read_execution_attempt_inventory_page(
-            limit=_INVENTORY_LIMIT,
+            limit=MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
             cursor=cursor,
         )
         if type(page) is ExecutionAttemptInventoryUnavailable:
