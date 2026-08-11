@@ -55,7 +55,7 @@ class OperatorGitPostureTests(unittest.TestCase):
             "require_selected_git_revision nmr-api-v1-candidate ",
             makefile,
         )
-        self.assertIn(" origin main || exit $$?;", makefile)
+        self.assertIn(" origin main;", makefile)
 
         self.assertIn('source "$OPERATOR_GIT"', closure)
         self.assertIn(

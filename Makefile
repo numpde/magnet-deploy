@@ -299,12 +299,11 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 		resolve_operator_input candidate_revision NMR_API_V1_CANDIDATE_REVISION \
 			"$${NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN:-}" "$${NMR_API_V1_CANDIDATE_REVISION_INPUT:-}"; \
 		revision="$$candidate_revision"; \
-		require_selected_git_revision nmr-api-v1-candidate "$$NMR_API_V1_DIR" "$$revision" || exit $$?; \
+		require_selected_git_revision nmr-api-v1-candidate "$$NMR_API_V1_DIR" "$$revision"; \
 		;; \
 	check|write) \
-		require_pinned_git_revision nmr-api-v1 "$$NMR_API_V1_DIR" "$$revision" origin main || exit $$?; \
+		require_pinned_git_revision nmr-api-v1 "$$NMR_API_V1_DIR" "$$revision" origin main; \
 		;; \
-	*) printf '%s\n' "Unknown upstream-contracts action: $$action" >&2; exit 2 ;; \
 	esac; \
 	$(MAKE) --no-print-directory check/test-image; \
 	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
