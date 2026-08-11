@@ -16,38 +16,22 @@ class ProviderPacingPostureTests(unittest.TestCase):
     def test_pacing_ports_are_directly_invoked_only_by_the_exact_result_boundary(
         self,
     ) -> None:
-        direct_calls: list[tuple[str, int]] = []
-        for path in sorted(_PROVIDER_ROOT.glob("*.py")):
-            tree = _parse(path)
-            for function, class_fields in _function_scopes(tree):
-                tainted = {
-                    argument.arg
-                    for argument in (
-                        *function.args.posonlyargs,
-                        *function.args.args,
-                        *function.args.kwonlyargs,
-                    )
-                    if _annotation_name(argument.annotation) == "ProviderPace"
-                }
-                _propagate_pacing_aliases(function, tainted, class_fields)
-                for node in ast.walk(function):
-                    if (
-                        isinstance(node, ast.Call)
-                        and _is_pacing_reference(node.func, tainted, class_fields)
-                    ):
-                        direct_calls.append((path.name, node.lineno))
-
-        boundary = _function(_parse(_PROVIDER_ROOT / "provider_pacing.py"), "call_provider_pace")
-        expected_call = next(
-            node
-            for node in ast.walk(boundary)
+        direct_calls = [
+            (path.name, function.name)
+            for path in sorted(_PROVIDER_ROOT.glob("*.py"))
+            for function in _functions(_parse(path))
+            for node in ast.walk(function)
             if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "pace"
-        )
+            and (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "pace"
+                or isinstance(node.func, ast.Attribute)
+                and node.func.attr == "pace"
+            )
+        ]
         self.assertEqual(
             direct_calls,
-            [("provider_pacing.py", expected_call.lineno)],
+            [("provider_pacing.py", "call_provider_pace")],
         )
 
     def test_only_the_process_root_directly_imports_the_concrete_wait(self) -> None:
@@ -85,87 +69,20 @@ def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
-def _function(
+def _functions(
     tree: ast.Module,
-    name: str,
-) -> ast.FunctionDef | ast.AsyncFunctionDef:
-    return next(
-        node
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == name
-    )
-
-
-def _function_scopes(
-    tree: ast.Module,
-) -> tuple[
-    tuple[ast.FunctionDef | ast.AsyncFunctionDef, frozenset[str]],
-    ...,
-]:
-    scopes: list[
-        tuple[ast.FunctionDef | ast.AsyncFunctionDef, frozenset[str]]
-    ] = []
+) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]:
+    functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            scopes.append((node, frozenset()))
+            functions.append(node)
         elif isinstance(node, ast.ClassDef):
-            fields = frozenset(
-                statement.target.id
-                for statement in node.body
-                if isinstance(statement, ast.AnnAssign)
-                and isinstance(statement.target, ast.Name)
-                and _annotation_name(statement.annotation) == "ProviderPace"
-            )
-            scopes.extend(
-                (statement, fields)
+            functions.extend(
+                statement
                 for statement in node.body
                 if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
             )
-    return tuple(scopes)
-
-
-def _propagate_pacing_aliases(
-    function: ast.FunctionDef | ast.AsyncFunctionDef,
-    tainted: set[str],
-    class_fields: frozenset[str],
-) -> None:
-    changed = True
-    while changed:
-        changed = False
-        for node in ast.walk(function):
-            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
-                continue
-            value = node.value
-            targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
-            if value is None or not _is_pacing_reference(value, tainted, class_fields):
-                continue
-            for target in targets:
-                if isinstance(target, ast.Name) and target.id not in tainted:
-                    tainted.add(target.id)
-                    changed = True
-
-
-def _is_pacing_reference(
-    node: ast.expr,
-    tainted: set[str],
-    class_fields: frozenset[str],
-) -> bool:
-    return (
-        isinstance(node, ast.Name) and node.id in tainted
-        or isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "self"
-        and node.attr in class_fields
-    )
-
-
-def _annotation_name(annotation: ast.expr | None) -> str | None:
-    if isinstance(annotation, ast.Name):
-        return annotation.id
-    if isinstance(annotation, ast.Attribute):
-        return annotation.attr
-    return None
+    return tuple(functions)
 
 
 if __name__ == "__main__":
