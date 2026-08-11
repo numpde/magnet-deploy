@@ -38,7 +38,7 @@ from magnet_provider.run_outcome import (
     StartConflict,
     StartNotDelivered,
     StartReconciliationNeeded,
-    TerminalIntentOutcome,
+    TerminalCommandOutcome,
     TerminalReconciliationEvidence,
     TerminalReconciliationReason,
     is_authoritative_terminal_outcome,
@@ -184,7 +184,7 @@ class RunOutcomeTests(unittest.TestCase):
         # These aliases describe semantic sets. Python may flatten or reorder
         # nested unions; neither behavior is part of the run-result contract.
         self.assertEqual(
-            _union_members(TerminalIntentOutcome),
+            _union_members(TerminalCommandOutcome),
             authoritative_terminal | terminal_reconciliation,
         )
 

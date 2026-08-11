@@ -1,4 +1,4 @@
-schema_id = "magnet.provider.process.config.v1-3"
+schema_id = "magnet.provider.process.config.v1-4"
 product_id = "default"
 
 [server_a]
@@ -20,9 +20,11 @@ display_name = "Magnet provider"
 description = "Runs reviewed Magnet analysis implementations."
 publication_interval_seconds = 3600
 
-[startup_attempt_recovery]
-disposition = "fail_interrupted"
-retry_interval_seconds = 12
+[attempt_reconciliation]
+# Server A remains the recovery index for work left by a crashed process.
+# Each sweep confirms an inventory candidate with a current Attempt read before
+# failing it as interrupted; outages retry without blocking normal lane work.
+poll_interval_seconds = 12
 
 [implementations.e01]
 # This cadence intentionally governs ordinary operational retries throughout

@@ -63,8 +63,10 @@ from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
 
 import httpx
 
-import magnet_provider.analysis_lane_recovery as _lane_recovery
+import magnet_provider.controller as _controller
+from magnet_provider.controller import _run_selected_job
 import magnet_provider.provider_events as _events
+from magnet_provider.provider_attempt_recovery import ProviderAttemptOwnership
 
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -118,8 +120,6 @@ from magnet_provider.analysis_lane_service import (
     _load_failure_policy,
     _prepare_analysis_implementation,
     _prepare_lane_activation,
-    _retains_exact_replayable_terminal_reconciliation,
-    _run_selected_job,
     require_analysis_lane_provider_client,
     validate_analysis_lane_startup,
 )
@@ -129,6 +129,7 @@ from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
     AttemptObservationGapExpired,
     CompleteReconciliationNeeded,
+    ExistingInProgress,
     ExistingTerminal,
     FailReconciliationNeeded,
     FatalRunError,
@@ -222,11 +223,6 @@ from magnet_provider.startup_documents import (
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
-from magnet_provider.terminal_intent import (
-    TerminalIntent,
-    TerminalIntentError,
-    TerminalIntentUnavailable,
-)
 
 
 _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
@@ -465,72 +461,6 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         require_protocol.assert_called_once_with(client)
         require_feed.assert_called_once_with(client)
 
-    def test_service_retains_the_exact_validated_runtime_store(self) -> None:
-        supplied = object()
-        validated = _NoTerminalIntents()
-
-        with patch(
-            "magnet_provider.analysis_lane_service."
-            "require_terminal_intent_runtime_store",
-            return_value=validated,
-        ) as require_store:
-            service = AnalysisLaneService(_v1_2_spec(), supplied)
-
-        require_store.assert_called_once_with(supplied)
-        self.assertIs(service.terminal_intents, validated)
-
-    async def test_invalid_provider_ports_precede_store_or_runtime_work(self) -> None:
-        invalid_feed_client = _CompleteLaneProviderClient()
-        invalid_feed_client.read_job_feed_page = object()
-        for provider_client in (object(), invalid_feed_client):
-            with self.subTest(provider_client=provider_client):
-                events: list[str] = []
-                service = AnalysisLaneService(
-                    _v1_2_spec(), _NoTerminalIntents(events)
-                )
-
-                with patch.object(
-                    AnalysisLaneService, "activate"
-                ) as activate, self.assertRaises(TypeError):
-                    await service.run(
-                        AsyncMock(),
-                        credential=_signing_credential(),
-                        provider_client=provider_client,
-                        status_board=object(),
-                        forced_shutdown=asyncio.Event(),
-                    )
-
-                self.assertEqual(events, [])
-                activate.assert_not_called()
-
-    async def test_invalid_status_board_precedes_store_or_runtime_work(self) -> None:
-        events: list[str] = []
-        service = AnalysisLaneService(_v1_2_spec(), _NoTerminalIntents(events))
-
-        with patch.object(
-            AnalysisLaneService, "activate"
-        ) as activate, self.assertRaises(TypeError):
-            await service.run(
-                AsyncMock(),
-                credential=_signing_credential(),
-                provider_client=_CompleteLaneProviderClient(),
-                status_board=object(),
-                forced_shutdown=asyncio.Event(),
-            )
-
-        self.assertEqual(events, [])
-        activate.assert_not_called()
-
-    async def test_unactivated_cleanup_is_a_noop_and_store_close_delegates(self) -> None:
-        store = Mock()
-        service = AnalysisLaneService(_v1_2_spec(), store)
-
-        await service.interrupt()
-        await service.aclose()
-        service.close_terminal_intents()
-
-        store.close.assert_called_once_with()
-
     def test_invalid_owner_is_rejected_before_activation(self) -> None:
         configured = _v1_2_spec()
         activate_owner = Mock()
@@ -538,7 +468,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_owner=Mock(return_value=object()),
             activate_owner=activate_owner,
         )
-        service = AnalysisLaneService(configured, _NoTerminalIntents())
+        service = AnalysisLaneService(configured)
 
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
@@ -556,7 +486,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_owner=Mock(return_value=owner),
             activate_owner=Mock(return_value=object()),
         )
-        service = AnalysisLaneService(configured, _NoTerminalIntents())
+        service = AnalysisLaneService(configured)
 
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
@@ -580,7 +510,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             lambda: validate_analysis_lane_startup(
                 configured, _signing_credential()
             ),
-            lambda: AnalysisLaneService(configured, _NoTerminalIntents()).activate(
+            lambda: AnalysisLaneService(configured).activate(
                 _signing_credential()
             ),
         ):
@@ -602,7 +532,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_owner=construct_owner,
             activate_owner=Mock(),
         )
-        service = AnalysisLaneService(configured, _NoTerminalIntents())
+        service = AnalysisLaneService(configured)
 
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
@@ -633,6 +563,141 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_selected_job_does_not_enter_controller_while_cleanup_owns_attempt(
+        self,
+    ) -> None:
+        lane = _running_lane_for_processor()
+        selection = _selection("job:first")
+        ownership = ProviderAttemptOwnership()
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection, lane.authority
+        )
+        self.assertTrue(ownership.claim(provider_attempt_key))
+
+        run_one = AsyncMock()
+        with patch("magnet_provider.controller.run_one", run_one):
+            result = await _run_selected_job(
+                selection,
+                lane=lane,
+                provider_client=object(),
+                status_board=_ready_status_board(),
+                forced_shutdown=asyncio.Event(),
+                pace=AsyncMock(),
+                attempt_ownership=ownership,
+            )
+
+        self.assertIsNone(result)
+        run_one.assert_not_awaited()
+        self.assertFalse(ownership.claim(provider_attempt_key))
+        ownership.release(provider_attempt_key)
+
+    async def test_selected_job_owns_attempt_through_hold_projection(self) -> None:
+        lane = _running_lane_for_processor()
+        selection = _selection("job:first")
+        ownership = ProviderAttemptOwnership()
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection, lane.authority
+        )
+
+        async def hold(*_args: object, **_kwargs: object) -> int:
+            self.assertFalse(ownership.claim(provider_attempt_key))
+            return 1
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            AsyncMock(return_value=StartConflict(provider_attempt_key)),
+        ), patch(
+            "magnet_provider.controller._lane_hold.hold_analysis_lane",
+            side_effect=hold,
+        ):
+            result = await _run_selected_job(
+                selection,
+                lane=lane,
+                provider_client=object(),
+                status_board=_ready_status_board(),
+                forced_shutdown=asyncio.Event(),
+                pace=AsyncMock(),
+                attempt_ownership=ownership,
+            )
+
+        self.assertEqual(result, 1)
+        self.assertTrue(ownership.claim(provider_attempt_key))
+        ownership.release(provider_attempt_key)
+
+    async def test_selected_job_cancellation_releases_attempt_ownership(
+        self,
+    ) -> None:
+        lane = _running_lane_for_processor()
+        selection = _selection("job:first")
+        ownership = ProviderAttemptOwnership()
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection, lane.authority
+        )
+        entered = asyncio.Event()
+
+        async def run_one(*_args: object, **_kwargs: object) -> object:
+            entered.set()
+            await asyncio.Event().wait()
+
+        with patch("magnet_provider.controller.run_one", side_effect=run_one):
+            task = asyncio.create_task(
+                _run_selected_job(
+                    selection,
+                    lane=lane,
+                    provider_client=object(),
+                    status_board=_ready_status_board(),
+                    forced_shutdown=asyncio.Event(),
+                    pace=AsyncMock(),
+                    attempt_ownership=ownership,
+                )
+            )
+            await entered.wait()
+            self.assertFalse(ownership.claim(provider_attempt_key))
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertTrue(ownership.claim(provider_attempt_key))
+        ownership.release(provider_attempt_key)
+
+    async def test_replayed_in_progress_attempt_is_released_to_reconciliation(
+        self,
+    ) -> None:
+        lane = _running_lane_for_processor()
+        selection = _selection("job:first")
+        ownership = ProviderAttemptOwnership()
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection, lane.authority
+        )
+        outcome = ExistingInProgress(
+            AttemptStartReceipt(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=(
+                    "execution_attempt:sha256:" + "3" * 64
+                ),
+                started_at=datetime(2026, 8, 11, tzinfo=UTC),
+                disposition=StartDisposition.REPLAYED_IN_PROGRESS,
+            )
+        )
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            AsyncMock(return_value=outcome),
+        ):
+            result = await _run_selected_job(
+                selection,
+                lane=lane,
+                provider_client=object(),
+                status_board=_ready_status_board(),
+                forced_shutdown=asyncio.Event(),
+                pace=AsyncMock(),
+                attempt_ownership=ownership,
+            )
+
+        self.assertIsNone(result)
+        self.assertTrue(ownership.claim(provider_attempt_key))
+        ownership.release(provider_attempt_key)
+
     async def test_observation_gap_stops_without_reconciliation_hold(self) -> None:
         stop_event = asyncio.Event()
         forced_shutdown = asyncio.Event()
@@ -655,10 +720,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
-                terminal_intents=_NoTerminalIntents(terminal_events),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=forced_shutdown,
                 pace=AsyncMock(),
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertEqual(result, 0)
@@ -671,7 +736,6 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         lane = _running_lane_for_processor()
         status_board = _ready_status_board()
         provider = object()
-        terminal_intents = _NoTerminalIntents()
         forced_shutdown = asyncio.Event()
         pace = AsyncMock(return_value=False)
         selection = _selection("job:first")
@@ -679,7 +743,6 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         async def run_one(_selection: SelectedJob, **arguments: object) -> JobCancelled:
             self.assertIsInstance(arguments["event_logging"], ProviderEventLogging)
             self.assertIs(arguments["provider_client"], provider)
-            self.assertIs(arguments["terminal_intents"], terminal_intents)
             self.assertEqual(arguments["implementation_ref"], lane.identity.implementation_ref)
             callbacks = (
                 "report_attempt_observation_availability",
@@ -687,9 +750,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "report_analysis_availability",
                 "wait_before_analysis_retry",
                 "wait_before_start_retry",
-                "wait_before_terminal_retention_retry",
                 "wait_before_terminal_redelivery",
-                "wait_before_terminal_retirement_retry",
             )
             bound = [arguments[name] for name in callbacks]
             self.assertTrue(all(callable(callback) for callback in bound))
@@ -707,10 +768,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 selection,
                 lane=lane,
                 provider_client=provider,
-                terminal_intents=terminal_intents,
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
                 pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertIsNone(result)
@@ -759,10 +820,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     _selection("job:first"),
                 lane=_running_lane_for_processor(),
                     provider_client=object(),
-                    terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=pace,
+                    attempt_ownership=ProviderAttemptOwnership(),
                 )
 
         self.assertTrue(terminal_outcome_reached)
@@ -804,10 +865,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertIsNone(outcome)
@@ -889,10 +950,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _FeedClient((page,)), asyncio.Event(), Path("/unused"), AsyncMock()
         )
         lane = arguments["lane"]
-        selected = AsyncMock(return_value=0)
+        selected = AsyncMock(
+            return_value=_controller.SelectedJobDisposition.EXIT_SUCCESS
+        )
 
         with patch(
-            "magnet_provider.analysis_lane_service._run_selected_job", selected
+            "magnet_provider.controller.run_selected_job", selected
         ), patch("magnet_provider.provider_status._replace_status"):
             result = await _admit_serially(**arguments)
 
@@ -1064,10 +1127,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _selection("job:first"),
                 lane=_running_lane_for_processor(StopDuringReadiness()),
                 provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertEqual(exit_code, 0)
@@ -1372,10 +1435,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertIsNone(result)
@@ -1421,10 +1484,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
                 status_board=status_board,
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertEqual(result, 0)
@@ -1454,10 +1517,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 selection,
                 lane=lane,
                 provider_client=client,
-                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertEqual(result, 1)
@@ -1489,10 +1552,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     selection,
                     lane=lane,
                     provider_client=client,
-                    terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(side_effect=failure),
+                    attempt_ownership=ProviderAttemptOwnership(),
                 )
 
         self.assertIs(raised.exception, failure)
@@ -1536,10 +1599,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
             )
 
         self.assertEqual(result, 1)
@@ -1579,10 +1642,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     _selection("job:first"),
                 lane=_running_lane_for_processor(),
                     provider_client=object(),
-                    terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
+                    attempt_ownership=ProviderAttemptOwnership(),
                 )
 
         self.assertTrue(controller_released)
@@ -1806,91 +1869,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_recovery_and_service_seams_preserve_activation_order(self) -> None:
-        events: list[str] = []
-        arguments = _lane_executor_arguments()
-        activate = Mock(
-            side_effect=lambda *_arguments: events.append("bind") or sentinel.lane
-        )
-        recovery = AsyncMock(side_effect=lambda **_kwargs: events.append("recover"))
-        admit = AsyncMock(side_effect=lambda **_kwargs: events.append("admit") or 7)
-
-        with (
-            patch("magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent", recovery),
-            patch(
-                "magnet_provider.analysis_lane_service.AnalysisLaneService.activate",
-                activate,
-            ),
-            patch("magnet_provider.analysis_lane_service._admit_serially", admit),
-        ):
-            recovery_result = await _recover_lane_service(**dict(arguments))
-            result = await _run_lane_service(**arguments)
-
-        self.assertIsNone(recovery_result)
-        self.assertEqual(result, 7)
-        self.assertEqual(events, ["recover", "bind", "admit"])
-
-    async def test_recovery_exit_does_not_construct_owner(self) -> None:
-        for recovery_exit in (0, 1):
-            with self.subTest(recovery_exit=recovery_exit):
-                resources = _lane_executor_resources()
-                recovery = AsyncMock(return_value=recovery_exit)
-                with (
-                    patch(
-                        "magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent",
-                        recovery,
-                    ),
-                    patch(
-                        "magnet_provider.analysis_lane_service.AnalysisLaneService.activate"
-                    ) as activate,
-                    patch("magnet_provider.analysis_lane_service._admit_serially") as admit,
-                    patch(
-                        "magnet_provider.analysis_implementation.read_bounded_regular_file"
-                    ) as read_binding_document,
-                ):
-                    result = await _recover_lane_service(
-                        **_lane_executor_arguments(resources=resources),
-                    )
-
-                self.assertEqual(result, recovery_exit)
-                activate.assert_not_called()
-                admit.assert_not_called()
-                read_binding_document.assert_not_called()
-
-    async def test_stop_after_recovery_does_not_construct_owner(self) -> None:
-        stop = asyncio.Event()
-        resources = _lane_executor_resources()
-        arguments = _lane_executor_arguments(
-            stop_event=stop, resources=resources
-        )
-
-        async def stop_after_recovery(**_kwargs: object) -> None:
-            stop.set()
-
-        with (
-            patch(
-                "magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent",
-                side_effect=stop_after_recovery,
-            ),
-            patch(
-                "magnet_provider.analysis_lane_service.AnalysisLaneService.activate"
-            ) as activate,
-            patch("magnet_provider.analysis_lane_service._admit_serially") as admit,
-        ):
-            self.assertIsNone(await _recover_lane_service(**dict(arguments)))
-            result = await _run_lane_service(**arguments)
-
-        self.assertEqual(result, 0)
-        activate.assert_not_called()
-        admit.assert_not_called()
-
     def test_owner_is_published_before_activation_callback_starts(self) -> None:
         runtime = _ready_runtime()
         configured = _v1_2_spec()
-        resources = AnalysisLaneService(
-            configured=configured,
-            terminal_intents=Mock(),
-        )
+        resources = AnalysisLaneService(configured=configured)
         processor = _TrackingProcessor(
             configured.implementation.identity.analysis_kind_ref,
             ready=True,
@@ -1917,10 +1899,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_activation_failure_leaves_owner_published_for_cleanup(self) -> None:
         runtime = _ready_runtime()
         configured = _v1_2_spec()
-        resources = AnalysisLaneService(
-            configured=configured,
-            terminal_intents=Mock(),
-        )
+        resources = AnalysisLaneService(configured=configured)
         failure = RuntimeError("private activation defect")
         prepared = _prepared_activation(
             runtime,
@@ -2282,364 +2261,6 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         pace.assert_not_awaited()
         second_feed.read_job_feed_page.assert_awaited_once()
 
-class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_forced_retention_retry_reports_proven_not_committed(
-        self,
-    ) -> None:
-        provider_attempt_key = "magnet-provider.v1:" + "a" * 64
-        command = prepare_attempt_fail(
-            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-            failure_code="model_output_invalid",
-            failure_message="Terminal command awaiting durable retention.",
-        )
-
-        reconciliation = FailReconciliationNeeded(
-            reason=TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            provider_attempt_key=provider_attempt_key,
-            execution_attempt_ref=command.execution_attempt_ref,
-            terminal_command_sha256=(
-                "sha256:" + sha256(command.canonical_body).hexdigest()
-            ),
-        )
-        stop = asyncio.Event()
-        forced = asyncio.Event()
-        pace_calls: list[tuple[asyncio.Event | None, float]] = []
-
-        async def force_cutoff(
-            interrupt: asyncio.Event | None,
-            interval: float,
-        ) -> bool:
-            pace_calls.append((interrupt, interval))
-            forced.set()
-            stop.set()
-            return True
-
-        async def retention_cutoff(
-            _selection: SelectedJob,
-            **arguments: object,
-        ) -> object:
-            wait_before_retry = arguments[
-                "wait_before_terminal_retention_retry"
-            ]
-            if not callable(wait_before_retry):
-                raise AssertionError("terminal retry callback is not callable")
-            retry = await wait_before_retry(
-                TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
-            )
-            self.assertFalse(retry)
-            raise FatalRunError(
-                "terminal_intent_retention_filesystem_unavailable",
-                reconciliation=reconciliation,
-            )
-
-        statuses: list[str] = []
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=retention_cutoff,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=lambda _path, status: statuses.append(status),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await _run_selected_job(
-                _selection("job:one"),
-                lane=_running_lane_for_processor(),
-                provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
-                status_board=_ready_status_board(stop_event=stop),
-                forced_shutdown=forced,
-                pace=force_cutoff,
-            )
-
-        self.assertEqual(result, 1)
-        self.assertEqual(pace_calls, [(None, 5)])
-        self.assertEqual(statuses, ["unready:terminal_redelivery"])
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "terminal_retention_unavailable",
-                        "store_unavailability.operation": "retain",
-                        "store_unavailability.reason": "filesystem_unavailable",
-                    },
-                ),
-                (
-                    "INFO",
-                    {
-                        "provider_event": "reconciliation_required",
-                        "outcome.provider_attempt_key": provider_attempt_key,
-                        "reconciliation_stage": "fail",
-                        "reconciliation_evidence": "required",
-                        "outcome.execution_attempt_ref": (
-                            command.execution_attempt_ref
-                        ),
-                        "outcome.terminal_command_sha256": (
-                            "sha256:"
-                            + sha256(command.canonical_body).hexdigest()
-                        ),
-                        "reconciliation_reason": (
-                            "delivery_proven_not_committed"
-                        ),
-                        "identity.implementation_ref": (
-                            _ADMISSION_IDENTITY.implementation_ref
-                        ),
-                        "identity.analysis_kind_ref": (
-                            _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                    },
-                ),
-            ],
-        )
-
-    async def test_forced_retirement_retry_defers_durable_intent(
-        self,
-    ) -> None:
-        stop = asyncio.Event()
-        forced = asyncio.Event()
-        pace_calls: list[tuple[asyncio.Event | None, float]] = []
-
-        async def force_cutoff(
-            interrupt: asyncio.Event | None,
-            interval: float,
-        ) -> bool:
-            pace_calls.append((interrupt, interval))
-            forced.set()
-            stop.set()
-            return True
-
-        async def retirement_cutoff(
-            _selection: SelectedJob,
-            **arguments: object,
-        ) -> object:
-            wait_before_retry = arguments[
-                "wait_before_terminal_retirement_retry"
-            ]
-            if not callable(wait_before_retry):
-                raise AssertionError("terminal retry callback is not callable")
-            await wait_before_retry(
-                TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable")
-            )
-            raise AssertionError("forced retirement cutoff did not stop")
-
-        statuses: list[str] = []
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=retirement_cutoff,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=lambda _path, status: statuses.append(status),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await _run_selected_job(
-                _selection("job:one"),
-                lane=_running_lane_for_processor(),
-                provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
-                status_board=_ready_status_board(stop_event=stop),
-                forced_shutdown=forced,
-                pace=force_cutoff,
-            )
-
-        self.assertEqual(result, 1)
-        self.assertEqual(pace_calls, [(None, 5)])
-        self.assertEqual(statuses, ["unready:terminal_redelivery"])
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "terminal_retirement_unavailable",
-                        "store_unavailability.operation": "clear",
-                        "store_unavailability.reason": "filesystem_unavailable",
-                    },
-                )
-            ],
-        )
-
-    async def test_forced_live_delivery_defers_without_false_reconciliation(
-        self,
-    ) -> None:
-        command = prepare_attempt_fail(
-            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-            failure_code="model_output_invalid",
-            failure_message="Retained terminal command.",
-        )
-        intent = TerminalIntent(
-            server_a_origin="https://api.example.test",
-            provider_http_contract_id="nmr.provider.http.v1",
-            provider_ref="provider:nmr-core",
-            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-            job_ref="job:one",
-            command=command,
-        )
-
-        class Store(_NoTerminalIntents):
-            def load(self) -> TerminalIntent:
-                return intent
-
-        evidence = FailReconciliationNeeded(
-            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-            provider_attempt_key=intent.provider_attempt_key,
-            execution_attempt_ref=command.execution_attempt_ref,
-            terminal_command_sha256=(
-                "sha256:" + sha256(command.canonical_body).hexdigest()
-            ),
-        )
-        forced = asyncio.Event()
-        forced.set()
-        reconciliation_required = Mock()
-        loaded = ProviderEventLogging.load()
-        event_logging = ProviderEventLogging(
-            _destinations={
-                **loaded._destinations,
-                _events.ReconciliationRequired: reconciliation_required,
-            }
-        )
-        with patch(
-            "magnet_provider.controller.run_one",
-            new_callable=AsyncMock,
-            side_effect=FatalRunError(
-                "provider_fail_delivery_exception",
-                reconciliation=evidence,
-            ),
-        ), patch(
-            "magnet_provider.analysis_lane_service.ProviderEventLogging.load",
-            return_value=event_logging,
-        ):
-            result = await _run_selected_job(
-                _selection("job:one"),
-                lane=_running_lane_for_processor(),
-                provider_client=object(),
-                terminal_intents=Store(),
-                status_board=_ready_status_board(),
-                forced_shutdown=forced,
-                pace=AsyncMock(),
-            )
-
-        self.assertEqual(result, 1)
-        reconciliation_required.assert_not_called()
-
-    async def test_forced_live_delivery_preserves_mismatched_evidence(
-        self,
-    ) -> None:
-        command = prepare_attempt_fail(
-            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-            failure_code="model_output_invalid",
-            failure_message="Retained terminal command.",
-        )
-        intent = TerminalIntent(
-            server_a_origin="https://api.example.test",
-            provider_http_contract_id="nmr.provider.http.v1",
-            provider_ref="provider:nmr-core",
-            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-            job_ref="job:one",
-            command=command,
-        )
-
-        class Store(_NoTerminalIntents):
-            def load(self) -> TerminalIntent:
-                return intent
-
-        evidence = FailReconciliationNeeded(
-            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-            provider_attempt_key=intent.provider_attempt_key,
-            execution_attempt_ref=command.execution_attempt_ref,
-            terminal_command_sha256="sha256:" + "c" * 64,
-        )
-        stop = asyncio.Event()
-        forced = asyncio.Event()
-        forced.set()
-
-        def publish(_path: Path, status: str) -> None:
-            if status == "held:reconciliation":
-                stop.set()
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            new_callable=AsyncMock,
-            side_effect=FatalRunError(
-                "provider_fail_delivery_exception",
-                reconciliation=evidence,
-            ),
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=publish,
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await _run_selected_job(
-                _selection("job:one"),
-                lane=_running_lane_for_processor(),
-                provider_client=object(),
-                terminal_intents=Store(),
-                status_board=_ready_status_board(stop_event=stop),
-                forced_shutdown=forced,
-                pace=AsyncMock(),
-            )
-
-        self.assertEqual(result, 1)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "reconciliation_required",
-                        "outcome.provider_attempt_key": (
-                            intent.provider_attempt_key
-                        ),
-                        "reconciliation_stage": "fail",
-                        "reconciliation_evidence": "required",
-                        "outcome.execution_attempt_ref": (
-                            command.execution_attempt_ref
-                        ),
-                        "outcome.terminal_command_sha256": (
-                            "sha256:" + "c" * 64
-                        ),
-                        "reconciliation_reason": "delivery_commit_possible",
-                        "identity.implementation_ref": (
-                            _ADMISSION_IDENTITY.implementation_ref
-                        ),
-                        "identity.analysis_kind_ref": (
-                            _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                    },
-                )
-            ],
-        )
-
-    def test_replay_proof_reports_untrusted_terminal_store(self) -> None:
-        class Store(_NoTerminalIntents):
-            def load(self) -> None:
-                raise TerminalIntentError(
-                    operation="load",
-                    reason="record_unreadable",
-                )
-
-        event_logging = ProviderEventLogging.load()
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            retained = _retains_exact_replayable_terminal_reconciliation(
-                Store(),
-                None,
-                event_logging=event_logging,
-                job_ref="job:one",
-            )
-
-        self.assertFalse(retained)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "terminal_intent_store_failed",
-                        "error.operation": "load",
-                        "error.reason": "record_unreadable",
-                    },
-                )
-            ],
-        )
-
-
 def _v1_2_preparation_failure(
     reader: Mock,
 ) -> AnalysisImplementationPreparationStartupError:
@@ -2647,7 +2268,8 @@ def _v1_2_preparation_failure(
         "magnet_provider.analysis_lane_service._load_failure_policy",
         return_value=_FIXTURE_FAILURE_POLICY,
     ), patch(
-        "magnet_provider.analysis_implementation.read_bounded_regular_file", new=reader
+        "magnet_provider.analysis_implementation.read_bounded_regular_file",
+        new=reader,
     ):
         try:
             _prepare_lane_activation(_v1_2_spec(), _signing_credential())
@@ -2776,10 +2398,10 @@ def _admission_operation(
         return await _admit_serially(
             lane=lane,
             provider_client=provider_client,
-            terminal_intents=_NoTerminalIntents(),
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
+            attempt_ownership=ProviderAttemptOwnership(),
         )
 
     return run
@@ -2862,7 +2484,6 @@ def _fixture_implementation() -> AnalysisImplementation:
         maximum_result_bytes=1024,
         failure_policy_path=Path("/fixture.failure-policy.toml"),
         parse_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
-        terminal_state_slot="terminal-intent.fixture.v1.json",
         hello_description_path=Path("/fixture/hello.md"),
         prepare=Mock(),
     )
@@ -2898,7 +2519,6 @@ def _multi_implementation_product() -> ProviderProduct:
             "fixture_two",
             "fixture_two_analysis",
         ),
-        terminal_state_slot="terminal-intent.fixture-two.v1.json",
     )
     return ProviderProduct(
         product_id="multi_fixture",
@@ -3034,30 +2654,6 @@ def _completion_feed(selection: SelectedJob) -> _FeedClient:
     )
 
 
-class _NoTerminalIntents:
-    def __init__(self, events: list[str] | None = None) -> None:
-        self._events = events
-
-    def acquire_runtime_ownership(self) -> None:
-        if self._events is not None:
-            self._events.append("terminal_claim")
-
-    def load(self) -> None:
-        if self._events is not None:
-            self._events.append("terminal_load")
-        return None
-
-    def retain(self, **_arguments: object) -> object:
-        raise AssertionError("terminal intent retain was not expected")
-
-    def clear(self, _intent: object, /) -> None:
-        raise AssertionError("terminal intent clear was not expected")
-
-    def close(self) -> None:
-        if self._events is not None:
-            self._events.append("terminal_close")
-
-
 class _CompleteLaneProviderClient:
     async def read_job_feed_page(self, *_args: object, **_kwargs: object) -> object:
         raise AssertionError("provider client port was not expected")
@@ -3143,6 +2739,7 @@ def _lane_executor_arguments(
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
         "forced_shutdown": asyncio.Event(),
+        "attempt_ownership": ProviderAttemptOwnership(),
     }
 
 
@@ -3153,18 +2750,9 @@ async def _run_lane_service(**arguments: object) -> int:
     return await service.run(**arguments)
 
 
-async def _recover_lane_service(**arguments: object) -> int | None:
-    service = arguments.pop("resources")
-    arguments.pop("credential")
-    if not isinstance(service, AnalysisLaneService):
-        raise AssertionError("lane service must retain its exact owner")
-    return await service.recover_terminal_intent(**arguments)
-
-
 def _lane_executor_resources() -> AnalysisLaneService:
     return AnalysisLaneService(
-        _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock()),
-        _NoTerminalIntents(),
+        _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock())
     )
 
 
@@ -3195,10 +2783,10 @@ def _admission_arguments(
     return {
         "lane": _running_lane_for_processor(analysis_processor, policy),
         "provider_client": provider,
-        "terminal_intents": _NoTerminalIntents(),
         "status_board": _status_board(status, stop),
         "forced_shutdown": asyncio.Event(),
         "pace": pace,
+        "attempt_ownership": ProviderAttemptOwnership(),
     }
 
 
@@ -3260,7 +2848,7 @@ def _signing_credential() -> ProviderSigningCredential:
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-3"
+schema_id = "magnet.provider.process.config.v1-4"
 product_id = "default"
 
 [server_a]
@@ -3275,9 +2863,8 @@ display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
 
-[startup_attempt_recovery]
-disposition = "fail_interrupted"
-retry_interval_seconds = 12
+[attempt_reconciliation]
+poll_interval_seconds = 12
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

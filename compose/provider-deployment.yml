@@ -2,8 +2,3 @@ services:
   provider:
     labels:
       io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
-
-volumes:
-  provider-state:
-    labels:
-      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

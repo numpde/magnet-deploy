@@ -116,6 +116,10 @@ if [ "${1:-}" = volume ] && [ "${2:-}" = ls ]; then
     exit 0
 fi
 
+if [ "${1:-}" = volume ] && [ "${2:-}" = rm ]; then
+    exit "${FAKE_DOCKER_VOLUME_RM_STATUS:-0}"
+fi
+
 if [ "${1:-}" = exec ]; then
     [ "${FAKE_DOCKER_EXEC_STATUS:-0}" -eq 0 ] ||
         exit "$FAKE_DOCKER_EXEC_STATUS"

@@ -21,8 +21,6 @@ CALLBACKS = {
     "wait_before_analysis_retry",
     "wait_before_start_redelivery",
     "wait_before_attempt_observation",
-    "wait_before_terminal_retention_retry",
-    "wait_before_terminal_retirement_retry",
     "wait_before_terminal_redelivery",
 }
 
@@ -123,7 +121,7 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             },
             {
                 "AnalysisLaneControlStatusBoard",
-                "AnalysisLaneRecoveryStatusBoard",
+                "AnalysisLaneHoldStatusBoard",
                 "Protocol",
             },
         )
@@ -220,7 +218,6 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             "magnet_provider.provider_pacing",
             "magnet_provider.provider_policy",
             "magnet_provider.provider_status",
-            "magnet_provider.terminal_intent",
         ):
             self.assertIn(required, imported)
         forbidden = {

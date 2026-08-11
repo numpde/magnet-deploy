@@ -56,10 +56,6 @@ _EVENT_CASES = (
         "failure_kind='transport'; failure_reason='unavailable'",
     ),
     (
-        events.TerminalIntentIncompletePendingDiscarded(),
-        "provider_event='terminal_intent_incomplete_pending_discarded'",
-    ),
-    (
         events.ProgressUnconfirmed(
             bound_provider_attempt_key="attempt-key",
             bound_execution_attempt_ref="execution:one",
@@ -72,11 +68,6 @@ _EVENT_CASES = (
         "self.execution_attempt_ref='execution:one'; "
         "command.phase.value='preparing'; command.condition_code=None; "
         "reason='attempt_not_found'",
-    ),
-    (
-        events.TerminalIntentStoreFailed(operation="load", reason="corrupt"),
-        "provider_event='terminal_intent_store_failed'; "
-        "error.operation='load'; error.reason='corrupt'",
     ),
     (
         events.CleanupFailed(operation="server_http_close"),
@@ -277,33 +268,6 @@ _EVENT_CASES = (
         f"committed_at='{_AT_TEXT}'; receipt.replayed=True",
     ),
     (
-        events.TerminalIntentStoreUnavailable(operation="load", reason="busy"),
-        "provider_event='terminal_intent_store_unavailable'; "
-        "error.operation='load'; error.reason='busy'",
-    ),
-    (
-        events.TerminalIntentStoreRecovered(),
-        "provider_event='terminal_intent_store_recovered'",
-    ),
-    (
-        events.TerminalIntentRecovered(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-        ),
-        "provider_event='terminal_intent_recovered'; "
-        "intent.provider_attempt_key='attempt-key'; "
-        "intent.command.execution_attempt_ref='execution:one'",
-    ),
-    (
-        events.TerminalIntentRetired(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-        ),
-        "provider_event='terminal_intent_retired'; "
-        "intent.provider_attempt_key='attempt-key'; "
-        "intent.command.execution_attempt_ref='execution:one'",
-    ),
-    (
         events.FatalRun(reason="unexpected_job_feed_outcome"),
         "provider_event='fatal_run'; reason='unexpected_job_feed_outcome'",
     ),
@@ -350,18 +314,6 @@ _EVENT_CASES = (
         "self.identity.analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
-        events.TerminalRetentionUnavailable(operation="retain", reason="busy"),
-        "provider_event='terminal_retention_unavailable'; "
-        "store_unavailability.operation='retain'; "
-        "store_unavailability.reason='busy'",
-    ),
-    (
-        events.TerminalRetirementUnavailable(operation="clear", reason="busy"),
-        "provider_event='terminal_retirement_unavailable'; "
-        "store_unavailability.operation='clear'; "
-        "store_unavailability.reason='busy'",
-    ),
-    (
         events.TerminalDeliveryUnavailable(),
         "provider_event='terminal_delivery_unavailable'",
     ),
@@ -369,17 +321,6 @@ _EVENT_CASES = (
         events.FeedCapacityReached(has_provider_execution_attempt=True),
         "provider_event='feed_capacity_reached'; "
         "has_provider_execution_attempt=True",
-    ),
-    (
-        events.AttemptInProgress(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            started_at=_AT,
-        ),
-        "provider_event='attempt_in_progress'; "
-        "receipt.provider_attempt_key='attempt-key'; "
-        "receipt.execution_attempt_ref='execution:one'; "
-        f"started_at='{_AT_TEXT}'",
     ),
     (
         events.AttemptConflict(provider_attempt_key="attempt-key"),
@@ -433,24 +374,14 @@ _EVENT_CASES = (
     ),
     (events.ServerAUnavailable(), "provider_event='server_a_unavailable'"),
     (
-        events.StartupAttemptRecoveryUnavailable(operation="inventory"),
-        "provider_event='startup_attempt_recovery_unavailable'; "
+        events.ProviderAttemptReconciliationUnavailable(operation="inventory"),
+        "provider_event='provider_attempt_reconciliation_unavailable'; "
         "operation='inventory'",
     ),
     (
-        events.StartupAttemptRecoveryRecovered(operation="attempt_read"),
-        "provider_event='startup_attempt_recovery_recovered'; "
+        events.ProviderAttemptReconciliationRecovered(operation="attempt_read"),
+        "provider_event='provider_attempt_reconciliation_recovered'; "
         "operation='attempt_read'",
-    ),
-    (
-        events.StartupAttemptRecoveryTerminalObserved(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            attempt_state="succeeded",
-        ),
-        "provider_event='startup_attempt_recovery_terminal_observed'; "
-        "provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; attempt_state='succeeded'",
     ),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
     (
@@ -803,7 +734,11 @@ class ProviderEventCatalogueTests(unittest.TestCase):
         self.assertFalse(hasattr(event, "__dict__"))
 
     def test_progress_unconfirmed_owns_conditional_fact_presence(self) -> None:
-        delivery = _EVENT_CASES[3][0]
+        delivery, rendered = next(
+            case
+            for case in _EVENT_CASES
+            if type(case[0]) is events.ProgressUnconfirmed
+        )
         self.assertIs(type(delivery), events.ProgressUnconfirmed)
         retry = events.ProgressUnconfirmed(
             request_provider_attempt_key="attempt-key",
@@ -815,7 +750,7 @@ class ProviderEventCatalogueTests(unittest.TestCase):
         )
         self.assertEqual(
             events.render_provider_event(delivery),
-            _EVENT_CASES[3][1],
+            rendered,
         )
         self.assertEqual(
             events.render_provider_event(retry),

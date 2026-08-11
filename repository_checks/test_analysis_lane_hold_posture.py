@@ -19,7 +19,6 @@ STATUS = Path(provider_status.__file__).resolve()
 TEST_ROOT = Path(__file__).resolve().parents[1]
 HOLD_EVENTS = {
     "FeedCapacityReached",
-    "AttemptInProgress",
     "AttemptConflict",
     "ReconciliationRequired",
 }
@@ -99,7 +98,6 @@ class AnalysisLaneHoldPostureTests(unittest.TestCase):
                     "_report_hold",
                     "_hold",
                     "FeedCapacityReached",
-                    "AttemptInProgress",
                     "AttemptConflict",
                     "ReconciliationRequired",
                 ):
@@ -133,7 +131,6 @@ class AnalysisLaneHoldPostureTests(unittest.TestCase):
             & {
                 "magnet_provider.controller",
                 "magnet_provider.terminal_delivery",
-                "magnet_provider.terminal_intent",
                 "magnet_provider.analysis_lane",
                 "magnet_provider.analysis_lane_service",
                 "magnet_provider.analysis_lane_control",
@@ -186,13 +183,7 @@ class AnalysisLaneHoldPostureTests(unittest.TestCase):
                     owners[node.func.attr].append(source.name)
         self.assertEqual(
             {name: set(values) for name, values in owners.items()},
-            {
-                **{name: {HOLD.name} for name in HOLD_EVENTS},
-                "ReconciliationRequired": {
-                    HOLD.name,
-                    "provider_attempt_recovery.py",
-                },
-            },
+            {name: {HOLD.name} for name in HOLD_EVENTS},
         )
         source = HOLD.read_text()
         for carrier in RECONCILIATION_CARRIERS:

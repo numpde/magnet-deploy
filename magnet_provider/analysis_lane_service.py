@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 from typing import cast, Protocol
 
 import magnet_provider.analysis_lane_hold as _lane_hold
-import magnet_provider.analysis_lane_recovery as _lane_recovery
 import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
+import magnet_provider.provider_attempt_recovery as _attempt_recovery
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_contract import AnalysisFailurePolicy, RunAuthority
@@ -48,11 +48,6 @@ from magnet_provider.provider_status import (
 )
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
-from magnet_provider.terminal_intent import (
-    TerminalIntentLoadStore,
-    TerminalIntentRuntimeStore,
-    require_terminal_intent_runtime_store,
-)
 
 
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
@@ -116,7 +111,6 @@ class AnalysisLaneService:
     """Own one configured lane's activation and partially acquired resources."""
 
     configured: ConfiguredAnalysisLane
-    terminal_intents: TerminalIntentRuntimeStore
     _runtime_owner: AnalysisRuntimeOwner | None = field(
         init=False,
         default=None,
@@ -127,9 +121,6 @@ class AnalysisLaneService:
     def __post_init__(self) -> None:
         if type(self.configured) is not ConfiguredAnalysisLane:
             raise TypeError("configured analysis lane is invalid")
-        self.terminal_intents = require_terminal_intent_runtime_store(
-            self.terminal_intents
-        )
 
     @property
     def identity(self) -> AnalysisImplementationIdentity:
@@ -193,8 +184,9 @@ class AnalysisLaneService:
         provider_client: AnalysisLaneProviderClient,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
+        attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
     ) -> int:
-        """Activate and serve this lane after process-owned startup recovery."""
+        """Activate and serve this lane beside continual reconciliation."""
 
         pace = require_provider_pace(pace)
         if type(credential) is not ProviderSigningCredential:
@@ -209,35 +201,10 @@ class AnalysisLaneService:
         return await _admit_serially(
             lane=self.activate(credential),
             provider_client=provider_client,
-            terminal_intents=self.terminal_intents,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
-        )
-
-    async def recover_terminal_intent(
-        self,
-        pace: ProviderPace,
-        *,
-        provider_client: AnalysisLaneProviderClient,
-        status_board: AnalysisLaneStatusBoard,
-        forced_shutdown: asyncio.Event,
-    ) -> int | None:
-        """Recover this lane's one durable terminal obligation."""
-
-        pace = require_provider_pace(pace)
-        if not isinstance(forced_shutdown, asyncio.Event):
-            raise TypeError("forced shutdown event is invalid")
-        provider_client = require_analysis_lane_provider_client(provider_client)
-        status_board = require_analysis_lane_status_board(status_board)
-        return await _lane_recovery.recover_retained_terminal_intent(
-            identity=self.identity,
-            policy=self.configured.policy,
-            terminal_intents=self.terminal_intents,
-            provider_client=provider_client,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-            pace=pace,
+            attempt_ownership=attempt_ownership,
         )
 
     async def interrupt(self) -> None:
@@ -247,9 +214,6 @@ class AnalysisLaneService:
     async def aclose(self) -> None:
         if self._runtime_owner is not None:
             await self._runtime_owner.aclose()
-
-    def close_terminal_intents(self) -> None:
-        self.terminal_intents.close()
 
 
 def validate_analysis_lane_startup(
@@ -370,10 +334,10 @@ async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
     provider_client: AnalysisLaneProviderClient,
-    terminal_intents: TerminalIntentRuntimeStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
+    attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
 ) -> int:
     """Traverse the feed while delegating each selection as one closed unit."""
 
@@ -468,27 +432,15 @@ async def _admit_serially(
                         )
 
                     case _job_feed.SelectedJob():
-                        disposition = await _run_selected_job(
+                        disposition = await _controller.run_selected_job(
                             feed_outcome,
                             lane=lane,
                             provider_client=provider_client,
-                            terminal_intents=terminal_intents,
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
                             pace=pace,
-                            as_disposition=True,
+                            attempt_ownership=attempt_ownership,
                         )
-
-                        # The production implementation returns only
-                        # SelectedJobDisposition.  The integer branch preserves
-                        # the historical private integration seam until those
-                        # focused tests move to the disposition contract.
-                        if type(disposition) is int:
-                            if disposition not in {0, 1}:
-                                raise _run_outcome.FatalRunError(
-                                    "selected_job_disposition"
-                                )
-                            return disposition
 
                         match disposition:
                             case _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL:
@@ -538,61 +490,3 @@ async def _admit_serially(
         return 1
 
     return 0
-
-
-# These forwarding seams keep existing focused integration tests on the same
-# implementation while production admission consumes only dispositions.  They
-# contain no selected-Job policy and can disappear when those tests migrate.
-async def _run_selected_job(
-    selection: _job_feed.SelectedJob,
-    *,
-    lane: RunningAnalysisLane,
-    provider_client: _provider_protocol.ProviderProtocolClient,
-    terminal_intents: TerminalIntentRuntimeStore,
-    status_board: AnalysisLaneStatusBoard,
-    forced_shutdown: asyncio.Event,
-    pace: ProviderPace,
-    as_disposition: bool = False,
-) -> (
-    _controller.SelectedJobDisposition
-    | int
-    | None
-    | _run_outcome.InputReadUnavailable
-    | _run_outcome.StartNotDelivered
-):
-    if as_disposition:
-        return await _controller.run_selected_job(
-            selection,
-            lane=lane,
-            provider_client=provider_client,
-            terminal_intents=terminal_intents,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-            pace=pace,
-        )
-    return await _controller._run_selected_job(
-        selection,
-        lane=lane,
-        provider_client=provider_client,
-        terminal_intents=terminal_intents,
-        status_board=status_board,
-        forced_shutdown=forced_shutdown,
-        pace=pace,
-    )
-
-
-def _retains_exact_replayable_terminal_reconciliation(
-    terminal_intents: TerminalIntentLoadStore,
-    evidence: _run_outcome.ReconciliationEvidence | None,
-    *,
-    event_logging: ProviderEventLogging,
-    job_ref: str,
-) -> bool:
-    """Compatibility forwarder to the selected-Job replay-inspection owner."""
-
-    return _controller._retains_exact_replayable_terminal_reconciliation(
-        terminal_intents,
-        evidence,
-        event_logging=event_logging,
-        job_ref=job_ref,
-    )

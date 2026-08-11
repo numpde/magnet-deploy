@@ -42,14 +42,12 @@ class EmbeddedFixtureBindingTests(unittest.TestCase):
                 implementation.identity.analysis_kind_ref,
                 implementation.result_schema_id,
                 implementation.maximum_result_bytes,
-                implementation.terminal_state_slot,
             ),
             (
                 "embedded_fixture",
                 "embedded_fixture_analysis",
                 "magnet.embedded_fixture.result.v1",
                 1024,
-                "terminal-intent.embedded-fixture.v1.json",
             ),
         )
         self.assertIsNone(implementation.runner_requirement)

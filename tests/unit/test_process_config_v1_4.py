@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from magnet_provider.process_config_v1_3 import decode_provider_policy_v1_3
-from magnet_provider.provider_policy import StartupAttemptRecoveryDisposition
+from magnet_provider.process_config_v1_4 import decode_provider_policy_v1_4
 
 
 def _lane(implementation_ref: str) -> str:
@@ -32,7 +31,7 @@ maximum_retry_interval_seconds = 60
 
 def _document(*implementation_refs: str) -> bytes:
     shared = """\
-schema_id = "magnet.provider.process.config.v1-3"
+schema_id = "magnet.provider.process.config.v1-4"
 product_id = "fixture"
 
 [server_a]
@@ -47,18 +46,17 @@ display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
 
-[startup_attempt_recovery]
-disposition = "fail_interrupted"
-retry_interval_seconds = 12
+[attempt_reconciliation]
+poll_interval_seconds = 12
 """
     return (
         shared + "".join(_lane(ref) for ref in implementation_refs)
     ).encode("utf-8")
 
 
-class ProcessConfigV13Tests(unittest.TestCase):
+class ProcessConfigV14Tests(unittest.TestCase):
     def test_decodes_reversed_tables_in_expected_ref_order(self) -> None:
-        decoded = decode_provider_policy_v1_3(
+        decoded = decode_provider_policy_v1_4(
             _document("second", "first"),
             expected_product_id="fixture",
             expected_implementation_refs=("first", "second"),
@@ -75,33 +73,27 @@ class ProcessConfigV13Tests(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            decoded.config_schema_id, "magnet.provider.process.config.v1-3"
+            decoded.config_schema_id, "magnet.provider.process.config.v1-4"
         )
         self.assertEqual(decoded.shared.hello_display_name, "Fixture provider")
         self.assertEqual(decoded.shared.hello_publication_interval_seconds, 60.0)
-        self.assertIs(
-            decoded.shared.startup_attempt_recovery.disposition,
-            StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-        )
         recovery_interval = (
-            decoded.shared.startup_attempt_recovery.retry_interval_seconds
+            decoded.shared.attempt_reconciliation.poll_interval_seconds
         )
         self.assertIs(type(recovery_interval), float)
         self.assertGreater(recovery_interval, 0)
 
-    def test_startup_recovery_policy_is_closed_and_bounded(self) -> None:
+    def test_attempt_reconciliation_interval_is_bounded(self) -> None:
         replacements = (
-            (b'fail_interrupted', b'unknown'),
-            (b'"fail_interrupted"', b'1'),
-            (b'retry_interval_seconds = 12', b'retry_interval_seconds = 0'),
+            (b'poll_interval_seconds = 12', b'poll_interval_seconds = 0'),
             (
-                b'retry_interval_seconds = 12',
-                b'retry_interval_seconds = "slow"',
+                b'poll_interval_seconds = 12',
+                b'poll_interval_seconds = "slow"',
             ),
         )
         for old, new in replacements:
             with self.subTest(new=new), self.assertRaises((TypeError, ValueError)):
-                decode_provider_policy_v1_3(
+                decode_provider_policy_v1_4(
                     _document("first").replace(old, new),
                     expected_product_id="fixture",
                     expected_implementation_refs=("first",),
@@ -117,7 +109,7 @@ class ProcessConfigV13Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_3(
+                decode_provider_policy_v1_4(
                     _document("first"),
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,
@@ -137,7 +129,7 @@ class ProcessConfigV13Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_3(
+                decode_provider_policy_v1_4(
                     malformed_lane,
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,

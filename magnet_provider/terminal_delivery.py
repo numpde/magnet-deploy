@@ -1,16 +1,10 @@
-"""Own durable complete/fail command delivery, reconciliation, and retirement.
-
-This module retains exact terminal commands, delivers and redelivers them,
-accumulates commit uncertainty, parses authoritative receipts, constructs
-terminal reconciliation evidence, and retires completed obligations. It does
-not own Job admission, Attempt start, analysis execution, lane health, startup
-store discovery, or process shutdown.
-"""
+"""Own exact complete/fail delivery and command-bound reconciliation."""
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Protocol, TypeAlias, cast
+from hashlib import sha256
+from typing import Protocol, TypeAlias, TypeGuard, cast
 
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
@@ -28,24 +22,20 @@ from magnet_provider.attempt_outcome import (
     parse_attempt_fail_response,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
-from magnet_provider.terminal_intent import (
-    TerminalCommand,
-    TerminalIntent,
-    TerminalIntentError,
-    TerminalIntentRetirementStore,
-    TerminalIntentStore,
-    TerminalIntentUnavailable,
-    is_terminal_command,
-    require_terminal_intent_retirement_store,
-    require_terminal_intent_store,
-    terminal_command_sha256,
-)
 
 
-TerminalIntentStoreRetryWait: TypeAlias = Callable[
-    [TerminalIntentUnavailable], Awaitable[bool]
-]
+TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
 TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
+
+
+def is_terminal_command(value: object, /) -> TypeGuard[TerminalCommand]:
+    return type(value) in (PreparedAttemptComplete, PreparedAttemptFail)
+
+
+def terminal_command_sha256(command: TerminalCommand, /) -> str:
+    if not is_terminal_command(command):
+        raise _run_outcome.FatalRunError("terminal_command_type")
+    return "sha256:" + sha256(command.canonical_body).hexdigest()
 
 
 class TerminalDeliveryProviderClient(
@@ -181,29 +171,28 @@ async def _deliver_terminal(
             return outcome, commit_possible
 
 
-async def _deliver_terminal_intent(
-    intent: TerminalIntent,
+async def deliver_terminal_command(
+    command: TerminalCommand,
+    /,
     *,
     event_logging: ProviderEventLogging,
+    provider_attempt_key: str,
     provider_client: TerminalDeliveryProviderClient,
-    prior_delivery_commit_possible: bool,
     wait_before_redelivery: TerminalRedeliveryWait,
-) -> _run_outcome.TerminalIntentOutcome:
-    """Deliver one retained command and classify only command-bound evidence."""
+) -> _run_outcome.TerminalCommandOutcome:
+    """Deliver one exact command until receipt or bounded reconciliation."""
 
-    if type(intent) is not TerminalIntent:
-        raise _run_outcome.FatalRunError("terminal_intent_type")
-    if not is_terminal_command(intent.command):
-        raise _run_outcome.FatalRunError("terminal_intent_command_type")
-    command = intent.command
-    provider_attempt_key = intent.provider_attempt_key
+    if not is_terminal_command(command):
+        raise _run_outcome.FatalRunError("terminal_command_type")
+    provider_client = require_terminal_delivery_provider_client(provider_client)
+    _require_callable_callbacks(wait_before_redelivery)
     execution_attempt_ref = command.execution_attempt_ref
     command_sha256 = terminal_command_sha256(command)
     if type(command) is PreparedAttemptComplete:
         try:
             outcome, commit_possible = await _deliver_terminal(
                 lambda: provider_client.complete_attempt(command),
-                prior_commit_possible=prior_delivery_commit_possible,
+                prior_commit_possible=False,
                 wait_before_redelivery=wait_before_redelivery,
             )
         except _TerminalAdapterRaised:
@@ -217,6 +206,15 @@ async def _deliver_terminal_intent(
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
+                ),
+            ) from None
+        except _InvalidRetryDecision as error:
+            raise _run_outcome.FatalRunError(
+                error.reason,
+                reconciliation=_retry_failure_reconciliation(
+                    command,
+                    provider_attempt_key=provider_attempt_key,
+                    error=error,
                 ),
             ) from None
         if type(outcome) is _provider_protocol.ProviderProtocolFailure:
@@ -282,11 +280,11 @@ async def _deliver_terminal_intent(
         return receipt
 
     if type(command) is not PreparedAttemptFail:
-        raise _run_outcome.FatalRunError("terminal_intent_command_type")
+        raise _run_outcome.FatalRunError("terminal_command_type")
     try:
         outcome, commit_possible = await _deliver_terminal(
             lambda: provider_client.fail_attempt(command),
-            prior_commit_possible=prior_delivery_commit_possible,
+            prior_commit_possible=False,
             wait_before_redelivery=wait_before_redelivery,
         )
     except _TerminalAdapterRaised:
@@ -299,6 +297,15 @@ async def _deliver_terminal_intent(
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
+            ),
+        ) from None
+    except _InvalidRetryDecision as error:
+        raise _run_outcome.FatalRunError(
+            error.reason,
+            reconciliation=_retry_failure_reconciliation(
+                command,
+                provider_attempt_key=provider_attempt_key,
+                error=error,
             ),
         ) from None
     if type(outcome) is _provider_protocol.ProviderProtocolFailure:
@@ -364,260 +371,6 @@ async def _deliver_terminal_intent(
     return receipt
 
 
-async def deliver_retained_terminal_intent(
-    intent: TerminalIntent,
-    /,
-    *,
-    event_logging: ProviderEventLogging,
-    terminal_intents: TerminalIntentRetirementStore,
-    provider_client: TerminalDeliveryProviderClient,
-    prior_delivery_commit_possible: bool,
-    wait_before_redelivery: TerminalRedeliveryWait,
-    wait_before_retirement_retry: TerminalIntentStoreRetryWait,
-) -> _run_outcome.TerminalIntentOutcome:
-    """Deliver and retire one existing exact terminal obligation."""
-
-    if type(intent) is not TerminalIntent:
-        raise _run_outcome.FatalRunError("terminal_intent_type")
-    require_terminal_intent_retirement_store(terminal_intents)
-    provider_client = require_terminal_delivery_provider_client(provider_client)
-    if type(prior_delivery_commit_possible) is not bool:
-        raise _run_outcome.FatalRunError(
-            "terminal_delivery_prior_commit_possible_type"
-        )
-    _require_callable_callbacks(wait_before_redelivery, wait_before_retirement_retry)
-
-    try:
-        outcome = await _deliver_terminal_intent(
-            intent,
-            event_logging=event_logging,
-            provider_client=provider_client,
-            prior_delivery_commit_possible=prior_delivery_commit_possible,
-            wait_before_redelivery=wait_before_redelivery,
-        )
-    except _InvalidRetryDecision as error:
-        if (
-            type(error.outcome)
-            in (
-                _provider_protocol.ExecutionAttemptUnavailable,
-                _provider_protocol.ProviderProtocolFailure,
-            )
-            and error.commit_possible is not None
-        ):
-            reason = _terminal_delivery_reconciliation_reason(
-                error.outcome,
-                cumulative_commit_possible=error.commit_possible,
-            )
-        else:
-            reason = _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-        raise _run_outcome.FatalRunError(
-            "terminal_redelivery_retry_result",
-            reconciliation=_terminal_reconciliation_for_command(
-                intent.command,
-                provider_attempt_key=intent.provider_attempt_key,
-                reason=reason,
-            ),
-        ) from None
-    if not _run_outcome.is_authoritative_terminal_outcome(outcome):
-        return outcome
-    await retire_terminal_intent(
-        intent,
-        event_logging=event_logging,
-        terminal_intents=terminal_intents,
-        wait_before_retirement_retry=wait_before_retirement_retry,
-    )
-    return outcome
-
-
-async def retire_terminal_intent(
-    intent: TerminalIntent,
-    /,
-    *,
-    event_logging: ProviderEventLogging,
-    terminal_intents: TerminalIntentRetirementStore,
-    wait_before_retirement_retry: TerminalIntentStoreRetryWait,
-) -> None:
-    """Retire one exact terminal obligation through the owned store loop."""
-
-    if type(intent) is not TerminalIntent:
-        raise _run_outcome.FatalRunError("terminal_intent_type")
-    require_terminal_intent_retirement_store(terminal_intents)
-    _require_callable_callbacks(wait_before_retirement_retry)
-    while True:
-        try:
-            retirement_result = terminal_intents.clear(intent)
-            if retirement_result is not None:
-                raise _run_outcome.FatalRunError(
-                    "terminal_intent_retirement_result"
-                )
-            return
-        except TerminalIntentUnavailable as error:
-            try:
-                retry = await _retry_decision(
-                    wait_before_retirement_retry,
-                    error,
-                    reason="terminal_intent_retirement_retry_result",
-                )
-            except _InvalidRetryDecision:
-                raise _run_outcome.FatalRunError(
-                    "terminal_intent_retirement_retry_result"
-                ) from None
-            if retry:
-                continue
-            raise _run_outcome.FatalRunError(
-                f"terminal_intent_retirement_{error.reason}"
-            ) from None
-        except TerminalIntentError as error:
-            _report_terminal_store_failure(error, event_logging=event_logging)
-            raise _run_outcome.FatalRunError(
-                f"terminal_intent_retirement_{error.reason}"
-            ) from None
-
-
-async def retain_terminal_command(
-    *,
-    event_logging: ProviderEventLogging,
-    terminal_intents: TerminalIntentStore,
-    provider_attempt_key: str,
-    job_ref: str,
-    command: TerminalCommand,
-    wait_before_retention_retry: TerminalIntentStoreRetryWait,
-) -> TerminalIntent:
-    """Retain one exact complete/fail command before any provider mutation."""
-
-    require_terminal_intent_store(terminal_intents)
-    if not is_terminal_command(command):
-        raise _run_outcome.FatalRunError("terminal_intent_command_type")
-    _require_callable_callbacks(wait_before_retention_retry)
-
-    while True:
-        try:
-            intent = terminal_intents.retain(
-                provider_attempt_key=provider_attempt_key,
-                job_ref=job_ref,
-                command=command,
-            )
-            if (
-                type(intent) is not TerminalIntent
-                or intent.provider_attempt_key != provider_attempt_key
-                or intent.job_ref != job_ref
-                or not is_terminal_command(intent.command)
-                or intent.command != command
-            ):
-                raise _run_outcome.FatalRunError(
-                    "terminal_intent_retention_result",
-                    reconciliation=_terminal_reconciliation_for_command(
-                        command,
-                        provider_attempt_key=provider_attempt_key,
-                        reason=(
-                            _run_outcome.TerminalReconciliationReason
-                            .DELIVERY_PROVEN_NOT_COMMITTED
-                        ),
-                    ),
-                ) from None
-            return intent
-        except TerminalIntentUnavailable as error:
-            try:
-                retry = await _retry_decision(
-                    wait_before_retention_retry,
-                    error,
-                    reason="terminal_intent_retention_retry_result",
-                )
-            except _InvalidRetryDecision:
-                raise _run_outcome.FatalRunError(
-                    "terminal_intent_retention_retry_result",
-                    reconciliation=_terminal_reconciliation_for_command(
-                        command,
-                        provider_attempt_key=provider_attempt_key,
-                        reason=(
-                            _run_outcome.TerminalReconciliationReason
-                            .DELIVERY_PROVEN_NOT_COMMITTED
-                        ),
-                    ),
-                ) from None
-            if retry:
-                continue
-            raise _run_outcome.FatalRunError(
-                f"terminal_intent_retention_{error.reason}",
-                reconciliation=_terminal_reconciliation_for_command(
-                    command,
-                    provider_attempt_key=provider_attempt_key,
-                    reason=(
-                        _run_outcome.TerminalReconciliationReason
-                        .DELIVERY_PROVEN_NOT_COMMITTED
-                    ),
-                ),
-            ) from None
-        except TerminalIntentError as error:
-            _report_terminal_store_failure(error, event_logging=event_logging)
-            raise _run_outcome.FatalRunError(
-                f"terminal_intent_retention_{error.reason}",
-                reconciliation=_terminal_reconciliation_for_command(
-                    command,
-                    provider_attempt_key=provider_attempt_key,
-                    reason=(
-                        _run_outcome.TerminalReconciliationReason
-                        .DELIVERY_PROVEN_NOT_COMMITTED
-                    ),
-                ),
-            ) from None
-
-
-async def retain_and_deliver_terminal_command(
-    *,
-    event_logging: ProviderEventLogging,
-    terminal_intents: TerminalIntentStore,
-    provider_attempt_key: str,
-    job_ref: str,
-    command: TerminalCommand,
-    provider_client: TerminalDeliveryProviderClient,
-    wait_before_retention_retry: TerminalIntentStoreRetryWait,
-    wait_before_redelivery: TerminalRedeliveryWait,
-    wait_before_retirement_retry: TerminalIntentStoreRetryWait,
-) -> _run_outcome.TerminalIntentOutcome:
-    """Retain, deliver, and retire one exact complete/fail command."""
-
-    require_terminal_intent_store(terminal_intents)
-    provider_client = require_terminal_delivery_provider_client(provider_client)
-    if not is_terminal_command(command):
-        raise _run_outcome.FatalRunError("terminal_intent_command_type")
-    _require_callable_callbacks(
-        wait_before_retention_retry,
-        wait_before_redelivery,
-        wait_before_retirement_retry,
-    )
-    intent = await retain_terminal_command(
-        event_logging=event_logging,
-        terminal_intents=terminal_intents,
-        provider_attempt_key=provider_attempt_key,
-        job_ref=job_ref,
-        command=command,
-        wait_before_retention_retry=wait_before_retention_retry,
-    )
-    return await deliver_retained_terminal_intent(
-        intent,
-        event_logging=event_logging,
-        terminal_intents=terminal_intents,
-        provider_client=provider_client,
-        prior_delivery_commit_possible=False,
-        wait_before_redelivery=wait_before_redelivery,
-        wait_before_retirement_retry=wait_before_retirement_retry,
-    )
-
-
-def _report_terminal_store_failure(
-    error: TerminalIntentError,
-    *,
-    event_logging: ProviderEventLogging,
-) -> None:
-    event_logging.emit(
-        _events.TerminalIntentStoreFailed(
-            operation=error.operation,
-            reason=error.reason,
-        )
-    )
-
-
 def _terminal_reconciliation_for_command(
     command: TerminalCommand,
     *,
@@ -640,32 +393,46 @@ def _terminal_reconciliation_for_command(
     raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
 
 
-def terminal_intent_matches_replayable_reconciliation(
-    intent: TerminalIntent | None,
-    evidence: _run_outcome.ReconciliationEvidence | None,
-    /,
-    *,
-    job_ref: str,
-) -> bool:
-    """Prove one retained terminal command can replay this uncertainty."""
 
+def _retry_failure_reconciliation(
+    command: TerminalCommand,
+    *,
+    provider_attempt_key: str,
+    error: _InvalidRetryDecision,
+) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
     if (
-        type(intent) is not TerminalIntent
-        or type(job_ref) is not str
-        or intent.job_ref != job_ref
-        or not _run_outcome.is_terminal_reconciliation_evidence(evidence)
-        or not is_terminal_command(intent.command)
-        or evidence.reason
-        not in {
+        type(error.outcome)
+        in (
+            _provider_protocol.ExecutionAttemptUnavailable,
+            _provider_protocol.ProviderProtocolFailure,
+        )
+        and error.commit_possible is not None
+    ):
+        reason = _terminal_delivery_reconciliation_reason(
+            error.outcome,
+            cumulative_commit_possible=error.commit_possible,
+        )
+    else:
+        reason = _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+    return _terminal_reconciliation_for_command(
+        command,
+        provider_attempt_key=provider_attempt_key,
+        reason=reason,
+    )
+
+def is_terminal_delivery_uncertainty(
+    value: object,
+    /,
+) -> TypeGuard[
+    _run_outcome.CompleteReconciliationNeeded
+    | _run_outcome.FailReconciliationNeeded
+]:
+    return (
+        _run_outcome.is_terminal_reconciliation_evidence(value)
+        and value.reason
+        in {
             _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
             _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
         }
-        or evidence.protocol_failure_reason is not None
-    ):
-        return False
-    expected = _terminal_reconciliation_for_command(
-        intent.command,
-        provider_attempt_key=intent.provider_attempt_key,
-        reason=evidence.reason,
+        and value.protocol_failure_reason is None
     )
-    return type(expected) is type(evidence) and expected == evidence

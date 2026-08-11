@@ -24,11 +24,10 @@ from magnet_provider.provider_status import (
     AnalysisLaneControlStatusBoard,
     require_analysis_lane_control_status_board,
 )
-from magnet_provider.terminal_intent import TerminalIntentUnavailable
 
 
 class TerminalRetryCutoff(RuntimeError):
-    """Forced process cutoff interrupted durable terminal retry."""
+    """Forced process cutoff interrupted an active terminal retry."""
 
 
 @dataclass(slots=True, eq=False, kw_only=True)
@@ -46,8 +45,8 @@ class SelectedJobControl:
     _operation_control_error: Exception | None = field(
         init=False, default=None, repr=False
     )
-    _announced_terminal_retry_events: set[type[_events.ProviderEvent]] = field(
-        init=False, default_factory=set, repr=False
+    _terminal_redelivery_announced: bool = field(
+        init=False, default=False, repr=False
     )
     _attempt_observation_unready: bool = field(
         init=False, default=False, repr=False
@@ -183,72 +182,18 @@ class SelectedJobControl:
             self._retain_operation_control_error(error)
             return False
 
-    def _announce_terminal_retry(
-        self,
-        event: _events.ProviderEvent,
-    ) -> None:
-        event_type = type(event)
-        if event_type in self._announced_terminal_retry_events:
+    def _announce_terminal_redelivery(self) -> None:
+        if self._terminal_redelivery_announced:
             return
-        first_retry_event = not self._announced_terminal_retry_events
-        self.event_logging.emit(event)
-        self._announced_terminal_retry_events.add(event_type)
-        if first_retry_event:
-            self.status_board.set_terminal_redelivery(
-                self.identity.implementation_ref, True
-            )
-
-    async def wait_before_terminal_retention_retry(
-        self, store_unavailability: TerminalIntentUnavailable
-    ) -> bool:
-        try:
-            if type(store_unavailability) is not TerminalIntentUnavailable:
-                raise TypeError("terminal retry unavailability is invalid")
-            self._announce_terminal_retry(
-                _events.TerminalRetentionUnavailable(
-                    operation=store_unavailability.operation,
-                    reason=store_unavailability.reason,
-                )
-            )
-            return not await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            )
-        except Exception as error:
-            self._terminal_retry_error = error
-            return False
-
-    async def wait_before_terminal_retirement_retry(
-        self, store_unavailability: TerminalIntentUnavailable
-    ) -> bool:
-        try:
-            if type(store_unavailability) is not TerminalIntentUnavailable:
-                raise TypeError("terminal retry unavailability is invalid")
-            self._announce_terminal_retry(
-                _events.TerminalRetirementUnavailable(
-                    operation=store_unavailability.operation,
-                    reason=store_unavailability.reason,
-                )
-            )
-            if await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            ):
-                raise TerminalRetryCutoff
-            return True
-        except TerminalRetryCutoff:
-            raise
-        except Exception as error:
-            self._terminal_retry_error = error
-            return False
+        self.event_logging.emit(_events.TerminalDeliveryUnavailable())
+        self._terminal_redelivery_announced = True
+        self.status_board.set_terminal_redelivery(
+            self.identity.implementation_ref, True
+        )
 
     async def wait_before_terminal_redelivery(self) -> bool:
         try:
-            self._announce_terminal_retry(
-                _events.TerminalDeliveryUnavailable()
-            )
+            self._announce_terminal_redelivery()
             if await call_provider_pace(
                 self.pace,
                 None,

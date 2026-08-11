@@ -26,6 +26,7 @@ import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.attempt_observation as _attempt_observation
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
+import magnet_provider.provider_attempt_recovery as _attempt_recovery
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 import magnet_provider.terminal_delivery as _terminal_delivery
@@ -53,13 +54,6 @@ from magnet_provider.provider_status import AnalysisLaneStatusBoard
 from magnet_provider.run_generation import (
     run_generation_admits,
     run_generation_fingerprint,
-)
-from magnet_provider.terminal_intent import (
-    TerminalIntentError,
-    TerminalIntentLoadStore,
-    TerminalIntentRuntimeStore,
-    TerminalIntentStore,
-    require_terminal_intent_load_store,
 )
 
 
@@ -117,10 +111,10 @@ async def run_selected_job(
     *,
     lane: RunningAnalysisLane,
     provider_client: _provider_protocol.ProviderProtocolClient,
-    terminal_intents: TerminalIntentRuntimeStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
+    attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
 ) -> SelectedJobDisposition:
     """Run one selected Job and return only the next feed-level action.
 
@@ -133,10 +127,10 @@ async def run_selected_job(
         selection,
         lane=lane,
         provider_client=provider_client,
-        terminal_intents=terminal_intents,
         status_board=status_board,
         forced_shutdown=forced_shutdown,
         pace=pace,
+        attempt_ownership=attempt_ownership,
     )
     if action is None:
         return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
@@ -161,10 +155,10 @@ async def _run_selected_job(
     *,
     lane: RunningAnalysisLane,
     provider_client: _provider_protocol.ProviderProtocolClient,
-    terminal_intents: TerminalIntentRuntimeStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
+    attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
 ) -> int | None | _run_outcome.InputReadUnavailable | _run_outcome.StartNotDelivered:
     """Own every selected-Job decision between feed admission and lane action.
 
@@ -175,246 +169,227 @@ async def _run_selected_job(
     state interpreted by another lifecycle owner.
     """
 
-    policy = lane.configured.policy
-    identity = lane.identity
-    stop_event = status_board.stop_event
-    poll_interval = policy.operational_poll_interval_seconds
+    provider_attempt_key = _provider_attempt_key_for(selection, lane.authority)
+    if not attempt_ownership.claim(provider_attempt_key):
+        return None
+    try:
+        policy = lane.configured.policy
+        identity = lane.identity
+        stop_event = status_board.stop_event
+        poll_interval = policy.operational_poll_interval_seconds
 
-    # One selected Job is one observation of event-routing policy.  Every event
-    # emitted while resolving this selection shares that snapshot, including
-    # retries and any eventual hold.
-    event_logging = ProviderEventLogging.load()
-    control = _lane_control.SelectedJobControl(
-        identity=identity,
-        event_logging=event_logging,
-        status_board=status_board,
-        policy=policy,
-        pace=pace,
-    )
-    while not stop_event.is_set():
-        try:
-            outcome = await run_one(
-                selection,
-                event_logging=event_logging,
-                implementation_ref=identity.implementation_ref,
-                authority=lane.authority,
-                provider_client=provider_client,
-                analysis_processor=lane.processor,
-                terminal_intents=terminal_intents,
-                report_attempt_observation_availability=(
-                    control.report_attempt_observation_availability
-                ),
-                wait_before_attempt_observation=(
-                    control.wait_before_attempt_observation
-                ),
-                report_analysis_availability=(
-                    control.report_analysis_availability
-                ),
-                wait_before_analysis_retry=control.wait_before_analysis_retry,
-                wait_before_start_retry=control.wait_before_start_redelivery,
-                maximum_cancellation_observation_gap_seconds=(
-                    policy.maximum_cancellation_observation_gap_seconds
-                ),
-                wait_before_terminal_retention_retry=(
-                    control.wait_before_terminal_retention_retry
-                ),
-                wait_before_terminal_redelivery=(
-                    control.wait_before_terminal_redelivery
-                ),
-                wait_before_terminal_retirement_retry=(
-                    control.wait_before_terminal_retirement_retry
-                ),
-            )
-        except _lane_control.TerminalRetryCutoff:
-            return 1
-        except _run_outcome.FatalRunError as error:
-            if (
-                forced_shutdown.is_set()
-                and _retains_exact_replayable_terminal_reconciliation(
-                    terminal_intents,
-                    error.reconciliation,
+        # One selected Job is one observation of event-routing policy.  Every event
+        # emitted while resolving this selection shares that snapshot, including
+        # retries and any eventual hold.
+        event_logging = ProviderEventLogging.load()
+        control = _lane_control.SelectedJobControl(
+            identity=identity,
+            event_logging=event_logging,
+            status_board=status_board,
+            policy=policy,
+            pace=pace,
+        )
+        while not stop_event.is_set():
+            try:
+                outcome = await run_one(
+                    selection,
                     event_logging=event_logging,
-                    job_ref=selection.input_facts.job_ref,
+                    implementation_ref=identity.implementation_ref,
+                    authority=lane.authority,
+                    provider_client=provider_client,
+                    analysis_processor=lane.processor,
+                    report_attempt_observation_availability=(
+                        control.report_attempt_observation_availability
+                    ),
+                    wait_before_attempt_observation=(
+                        control.wait_before_attempt_observation
+                    ),
+                    report_analysis_availability=(
+                        control.report_analysis_availability
+                    ),
+                    wait_before_analysis_retry=control.wait_before_analysis_retry,
+                    wait_before_start_retry=control.wait_before_start_redelivery,
+                    maximum_cancellation_observation_gap_seconds=(
+                        policy.maximum_cancellation_observation_gap_seconds
+                    ),
+                    wait_before_terminal_redelivery=(
+                        control.wait_before_terminal_redelivery
+                    ),
                 )
-            ):
+            except _lane_control.TerminalRetryCutoff:
                 return 1
-            if control.terminal_retry_error is not None:
-                if error.reconciliation is not None:
+            except _run_outcome.FatalRunError as error:
+                if (
+                    forced_shutdown.is_set()
+                    and _terminal_delivery.is_terminal_delivery_uncertainty(
+                        error.reconciliation
+                    )
+                ):
+                    return 1
+                if control.terminal_retry_error is not None:
+                    if error.reconciliation is not None:
+                        _lane_hold.report_analysis_lane_hold(
+                            error.reconciliation,
+                            identity=identity,
+                            event_logging=event_logging,
+                        )
+                    raise control.terminal_retry_error
+                if error.reconciliation is None:
+                    raise
+                if control.operation_control_error is not None:
                     _lane_hold.report_analysis_lane_hold(
                         error.reconciliation,
                         identity=identity,
                         event_logging=event_logging,
                     )
-                raise control.terminal_retry_error
-            if error.reconciliation is None:
-                raise
-            if control.operation_control_error is not None:
-                _lane_hold.report_analysis_lane_hold(
+                    raise control.operation_control_error
+                # Reconciliation evidence is already scrubbed of input and command
+                # bytes.  Hold here, where the mutation history is still known,
+                # rather than asking the feed owner to reconstruct its meaning.
+                return await _lane_hold.hold_analysis_lane(
+                    status_board,
                     error.reconciliation,
                     identity=identity,
                     event_logging=event_logging,
                 )
-                raise control.operation_control_error
-            # Reconciliation evidence is already scrubbed of input and command
-            # bytes.  Hold here, where the mutation history is still known,
-            # rather than asking the feed owner to reconstruct its meaning.
-            return await _lane_hold.hold_analysis_lane(
-                status_board,
-                error.reconciliation,
-                identity=identity,
-                event_logging=event_logging,
-            )
 
-        if type(outcome) is _run_outcome.AttemptObservationGapExpired:
-            stop_event.set()
-            return 0
+            if type(outcome) is _run_outcome.AttemptObservationGapExpired:
+                stop_event.set()
+                return 0
 
-        if control.terminal_retry_error is not None:
-            if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
-                raise _run_outcome.FatalRunError("terminal_retry_outcome")
-            _lane_hold.report_analysis_lane_hold(
-                outcome,
-                identity=identity,
-                event_logging=event_logging,
-            )
-            raise control.terminal_retry_error
-
-        if control.operation_control_error is not None:
-            if (
-                type(outcome)
-                in {
-                    _run_outcome.StartReconciliationNeeded,
-                    _run_outcome.AnalysisReconciliationNeeded,
-                }
-                or _run_outcome.is_terminal_reconciliation_evidence(outcome)
-            ):
+            if control.terminal_retry_error is not None:
+                if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
+                    raise _run_outcome.FatalRunError("terminal_retry_outcome")
                 _lane_hold.report_analysis_lane_hold(
                     outcome,
                     identity=identity,
                     event_logging=event_logging,
                 )
-            raise control.operation_control_error
+                raise control.terminal_retry_error
 
-        if _run_outcome.is_authoritative_terminal_outcome(outcome):
-            if type(outcome) is _run_outcome.JobCancelled:
-                event_logging.emit(
-                    _events.JobCancelled(
-                        provider_attempt_key=outcome.provider_attempt_key,
-                        execution_attempt_ref=outcome.execution_attempt_ref,
+            if control.operation_control_error is not None:
+                if (
+                    type(outcome)
+                    in {
+                        _run_outcome.StartReconciliationNeeded,
+                        _run_outcome.AnalysisReconciliationNeeded,
+                    }
+                    or _run_outcome.is_terminal_reconciliation_evidence(outcome)
+                ):
+                    _lane_hold.report_analysis_lane_hold(
+                        outcome,
+                        identity=identity,
+                        event_logging=event_logging,
                     )
-                )
-            # A terminal transition may retire processor availability.  Clear
-            # the old readiness fact before probing again; only the shared
-            # readiness campaign may restore it.
-            status_board.revalidate_processor_after_terminal(
-                identity.implementation_ref
-            )
-            if not await _processor_readiness.wait_for_processor_ready(
-                lane,
-                event_logging=event_logging,
-                starts_unavailable=False,
-                status_board=status_board,
-                pace=pace,
-            ):
-                return 0
-            return None
+                raise control.operation_control_error
 
-        if _run_outcome.is_terminal_reconciliation_evidence(outcome):
-            return await _lane_hold.hold_analysis_lane(
-                status_board,
-                outcome,
-                identity=identity,
-                event_logging=event_logging,
-            )
-
-        match outcome:
-            case _run_outcome.StaleSelection():
-                return None
-            case _run_outcome.ExistingTerminal(start_receipt=receipt):
-                event_logging.emit(
-                    _events.AttemptTerminalReplayed(
-                        job_ref=selection.input_facts.job_ref,
-                        provider_attempt_key=receipt.provider_attempt_key,
-                        execution_attempt_ref=receipt.execution_attempt_ref,
-                        disposition=receipt.disposition,
-                        started_at=receipt.started_at,
+            if _run_outcome.is_authoritative_terminal_outcome(outcome):
+                if type(outcome) is _run_outcome.JobCancelled:
+                    event_logging.emit(
+                        _events.JobCancelled(
+                            provider_attempt_key=outcome.provider_attempt_key,
+                            execution_attempt_ref=outcome.execution_attempt_ref,
+                        )
                     )
+                # A terminal transition may retire processor availability.  Clear
+                # the old readiness fact before probing again; only the shared
+                # readiness campaign may restore it.
+                status_board.revalidate_processor_after_terminal(
+                    identity.implementation_ref
                 )
-                return None
-            case _run_outcome.SelectionNotAdmitted():
-                return None
-            case _run_outcome.AnalysisProcessorUnavailable():
-                # ``run_one`` discards the decoded Job input before returning.
-                # After readiness recovers, the loop deliberately invokes it
-                # again from input read rather than retaining private input
-                # across an unbounded recovery wait.
                 if not await _processor_readiness.wait_for_processor_ready(
                     lane,
                     event_logging=event_logging,
-                    starts_unavailable=True,
+                    starts_unavailable=False,
                     status_board=status_board,
                     pace=pace,
                 ):
                     return 0
-            case _run_outcome.InputReadUnavailable() | _run_outcome.StartNotDelivered():
-                status_board.set_feed_available(
-                    identity.implementation_ref,
-                    False,
-                )
-                event_logging.emit(_events.ServerAUnavailable())
-                if await call_provider_pace(pace, stop_event, poll_interval):
-                    return 0
-                return outcome
-            case _run_outcome.ExistingInProgress() | _run_outcome.StartConflict():
+                return None
+
+            if _run_outcome.is_terminal_reconciliation_evidence(outcome):
                 return await _lane_hold.hold_analysis_lane(
                     status_board,
                     outcome,
                     identity=identity,
                     event_logging=event_logging,
                 )
-            case (
-                _run_outcome.StartReconciliationNeeded()
-                | _run_outcome.AnalysisReconciliationNeeded()
-            ):
-                return await _lane_hold.hold_analysis_lane(
-                    status_board,
-                    outcome,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-            case _:
-                raise _run_outcome.FatalRunError("unexpected_run_outcome")
 
-    return 0
+            match outcome:
+                case _run_outcome.StaleSelection():
+                    return None
+                case _run_outcome.ExistingTerminal(start_receipt=receipt):
+                    event_logging.emit(
+                        _events.AttemptTerminalReplayed(
+                            job_ref=selection.input_facts.job_ref,
+                            provider_attempt_key=receipt.provider_attempt_key,
+                            execution_attempt_ref=receipt.execution_attempt_ref,
+                            disposition=receipt.disposition,
+                            started_at=receipt.started_at,
+                        )
+                    )
+                    return None
+                case _run_outcome.SelectionNotAdmitted():
+                    return None
+                case _run_outcome.AnalysisProcessorUnavailable():
+                    # ``run_one`` discards the decoded Job input before returning.
+                    # After readiness recovers, the loop deliberately invokes it
+                    # again from input read rather than retaining private input
+                    # across an unbounded recovery wait.
+                    if not await _processor_readiness.wait_for_processor_ready(
+                        lane,
+                        event_logging=event_logging,
+                        starts_unavailable=True,
+                        status_board=status_board,
+                        pace=pace,
+                    ):
+                        return 0
+                case _run_outcome.InputReadUnavailable() | _run_outcome.StartNotDelivered():
+                    status_board.set_feed_available(
+                        identity.implementation_ref,
+                        False,
+                    )
+                    event_logging.emit(_events.ServerAUnavailable())
+                    if await call_provider_pace(pace, stop_event, poll_interval):
+                        return 0
+                    return outcome
+                case _run_outcome.ExistingInProgress():
+                    return None
+                case _run_outcome.StartConflict():
+                    return await _lane_hold.hold_analysis_lane(
+                        status_board,
+                        outcome,
+                        identity=identity,
+                        event_logging=event_logging,
+                    )
+                case (
+                    _run_outcome.StartReconciliationNeeded()
+                    | _run_outcome.AnalysisReconciliationNeeded()
+                ):
+                    return await _lane_hold.hold_analysis_lane(
+                        status_board,
+                        outcome,
+                        identity=identity,
+                        event_logging=event_logging,
+                    )
+                case _:
+                    raise _run_outcome.FatalRunError("unexpected_run_outcome")
+
+        return 0
+    finally:
+        attempt_ownership.release(provider_attempt_key)
 
 
-def _retains_exact_replayable_terminal_reconciliation(
-    terminal_intents: TerminalIntentLoadStore,
-    evidence: _run_outcome.ReconciliationEvidence | None,
-    *,
-    event_logging: ProviderEventLogging,
-    job_ref: str,
-) -> bool:
-    """Prove forced close left this exact terminal command replayable."""
-
-    terminal_intents = require_terminal_intent_load_store(terminal_intents)
-    try:
-        intent = terminal_intents.load()
-    except TerminalIntentError as error:
-        # An unreadable slot cannot be promoted into replay authority.  Keep
-        # the original reconciliation/fatal classification instead of guessing
-        # that replacement will be able to resume it.
-        event_logging.emit(
-            _events.TerminalIntentStoreFailed(
-                operation=error.operation,
-                reason=error.reason,
-            )
-        )
-        return False
-    return _terminal_delivery.terminal_intent_matches_replayable_reconciliation(
-        intent,
-        evidence,
-        job_ref=job_ref,
+def _provider_attempt_key_for(
+    selection: _job_feed.SelectedJob,
+    authority: _analysis.RunAuthority,
+) -> str:
+    generation = authority.generation
+    return derive_provider_attempt_key(
+        provider_ref=generation.provider_ref,
+        run_generation_fingerprint=run_generation_fingerprint(generation),
+        job_ref=selection.input_facts.job_ref,
+        input_fingerprint=selection.input_facts.input_fingerprint,
     )
 
 
@@ -426,7 +401,6 @@ async def run_one(
     authority: _analysis.RunAuthority,
     provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
-    terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: (
         _attempt_observation.AttemptObservationAvailability
     ),
@@ -435,13 +409,7 @@ async def run_one(
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     wait_before_start_retry: Callable[[], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_retention_retry: (
-        _terminal_delivery.TerminalIntentStoreRetryWait
-    ),
     wait_before_terminal_redelivery: _terminal_delivery.TerminalRedeliveryWait,
-    wait_before_terminal_retirement_retry: (
-        _terminal_delivery.TerminalIntentStoreRetryWait
-    ),
 ) -> _run_outcome.RunOneOutcome:
     """Advance one Job through the Attempt transition engine.
 
@@ -458,7 +426,6 @@ async def run_one(
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
-        terminal_intents=terminal_intents,
         report_attempt_observation_availability=(
             report_attempt_observation_availability
         ),
@@ -469,25 +436,18 @@ async def run_one(
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
-        wait_before_terminal_retention_retry=(
-            wait_before_terminal_retention_retry
-        ),
         wait_before_terminal_redelivery=wait_before_terminal_redelivery,
-        wait_before_terminal_retirement_retry=(
-            wait_before_terminal_retirement_retry
-        ),
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
     del selection, event_logging, implementation_ref, authority
-    del provider_client, analysis_processor, terminal_intents
+    del provider_client, analysis_processor
     del report_attempt_observation_availability
     del wait_before_attempt_observation
     del report_analysis_availability, wait_before_analysis_retry
     del wait_before_start_retry
-    del wait_before_terminal_retention_retry
-    del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
+    del wait_before_terminal_redelivery
     try:
         return await operation
     except _run_outcome.FatalRunError as error:
@@ -512,7 +472,6 @@ async def _run_one_lifecycle(
     authority: _analysis.RunAuthority,
     provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
-    terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: (
         _attempt_observation.AttemptObservationAvailability
     ),
@@ -521,13 +480,7 @@ async def _run_one_lifecycle(
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     wait_before_start_retry: Callable[[], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_retention_retry: (
-        _terminal_delivery.TerminalIntentStoreRetryWait
-    ),
     wait_before_terminal_redelivery: _terminal_delivery.TerminalRedeliveryWait,
-    wait_before_terminal_retirement_retry: (
-        _terminal_delivery.TerminalIntentStoreRetryWait
-    ),
 ) -> _run_outcome.RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
@@ -540,10 +493,6 @@ async def _run_one_lifecycle(
     generation = authority.generation
     provider_ref = generation.provider_ref
     analysis_kind_ref = generation.analysis_kind_ref
-    # This hash compresses the frozen generation for attempt identity; it is
-    # not an independently configurable authority fact. Deriving it at the sole
-    # consumer prevents composition from supplying two versions of one truth.
-    generation_fingerprint = run_generation_fingerprint(generation)
     result_schema_id = authority.result_schema_id
     maximum_result_bytes = authority.maximum_result_bytes
     failure_policy = authority.failure_policy
@@ -557,12 +506,7 @@ async def _run_one_lifecycle(
         raise _run_outcome.FatalRunError("processor_analysis_kind_ref")
     if processor_analysis_kind_ref != analysis_kind_ref:
         raise _run_outcome.FatalRunError("processor_analysis_kind_mismatch")
-    provider_attempt_key = derive_provider_attempt_key(
-        provider_ref=provider_ref,
-        run_generation_fingerprint=generation_fingerprint,
-        job_ref=feed.job_ref,
-        input_fingerprint=feed.input_fingerprint,
-    )
+    provider_attempt_key = _provider_attempt_key_for(selection, authority)
     try:
         input_read_outcome = await provider_client.read_job_input(
             job_ref=feed.job_ref,
@@ -811,18 +755,12 @@ async def _run_one_lifecycle(
             result_schema_id=outcome.result_schema_id,
             canonical_result=outcome.canonical_result,
         )
-        return await _terminal_delivery.retain_and_deliver_terminal_command(
+        return await _terminal_delivery.deliver_terminal_command(
+            complete_command,
             event_logging=event_logging,
-            terminal_intents=terminal_intents,
             provider_attempt_key=provider_attempt_key,
-            job_ref=feed.job_ref,
-            command=complete_command,
             provider_client=provider_client,
-            wait_before_retention_retry=wait_before_terminal_retention_retry,
             wait_before_redelivery=wait_before_terminal_redelivery,
-            wait_before_retirement_retry=(
-                wait_before_terminal_retirement_retry
-            ),
         )
 
     if type(outcome) is not _analysis.ClassifiedAnalysisFailure:
@@ -870,16 +808,12 @@ async def _run_one_lifecycle(
     # The prepared command now owns the exact terminal bytes. Drop the semantic
     # carrier before I/O so detached delivery failures retain one representation.
     del outcome, resolved_failure
-    return await _terminal_delivery.retain_and_deliver_terminal_command(
+    return await _terminal_delivery.deliver_terminal_command(
+        fail_command,
         event_logging=event_logging,
-        terminal_intents=terminal_intents,
         provider_attempt_key=provider_attempt_key,
-        job_ref=feed.job_ref,
-        command=fail_command,
         provider_client=provider_client,
-        wait_before_retention_retry=wait_before_terminal_retention_retry,
         wait_before_redelivery=wait_before_terminal_redelivery,
-        wait_before_retirement_retry=wait_before_terminal_retirement_retry,
     )
 
 

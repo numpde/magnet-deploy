@@ -101,11 +101,6 @@ from magnet_provider.run_generation import (
     RunGenerationIdentity,
     run_generation_fingerprint,
 )
-from magnet_provider.terminal_intent import (
-    TerminalCommand,
-    TerminalIntent,
-    TerminalIntentStore,
-)
 
 
 JOB_REF = "job:one"
@@ -547,12 +542,6 @@ async def _reject_unexpected_terminal_redelivery() -> bool:
     raise AssertionError("terminal redelivery was not expected")
 
 
-async def _reject_unexpected_terminal_store_retry(
-    _store_unavailability: object,
-) -> bool:
-    raise AssertionError("terminal store retry was not expected")
-
-
 async def _accept_observation_availability(_available: bool) -> bool:
     return True
 
@@ -572,48 +561,6 @@ async def _reject_unexpected_start_retry() -> bool:
 async def _wait_until_observation_is_cancelled() -> bool:
     await asyncio.Future()
     raise AssertionError("unreachable")
-
-
-class _MemoryTerminalIntentStore:
-    def __init__(self, calls: list[str] | None = None) -> None:
-        self.intent: TerminalIntent | None = None
-        self.retained: list[TerminalIntent] = []
-        self.cleared: list[TerminalIntent] = []
-        self._calls = calls
-
-    def load(self) -> TerminalIntent | None:
-        return self.intent
-
-    def retain(
-        self,
-        *,
-        provider_attempt_key: str,
-        job_ref: str,
-        command: TerminalCommand,
-    ) -> TerminalIntent:
-        intent = TerminalIntent(
-            server_a_origin="https://server-a.test",
-            provider_http_contract_id="nmr.provider.http.v1",
-            provider_ref=PROVIDER_REF,
-            provider_attempt_key=provider_attempt_key,
-            job_ref=job_ref,
-            command=command,
-        )
-        if self.intent is not None and self.intent != intent:
-            raise AssertionError("terminal intent slot is occupied")
-        self.intent = intent
-        self.retained.append(intent)
-        if self._calls is not None:
-            self._calls.append("terminal.retain")
-        return intent
-
-    def clear(self, intent: TerminalIntent, /) -> None:
-        if self.intent != intent:
-            raise AssertionError("terminal intent does not match")
-        self.cleared.append(intent)
-        self.intent = None
-        if self._calls is not None:
-            self._calls.append("terminal.clear")
 
 
 async def _run_one(
@@ -639,17 +586,10 @@ async def _run_one(
         [], Awaitable[bool]
     ] = _reject_unexpected_start_retry,
     maximum_cancellation_observation_gap_seconds: float = 45,
-    terminal_intents: TerminalIntentStore | None = None,
     event_logging: ProviderEventLogging | None = None,
-    wait_before_terminal_retention_retry: Callable[
-        [object], Awaitable[bool]
-    ] = _reject_unexpected_terminal_store_retry,
     wait_before_terminal_redelivery: Callable[
         [], Awaitable[bool]
     ] = _reject_unexpected_terminal_redelivery,
-    wait_before_terminal_retirement_retry: Callable[
-        [object], Awaitable[bool]
-    ] = _reject_unexpected_terminal_store_retry,
 ) -> object:
     event_logging = (
         ProviderEventLogging.load()
@@ -663,11 +603,6 @@ async def _run_one(
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
-        terminal_intents=(
-            _MemoryTerminalIntentStore()
-            if terminal_intents is None
-            else terminal_intents
-        ),
         report_attempt_observation_availability=(
             report_attempt_observation_availability
         ),
@@ -678,13 +613,7 @@ async def _run_one(
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
-        wait_before_terminal_retention_retry=(
-            wait_before_terminal_retention_retry
-        ),
         wait_before_terminal_redelivery=wait_before_terminal_redelivery,
-        wait_before_terminal_retirement_retry=(
-            wait_before_terminal_retirement_retry
-        ),
     )
 
 
@@ -1917,14 +1846,11 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         # binds them by exact schema and byte ceiling, not shared fixture state.
         processor_outcome = AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
         processor = _AnalysisScript(calls, processor_outcome)
-        terminal_intents = _MemoryTerminalIntentStore(calls)
-
         result = await _run_one(
             _selection(),
             authority=authority,
             provider_client=client,
             analysis_processor=processor,
-            terminal_intents=terminal_intents,
         )
 
         self.assertEqual(
@@ -1933,9 +1859,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 "input.read",
                 "attempt.start",
                 "analysis.process",
-                "terminal.retain",
                 "attempt.complete",
-                "terminal.clear",
             ],
         )
         self.assertEqual(
@@ -2524,7 +2448,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_terminal_delivery_exceptions_retain_exact_intent(self) -> None:
+    async def test_terminal_delivery_exceptions_retain_exact_command_evidence(self) -> None:
         class CompleteExceptionClient(_ProtocolScript):
             async def complete_attempt(
                 self,

@@ -14,10 +14,6 @@ from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http import ProviderHttpClient
-from magnet_provider.terminal_intent import (
-    TerminalIntentError,
-    TerminalIntentRuntimeStore,
-)
 
 
 CleanupFailureKey = tuple[str | None, str | None, str]
@@ -112,8 +108,6 @@ async def finalize_provider(
     loop: asyncio.AbstractEventLoop,
     installed_signal_handlers: tuple[signal.Signals, ...],
     failures: set[CleanupFailureKey],
-    *,
-    process_terminal_intents: tuple[TerminalIntentRuntimeStore, ...] = (),
 ) -> None:
     """Close process-owned resources under one final-cleanup policy snapshot."""
 
@@ -131,88 +125,12 @@ async def finalize_provider(
             failures=failures,
             operation="provider_response_cleanup_join",
         )
-    if services:
-        _close_terminal_intent_stores(
-            services,
-            event_logging=event_logging,
-            failures=failures,
-        )
-    for terminal_intents in reversed(process_terminal_intents):
-        _close_process_terminal_intent_store(
-            terminal_intents,
-            event_logging=event_logging,
-            failures=failures,
-        )
     _remove_signal_handlers(
         loop,
         installed_signal_handlers,
         event_logging=event_logging,
         failures=failures,
     )
-
-
-def _close_terminal_intent_stores(
-    services: tuple[AnalysisLaneService, ...],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
-) -> None:
-    for service in reversed(services):
-        _close_terminal_intent_store(
-            service,
-            event_logging=event_logging,
-            failures=failures,
-        )
-
-
-def _close_terminal_intent_store(
-    service: AnalysisLaneService,
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
-) -> None:
-    try:
-        service.close_terminal_intents()
-    except TerminalIntentError as error:
-        report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="terminal_intent_store_close",
-            reason=error.reason,
-            identity=service.identity,
-            resource_name="terminal_intent_store",
-        )
-    except Exception:
-        report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="terminal_intent_store_close",
-            identity=service.identity,
-            resource_name="terminal_intent_store",
-        )
-
-
-def _close_process_terminal_intent_store(
-    terminal_intents: TerminalIntentRuntimeStore,
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
-) -> None:
-    try:
-        terminal_intents.close()
-    except TerminalIntentError as error:
-        report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="provider_attempt_recovery_terminal_intent_store_close",
-            reason=error.reason,
-        )
-    except Exception:
-        report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="provider_attempt_recovery_terminal_intent_store_close",
-        )
 
 
 async def _attempt_cleanup(

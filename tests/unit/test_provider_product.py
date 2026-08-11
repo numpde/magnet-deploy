@@ -15,8 +15,7 @@ from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    StartupAttemptRecoveryDisposition,
-    StartupAttemptRecoveryPolicy,
+    ProviderAttemptReconciliationPolicy,
 )
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -55,7 +54,6 @@ def _implementation(
         maximum_result_bytes=1,
         failure_policy_path=Path(f"/{implementation_ref}.policy.toml"),
         parse_failure_policy=Mock(),
-        terminal_state_slot=f"terminal-intent.{implementation_ref}.v1.json",
         hello_description_path=Path(f"/{implementation_ref}.hello.md"),
         prepare=Mock(),
     )
@@ -83,9 +81,8 @@ def _shared_policy() -> ProviderSharedPolicy:
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
         hello_publication_interval_seconds=60,
-        startup_attempt_recovery=StartupAttemptRecoveryPolicy(
-            disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-            retry_interval_seconds=12,
+        attempt_reconciliation=ProviderAttemptReconciliationPolicy(
+            poll_interval_seconds=12,
         ),
     )
 
@@ -126,19 +123,6 @@ def _duplicate_implementation_cases(
         (
             (first, _implementation(implementation_ref="other")),
             "analysis kinds",
-        ),
-        (
-            (
-                first,
-                replace(
-                    _implementation(
-                        implementation_ref="other",
-                        analysis_kind_ref="other_analysis",
-                    ),
-                    terminal_state_slot=first.terminal_state_slot,
-                ),
-            ),
-            "terminal state slots",
         ),
     )
 

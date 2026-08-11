@@ -154,7 +154,6 @@ def _configured() -> ConfiguredAnalysisLane:
         maximum_result_bytes=1024,
         failure_policy_path=Path("/reviewed/failure-policy.toml"),
         parse_failure_policy=Mock(),
-        terminal_state_slot="terminal-intent.fixture.v1.json",
         hello_description_path=Path("/reviewed/about/hello.md"),
         prepare=Mock(),
     )

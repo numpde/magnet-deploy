@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import fields
-from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock, patch
 import unittest
 
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 import magnet_provider.analysis_lane_hold as lane_hold
-from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.job_feed import JobFeedPageBudgetReached
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as _events
@@ -21,7 +19,6 @@ from magnet_provider.run_outcome import (
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
-    ExistingInProgress,
     FailReconciliationNeeded,
     FatalRunError,
     InvalidCompleteResponseEvidence,
@@ -39,7 +36,6 @@ _IDENTITY = AnalysisImplementationIdentity("fixture", "fixture_analysis")
 _ATTEMPT_KEY = "magnet-provider.v1:" + "1" * 64
 _ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _COMMAND_SHA = "sha256:" + "3" * 64
-_STARTED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class _Status:
@@ -71,16 +67,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 _events.FeedCapacityReached,
                 ProviderHoldStatus.FEED_CAPACITY,
                 {"has_provider_execution_attempt": False},
-            ),
-            (
-                ExistingInProgress(self._receipt()),
-                _events.AttemptInProgress,
-                ProviderHoldStatus.ATTEMPT_IN_PROGRESS,
-                {
-                    "provider_attempt_key": _ATTEMPT_KEY,
-                    "execution_attempt_ref": _ATTEMPT_REF,
-                    "started_at": _STARTED_AT,
-                },
             ),
             (
                 StartConflict(_ATTEMPT_KEY),
@@ -252,15 +238,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-
-    @staticmethod
-    def _receipt() -> AttemptStartReceipt:
-        return AttemptStartReceipt(
-            provider_attempt_key=_ATTEMPT_KEY,
-            execution_attempt_ref=_ATTEMPT_REF,
-            started_at=_STARTED_AT,
-            disposition=StartDisposition.REPLAYED_IN_PROGRESS,
-        )
 
     @staticmethod
     def _reconciliation_cases() -> tuple[tuple[ReconciliationEvidence, dict[str, object]], ...]:

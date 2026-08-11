@@ -91,8 +91,7 @@ from magnet_provider.provider_hello import (
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    StartupAttemptRecoveryDisposition,
-    StartupAttemptRecoveryPolicy,
+    ProviderAttemptReconciliationPolicy,
 )
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -105,14 +104,9 @@ from magnet_provider.startup_documents import (
     ProviderSigningCredential,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-from magnet_provider.terminal_intent import (
-    TerminalIntent,
-    TerminalIntentUnavailable,
-)
 
 
 _RUNTIME_ORDER_EVENTS = (
-    "terminal_recovery",
     "failure_policy",
     "prepare_activation",
     "authority",
@@ -457,7 +451,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                         "provider_event": "startup_validated",
                         "product_id": "default",
                         "config_schema_id": (
-                            "magnet.provider.process.config.v1-3"
+                            "magnet.provider.process.config.v1-4"
                         ),
                     },
                 )
@@ -823,7 +817,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
-    async def test_process_lifecycle_recovers_all_work_before_lane_operations(
+    async def test_process_lifecycle_shares_attempt_ownership_across_operations(
         self,
     ) -> None:
         events: list[str] = []
@@ -831,42 +825,16 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         for name in ("first", "second"):
             service = Mock()
             service.identity = SimpleNamespace(implementation_ref=name)
-            service.recover_terminal_intent = AsyncMock(
-                side_effect=lambda *_args, name=name, **_kwargs: (
-                    events.append(f"recover:{name}")
-                )
-            )
             service.run = AsyncMock()
             services.append(service)
         configured = _process_plan(drain_timeout=330)
         credential = _signing_credential()
         provider_client = sentinel.provider_client
-        historical_terminal_intents = sentinel.historical_terminal_intents
-        cleanup_terminal_intents = sentinel.cleanup_terminal_intents
         status_board = ProviderStatusBoard(
             Path("/unused"), ("first", "second"), asyncio.Event()
         )
         forced_shutdown = asyncio.Event()
         pace = AsyncMock(return_value=False)
-
-        async def recover_attempts(**arguments: object) -> None:
-            events.append("recover:provider")
-            self.assertIs(
-                arguments["policy"],
-                configured.shared.startup_attempt_recovery,
-            )
-            self.assertEqual(
-                arguments["receipt_only_terminal_intents"],
-                (historical_terminal_intents,),
-            )
-            self.assertIs(
-                arguments["startup_cleanup_terminal_intents"],
-                cleanup_terminal_intents,
-            )
-            self.assertIs(arguments["provider_client"], provider_client)
-            self.assertIs(arguments["status_board"], status_board)
-            self.assertIs(arguments["forced_shutdown"], forced_shutdown)
-            self.assertIs(arguments["pace"], pace)
 
         async def run_lanes(
             supplied_pace: object,
@@ -877,14 +845,25 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             events.append("lanes")
             self.assertIs(supplied_pace, pace)
             self.assertIs(stop_event, status_board.stop_event)
-            self.assertEqual(tuple(name for name, _ in operations), ("first", "second"))
+            self.assertEqual(
+                tuple(name for name, _ in operations),
+                ("attempt-reconciliation", "first", "second"),
+            )
+            reconciliation = operations[0][1]
+            first_lane = operations[1][1]
+            second_lane = operations[2][1]
+            ownership = reconciliation.keywords["attempt_ownership"]
+            self.assertIs(first_lane.keywords["attempt_ownership"], ownership)
+            self.assertIs(second_lane.keywords["attempt_ownership"], ownership)
+            self.assertIs(
+                reconciliation.keywords["policy"],
+                configured.shared.attempt_reconciliation,
+            )
+            self.assertIs(reconciliation.keywords["provider_client"], provider_client)
+            self.assertIs(reconciliation.keywords["status_board"], status_board)
             return 7
 
         with patch(
-            "magnet_provider.provider_attempt_recovery."
-            "recover_interrupted_provider_attempts",
-            side_effect=recover_attempts,
-        ), patch(
             "magnet_provider.provider_process.run_process_operations",
             side_effect=run_lanes,
         ):
@@ -894,19 +873,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 credential=credential,
                 provider_client=provider_client,
                 services=tuple(services),
-                receipt_only_attempt_recovery_terminal_intents=(
-                    historical_terminal_intents,
-                ),
-                startup_cleanup_terminal_intents=cleanup_terminal_intents,
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
             )
 
         self.assertEqual(result, 7)
-        self.assertEqual(
-            events,
-            ["recover:first", "recover:second", "recover:provider", "lanes"],
-        )
+        self.assertEqual(events, ["lanes"])
 
     def test_hello_preparation_reloads_descriptions_in_configured_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -997,41 +969,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-    async def test_runtime_membership_and_order_come_from_configured_lanes(self) -> None:
-        configured_product = _multi_implementation_product()
-        probe = _MultiLaneAssemblyProbe(configured_product)
-        static_product = replace(
-            configured_product,
-            implementations=tuple(reversed(configured_product.implementations)),
-        )
-        result = await _run_multi_lane_provider(
-            static_product,
-            probe.plan,
-            probe.open_store,
-            probe.open_status_board,
-            probe.run_operations,
-        )
-        self.assertEqual(result, 0)
-        probe.assert_evidence(self)
-
-    async def test_nth_store_failure_closes_earlier_stores_before_lane_start(
-        self,
-    ) -> None:
-        product = _multi_implementation_product()
-        error, failure, run_operations, events = (
-            await _second_store_failure_evidence(product)
-        )
-        self.assertIs(error, failure)
-        run_operations.assert_not_awaited()
-        self.assertEqual(events, ["terminal_close"])
-
-    async def test_activation_failure_stops_and_joins_live_sibling(self) -> None:
-        probe = _MultiLaneActivationFailureProbe()
-        with self.assertRaises(RuntimeError) as raised:
-            await probe.run()
-        self.assertIs(raised.exception, probe.failure)
-        probe.assert_evidence(self)
-
     async def test_preflight_prepares_every_implementation_in_order(self) -> None:
         product = _multi_implementation_product()
         lanes = tuple(
@@ -1072,14 +1009,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             [call(lane, credential) for lane in lanes],
         )
 
-    async def test_provider_cutoff_interrupts_every_runtime_before_lane_join(
-        self,
-    ) -> None:
-        probe = _MultiLaneCutoffProbe()
-        result = await probe.run()
-        self.assertEqual(result, 1)
-        probe.assert_evidence(self)
-
     async def test_partial_signal_registration_is_unwound(self) -> None:
         primary = RuntimeError("private signal registration failure")
         events: list[str] = []
@@ -1097,9 +1026,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 _process_plan(drain_timeout=330),
                 _signing_credential(),
             ),
-        ), patch(
-            "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=_NoTerminalIntents(),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -1131,220 +1057,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(interpreter.closed)
         self.assertLess(events.index("server_close"), events.index("signal_remove"))
 
-    async def test_run_provider_joins_adapters_and_preserves_primary_failure(
-        self,
-    ) -> None:
-        events: list[str] = []
-        server = _TrackedCloseOwner("server", events=events, fail=True)
-        interpreter = _TrackedCloseOwner("interpreter", events=events)
-        generation_backend = _TrackedCloseOwner(
-            "generation_backend", events=events
-        )
-        endpoints = _TrackedEndpointOwner(events, fail=True)
-        provider = _TrackedProviderClient(events, fail=True)
-        primary = RuntimeError("private runtime failure")
-        authority = _authority()
-        loop = asyncio.get_running_loop()
-        processor = _ReadyProcessor()
-        runtime = Mock()
-
-        def activate_runtime(**arguments: object) -> object:
-            events.append("runtime_activate")
-            bind = arguments["bind_interpreter_endpoints"]
-            if not callable(bind):
-                raise AssertionError("runtime endpoint binder must be callable")
-            self.assertIs(bind(http_client=interpreter), endpoints)
-            return processor
-
-        runtime.activate.side_effect = activate_runtime
-
-        async def close_runtime() -> None:
-            try:
-                await endpoints.join_response_releases()
-            except RuntimeError:
-                pass
-            await interpreter.aclose()
-            await generation_backend.aclose()
-            raise AnalysisRuntimeCleanupError(
-                ("interpreter_response_release_join",)
-            )
-
-        runtime.aclose = AsyncMock(side_effect=close_runtime)
-        plan = PRODUCT.configure(_CONFIG.encode("utf-8"))
-
-        class FailingTerminalStore(_NoTerminalIntents):
-            def close(self) -> None:
-                events.append("terminal_close")
-                raise TerminalIntentUnavailable(operation="close", reason="filesystem_unavailable")
-
-        def remove_handler(handled_signal: signal.Signals) -> bool:
-            events.append(f"signal_remove:{handled_signal.name}")
-            return True
-
-        def load_policy(*_arguments: object) -> AnalysisFailurePolicy:
-            events.append("failure_policy")
-            return authority.failure_policy
-
-        def prepare_endpoint_specs() -> tuple[object, ...]:
-            events.append("endpoint_specs")
-            return (sentinel.endpoint_spec,)
-
-        with patch(
-            "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(
-                plan,
-                _signing_credential(),
-            ),
-        ), patch(
-            "magnet_provider.analysis_lane_service._load_failure_policy",
-            side_effect=load_policy,
-        ), patch(
-            "magnet_provider.analysis_implementation.read_bounded_regular_file",
-            return_value=_E01_BINDING_CONFIG.encode("utf-8"),
-        ), patch(
-            "magnet_provider.analysis_lane_service._construct_run_authority",
-            return_value=authority,
-        ), patch(
-            "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=FailingTerminalStore(events),
-        ) as construct_terminal_store, patch(
-            "magnet_provider.provider_process._open_server_http_client",
-            return_value=server,
-        ), patch(
-            "magnet_provider.provider_process.ProviderHttpClient",
-            return_value=provider,
-        ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
-            side_effect=prepare_endpoint_specs,
-        ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.binding.bind_openai_chat_endpoints",
-            autospec=True,
-            return_value=endpoints,
-        ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime",
-            return_value=runtime,
-        ), patch(
-            "magnet_provider.analysis_lane_service._admit_serially",
-            new_callable=AsyncMock,
-            side_effect=primary,
-        ), patch(
-            "magnet_provider.provider_attempt_recovery."
-            "recover_interrupted_provider_attempts",
-            new=AsyncMock(return_value=None),
-        ), patch.object(
-            loop,
-            "add_signal_handler",
-        ), patch.object(
-            loop,
-            "remove_signal_handler",
-            side_effect=remove_handler,
-        ), self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as cleanup_logs:
-            with self.assertRaises(RuntimeError) as raised:
-                await _run_provider(
-                    PRODUCT,
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
-                )
-
-        self.assertIs(raised.exception, primary)
-        self.assertEqual(
-            [item.args[0] for item in construct_terminal_store.call_args_list],
-            [
-                Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
-                Path(
-                    "/var/lib/magnet-provider/"
-                    ".startup-attempt-recovery-terminal-intent.v1.json"
-                ),
-            ],
-        )
-        runtime.aclose.assert_awaited_once_with()
-        first_signal_removal = next(
-            index
-            for index, value in enumerate(events)
-            if value.startswith("signal_remove:")
-        )
-        for cleanup in (
-            "endpoint_join",
-            "server_close",
-            "interpreter_close",
-            "generation_backend_close",
-            "provider_join",
-            "terminal_close",
-        ):
-            self.assertLess(events.index(cleanup), first_signal_removal)
-        logged_events = [_logged_event(record) for record in cleanup_logs.records]
-        self.assertEqual(
-            [
-                event
-                for event in logged_events
-                if event[1].get("provider_event")
-                in {"provider_operations_failed", "status_publish_failed"}
-            ],
-            [
-                ("INFO", {"provider_event": "provider_operations_failed"}),
-                ("INFO", {"provider_event": "status_publish_failed"}),
-            ],
-        )
-        self.assertCountEqual(
-            [
-                event
-                for event in logged_events
-                if event[1].get("provider_event") == "cleanup_failed"
-            ],
-            [
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "server_http_close",
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "interpreter_response_release_join",
-                        **_cleanup_facts(E01_IMPLEMENTATION.identity),
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "provider_response_cleanup_join",
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "terminal_intent_store_close",
-                        "reason": "filesystem_unavailable",
-                        **_cleanup_facts(
-                            E01_IMPLEMENTATION.identity,
-                            "terminal_intent_store",
-                        ),
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": (
-                            "provider_attempt_recovery_"
-                            "terminal_intent_store_close"
-                        ),
-                        "reason": "filesystem_unavailable",
-                    },
-                ),
-            ],
-        )
-
 
 class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_activation_failure_closes_published_owner_before_serving(self) -> None:
+    async def test_activation_failure_closes_published_owner_before_serving(
+        self,
+    ) -> None:
         events: list[str] = []
         runtime = _ready_runtime()
         admit = AsyncMock()
@@ -1353,21 +1070,14 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
             events,
             processor=_TrackingProcessor("other_analysis", ready=True),
         )
+
         with self.assertRaises(InvalidAnalysisRuntimeStartupError) as raised:
             await _run_with_implementation(spec, admit, events)
 
-        self.assertIs(
-            raised.exception.identity,
-            spec.implementation.identity,
-        )
+        self.assertIs(raised.exception.identity, spec.implementation.identity)
         self.assertEqual(raised.exception.detail, "invalid_running_lane")
         runtime.aclose.assert_awaited_once_with()
         admit.assert_not_awaited()
-        self.assertIn(
-            "terminal_path:/var/lib/magnet-provider/terminal-intent.fixture.v1.json",
-            events,
-        )
-        self.assertLess(events.index("terminal_recovery"), events.index("construct"))
         self.assertLess(events.index("construct"), events.index("activate"))
 
     async def test_activation_failure_closes_constructed_owner(self) -> None:
@@ -1379,7 +1089,8 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
         admit = AsyncMock()
 
         with self.assertLogs(
-            "magnet_provider", level="ERROR"
+            "magnet_provider",
+            level="ERROR",
         ) as logs, self.assertRaises(ValueError) as raised:
             await _run_with_implementation(spec, admit, events)
 
@@ -1400,9 +1111,8 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
                 )
             ],
         )
-        message = logs.records[0].getMessage()
-        self.assertNotIn("/private/path", message)
-        self.assertNotIn("api_key", message)
+        self.assertNotIn("/private/path", logs.records[0].getMessage())
+        self.assertNotIn("api_key", logs.records[0].getMessage())
         runtime.aclose.assert_awaited_once_with()
         admit.assert_not_awaited()
         prepare.assert_called_once_with(runtime)
@@ -1422,188 +1132,16 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
         exit_code = await _run_with_implementation(spec, admit, events)
 
         self.assertEqual(exit_code, 0)
-        arguments = admit.call_args.kwargs
-        lane = arguments["lane"]
+        lane = admit.call_args.kwargs["lane"]
         self.assertIs(lane.configured.policy, spec.policy)
         self.assertIs(lane.runtime_owner, runtime)
-        self.assertIs(
-            lane.identity,
-            spec.implementation.identity,
-        )
+        self.assertIs(lane.identity, spec.implementation.identity)
         self.assertEqual(
             [event for event in events if event in _RUNTIME_ORDER_EVENTS],
             list(_RUNTIME_ORDER_EVENTS),
         )
         runtime.aclose.assert_awaited_once_with()
 
-    async def test_recovery_completes_before_analysis_authority_failure(
-        self,
-    ) -> None:
-        events: list[str] = []
-        server = _TrackedCloseOwner("server", events=events)
-        command = prepare_attempt_fail(
-            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-            failure_code="model_output_invalid",
-            failure_message="Retained terminal command.",
-        )
-        retained = TerminalIntent(
-            server_a_origin="https://api.example.test",
-            provider_http_contract_id="nmr.provider.http.v1",
-            provider_ref="provider:nmr-core",
-            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-            job_ref="job:one",
-            command=command,
-        )
-
-        class RetainedStore(_NoTerminalIntents):
-            intent: TerminalIntent | None = retained
-            clear_outcomes = iter(
-                (
-                    TerminalIntentUnavailable(operation="clear", reason="directory_sync_failed"),
-                    TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable"),
-                    None,
-                )
-            )
-            clear_attempts = 0
-
-            def load(self) -> TerminalIntent | None:
-                events.append("terminal_load")
-                return self.intent
-
-            def clear(self, intent: TerminalIntent, /) -> None:
-                if intent != retained:
-                    raise AssertionError("recovery cleared a different intent")
-                self.clear_attempts += 1
-                outcome = next(self.clear_outcomes)
-                if outcome is not None:
-                    raise outcome
-                events.append("terminal_clear")
-                self.intent = None
-
-        class Provider(_TrackedProviderClient):
-            async def fail_attempt(self, attempted: object) -> bytes:
-                if attempted != command:
-                    raise AssertionError("recovery sent a different command")
-                events.append("terminal_send")
-                return canonical_json_bytes(
-                    {
-                        "committed_at": "2026-07-20T12:35:00Z",
-                        "execution_attempt_ref": command.execution_attempt_ref,
-                        "failure_code": command.failure_code,
-                        "failure_message": command.failure_message,
-                        "replayed": True,
-                        "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-                    }
-                )
-
-        provider = Provider(events)
-        terminal_intents = RetainedStore(events)
-        implementation = _unopened_implementation()
-        preparer = Mock()
-        spec = _lane_spec(implementation, _lane_policy(), preparer)
-
-        def load_failure_policy(*_args: object) -> object:
-            events.append("failure_policy_load")
-            raise _StartupValidationError(
-                stage="analysis_failure_policy",
-                detail="analysis failure policy is not valid TOML",
-            )
-
-        loaded = ProviderEventLogging.load()
-        event_logging = ProviderEventLogging(
-            _destinations={
-                **loaded._destinations,
-                _events.TerminalIntentStoreUnavailable: (
-                    lambda _message: events.append("terminal_store_unavailable")
-                ),
-                _events.TerminalIntentRecovered: (
-                    lambda _message: events.append("terminal_intent_recovered")
-                ),
-                _events.TerminalIntentRetired: (
-                    lambda _message: events.append("terminal_intent_retired")
-                ),
-            }
-        )
-        pace = AsyncMock(return_value=False)
-        with patch(
-            "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(
-                _process_plan(drain_timeout=330, spec=spec),
-                _signing_credential(),
-            ),
-        ), patch(
-            "magnet_provider.analysis_lane_service._load_failure_policy",
-            side_effect=load_failure_policy,
-        ), patch(
-            "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=terminal_intents,
-        ), patch(
-            "magnet_provider.provider_process._open_server_http_client",
-            return_value=server,
-        ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient",
-        ) as construct_interpreter_http, patch(
-            "magnet_provider.provider_process.ProviderHttpClient",
-            return_value=provider,
-        ), patch.object(
-            asyncio.get_running_loop(),
-            "add_signal_handler",
-        ), patch.object(
-            asyncio.get_running_loop(),
-            "remove_signal_handler",
-        ), patch.object(
-            ProviderEventLogging,
-            "load",
-            return_value=event_logging,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-        ) as publish, patch(
-            "magnet_provider.provider_process.paced_wait",
-            new=pace,
-        ), patch(
-            "magnet_provider.provider_attempt_recovery."
-            "recover_interrupted_provider_attempts",
-            new=AsyncMock(return_value=None),
-        ):
-            with self.assertRaises(_StartupValidationError) as raised:
-                await _run_provider(
-                    _product(implementation),
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
-                )
-
-        self.assertEqual(raised.exception.stage, "analysis_failure_policy")
-        self.assertLess(events.index("terminal_load"), events.index("terminal_send"))
-        self.assertLess(events.index("terminal_send"), events.index("terminal_clear"))
-        self.assertLess(
-            events.index("terminal_clear"),
-            events.index("failure_policy_load"),
-        )
-        construct_interpreter_http.assert_not_called()
-        preparer.assert_not_called()
-        implementation.parse_failure_policy.assert_not_called()
-        self.assertEqual(events.count("terminal_send"), 1)
-        self.assertEqual(terminal_intents.clear_attempts, 3)
-        self.assertEqual(pace.await_count, 2)
-        self.assertEqual(publish.call_count, 2)
-        self.assertEqual(
-            publish.call_args_list[0].args[1],
-            "unready:terminal_redelivery",
-        )
-        self.assertEqual(publish.call_args_list[1].args[1], "unready:fatal")
-        expected_order = (
-            "terminal_load",
-            "terminal_intent_recovered",
-            "terminal_send",
-            "terminal_store_unavailable",
-            "terminal_clear",
-            "terminal_intent_retired",
-            "failure_policy_load",
-        )
-        self.assertEqual(
-            [event for event in events if event in expected_order],
-            list(expected_order),
-        )
 
 class _TrackedCloseOwner:
     def __init__(
@@ -1798,517 +1336,6 @@ def _event_message_facts(message: str) -> dict[str, object]:
     }
 
 
-def _startup_patches(
-    events: list[str], spec: ConfiguredAnalysisLane | None = None
-):
-    def construct_terminal_store(
-        path: Path,
-        **_arguments: object,
-    ) -> _NoTerminalIntents:
-        events.append(f"terminal_path:{path}")
-        return _NoTerminalIntents(events)
-
-    return _process_patches_with_status(
-        _load_startup_inputs=Mock(
-            return_value=(
-                _process_plan(drain_timeout=330, spec=spec),
-                _signing_credential(),
-            )
-        ),
-        _open_server_http_client=Mock(
-            return_value=_TrackedCloseOwner("server", events=events)
-        ),
-        ProviderHttpClient=Mock(return_value=_TrackedProviderClient(events)),
-        _prepare_configured_provider_hello=Mock(
-            return_value=sentinel.hello_command
-        ),
-        FileTerminalIntentStore=Mock(side_effect=construct_terminal_store),
-        recover_retained_terminal_intent=AsyncMock(
-            side_effect=lambda **_arguments: events.append("terminal_recovery")
-        ),
-    )
-
-
-def _multi_lane_runtime_patches(
-    plan: ConfiguredProvider,
-    open_store: object,
-    open_status_board: object,
-    run_operations: object,
-):
-    return _process_patches_with_status(
-        _load_startup_inputs=Mock(
-            return_value=(plan, _signing_credential())
-        ),
-        _open_server_http_client=Mock(return_value=_TrackedCloseOwner("server")),
-        ProviderHttpClient=Mock(
-            return_value=_TrackedProviderClient([])
-        ),
-        ProviderStatusBoard=Mock(side_effect=open_status_board),
-        FileTerminalIntentStore=open_store,
-        run_process_operations=run_operations,
-    )
-
-
-class _MultiLaneAssemblyProbe:
-    def __init__(self, product: ProviderProduct) -> None:
-        self.plan = _multi_implementation_plan(product)
-        self.close_events: list[str] = []
-        self.stores = (
-            _NamedTerminalIntents("first", self.close_events),
-            _NamedTerminalIntents("second", self.close_events),
-            _NamedTerminalIntents("process", self.close_events),
-        )
-        self._remaining_stores = iter(self.stores)
-        self.opened_paths: list[str] = []
-        self.lane_start_open_counts: list[int] = []
-        self.status_memberships: list[tuple[str, ...]] = []
-        self.operation_names: list[tuple[str, ...]] = []
-
-    def open_status_board(
-        self,
-        path: Path,
-        implementation_refs: tuple[str, ...],
-        stop_event: asyncio.Event,
-    ) -> ProviderStatusBoard:
-        self.status_memberships.append(implementation_refs)
-        return ProviderStatusBoard(path, implementation_refs, stop_event)
-
-    def open_store(self, path: Path, **_arguments: object) -> object:
-        self.opened_paths.append(path.name)
-        return next(self._remaining_stores)
-
-    async def run_operations(
-        self, _pace: object, *, operations: object, **_arguments: object
-    ) -> int:
-        self.lane_start_open_counts.append(len(self.opened_paths))
-        self.operation_names.append(
-            tuple(name for name, _operation in cast(tuple, operations))
-        )
-        return 0
-
-    def assert_evidence(self, test: unittest.TestCase) -> None:
-        test.assertEqual(self.opened_paths, self._expected_paths())
-        test.assertEqual(self.lane_start_open_counts, [3])
-        test.assertEqual(
-            self.status_memberships,
-            [("fixture", "fixture_two")],
-        )
-        test.assertEqual(
-            self.operation_names,
-            [("provider-lifecycle", "hello")],
-        )
-        test.assertEqual(
-            self.close_events,
-            ["second_close", "first_close", "process_close"],
-        )
-
-    @staticmethod
-    def _expected_paths() -> list[str]:
-        return [
-            "terminal-intent.fixture.v1.json",
-            "terminal-intent.fixture-two.v1.json",
-            ".startup-attempt-recovery-terminal-intent.v1.json",
-        ]
-
-
-class _MultiLaneActivationFailureProbe:
-    def __init__(self) -> None:
-        base = _multi_implementation_product()
-        self.base_implementations = base.implementations
-        self.failure = RuntimeError("private implementation activation failure")
-        self.live_serving = asyncio.Event()
-        self.live_joined = asyncio.Event()
-        self.release_live = asyncio.Event()
-        self.lifecycle_events: list[str] = []
-        self.runtimes = tuple(
-            self._runtime(item) for item in self.base_implementations
-        )
-        implementations = self._implementations()
-        self.product = ProviderProduct("multi_fixture", implementations, Mock())
-        self.plan = _multi_implementation_plan(self.product)
-        self.stores = tuple(
-            _NamedTerminalIntents(
-                f"{item.identity.implementation_ref}_store", self.lifecycle_events
-            )
-            for item in self.base_implementations
-        ) + (_NamedTerminalIntents("process", self.lifecycle_events),)
-
-    def _runtime(self, implementation: AnalysisImplementation) -> Mock:
-        identity = implementation.identity
-        runtime = Mock()
-        runtime.interrupt = AsyncMock()
-        runtime.aclose = AsyncMock(
-            side_effect=lambda: self.lifecycle_events.append(
-                f"{identity.implementation_ref}_runtime_close"
-            )
-        )
-        return runtime
-
-    def _implementations(self) -> tuple[AnalysisImplementation, ...]:
-        return tuple(self._implementation(index) for index in range(2))
-
-    def _implementation(self, index: int) -> AnalysisImplementation:
-        implementation = self.base_implementations[index]
-        runtime = self.runtimes[index]
-
-        def prepare() -> PreparedRuntimeActivation:
-            activation = (
-                self._fail_activation
-                if index
-                else lambda _runtime: _TrackingProcessor(
-                    implementation.identity.analysis_kind_ref,
-                    ready=True,
-                )
-            )
-            return _prepared_activation(runtime, activation)
-
-        return replace(implementation, prepare=prepare)
-
-    def _fail_activation(self, _runtime: object) -> None:
-        raise self.failure
-
-    async def recover(
-        self,
-        *,
-        identity: AnalysisImplementationIdentity,
-        **_arguments: object,
-    ):
-        self.assert_known_identity(identity)
-        return None
-
-    def assert_known_identity(
-        self, identity: AnalysisImplementationIdentity
-    ) -> None:
-        if all(identity is not item.identity for item in self.base_implementations):
-            raise AssertionError("recovery must retain configured identity order")
-
-    async def admit(
-        self,
-        *,
-        lane: RunningAnalysisLane,
-        **_arguments: object,
-    ) -> int:
-        identity = lane.identity
-        if identity is not self.base_implementations[0].identity:
-            raise AssertionError("failed runtime must not enter service")
-        self.live_serving.set()
-        try:
-            await self.release_live.wait()
-        finally:
-            self.lifecycle_events.append("live_joined")
-            self.live_joined.set()
-        return 0
-
-    def authority(
-        self, implementation: AnalysisImplementation, *_arguments: object
-    ) -> RunAuthority:
-        return _fixture_authority(implementation)
-
-    async def run(self) -> int:
-        loop = asyncio.get_running_loop()
-        with (
-            self._patches(),
-            patch.object(loop, "add_signal_handler"),
-            patch.object(loop, "remove_signal_handler"),
-        ):
-            return await asyncio.wait_for(
-                _run_provider(
-                    self.product,
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
-                ),
-                1,
-            )
-
-    def _patches(self):
-        return _process_patches_with_status(
-            **self._boundary_replacements(),
-            **self._lane_replacements(),
-        )
-
-    def _boundary_replacements(self) -> dict[str, object]:
-        return {
-            "_load_startup_inputs": Mock(
-                return_value=(self.plan, _signing_credential())
-            ),
-            "_load_failure_policy": Mock(return_value=_FIXTURE_FAILURE_POLICY),
-            "_construct_run_authority": Mock(side_effect=self.authority),
-            "_open_server_http_client": Mock(
-                return_value=_TrackedCloseOwner("server")
-            ),
-            "ProviderHttpClient": Mock(
-                return_value=_TrackedProviderClient([])
-            ),
-            "_prepare_configured_provider_hello": Mock(
-                return_value=sentinel.hello_command
-            ),
-            "FileTerminalIntentStore": Mock(side_effect=self.stores),
-        }
-
-    def _lane_replacements(self) -> dict[str, object]:
-        return {
-            "recover_retained_terminal_intent": AsyncMock(side_effect=self.recover),
-            "_admit_serially": AsyncMock(side_effect=self.admit),
-        }
-
-    def assert_evidence(self, test: unittest.TestCase) -> None:
-        test.assertTrue(self.live_joined.is_set())
-        for runtime in self.runtimes:
-            runtime.aclose.assert_awaited_once_with()
-        joined = self.lifecycle_events.index("live_joined")
-        runtime_closes = tuple(
-            self.lifecycle_events.index(f"{item.identity.implementation_ref}_runtime_close")
-            for item in self.base_implementations
-        )
-        test.assertLess(joined, min(runtime_closes))
-        for item in self.base_implementations:
-            test.assertEqual(
-                self.lifecycle_events.count(
-                    f"{item.identity.implementation_ref}_store_close"
-                ),
-                1,
-            )
-        test.assertEqual(
-            self.lifecycle_events[-3:],
-            [
-                "fixture_two_store_close",
-                "fixture_store_close",
-                "process_close",
-            ],
-        )
-
-
-class _MultiLaneCutoffProbe:
-    def __init__(self) -> None:
-        self.product, self.plan = self._product_plan()
-        self.identities = tuple(
-            item.identity for item in self.product.implementations
-        )
-        self.events: list[str] = []
-        self.hello_published = asyncio.Event()
-        self.started = self._events_by_identity()
-        self.interrupted = self._events_by_identity()
-        self.forced_events: list[asyncio.Event] = []
-        self.handlers: dict[signal.Signals, object] = {}
-        self.server = _CutoffObservingServer(
-            self.events, self.forced_events
-        )
-        self.runtimes = self._runtimes()
-        self.stores = {
-            item.implementation_ref: _NoTerminalIntents(self.events)
-            for item in self.identities
-        }
-        self.process_store = _NoTerminalIntents(self.events)
-
-    @staticmethod
-    def _product_plan() -> tuple[ProviderProduct, ConfiguredProvider]:
-        product = _multi_implementation_product()
-        plan = _multi_implementation_plan(product)
-        return product, replace(
-            plan, shared=_shared_policy(drain_timeout=0.001)
-        )
-
-    def _events_by_identity(self) -> dict[str, asyncio.Event]:
-        return {
-            item.implementation_ref: asyncio.Event() for item in self.identities
-        }
-
-    def _runtimes(self) -> dict[str, _TrackedInterruptOwner]:
-        return {
-            item.implementation_ref: self._runtime(item)
-            for item in self.identities
-        }
-
-    def _runtime(
-        self, identity: AnalysisImplementationIdentity
-    ) -> _TrackedInterruptOwner:
-        runtime = _TrackedInterruptOwner(
-            identity.implementation_ref,
-            events=self.events,
-            closed_event=self.interrupted[identity.implementation_ref],
-        )
-        return runtime
-
-    async def run_lane(
-        self,
-        service: AnalysisLaneService,
-        pace: object,
-        **arguments: object,
-    ) -> int:
-        lane = service.activate(arguments["credential"])
-        identity = lane.identity
-        if service.terminal_intents is not self.stores[
-            identity.implementation_ref
-        ]:
-            raise AssertionError("lane must retain its terminal-intent store")
-        forced_shutdown = self._require_cutoff(arguments, pace)
-        await self._observe_cutoff(identity, pace, forced_shutdown)
-        return 0
-
-    def _require_cutoff(
-        self, arguments: dict[str, object], pace: object
-    ) -> asyncio.Event:
-        forced_shutdown = arguments["forced_shutdown"]
-        if type(forced_shutdown) is not asyncio.Event or not callable(pace):
-            raise AssertionError("lane cutoff ports must retain exact types")
-        self.forced_events.append(forced_shutdown)
-        return forced_shutdown
-
-    async def _observe_cutoff(
-        self,
-        identity: AnalysisImplementationIdentity,
-        pace: object,
-        forced_shutdown: asyncio.Event,
-    ) -> None:
-        if not callable(pace):
-            raise AssertionError("lane pace must be callable")
-        self.started[identity.implementation_ref].set()
-        if not await pace(None, 1_000):
-            raise AssertionError("lane must observe the process stop")
-        await self.interrupted[identity.implementation_ref].wait()
-        if not forced_shutdown.is_set():
-            raise AssertionError("runtime interruption must follow cutoff")
-        self.events.append(f"{identity.implementation_ref}_lane_joined")
-
-    def add_handler(self, handled: signal.Signals, callback: object) -> None:
-        self.handlers[handled] = callback
-
-    async def run(self) -> int:
-        loop = asyncio.get_running_loop()
-        with (
-            self._patches(),
-            patch.object(
-                loop, "add_signal_handler", side_effect=self.add_handler
-            ),
-            patch.object(loop, "remove_signal_handler"),
-        ):
-            return await self._run_and_stop()
-
-    async def _run_and_stop(self) -> int:
-        serving = asyncio.create_task(
-            _run_provider(
-                self.product,
-                Path("/unused"),
-                maximum_shutdown_drain_seconds=330,
-            )
-        )
-        await asyncio.gather(
-            *(item.wait() for item in self.started.values()),
-            self.hello_published.wait(),
-        )
-        self._signal_stop()
-        return await serving
-
-    def _signal_stop(self) -> None:
-        handler = self.handlers[signal.SIGTERM]
-        if not callable(handler):
-            raise AssertionError("SIGTERM handler must be callable")
-        handler()
-
-    def _patches(self):
-        return _process_patches_with_status(
-            **self._boundary_replacements(),
-            **self._lane_replacements(),
-        )
-
-    def _boundary_replacements(self) -> dict[str, object]:
-        return {
-            "_load_startup_inputs": Mock(
-                return_value=(self.plan, _signing_credential())
-            ),
-            "_open_server_http_client": Mock(return_value=self.server),
-            "ProviderHttpClient": Mock(
-                return_value=_TrackedProviderClient(
-                    self.events,
-                    hello_published=self.hello_published,
-                )
-            ),
-            "_prepare_configured_provider_hello": Mock(
-                return_value=sentinel.hello_command
-            ),
-            "FileTerminalIntentStore": Mock(
-                side_effect=(*tuple(self.stores.values()), self.process_store)
-            ),
-            "_prepare_lane_activation": Mock(side_effect=self.prepare_activation),
-        }
-
-    def _lane_replacements(self) -> dict[str, object]:
-        return {
-            "lane_run": AsyncMock(side_effect=self.run_lane),
-        }
-
-    def prepare_activation(
-        self, spec: ConfiguredAnalysisLane, _credential: object
-    ) -> tuple[PreparedRuntimeActivation, RunAuthority]:
-        identity = spec.implementation.identity
-        prepared = _prepared_activation(
-            self.runtimes[identity.implementation_ref],
-            lambda _runtime: _TrackingProcessor(
-                identity.analysis_kind_ref, ready=True
-            ),
-        )
-        return prepared, _fixture_authority(spec.implementation)
-
-    def assert_evidence(self, test: unittest.TestCase) -> None:
-        test.assertIs(self.forced_events[0], self.forced_events[1])
-        test.assertEqual(self.events.count("hello_publish"), 1)
-        server_close = self.events.index("server_close")
-        for identity in self.identities:
-            interrupt = f"{identity.implementation_ref}_interrupt"
-            joined = f"{identity.implementation_ref}_lane_joined"
-            test.assertEqual(self.events.count(interrupt), 1)
-            test.assertEqual(self.events.count(joined), 1)
-            test.assertLess(server_close, self.events.index(interrupt))
-            test.assertLess(
-                self.events.index(interrupt), self.events.index(joined)
-            )
-
-
-async def _run_multi_lane_provider(
-    product: ProviderProduct,
-    plan: ConfiguredProvider,
-    open_store: object,
-    open_status_board: object,
-    run_operations: object,
-) -> int:
-    loop = asyncio.get_running_loop()
-    with (
-        _multi_lane_runtime_patches(
-            plan,
-            open_store,
-            open_status_board,
-            run_operations,
-        ),
-        patch.object(loop, "add_signal_handler"),
-        patch.object(loop, "remove_signal_handler"),
-    ):
-        return await _run_provider(
-            product, Path("/unused"), maximum_shutdown_drain_seconds=330
-        )
-
-
-async def _second_store_failure_evidence(
-    product: ProviderProduct,
-) -> tuple[RuntimeError, RuntimeError, AsyncMock, list[str]]:
-    events: list[str] = []
-    failure = RuntimeError("private second store failure")
-    open_store = Mock(
-        side_effect=(_NoTerminalIntents(events), failure)
-    )
-    run_operations = AsyncMock()
-    try:
-        await _run_multi_lane_provider(
-            product,
-            _multi_implementation_plan(product),
-            open_store,
-            ProviderStatusBoard,
-            run_operations,
-        )
-    except RuntimeError as error:
-        return error, failure, run_operations, events
-    raise AssertionError("second terminal store unexpectedly opened")
-
-
 def _fixture_implementation() -> AnalysisImplementation:
     return AnalysisImplementation(
         identity=_FIXTURE_IDENTITY,
@@ -2317,7 +1344,6 @@ def _fixture_implementation() -> AnalysisImplementation:
         maximum_result_bytes=1024,
         failure_policy_path=Path("/fixture.failure-policy.toml"),
         parse_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
-        terminal_state_slot="terminal-intent.fixture.v1.json",
         hello_description_path=Path("/fixture/hello.md"),
         prepare=Mock(),
     )
@@ -2420,7 +1446,6 @@ def _multi_implementation_product() -> ProviderProduct:
             "fixture_two",
             "fixture_two_analysis",
         ),
-        terminal_state_slot="terminal-intent.fixture-two.v1.json",
     )
     return ProviderProduct(
         product_id="multi_fixture",
@@ -2487,8 +1512,30 @@ async def _run_with_implementation(
     ):
         return await _run_provider(
             _product(implementation),
-            Path("/unused"), maximum_shutdown_drain_seconds=330
+            Path("/unused"),
+            maximum_shutdown_drain_seconds=330,
         )
+
+
+def _startup_patches(
+    events: list[str],
+    spec: ConfiguredAnalysisLane,
+) -> ExitStack:
+    return _process_patches_with_status(
+        _load_startup_inputs=Mock(
+            return_value=(
+                _process_plan(drain_timeout=330, spec=spec),
+                _signing_credential(),
+            )
+        ),
+        _open_server_http_client=Mock(
+            return_value=_TrackedCloseOwner("server", events=events)
+        ),
+        ProviderHttpClient=Mock(return_value=_TrackedProviderClient(events)),
+        _prepare_configured_provider_hello=Mock(
+            return_value=sentinel.hello_command
+        ),
+    )
 
 
 def _implementation_process_patches(
@@ -2511,6 +1558,16 @@ def _implementation_process_patches(
     )
 
 
+async def _reconcile_until_stop(
+    _pace: object,
+    /,
+    **arguments: object,
+) -> int:
+    status_board = arguments["status_board"]
+    await status_board.stop_event.wait()
+    return 0
+
+
 def _process_patches_with_status(**replacements: object) -> ExitStack:
     service_names = {
         "_admit_serially",
@@ -2523,21 +1580,15 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
         for name, value in replacements.items()
         if name in service_names
     }
-    recovery = {
-        name: value
-        for name, value in replacements.items()
-        if name == "recover_retained_terminal_intent"
-    }
     attempt_recovery = replacements.get(
-        "recover_interrupted_provider_attempts",
-        AsyncMock(return_value=None),
+        "reconcile_provider_attempts",
+        _reconcile_until_stop,
     )
     process = {
         name: value
         for name, value in replacements.items()
         if name not in service_names
-        and name != "recover_retained_terminal_intent"
-        and name != "recover_interrupted_provider_attempts"
+        and name != "reconcile_provider_attempts"
         and name != "lane_run"
     }
     with ExitStack() as stack:
@@ -2552,14 +1603,10 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
             stack.enter_context(
                 patch.multiple("magnet_provider.analysis_lane_service", **service)
             )
-        if recovery:
-            stack.enter_context(
-                patch.multiple("magnet_provider.analysis_lane_recovery", **recovery)
-            )
         stack.enter_context(
             patch(
                 "magnet_provider.provider_attempt_recovery."
-                "recover_interrupted_provider_attempts",
+                "reconcile_provider_attempts",
                 attempt_recovery,
             )
         )
@@ -2620,40 +1667,6 @@ def _authority() -> RunAuthority:
     )
 
 
-class _NoTerminalIntents:
-    def __init__(self, events: list[str] | None = None) -> None:
-        self._events = events
-
-    def acquire_runtime_ownership(self) -> None:
-        if self._events is not None:
-            self._events.append("terminal_claim")
-
-    def load(self) -> None:
-        if self._events is not None:
-            self._events.append("terminal_load")
-        return None
-
-    def retain(self, **_arguments: object) -> object:
-        raise AssertionError("terminal intent retain was not expected")
-
-    def clear(self, _intent: object, /) -> None:
-        raise AssertionError("terminal intent clear was not expected")
-
-    def close(self) -> None:
-        if self._events is not None:
-            self._events.append("terminal_close")
-
-
-class _NamedTerminalIntents(_NoTerminalIntents):
-    def __init__(self, name: str, events: list[str]) -> None:
-        super().__init__()
-        self._name = name
-        self._close_events = events
-
-    def close(self) -> None:
-        self._close_events.append(f"{self._name}_close")
-
-
 def _process_plan(
     *,
     drain_timeout: float,
@@ -2678,9 +1691,8 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
         hello_publication_interval_seconds=60,
-        startup_attempt_recovery=StartupAttemptRecoveryPolicy(
-            disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-            retry_interval_seconds=12,
+        attempt_reconciliation=ProviderAttemptReconciliationPolicy(
+            poll_interval_seconds=12,
         ),
     )
 
@@ -2746,7 +1758,7 @@ def _credential(
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-3"
+schema_id = "magnet.provider.process.config.v1-4"
 product_id = "default"
 
 [server_a]
@@ -2761,9 +1773,8 @@ display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
 
-[startup_attempt_recovery]
-disposition = "fail_interrupted"
-retry_interval_seconds = 12
+[attempt_reconciliation]
+poll_interval_seconds = 12
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

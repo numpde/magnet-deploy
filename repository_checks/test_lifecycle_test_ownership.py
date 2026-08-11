@@ -33,8 +33,7 @@ class LifecycleTestOwnershipTests(unittest.TestCase):
         expected_owners = {
             "execute_analysis_until_available": {"test_analysis_execution.py"},
             "begin_attempt_observation": {"test_attempt_observation.py"},
-            "retain_and_deliver_terminal_command": {"test_terminal_delivery.py"},
-            "deliver_retained_terminal_intent": {"test_terminal_delivery.py"},
+            "deliver_terminal_command": {"test_terminal_delivery.py"},
         }
         found: dict[str, set[str]] = {
             name: set() for name in expected_owners

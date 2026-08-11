@@ -38,8 +38,7 @@ from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    StartupAttemptRecoveryDisposition,
-    StartupAttemptRecoveryPolicy,
+    ProviderAttemptReconciliationPolicy,
 )
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -91,9 +90,8 @@ _SHARED_POLICY = ProviderSharedPolicy(
     hello_display_name="Fixture provider",
     hello_description="Fixture service",
     hello_publication_interval_seconds=60,
-    startup_attempt_recovery=StartupAttemptRecoveryPolicy(
-        disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-        retry_interval_seconds=12,
+    attempt_reconciliation=ProviderAttemptReconciliationPolicy(
+            poll_interval_seconds=12,
     ),
 )
 _LANE_POLICY = AnalysisLanePolicy(
@@ -252,7 +250,6 @@ _UNIX_IMPLEMENTATION = AnalysisImplementation(
     maximum_result_bytes=1024,
     failure_policy_path=Path("/fixture/unix-policy.toml"),
     parse_failure_policy=lambda _raw: _FAILURE_POLICY,
-    terminal_state_slot="terminal-intent.unix-fixture.v1.json",
     hello_description_path=Path("/fixture/unix-hello.md"),
     prepare=partial(_prepare_unix_binding, _UNIX_CONFIG),
 )
@@ -362,7 +359,7 @@ async def _activate_lanes(
     retained: list[RunningAnalysisLane] = []
     services: list[AnalysisLaneService] = []
     for configured_lane in configured.lanes:
-        service = AnalysisLaneService(configured_lane, Mock())
+        service = AnalysisLaneService(configured_lane)
         services.append(service)
         try:
             retained.append(service.activate(credential))

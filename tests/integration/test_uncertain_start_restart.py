@@ -56,7 +56,7 @@ def _attempt(
 
 
 class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
-    """Expose mutable Server A facts to concurrent lane and cleanup work."""
+    """Expose mutable Server A facts to lane and reconciliation work."""
 
     def __init__(self, events: list[str]) -> None:
         super().__init__(events)
@@ -154,24 +154,19 @@ class _LaneService:
         self.identity = identity
         self.run = run
 
-    async def recover_terminal_intent(
-        self,
-        *_args: object,
-        **_kwargs: object,
-    ) -> None:
-        return None
-
 
 class DisposableProviderReconciliationScenarios(
     unittest.IsolatedAsyncioTestCase
 ):
-    async def test_cleanup_claim_excludes_lane_until_cleanup_finishes(self) -> None:
+    async def test_reconciliation_claim_excludes_lane_until_failure_finishes(
+        self,
+    ) -> None:
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
         candidate = _attempt(
             _CURRENT_KEY,
             execution_attempt_ref="execution_attempt:sha256:" + "e" * 64,
-            job_ref="job:claimed-by-cleanup",
+            job_ref="job:claimed-by-reconciliation",
             analysis_kind_ref=identity.analysis_kind_ref,
         )
         events: list[str] = []
@@ -195,12 +190,12 @@ class DisposableProviderReconciliationScenarios(
 
             claimed = False
 
-            def claim_after_cleanup() -> bool:
+            def claim_after_reconciliation() -> bool:
                 nonlocal claimed
                 claimed = attempt_ownership.claim(_CURRENT_KEY)
                 return claimed
 
-            await _wait_until(claim_after_cleanup)
+            await _wait_until(claim_after_reconciliation)
             attempt_ownership.release(_CURRENT_KEY)
             stop_event.set()
             return 0
@@ -378,10 +373,6 @@ async def _run_lifecycle(
                 credential=_process_fixture._signing_credential(),
                 provider_client=client,
                 services=(service,),
-                receipt_only_attempt_recovery_terminal_intents=(),
-                startup_cleanup_terminal_intents=(
-                    _process_fixture._NoTerminalIntents()
-                ),
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
             ),

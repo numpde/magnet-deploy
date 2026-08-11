@@ -771,14 +771,14 @@ run_deployment_up() {
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
         FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\n' \
-        FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\n' \
+        FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\n' \
         FAKE_DOCKER_RUNNING_CONTAINERS="$singleton_running_containers" \
         FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" "$@"
     up_status=$deployment_action_status
 }
 
 run_deployment_up \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\n'
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=''
 [[ "$up_status" != 0 && \
     "$(<"$up_stderr")" == *'runner-session-e01 volume'* ]] ||
     fail 'provider replacement accepted incomplete runner topology'
@@ -845,6 +845,7 @@ chmod 0400 "$external_sentinel"
 ln -s "$external_sentinel" "$stale_stage"
 run_deployment_up \
     FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+    FAKE_DOCKER_VOLUME_OUTPUT=$'magnet-deploy-provider-test_provider-state\tmagnet-deploy-provider-test\tprovider-state\ttest' \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
@@ -858,6 +859,9 @@ mapfile -t input_bundles < <(
     fail 'healthy provider replacement retained superseded input generations'
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
+assert_file_contains "$docker_log" \
+    'volume rm magnet-deploy-provider-test_provider-state' \
+    'healthy replacement did not remove the obsolete provider-state volume'
 provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout 600 provider')
 runner_reconciliation_line=$(first_file_line "$docker_log" \
     'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01')
@@ -885,7 +889,7 @@ run_deployment_up \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_implementation_variables" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_implementation_echo_names" \
     FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\nrunner-other\n' \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\nrunner-session-other\n' \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\nrunner-session-other\n' \
     FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/config/deployments/test/deployment.toml"
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
@@ -962,7 +966,7 @@ assert_file_excludes "$docker_log" ' run --name ' \
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$mixed_provider_inventory" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$mixed_implementation_echo_names" \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\nrunner-session-embedded_fixture\n'
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\nrunner-session-embedded_fixture\n'
 [[ "$up_status" == 2 && \
     "$(<"$up_stderr")" == *'invented runner-session-embedded_fixture volume'* ]] ||
     fail 'mixed deployment accepted an invented runnerless volume'
@@ -1001,7 +1005,7 @@ run_deployment_up \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nIMAGE_PLATFORM true\n' \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$embedded_binding_env $embedded_secret_env" \
     FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\n' \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\n' \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT='' \
     FAKE_DOCKER_RUNNING_CONTAINERS="provider=$provider_container_id" \
     FAKE_DOCKER_CONTAINER_IMAGES="$provider_container_id=$provider_image_id" \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'

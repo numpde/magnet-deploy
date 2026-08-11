@@ -14,9 +14,7 @@ from magnet_provider.provider_event_logging import (
 _DEBUG_EVENTS = {events.ProviderEndpointProblemDiagnostic}
 _WARNING_EVENTS = {
     events.InterpreterEndpointFailed,
-    events.TerminalIntentIncompletePendingDiscarded,
     events.ProgressUnconfirmed,
-    events.TerminalIntentStoreFailed,
     events.CleanupFailed,
     events.AttemptObservationFailed,
     events.AnalysisFailurePolicyDrift,

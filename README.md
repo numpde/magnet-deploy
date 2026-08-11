@@ -170,13 +170,11 @@ The model-behavior lane receives the interpreter endpoint directory as
 
 ## Terminal lifecycle contracts
 
-The process-owned `TerminalIntentRuntimeStore` structurally composes the
-complete durable terminal slot without a wrapper. Fresh selected-Job delivery
-receives retention and retirement capability; retained-command redelivery
-receives retirement only; startup recovery receives ownership, load, and
-retirement; and live replay inspection receives load only. Process-wide
-orphan recovery uses its own retained slot and the same terminal-delivery
-authority to persist an exact interruption failure before first delivery.
+Complete and fail commands remain in the live selected-Job campaign while
+delivery retries. After process loss, Server A's Attempt state is the durable
+authority: continual reconciliation leaves terminal Attempts alone and fails
+surviving `in_progress` Attempts as provider interruptions. Provider startup
+therefore has no local terminal journal or recovery gate.
 
 `run_outcome.py` is the single exact-type runtime membership authority for both
 authoritative terminal outcomes and terminal reconciliation evidence. Delivery,

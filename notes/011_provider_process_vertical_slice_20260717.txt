@@ -17,12 +17,13 @@ Decision in one paragraph
 
 Add one provider process beside the runner owner/worker processes. The selected
 product supplies a closed tuple of analysis implementations. For each one, the
-process root constructs one lane service, which claims and drains its durable
-terminal-command slot before preparing that implementation's runtime and
-entering serial admission. Each runtime binds its interpreter, processor, and
-injected generation backend behind one child lifetime. The process root shares Server A
-access, status composition, signals, and bounded parent teardown across the
-services. Do not add a runtime plug-in registry: product composition remains
+process root constructs one lane service that prepares its runtime and enters
+serial admission. A continual reconciler runs beside those lanes, using Server
+A as the durable inventory and sharing one process-local Attempt ownership
+authority with live work. Each runtime binds its interpreter, processor, and
+injected generation backend behind one child lifetime. The process root shares
+Server A access, status composition, signals, and bounded parent teardown across
+the services. Do not add a runtime plug-in registry: product composition remains
 static and reviewed.
 
 
@@ -73,11 +74,10 @@ Current, implemented boundaries:
   narrow Attempt-read provider port.
 - Cancellation remains authoritative process control: if publishing the
   retry-cancelled observer event fails, the original cancellation still wins.
-- `~/repos/magnet-deploy/magnet_provider/terminal_delivery.py` owns durable
-  complete/fail command retention, delivery and redelivery, cumulative commit
-  uncertainty, receipt parsing, terminal reconciliation evidence, completion-
-  conflict cancellation resolution, and exact-intent retirement. Fresh
-  execution and startup recovery invoke this same owner.
+- `~/repos/magnet-deploy/magnet_provider/terminal_delivery.py` owns live
+  complete/fail command delivery and redelivery, cumulative commit uncertainty,
+  receipt parsing, terminal reconciliation evidence, and completion-conflict
+  cancellation resolution. It does not persist commands.
 - `~/repos/magnet-deploy/magnet_provider/run_outcome.py` owns the closed result
   and reconciliation vocabulary returned by selected-Job execution. The
   controller constructs these values; the lane service consumes them.
@@ -85,19 +85,17 @@ Current, implemented boundaries:
   resource-free activation plan, runtime-owner cleanup ports, and bounded
   cleanup evidence.
 - `~/repos/magnet-deploy/magnet_provider/analysis_implementation.py` owns the
-  semantic identity, result and failure-policy contracts, terminal-state and
-  hello metadata, and resource-free activation-preparation entry point.
+  semantic identity, result and failure-policy contracts, hello metadata, and
+  resource-free activation-preparation entry point.
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane.py` owns both the
   configured implementation-policy pair and the sole live lane, which retains
   its configured lane, run authority, published runtime owner, and activated
   processor.
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane_service.py` owns one
-  configured lane's startup preflight, partial activation resources, terminal
-  recovery, serial admission, one-Job control, readiness, retry, hold, and
-  lane-local status decisions. It consumes structural Server A and terminal-
-  store ports rather than the concrete HTTPS and filesystem adapters. Its
-  process-owned service retains a partial runtime owner before activation but
-  never stores a running lane.
+  configured lane's startup preflight, partial activation resources, serial
+  admission, one-Job control, readiness, retry, hold, and lane-local status
+  decisions. Its process-owned service retains a partial runtime owner before
+  activation but never stores a running lane.
 - `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns the lane
   status port, the closed hold-status vocabulary and precedence, and atomic
   process-status projection.
@@ -107,11 +105,12 @@ Current, implemented boundaries:
   authority for product identity, shared policy, and product-ordered lanes.
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 implementation.
-- `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
-  store protocol hierarchy, single-slot record, crash-safe replacement,
-  process-lifetime exclusion, terminal-command fingerprint, and reconstruction
-  through the existing complete/fail command types. It persists commands; it
-  does not decide or deliver them.
+- `~/repos/magnet-deploy/magnet_provider/provider_attempt_recovery.py` owns the
+  continual reconciliation of in-progress Attempts reported by Server A. Its
+  inventory is discovery only: a point read must still prove that an unclaimed
+  Attempt remains in progress before the provider submits the interruption
+  failure. The same in-memory ownership authority excludes live selected-Job
+  work and reconciliation from acting on one Attempt concurrently.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
@@ -127,8 +126,8 @@ Current, implemented boundaries:
   forced interruption, and ordered child cleanup.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py` owns E01's exact
   identity, result and failure-policy facts, runtime preparation, startup
-  validation, stable terminal-state slot, and production selection of the Unix
-  generation backend with its fixed socket and configured timeouts.
+  validation, and production selection of the Unix generation backend with its
+  fixed socket and configured timeouts.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml` owns
   which classified E01 failures become exact API failures.
 - `~/repos/magnet-deploy/magnet_provider/single_runner_boot_owner.py` owns generic
@@ -136,7 +135,7 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py` binds the E01
   ready handshake and typed generation call to that owner, translating generic
   runner-session outcomes and raw response envelopes into detached E01 results.
-- `~/repos/magnet-deploy/magnet_provider/process_config_v1_3.py` owns the exact
+- `~/repos/magnet-deploy/magnet_provider/process_config_v1_4.py` owns the exact
   generic process-policy document contract.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted signing-credential document contract.
@@ -156,28 +155,26 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane_control.py` owns the
   process-side callbacks for one selected-Job controller invocation: callback
   state, retry pacing, terminal announcements, cutoff, and deferred errors.
-  The controller remains unaware of status boards and process pacing; the lane
-  service retains controller-outcome interpretation, holds, feed traversal,
-  recovery, activation, and releases sensitive frames before propagating
-  deferred operational failures. Its callback semantics are exhaustively
-  tested by the control owner; lane integration tests prove composition,
-  deferred-error precedence, and outcome interpretation only. `_run_selected_job`
-  remains in the lane service.
+  The controller constructs that callback owner and retains selected-Job
+  outcome interpretation until sensitive frames have been released. The lane
+  service consumes only its closed feed-level disposition and retains feed
+  traversal and activation.
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane_hold.py` owns
   process-side hold event and status projection, including reconciliation
   evidence mapping and the event-to-status-to-stop-wait campaign. Feed
-  traversal, selected-Job handling, and terminal recovery decide when to hold;
-  they do not define the projection. The hold owner receives, but never loads,
-  the event-policy snapshot, and emits the event before publishing status.
+  traversal and selected-Job handling decide when to hold; they do not define
+  the projection. The hold owner receives, but never loads, the event-policy
+  snapshot, and emits the event before publishing status.
 - `~/repos/magnet-deploy/magnet_provider/provider_cleanup.py` owns cleanup
   evidence, cancellation shielding, Server A and lane-service teardown,
-  response cleanup joining, terminal-store closure, and signal removal.
+  response cleanup joining, and signal removal.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
   file loading, consumption of the product-selected implementations, shared
   clients, lane-service composition, hello publication, signal installation,
-  and invocation of process supervision and cleanup. It contains no E01
-  implementation import, one-lane lifecycle, supervision, or cleanup
-  implementation.
+  and invocation of process supervision and cleanup. It composes continual
+  Attempt reconciliation beside the lanes using their shared process-local
+  ownership authority. It contains no E01 implementation import, one-lane
+  lifecycle, supervision, or cleanup implementation.
 
 The production deployment now consists of:
 
@@ -202,10 +199,9 @@ records their exact installer input. The target's Compose overlay separately
 owns device-specific runtime access. This keeps image mechanics shared without
 inventing a second target registry.
 
-This shape adds one durable terminal outbox per implementation, not a database,
-attempt journal, cursor, local queue, worker pool, generic runner registry,
-service framework, or fourth local interpreter process. Server A remains the
-lifecycle authority.
+This shape adds no provider lifecycle database, Attempt journal, terminal
+outbox, local queue, worker pool, generic runner registry, service framework, or
+fourth local interpreter process. Server A remains the lifecycle authority.
 
 
 Processes and trust boundaries
@@ -219,7 +215,6 @@ Steady state has three application processes in two same-host containers:
       Server A HTTPS client         private       E01 serving worker
       interpreter HTTP client        UDS
       serial admission/controller  <------->
-      one terminal-command slot
 
 The provider process alone receives the Server A signing credential,
 interpreter credentials, and outbound network access. The runner container
@@ -286,8 +281,8 @@ Persisted startup documents
 Deployment lifetime
     One operator-selected `DEPLOYMENT` owns the config and secret paths,
     Compose project, lifecycle lock, provider container, any required runner
-    containers and UDS volumes, and retained terminal-delivery volume. Provider
-    and runner images stay deployment-independent and may be shared. Make
+    containers, and UDS volumes. Provider and runner images stay
+    deployment-independent and may be shared. Make
     remains the host entrypoint: the static product selects implementations and
     optional runner requirements, while the named deployment document selects
     one target and optional GPU per runner-backed implementation. Status, logs,
@@ -341,12 +336,10 @@ Deployment lifetime
     described under Configuration and credential authority. Compose's checkout label, rather
     than an image-name prefix, owns stable-project takeover protection.
 
-    The terminal slot lives on a project-scoped Docker volume mounted only at
-    `~/repos/magnet-deploy/compose/provider.yml`'s provider service. The image
-    creates its mode-0700 directory for UID 65532. Ordinary production `down`
-    preserves project volumes; isolated check projects use `down --volumes`.
-    A process-lifetime file lock prevents two providers from writing the slot.
-
+    After a healthy replacement, the deployment operation removes the exact
+    project-owned `provider-state` volume left by older releases. It validates
+    the volume's Compose project, logical name, and deployment receipt before
+    deletion; the current provider never mounts or reads that legacy state.
 
 Operator sequence and effect state
 ----------------------------------
@@ -366,9 +359,8 @@ Operator sequence and effect state
    and selected runner containers and, while the provider is running, its live
    lifecycle record.
 5. Use `provider/deployment/down` with `DEPLOYMENT` to remove the provider and
-   runner containers. It preserves project volumes, including the private
-   terminal slots, as well as images, configuration, credentials, and model
-   artifacts.
+   runner containers. It preserves runner-session volumes, images,
+   configuration, credentials, and model artifacts.
 
 For same-host access, use `provider/deployment/config/localhost` or
 `provider/deployment/up/localhost` with `LOCALHOST_CA_CERTIFICATE` naming the
@@ -394,11 +386,10 @@ After that stop there is deliberately no invented rollback. A failed Compose
 reconciliation or startup wait may leave the provider unavailable while the
 runner remains present. The operator compares `provider/deployment/status` with the
 failed command's diagnostic, corrects the cause, and reruns the convergent `up`
-operation. Readiness proves that the provider has no retained terminal
-obligation, attached to a loaded runner, and received a protocol-valid response
-through its normal signed feed path. Admission owns that proof; there is no
-second network or signing probe. Interpreter reachability is checked only when
-interpretation is used.
+operation. Readiness proves that the provider attached to a loaded runner and
+received a protocol-valid response through its normal signed feed path.
+Admission owns that proof; there is no second network or signing probe.
+Interpreter reachability is checked only when interpretation is used.
 
 `provider/test/runtime` is not a production deployment stage. It uses the same
 committed provider and runner images in a checkout-scoped temporary project,
@@ -414,17 +405,15 @@ One serial lane per implementation
 ----------------------------------
 
 Each selected implementation admits at most one Job at a time. There is no
-pool, scheduler, per-Job task registry, or speculative prefetch. The process
-opens every terminal store in product order before starting operations. Each
-lane then recovers its retained terminal command before loading its failure
-policy, preparing its activation plan and authority, publishing its cleanup
-owner, and acquiring runtime resources.
+pool, scheduler, per-Job task registry, or speculative prefetch. Each lane loads
+its failure policy, prepares its activation plan and authority, publishes its
+cleanup owner, and acquires runtime resources without a startup recovery gate.
 It traverses provider-attempted Jobs once, then repeatedly traverses
 never-attempted Jobs and invokes `run_one(...)` serially. A product hello
 publisher runs beside the lanes. On stop, one parent fence drains all operations
 to one deadline; forced shutdown interrupts the shared HTTP channel and every
-published runtime. Final cleanup joins those resources and closes every
-terminal store before the process returns.
+published runtime. Final cleanup joins those resources before the process
+returns.
 
 The initial attempted-Job traversal lets the current generation replay its
 existing keys or admit a Job previously attempted only by an older generation.
@@ -455,62 +444,29 @@ started Attempt rather than permitting unobserved model work. The observer
 continues during graceful drain because the already-started Attempt, unlike new
 admission, remains process-owned.
 
-Exact terminal redelivery is the other pacing consumer. Before the first send,
-the controller atomically retains one exact complete/fail command. Live
-delivery continues through graceful drain; a replacement recovers that command
-before loading interpreter configuration, attaching the runner, or reading the
-feed. Claim and load remain stop-aware because they have not started a remote
-effect; after one final stop check, recovered delivery becomes the active
-operation and receives the same bounded drain as live delivery. Only a
-command-bound receipt or the exact late-cancellation proof clears the slot.
-Runtime load fsyncs the state directory before it treats either a visible final
-record or an empty slot as authoritative. It runs only after acquiring the
-process-lifetime lock. A valid staging record is file-synced before promotion.
-A sole syntax-invalid UTF-8/JSON staging record is discardable because no valid
-command can be recovered from it and retain() never authorized delivery.
-Noncanonical or structurally malformed JSON, unsafe state, and misbound state
-remain fatal evidence rather than being guessed away.
+Terminal redelivery is a live selected-Job pacing consumer. The controller
+prepares one exact complete/fail command and terminal delivery retries that same
+command through graceful drain. It does not write a local command journal.
+If a process exits while Server A may have committed a terminal mutation, the
+replacement process does not gate lane startup on local recovery state. Server
+A remains the durable lifecycle authority, and the continual Attempt
+reconciler later observes any still-in-progress predecessor Attempt, confirms
+its current state with a point read, and submits the provider-defined
+interruption failure. Authoritative terminal state is left unchanged.
 
-`terminal_delivery.py` owns both complete/fail command-to-reconciliation
-construction and the pure proof that a retained intent exactly matches a
-restart-replayable reconciliation. Delivery uncertainty is replayable only
-for `delivery_proven_not_committed` or `delivery_commit_possible` without a
-protocol-failure reason. The lane service owns durable-slot inspection and
-forced-shutdown process decisions: startup recovery delegates its loaded intent
-directly, while live selected-Job handling inspects the current slot before
-delegating. Store inspection failure remains a lane event and never becomes a
-replayability claim.
-`analysis_lane_recovery.py` owns the retained-terminal startup campaign before
-runtime activation: terminal-store ownership and loading, outage observation,
-retained-command delivery and retirement, forced-cutoff replay safety, recovery
-holds, and fatal publication. It admits exact store results before observation
-or delivery. `run_outcome.py` owns the sole exact runtime membership predicate
-for authoritative terminal outcomes, used by both delivery and startup
-recovery. `analysis_lane_service.py` owns only the visible ordering of recovery,
-activation, and feed admission. Focused recovery tests own store, pacing,
-delivery-delegation, hold, and fatal semantics; lane-service tests prove only
-vertical ordering and composition. Startup recovery has its own cutoff boundary
-and does not depend on selected-Job control. Successful recovery restores
-terminal-redelivery readiness before activation. The Python runtime architecture
-is frozen after this boundary.
-Every HTTP delivery and wait is bounded; the one command is
-size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
-outage into a manual hold.
-Retry evidence names the actual boundary: retention means no durable command
-exists yet, delivery means the retained command lacks a terminal receipt, and
-retirement means Server A accepted the command but local clearing failed. If
-retention cannot finish before forced shutdown, the provider reports
-command-digest reconciliation with delivery proven not committed. A forced
-cutoff while delivery or retirement retry is active defers to automatic replay
-without inventing manual reconciliation; independently established protocol or
-response evidence is still reported.
-Commit ambiguity is cumulative across deliveries and process replacement.
-Startup recovery conservatively begins commit-possible because a final record
-cannot prove whether the predecessor sent it before exiting. A promoted staging
-record uses the same safe rule rather than adding provenance to the one-record
-store interface. A later failure cannot downgrade that uncertainty; a command-
-bound receipt or valid stored-state response can resolve it. Start ambiguity
-never enters this path.
+The reconciler runs beside all lanes under process supervision. An inventory
+outage therefore reports reconciliation health but does not prevent unrelated
+Jobs from being admitted. Inventory, point-read, and fail retries share the
+configured reconciliation interval; only Attempts not claimed by current live
+work are eligible. This is deliberately process-local concurrency control, not
+a persisted provider-runtime identity or a second lifecycle journal.
+Every HTTP delivery and wait is bounded; the command is size-bounded, so an
+arbitrary aggregate timeout would only turn a recoverable outage into a manual
+hold. Commit ambiguity is cumulative while one live command is retried: a later
+failure cannot downgrade earlier uncertainty, and only command-bound response
+evidence resolves it. If forced cutoff interrupts that retry, the process exits
+without inventing a successful outcome; subsequent API state is handled by the
+continual reconciler rather than a local replay file.
 
 
 Closed decision table
@@ -562,20 +518,14 @@ The existing typed facts decide the outer action once:
 
     terminal delivery unavailable            publish
                                               unready:terminal_redelivery once,
-                                              pace, and redeliver the exact
-                                              retained command; a receipt
+                                              pace, and redeliver the exact live
+                                              command; a receipt
                                               continues the traversal, while a
-                                              forced retry cutoff defers the
-                                              durable command to the successor;
-                                              unresolved non-transient evidence
-                                              returns reconciliation; the late-
-                                              cancellation case above continues
-
-    terminal state temporarily unavailable   publish
-                                              unready:terminal_redelivery, pace, and
-                                              retry without admitting work;
-                                              corrupt, misbound, or concurrently
-                                              owned state fails closed
+                                              forced retry cutoff exits without
+                                              inventing a result; unresolved
+                                              non-transient evidence returns
+                                              reconciliation; the late-cancellation
+                                              case above continues
 
     JobFeedUnavailable                       publish unready:server_a, end the
                                               traversal, pace, then retain
@@ -594,9 +544,9 @@ The existing typed facts decide the outer action once:
                                               stop admission until shutdown;
                                               do not restart at the first page
 
-    ExistingInProgress                       publish held:attempt_in_progress,
-                                              emit safe evidence once, and stop
-                                              admission until shutdown
+    ExistingInProgress                       release this selection to the
+                                              continual Attempt reconciler and
+                                              continue feed traversal
 
     StartConflict                            publish held:attempt_conflict,
                                               emit safe evidence once, and stop
@@ -636,7 +586,6 @@ The status vocabulary is exactly:
     unready:analysis
     unready:feed_capacity
     unready:fatal
-    held:attempt_in_progress
     held:attempt_conflict
     held:reconciliation
 
@@ -649,12 +598,9 @@ process exits nonzero.
 If a status transition itself cannot be published, exit nonzero without trying
 to repair or overwrite it through a second status path.
 `unready:terminal_redelivery` means the exact terminal obligation cannot
-presently advance, whether because its private outbox or Server A is
-unavailable. Safe operator events distinguish those causes; status does not
-duplicate that taxonomy or contain command content. Live outbox retries forward
-their typed operation and reason to the process event owner, which reports the
-first exact cause for each of the three bounded retry stages rather than logging
-at polling cadence.
+presently advance because Server A is unavailable. Status contains no command
+content; the live selected-Job control emits one bounded delivery-unavailable
+event before retrying the same command rather than logging at polling cadence.
 Process-root processor-readiness, analysis-availability, and reconciliation
 events name only the implementation ref and analysis kind; they do not claim
 that every analysis outage or reconciliation was caused by a particular
@@ -662,11 +608,6 @@ backend.
 Controller retry-family and retry-condition delivery events carry the same
 implementation ref and analysis kind as diagnostic facts; neither fact selects
 lifecycle policy.
-During retained-terminal recovery those facts identify the statically assigned
-owner of the current terminal slot; the v1 record does not persist a separate
-historical implementation identity.
-
-
 Error audiences
 ---------------
 
@@ -740,6 +681,7 @@ The operator-supplied provider TOML owns shared process and generic lane policy:
 - Server A origin, HTTP-I/O timeout, and an optional explicit TLS CA path;
 - run generation id and creation window;
 - feed page size, page budget, and polling pace;
+- continual Attempt-reconciliation polling pace;
 - initial and maximum nominal retry intervals for `AnalysisUnavailable`; each
   actual wait applies the process root's normal jitter;
 - provider hello display name, description, and publication interval;
@@ -752,8 +694,7 @@ Generic process parsing does not know those fields.
 The separately packaged E01 failure-policy TOML is code-owned product policy:
 it decides which classified E01 occurrences are submitted to the API and owns
 their fixed public messages. Runtime loads each implementation's policy when
-that lane prepares after retained-terminal recovery; preflight prepares every
-implementation immediately.
+that lane prepares; preflight prepares every implementation immediately.
 
 Each implementation names its `about/hello.md` presentation file.
 The publisher rereads those files in configured lane order for every complete hello;
@@ -897,9 +838,8 @@ Replacement first runs the selected exact provider image as the production UID
 with the production read-only mounts to validate local configuration,
 credentials, derived authority, endpoint files, and adapter construction. This
 check is runnerless and performs no network requests. The replacement validates
-terminal state only after the old provider stops and exclusive ownership is
-acquired; lockless pre-stop inspection would race live retention. Attachment
-and reachability of any required runner remain post-replacement health concerns.
+no local lifecycle journal. Attachment and reachability of any required runner
+remain post-replacement health concerns.
 Validation failure reports only its closed startup stage, not exception text,
 paths, or mounted-file content.
 This reduces, but cannot erase, the possibility of an indeterminate external
@@ -910,11 +850,12 @@ Docker therefore restores a previously active container after a process failure,
 daemon restart, or host reboot, while an explicitly stopped deployment remains
 stopped. The disposable provider and runner proof projects override that policy
 to `restart: "no"` so their first terminal process result remains observable.
-Restart is process recovery, not attempt takeover: the provider first replays
-exact terminal commands retained in its host-local volume, then uses Server A's
-provider-owned in-progress Attempt inventory to close work orphaned before
-terminal retention with `provider_execution_interrupted`. This requires one
-active runtime to own the provider identity; inventory is not a fencing lease.
+Restart does not gate normal work on cleanup. A continual process operation uses
+Server A's provider-owned in-progress Attempt inventory to discover predecessor
+work, confirms each candidate through a current point read, and closes only an
+unclaimed still-in-progress Attempt with `provider_execution_interrupted`.
+This requires one active runtime to own the provider identity; inventory is not
+a fencing lease.
 Startup validation remains authoritative; a broken image or mounted input is
 not repaired by repeatedly launching it.
 
@@ -950,7 +891,6 @@ Add files only with these consumers:
     magnet_provider_products/default/         production composition root
     magnet_provider/startup_documents.py      persisted startup documents
     magnet_provider/attempt_read.py           identity-bound Attempt snapshots
-    magnet_provider/terminal_intent.py        one exact durable terminal command
     tests/integration/test_analysis_lane_service.py
                                                 one-lane lifecycle proof
     tests/unit/test_provider_supervision.py    operation and shutdown proof
@@ -997,18 +937,16 @@ Prove:
 - page-budget exhaustion stops admission without restarting at page one;
 - every hold publishes the right closed state and emits bounded evidence once;
 - protocol drift and `FatalRunError` publish fatal and exit nonzero;
-- stop interrupts admission and recovery pacing and prevents new admission;
+- stop interrupts admission and reconciliation pacing and prevents new admission;
   delay-only active-operation pacing drains until completion or forced cutoff,
   which then interrupts through resource owners before joining;
 - status replacement is atomic, bounded, exact, and fatal on write failure;
 - malformed config and credential input fail before clients or runner start;
-- retained terminal commands recover before interpreter or runner composition;
-- file-store proof covers exact round trip, slot exclusion, occupied records,
-  unsafe identity/mode, and runtime repair of visible-but-unsynced presence and
-  retirement;
+- continual reconciliation never gates lane startup, revalidates each inventory
+  candidate, and excludes Attempts currently claimed by live selected-Job work;
 - shared shutdown proof distinguishes operation timeouts from drain expiry,
-  preserves a late stopping transition, and suppresses false reconciliation at
-  a forced recovery cutoff; and
+  preserves a late stopping transition, and keeps forced cutoff evidence
+  command-bound; and
 - the provider image, fake Server A, fake OpenAI-compatible endpoint, and CPU
   runner UDS complete one Job without network, real credentials, GPU, or a
   Docker socket inside the reviewed container.
@@ -1039,16 +977,22 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
-- Define the operator recovery procedure for a corrupt record or for changing
-  Server A/provider identity while an old record remains. Ordinary `down`
-  deliberately preserves the slot and startup fails closed. There is no reset
-  target yet: deleting the only exact terminal obligation before reconciling it
-  with its bound Server A would turn an operational repair into data loss.
-- Terminal completion/failure recovery is implemented. A crash before an exact
-  terminal command is durably retained remains deliberately non-resumable: the
-  provider neither journals interpretation/model execution nor mirrors Server A's
-  attempt state. An existing in-progress Attempt therefore still holds for
-  operator reconciliation rather than restarting stochastic work.
+- The provider deliberately keeps no local Attempt or terminal-command journal.
+  A crash may therefore leave an in-progress Attempt, but never causes the
+  replacement process to restart stochastic work from private state. A
+  continual process campaign reads Server A's provider Attempt inventory,
+  confirms each candidate with a current point read, and fails abandoned
+  in-progress Attempts as provider interruptions. It runs beside lane admission
+  rather than gating startup.
+- One in-memory Attempt owner is shared by every lane and the continual
+  reconciliation campaign. A selected-Job claim lasts through controller
+  outcome interpretation and any hold; the reconciler claims from point read
+  through cleanup resolution. This prevents either campaign from acting on
+  the other's live Attempt without persisting runtime identity.
+- Attempt reconciliation has one process-wide polling interval in process
+  configuration. Inventory or point-read outages withdraw Server A readiness
+  and retry without blocking unrelated lane work. No startup cleanup command
+  file or Attempt journal is created.
 - Measure and choose the production runner request and interpreter deadlines.
   The example's 300-second runner, 25-second LLM request, 60-second
   assistant-turn retry envelope, and 240-second whole-interpretation values are

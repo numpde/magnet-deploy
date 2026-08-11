@@ -1,4 +1,4 @@
-"""Decode generic provider policy from process configuration v1-3."""
+"""Decode generic provider policy from process configuration v1-4."""
 
 from __future__ import annotations
 
@@ -8,14 +8,13 @@ import tomllib
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    StartupAttemptRecoveryDisposition,
-    StartupAttemptRecoveryPolicy,
+    ProviderAttemptReconciliationPolicy,
 )
 from magnet_provider.provider_product import DecodedProviderPolicy
 from magnet_provider.run_generation import CreatedAtWindow
 
 
-SCHEMA_ID = "magnet.provider.process.config.v1-3"
+SCHEMA_ID = "magnet.provider.process.config.v1-4"
 _Table = dict[str, object]
 _TOP_LEVEL = frozenset(
     {
@@ -24,7 +23,7 @@ _TOP_LEVEL = frozenset(
         "server_a",
         "shutdown",
         "hello",
-        "startup_attempt_recovery",
+        "attempt_reconciliation",
         "implementations",
     }
 )
@@ -39,7 +38,7 @@ _LANE_FIELDS = frozenset(
 )
 
 
-def decode_provider_policy_v1_3(
+def decode_provider_policy_v1_4(
     raw: bytes,
     /,
     *,
@@ -100,22 +99,11 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
             {"display_name", "description", "publication_interval_seconds"}
         ),
     )
-    startup_recovery = _closed_table(
+    attempt_reconciliation = _closed_table(
         document,
-        "startup_attempt_recovery",
-        required=frozenset({"disposition", "retry_interval_seconds"}),
+        "attempt_reconciliation",
+        required=frozenset({"poll_interval_seconds"}),
     )
-    disposition_value = startup_recovery["disposition"]
-    if type(disposition_value) is not str:
-        raise ValueError(
-            "provider configuration startup Attempt recovery disposition is invalid"
-        )
-    try:
-        disposition = StartupAttemptRecoveryDisposition(disposition_value)
-    except ValueError:
-        raise ValueError(
-            "provider configuration startup Attempt recovery disposition is invalid"
-        ) from None
     ca_path = server.get("tls_ca_certificate_path")
     if ca_path is not None and type(ca_path) is not str:
         raise ValueError("provider configuration Server A TLS path is invalid")
@@ -137,9 +125,8 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         hello_publication_interval_seconds=(
             hello["publication_interval_seconds"]
         ),
-        startup_attempt_recovery=StartupAttemptRecoveryPolicy(
-            disposition=disposition,
-            retry_interval_seconds=startup_recovery["retry_interval_seconds"],
+        attempt_reconciliation=ProviderAttemptReconciliationPolicy(
+            poll_interval_seconds=attempt_reconciliation["poll_interval_seconds"],
         ),
     )
 

@@ -34,8 +34,8 @@ class RunOutcomeError(ValueError):
 class ExistingInProgress:
     """A replayed active Attempt represented by its bound API receipt.
 
-    The replayed state, not timestamp freshness, requires the provider to hold
-    this lane; ``started_at`` remains operator evidence on the receipt.
+    The selected-Job campaign yields this Attempt to continual reconciliation;
+    ``started_at`` remains API evidence rather than local freshness policy.
     """
 
     start_receipt: AttemptStartReceipt
@@ -323,7 +323,7 @@ def is_authoritative_terminal_outcome(
     return type(value) in _AUTHORITATIVE_TERMINAL_OUTCOME_TYPES
 
 
-TerminalIntentOutcome: TypeAlias = (
+TerminalCommandOutcome: TypeAlias = (
     AuthoritativeTerminalOutcome
     | TerminalReconciliationEvidence
 )

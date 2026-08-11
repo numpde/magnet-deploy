@@ -1,12 +1,12 @@
 """The deployed provider product."""
 
 from magnet_provider.provider_product import ProviderProduct
-from magnet_provider.process_config_v1_3 import decode_provider_policy_v1_3
+from magnet_provider.process_config_v1_4 import decode_provider_policy_v1_4
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as _e01_binding
 
 
 PRODUCT = ProviderProduct(
     product_id="default",
     implementations=(_e01_binding.E01_IMPLEMENTATION,),
-    decode_policy=decode_provider_policy_v1_3,
+    decode_policy=decode_provider_policy_v1_4,
 )

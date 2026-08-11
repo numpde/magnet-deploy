@@ -28,9 +28,6 @@ services:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
       - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
-      # This volume backs the one-slot terminal-intent store, which retains an
-      # exact complete/fail command until local retirement completes.
-      - provider-state:/var/lib/magnet-provider
       - type: bind
         source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/provider.toml
@@ -55,6 +52,3 @@ services:
       options:
         max-file: "3"
         max-size: 10m
-
-volumes:
-  provider-state:

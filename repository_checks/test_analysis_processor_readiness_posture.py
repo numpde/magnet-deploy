@@ -78,7 +78,6 @@ class AnalysisProcessorReadinessPostureTests(unittest.TestCase):
         self.assertNotIn("ProviderProtocolClient", source)
         self.assertNotIn("start_attempt", source)
         self.assertNotIn("read_job_input", source)
-        self.assertNotIn("terminal_intent", source)
         imported = _imported_modules(tree)
         self.assertNotIn("magnet_provider.controller", imported)
         self.assertNotIn("magnet_provider.terminal_delivery", imported)

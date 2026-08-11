@@ -153,13 +153,12 @@ def _write_provider_config(provider: Path) -> None:
         f'[hello]\ndisplay_name = "{_HELLO_DISPLAY_NAME}"\n'
         f'description = "{_HELLO_SERVICE_DESCRIPTION}"\n'
         "publication_interval_seconds = 60\n\n"
-        "[startup_attempt_recovery]\n"
-        'disposition = "fail_interrupted"\n'
-        "retry_interval_seconds = 12\n\n"
+        "[attempt_reconciliation]\n"
+        "poll_interval_seconds = 12\n\n"
     ).encode("utf-8")
     _write(
         provider / "provider.toml",
-        b'schema_id = "magnet.provider.process.config.v1-3"\n'
+        b'schema_id = "magnet.provider.process.config.v1-4"\n'
         b'product_id = "default"\n\n'
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
@@ -181,8 +180,8 @@ def _write_provider_config(provider: Path) -> None:
         b"[implementations.e01.attempt_observation]\n"
         b"maximum_gap_seconds = 45\n\n"
         b"[implementations.e01.analysis_unavailable]\n"
-        b"initial_retry_interval_seconds = 1\n"
-        b"maximum_retry_interval_seconds = 4\n",
+        b"initial_poll_interval_seconds = 1\n"
+        b"maximum_poll_interval_seconds = 4\n",
         mode=0o600,
     )
 

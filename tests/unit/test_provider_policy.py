@@ -7,8 +7,7 @@ import unittest
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    StartupAttemptRecoveryDisposition,
-    StartupAttemptRecoveryPolicy,
+    ProviderAttemptReconciliationPolicy,
 )
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 from magnet_provider.run_generation import CreatedAtWindow
@@ -22,7 +21,7 @@ class ProviderSharedPolicyTests(unittest.TestCase):
         self.assertIs(type(policy.shutdown_drain_timeout_seconds), float)
         self.assertIs(type(policy.hello_publication_interval_seconds), float)
         self.assertIs(
-            type(policy.startup_attempt_recovery.retry_interval_seconds),
+            type(policy.attempt_reconciliation.poll_interval_seconds),
             float,
         )
 
@@ -47,41 +46,28 @@ class ProviderSharedPolicyTests(unittest.TestCase):
                     with self.assertRaises((TypeError, ValueError)):
                         _shared(**{field: value})
 
-    def test_requires_exact_startup_attempt_recovery_policy(self) -> None:
+    def test_requires_exact_attempt_reconciliation_policy(self) -> None:
         for value in (None, object()):
             with self.subTest(value=value), self.assertRaises(TypeError):
-                _shared(startup_attempt_recovery=value)
+                _shared(attempt_reconciliation=value)
 
 
-class StartupAttemptRecoveryPolicyTests(unittest.TestCase):
-    def test_retains_closed_disposition_and_normalizes_interval(self) -> None:
-        policy = StartupAttemptRecoveryPolicy(
-            disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-            retry_interval_seconds=2,
+class ProviderAttemptReconciliationPolicyTests(unittest.TestCase):
+    def test_normalizes_poll_interval(self) -> None:
+        policy = ProviderAttemptReconciliationPolicy(
+            poll_interval_seconds=2,
         )
 
-        self.assertIs(
-            policy.disposition,
-            StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-        )
-        self.assertEqual(policy.retry_interval_seconds, 2.0)
-        self.assertIs(type(policy.retry_interval_seconds), float)
+        self.assertEqual(policy.poll_interval_seconds, 2.0)
+        self.assertIs(type(policy.poll_interval_seconds), float)
 
-    def test_rejects_foreign_disposition_and_invalid_interval(self) -> None:
-        with self.assertRaises(TypeError):
-            StartupAttemptRecoveryPolicy(
-                disposition="fail_interrupted",
-                retry_interval_seconds=1,
-            )
+    def test_rejects_invalid_interval(self) -> None:
         for value in (True, 0, -1, float("inf"), float("nan"), "12"):
             with self.subTest(value=value), self.assertRaises(
                 (TypeError, ValueError)
             ):
-                StartupAttemptRecoveryPolicy(
-                    disposition=(
-                        StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED
-                    ),
-                    retry_interval_seconds=value,
+                ProviderAttemptReconciliationPolicy(
+                    poll_interval_seconds=value,
                 )
 
 
@@ -134,9 +120,8 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
         "hello_display_name": "Fixture provider",
         "hello_description": "Fixture service",
         "hello_publication_interval_seconds": 60,
-        "startup_attempt_recovery": StartupAttemptRecoveryPolicy(
-            disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
-            retry_interval_seconds=12,
+        "attempt_reconciliation": ProviderAttemptReconciliationPolicy(
+            poll_interval_seconds=12,
         ),
         **changes,
     }

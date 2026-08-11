@@ -257,11 +257,6 @@ class InterpreterEndpointFailed(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalIntentIncompletePendingDiscarded(ProviderEvent):
-    EVENT_CODE = "terminal_intent_incomplete_pending_discarded"
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class ProgressUnconfirmed(ProviderEvent):
     EVENT_CODE = "progress_unconfirmed"
 
@@ -316,16 +311,6 @@ class ProgressUnconfirmed(ProviderEvent):
         if self.bound_provider_attempt_key is not None:
             return frozenset({"retry_condition_code"})
         return frozenset({"delivery_condition_code"})
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalIntentStoreFailed(ProviderEvent):
-    """Non-retryable loss of safe terminal-intent ownership."""
-
-    EVENT_CODE = "terminal_intent_store_failed"
-
-    operation: str = _event_field(label="error.operation")
-    reason: str = _event_field(label="error.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -590,41 +575,6 @@ class AttemptFailed(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalIntentStoreUnavailable(ProviderEvent):
-    """Retryable terminal-store outage, distinct from a failed store."""
-
-    EVENT_CODE = "terminal_intent_store_unavailable"
-
-    operation: str = _event_field(label="error.operation")
-    reason: str = _event_field(label="error.reason")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalIntentStoreRecovered(ProviderEvent):
-    EVENT_CODE = "terminal_intent_store_recovered"
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalIntentRecovered(ProviderEvent):
-    EVENT_CODE = "terminal_intent_recovered"
-
-    provider_attempt_key: str = _event_field(label="intent.provider_attempt_key")
-    execution_attempt_ref: str = _event_field(
-        label="intent.command.execution_attempt_ref"
-    )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalIntentRetired(ProviderEvent):
-    EVENT_CODE = "terminal_intent_retired"
-
-    provider_attempt_key: str = _event_field(label="intent.provider_attempt_key")
-    execution_attempt_ref: str = _event_field(
-        label="intent.command.execution_attempt_ref"
-    )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class FatalRun(ProviderEvent):
     EVENT_CODE = "fatal_run"
 
@@ -695,22 +645,6 @@ class AnalysisRecovered(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalRetentionUnavailable(ProviderEvent):
-    EVENT_CODE = "terminal_retention_unavailable"
-
-    operation: str = _event_field(label="store_unavailability.operation")
-    reason: str = _event_field(label="store_unavailability.reason")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalRetirementUnavailable(ProviderEvent):
-    EVENT_CODE = "terminal_retirement_unavailable"
-
-    operation: str = _event_field(label="store_unavailability.operation")
-    reason: str = _event_field(label="store_unavailability.reason")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class TerminalDeliveryUnavailable(ProviderEvent):
     EVENT_CODE = "terminal_delivery_unavailable"
 
@@ -720,15 +654,6 @@ class FeedCapacityReached(ProviderEvent):
     EVENT_CODE = "feed_capacity_reached"
 
     has_provider_execution_attempt: bool
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptInProgress(ProviderEvent):
-    EVENT_CODE = "attempt_in_progress"
-
-    provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
-    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
-    started_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -834,38 +759,25 @@ class ServerAUnavailable(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class StartupAttemptRecoveryUnavailable(ProviderEvent):
-    EVENT_CODE = "startup_attempt_recovery_unavailable"
+class ProviderAttemptReconciliationUnavailable(ProviderEvent):
+    EVENT_CODE = "provider_attempt_reconciliation_unavailable"
 
     operation: str
 
     def _validate_shape(self) -> None:
-        if self.operation not in {"inventory", "attempt_read"}:
-            raise ProviderEventError("startup_attempt_recovery_operation")
+        if self.operation not in {"inventory", "attempt_read", "attempt_fail"}:
+            raise ProviderEventError("provider_attempt_reconciliation_operation")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class StartupAttemptRecoveryRecovered(ProviderEvent):
-    EVENT_CODE = "startup_attempt_recovery_recovered"
+class ProviderAttemptReconciliationRecovered(ProviderEvent):
+    EVENT_CODE = "provider_attempt_reconciliation_recovered"
 
     operation: str
 
     def _validate_shape(self) -> None:
-        if self.operation not in {"inventory", "attempt_read"}:
-            raise ProviderEventError("startup_attempt_recovery_operation")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class StartupAttemptRecoveryTerminalObserved(ProviderEvent):
-    EVENT_CODE = "startup_attempt_recovery_terminal_observed"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    attempt_state: str
-
-    def _validate_shape(self) -> None:
-        if self.attempt_state not in {"succeeded", "failed"}:
-            raise ProviderEventError("startup_attempt_recovery_attempt_state")
+        if self.operation not in {"inventory", "attempt_read", "attempt_fail"}:
+            raise ProviderEventError("provider_attempt_reconciliation_operation")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -944,9 +856,7 @@ class StartupValidated(ProviderEvent):
 PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     ProviderEndpointProblemDiagnostic,
     InterpreterEndpointFailed,
-    TerminalIntentIncompletePendingDiscarded,
     ProgressUnconfirmed,
-    TerminalIntentStoreFailed,
     CleanupFailed,
     AttemptObservationFailed,
     AnalysisFailurePolicyDrift,
@@ -965,10 +875,6 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptStarted,
     AttemptCompleted,
     AttemptFailed,
-    TerminalIntentStoreUnavailable,
-    TerminalIntentStoreRecovered,
-    TerminalIntentRecovered,
-    TerminalIntentRetired,
     FatalRun,
     StatusPublishFailed,
     ShutdownForced,
@@ -978,19 +884,15 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptObservationRecovered,
     AnalysisUnavailable,
     AnalysisRecovered,
-    TerminalRetentionUnavailable,
-    TerminalRetirementUnavailable,
     TerminalDeliveryUnavailable,
     FeedCapacityReached,
-    AttemptInProgress,
     AttemptConflict,
     ReconciliationRequired,
     JobCancelled,
     AttemptTerminalReplayed,
     ServerAUnavailable,
-    StartupAttemptRecoveryUnavailable,
-    StartupAttemptRecoveryRecovered,
-    StartupAttemptRecoveryTerminalObserved,
+    ProviderAttemptReconciliationUnavailable,
+    ProviderAttemptReconciliationRecovered,
     JobFeedUnavailable,
     JobFeedInvalid,
     UnexpectedInternalException,

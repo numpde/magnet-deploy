@@ -2403,9 +2403,7 @@ require_deployment_resource_ownership() {
         [[ -n "$row" ]] || continue
         IFS=$'\t' read -r volume_name volume_project logical \
             observed_volume_deployment extra <<< "$row"
-        if [[ "$volume_name" == "${project}_provider-state" ]]; then
-            expected=provider-state
-        elif [[ "$volume_name" == "${project}_${logical}" ]] && \
+        if [[ "$volume_name" == "${project}_${logical}" ]] && \
             product_declares_runner_volume "$logical"; then
             expected=$logical
         else
@@ -2418,6 +2416,38 @@ require_deployment_resource_ownership() {
                 "Cannot begin provider replacement: retained volume $volume_name is not owned by this deployment." \
                 'No existing provider was stopped.'
     done <<< "$snapshot"
+}
+
+remove_obsolete_provider_state_volume() {
+    local deployment=$1 project=$2
+    local volume_name="${project}_provider-state" record status=0
+    record="$(
+        run_bounded 60s docker volume ls \
+            --filter "name=$volume_name" \
+            --format '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}\t{{.Label "io.magnet.deployment"}}'
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Provider replacement reached healthy readiness, but Docker could not inspect the obsolete provider-state volume.' \
+        'The new provider is serving and does not use that volume.'
+    [[ -n "$record" ]] || return 0
+
+    local observed_name observed_project logical observed_deployment extra
+    IFS=$'\t' read -r observed_name observed_project logical \
+        observed_deployment extra <<< "$record"
+    [[ "$record" != *$'\n'* && \
+        "$observed_name" == "$volume_name" && \
+        "$observed_project" == "$project" && \
+        "$logical" == provider-state && \
+        "$observed_deployment" == "$deployment" && \
+        -z "${extra:-}" ]] || fail \
+            'Provider replacement reached healthy readiness, but the obsolete provider-state volume did not carry this deployment ownership receipt.' \
+            'The new provider is serving and the untrusted volume was not removed.'
+
+    status=0
+    run_bounded 60s docker volume rm "$volume_name" >/dev/null || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Provider replacement reached healthy readiness, but the obsolete provider-state volume could not be removed.' \
+        'The new provider is serving and does not use that volume.'
 }
 
 # A timed-out Compose client can leave its still-running --rm validator behind.
@@ -2815,6 +2845,7 @@ run_deployment_up() (
         "$project" "$composition_snapshot" provider "$provider_image_id" \
         'Provider startup reported healthy readiness and exact runners were verified; the deployment may already be serving jobs.' \
         "$deployment"
+    remove_obsolete_provider_state_volume "$deployment" "$project"
     status=0
     prune_superseded_input_bundles \
         "$secret_directory" "$bundle_directory" || status=$?

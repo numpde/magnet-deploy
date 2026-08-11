@@ -44,28 +44,18 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
         )
         self.assertFalse(_string_constants(lane_validator) & owned_methods)
 
-    def test_store_and_status_contracts_have_one_declaration_owner(self) -> None:
+    def test_lane_status_contracts_have_one_declaration_owner(self) -> None:
         declarations = {
             "require_provider_protocol_client": [],
             "require_provider_job_feed_client": [],
             "AnalysisLaneProviderClient": [],
             "AnalysisLaneTerminalStatusBoard": [],
             "require_analysis_lane_terminal_status_board": [],
-            "TerminalIntentLoadStore": [],
-            "TerminalIntentRetirementStore": [],
-            "TerminalIntentRuntimeStore": [],
-            "require_terminal_intent_load_store": [],
-            "require_terminal_intent_retirement_store": [],
-            "require_terminal_intent_store": [],
-            "require_terminal_intent_recovery_store": [],
-            "require_terminal_intent_runtime_store": [],
             "AnalysisLaneStatusBoard": [],
             "AnalysisLaneControlStatusBoard": [],
             "require_analysis_lane_control_status_board": [],
             "AnalysisLaneHoldStatusBoard": [],
             "require_analysis_lane_hold_status_board": [],
-            "AnalysisLaneRecoveryStatusBoard": [],
-            "require_analysis_lane_recovery_status_board": [],
             "require_analysis_lane_status_board": [],
             "ProviderHoldStatus": [],
         }
@@ -82,21 +72,11 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
                 "AnalysisLaneProviderClient": ["analysis_lane_service.py"],
                 "AnalysisLaneTerminalStatusBoard": ["provider_status.py"],
                 "require_analysis_lane_terminal_status_board": ["provider_status.py"],
-                "TerminalIntentLoadStore": ["terminal_intent.py"],
-                "TerminalIntentRetirementStore": ["terminal_intent.py"],
-                "TerminalIntentRuntimeStore": ["terminal_intent.py"],
-                "require_terminal_intent_load_store": ["terminal_intent.py"],
-                "require_terminal_intent_retirement_store": ["terminal_intent.py"],
-                "require_terminal_intent_store": ["terminal_intent.py"],
-                "require_terminal_intent_recovery_store": ["terminal_intent.py"],
-                "require_terminal_intent_runtime_store": ["terminal_intent.py"],
                 "AnalysisLaneStatusBoard": ["provider_status.py"],
                 "AnalysisLaneControlStatusBoard": ["provider_status.py"],
                 "require_analysis_lane_control_status_board": ["provider_status.py"],
                 "AnalysisLaneHoldStatusBoard": ["provider_status.py"],
                 "require_analysis_lane_hold_status_board": ["provider_status.py"],
-                "AnalysisLaneRecoveryStatusBoard": ["provider_status.py"],
-                "require_analysis_lane_recovery_status_board": ["provider_status.py"],
                 "require_analysis_lane_status_board": ["provider_status.py"],
                 "ProviderHoldStatus": ["provider_status.py"],
             },
@@ -170,7 +150,7 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
                 for node in _parse(source).body
             ):
                 declaration_sites.append(source.name)
-        self.assertEqual(declaration_sites, ["terminal_intent.py"])
+        self.assertEqual(declaration_sites, ["terminal_delivery.py"])
 
 
 def _parse(path: Path) -> ast.Module:

@@ -16,7 +16,6 @@ from magnet_provider.provider_cleanup import (
     join_cleanup_task,
     report_cleanup_failure,
 )
-from magnet_provider.terminal_intent import TerminalIntentError
 
 
 _FIRST_IDENTITY = AnalysisImplementationIdentity(
@@ -211,17 +210,10 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_finalizer_joins_response_then_closes_stores_and_signals(self) -> None:
+    async def test_finalizer_joins_response_before_removing_signals(self) -> None:
         events: list[str] = []
         first = _Service(_FIRST_IDENTITY, "first", events)
-        second = _Service(
-            _SECOND_IDENTITY,
-            "second",
-            events,
-            store_error=TerminalIntentError(
-                operation="close", reason="filesystem_unavailable"
-            ),
-        )
+        second = _Service(_SECOND_IDENTITY, "second", events)
         provider_client = Mock()
 
         async def join_response_cleanup() -> None:
@@ -249,17 +241,11 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
 
         load.assert_called_once_with()
         runtime_indices = [events.index("first_close"), events.index("second_close")]
-        store_indices = [events.index("second_store"), events.index("first_store")]
         response_index = events.index("response_cleanup")
         self.assertLess(events.index("server_close"), min(runtime_indices))
         self.assertLess(max(runtime_indices), response_index)
-        self.assertLess(response_index, min(store_indices))
-        self.assertLess(events.index("second_store"), events.index("first_store"))
-        self.assertLess(max(store_indices), events.index("signal:SIGTERM"))
+        self.assertLess(response_index, events.index("signal:SIGTERM"))
         self.assertEqual(events[-2:], ["signal:SIGTERM", "signal:SIGINT"])
-        message = _event_messages(event_logging)[-1]
-        self.assertIn("operation='terminal_intent_store_close'", message)
-        self.assertIn("reason='filesystem_unavailable'", message)
 
     async def test_failed_cleanup_does_not_strand_later_cleanup(self) -> None:
         events: list[str] = []
@@ -293,7 +279,6 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("response_cleanup", events)
         self.assertIn("first_close", events)
         self.assertIn("second_close", events)
-        self.assertIn("first_store", events)
         loop.remove_signal_handler.assert_called_once_with(signal.SIGINT)
         messages = _event_messages(event_logging)
         self.assertIn(
@@ -303,44 +288,6 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             any("operation='analysis_runtime_close'" in item for item in messages)
         )
-
-    async def test_generic_terminal_store_failure_is_bounded_and_continues(self) -> None:
-        events: list[str] = []
-        first = _Service(_FIRST_IDENTITY, "first", events)
-        second = _Service(
-            _SECOND_IDENTITY,
-            "second",
-            events,
-            store_error=RuntimeError("/private/store/path?token=secret"),
-        )
-        event_logging = _event_logging()
-
-        with patch(
-            "magnet_provider.provider_cleanup.ProviderEventLogging.load",
-            return_value=event_logging,
-        ):
-            await finalize_provider(
-                _Server(events),
-                None,
-                (first, second),
-                Mock(),
-                (),
-                set(),
-            )
-
-        self.assertEqual(events[-2:], ["second_store", "first_store"])
-        message = _event_messages(event_logging)[-1]
-        self.assertEqual(
-            message,
-            (
-                "provider_event='cleanup_failed'; "
-                "operation='terminal_intent_store_close'; "
-                "identity.implementation_ref='second'; "
-                "identity.analysis_kind_ref='second_analysis'; "
-                "resource_name='terminal_intent_store'"
-            ),
-        )
-        self.assertNotIn("private", message)
 
     async def test_signal_removal_failure_does_not_strand_later_handlers(self) -> None:
         events: list[signal.Signals] = []
@@ -482,7 +429,6 @@ class _Service:
         release: asyncio.Event | None = None,
         interrupt_error: Exception | None = None,
         close_error: Exception | None = None,
-        store_error: Exception | None = None,
     ) -> None:
         self.identity = identity
         self._name = name
@@ -491,7 +437,6 @@ class _Service:
         self._release = release
         self._interrupt_error = interrupt_error
         self._close_error = close_error
-        self._store_error = store_error
 
     async def interrupt(self) -> None:
         self._events.append(f"{self._name}_interrupt")
@@ -506,12 +451,6 @@ class _Service:
         self._events.append(f"{self._name}_close")
         if self._close_error is not None:
             raise self._close_error
-
-    def close_terminal_intents(self) -> None:
-        self._events.append(f"{self._name}_store")
-        if self._store_error is not None:
-            raise self._store_error
-
 
 def _event_logging() -> Mock:
     return Mock(emit=Mock())

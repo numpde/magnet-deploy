@@ -215,7 +215,6 @@ class AttemptObservationPostureTests(unittest.TestCase):
                 "magnet_provider.provider_process",
                 "magnet_provider.provider_status",
                 "magnet_provider.terminal_delivery",
-                "magnet_provider.terminal_intent",
             }.isdisjoint(imported)
         )
 

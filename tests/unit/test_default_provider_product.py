@@ -33,7 +33,7 @@ class DefaultProviderProductTests(unittest.TestCase):
             configured = PRODUCT.configure(_POLICY)
 
         self.assertEqual(
-            configured.config_schema_id, "magnet.provider.process.config.v1-3"
+            configured.config_schema_id, "magnet.provider.process.config.v1-4"
         )
         self.assertEqual(configured.product_id, "default")
         self.assertIs(configured.lanes[0].implementation, E01_IMPLEMENTATION)

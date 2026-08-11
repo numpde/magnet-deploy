@@ -23,7 +23,6 @@ STATUS_PATH = Path("/run/magnet-provider/status")
 class ProviderHoldStatus(StrEnum):
     RECONCILIATION = "held:reconciliation"
     ATTEMPT_CONFLICT = "held:attempt_conflict"
-    ATTEMPT_IN_PROGRESS = "held:attempt_in_progress"
     FEED_CAPACITY = "unready:feed_capacity"
 
 
@@ -44,37 +43,25 @@ class StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
-class ProviderAttemptRecoveryStatusBoard(Protocol):
+class ProviderAttemptReconciliationStatusBoard(Protocol):
     stop_event: asyncio.Event
 
-    def set_attempt_recovery_server_available(
+    def set_attempt_reconciliation_server_available(
         self, available: bool, /
     ) -> None: ...
 
-    def set_attempt_recovery_terminal_redelivery(
-        self, active: bool, /
-    ) -> None: ...
 
-    def publish_attempt_recovery_reconciliation(self) -> None: ...
-
-    def publish_fatal(self) -> None: ...
-
-
-def require_provider_attempt_recovery_status_board(
+def require_provider_attempt_reconciliation_status_board(
     value: object,
     /,
-) -> ProviderAttemptRecoveryStatusBoard:
+) -> ProviderAttemptReconciliationStatusBoard:
     if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
-        raise TypeError("provider startup recovery stop event is invalid")
-    for port in (
-        "set_attempt_recovery_server_available",
-        "set_attempt_recovery_terminal_redelivery",
-        "publish_attempt_recovery_reconciliation",
-        "publish_fatal",
+        raise TypeError("provider Attempt reconciliation stop event is invalid")
+    if not callable(
+        getattr(value, "set_attempt_reconciliation_server_available", None)
     ):
-        if not callable(getattr(value, port, None)):
-            raise TypeError("provider startup recovery status ports are invalid")
-    return cast(ProviderAttemptRecoveryStatusBoard, value)
+        raise TypeError("provider Attempt reconciliation status port is invalid")
+    return cast(ProviderAttemptReconciliationStatusBoard, value)
 
 
 class AnalysisLaneTerminalStatusBoard(Protocol):
@@ -141,28 +128,9 @@ def require_analysis_lane_hold_status_board(
     return cast(AnalysisLaneHoldStatusBoard, value)
 
 
-class AnalysisLaneRecoveryStatusBoard(
-    AnalysisLaneTerminalStatusBoard,
-    AnalysisLaneHoldStatusBoard,
-    Protocol,
-):
-    def publish_fatal(self) -> None: ...
-
-
-def require_analysis_lane_recovery_status_board(
-    value: object,
-    /,
-) -> AnalysisLaneRecoveryStatusBoard:
-    require_analysis_lane_terminal_status_board(value)
-    require_analysis_lane_hold_status_board(value)
-    if not callable(getattr(value, "publish_fatal", None)):
-        raise TypeError("analysis lane recovery status board port is invalid")
-    return cast(AnalysisLaneRecoveryStatusBoard, value)
-
-
 class AnalysisLaneStatusBoard(
     AnalysisLaneControlStatusBoard,
-    AnalysisLaneRecoveryStatusBoard,
+    AnalysisLaneHoldStatusBoard,
     Protocol,
 ):
     def set_processor_ready(
@@ -177,17 +145,20 @@ class AnalysisLaneStatusBoard(
         self, implementation_ref: str, /
     ) -> None: ...
 
+    def publish_fatal(self) -> None: ...
+
 
 def require_analysis_lane_status_board(
     value: object,
     /,
 ) -> AnalysisLaneStatusBoard:
     require_analysis_lane_control_status_board(value)
-    require_analysis_lane_recovery_status_board(value)
+    require_analysis_lane_hold_status_board(value)
     for port in (
         "set_processor_ready",
         "set_feed_available",
         "revalidate_processor_after_terminal",
+        "publish_fatal",
     ):
         if not callable(getattr(value, port, None)):
             raise TypeError("analysis lane status board ports are invalid")
@@ -205,10 +176,8 @@ class _AnalysisLaneStatusFacts:
 
 
 @dataclass(slots=True)
-class _ProviderAttemptRecoveryStatusFacts:
+class _ProviderAttemptReconciliationStatusFacts:
     server_available: bool = True
-    terminal_redelivery: bool = False
-    reconciliation_required: bool = False
 
 
 @dataclass(slots=True)
@@ -219,11 +188,13 @@ class ProviderStatusBoard:
     _last_status: str | None = field(init=False, default=None)
     _fatal: bool = field(init=False, default=False)
     _stopping: bool = field(init=False, default=False)
-    _attempt_recovery: _ProviderAttemptRecoveryStatusFacts = field(init=False)
+    _attempt_reconciliation: _ProviderAttemptReconciliationStatusFacts = field(
+        init=False
+    )
     _facts: dict[str, _AnalysisLaneStatusFacts] = field(init=False)
 
     def __post_init__(self) -> None:
-        self._attempt_recovery = _ProviderAttemptRecoveryStatusFacts()
+        self._attempt_reconciliation = _ProviderAttemptReconciliationStatusFacts()
         self._facts = {
             ref: _AnalysisLaneStatusFacts() for ref in self.implementation_refs
         }
@@ -233,22 +204,11 @@ class ProviderStatusBoard:
         self._lane(implementation_ref).processor_ready = ready
         self._publish_projection()
 
-    def set_attempt_recovery_server_available(
+    def set_attempt_reconciliation_server_available(
         self, available: bool, /
     ) -> None:
         self._require_boolean(available)
-        self._attempt_recovery.server_available = available
-        self._publish_projection()
-
-    def set_attempt_recovery_terminal_redelivery(
-        self, active: bool, /
-    ) -> None:
-        self._require_boolean(active)
-        self._attempt_recovery.terminal_redelivery = active
-        self._publish_projection()
-
-    def publish_attempt_recovery_reconciliation(self) -> None:
-        self._attempt_recovery.reconciliation_required = True
+        self._attempt_reconciliation.server_available = available
         self._publish_projection()
 
     def set_feed_available(self, implementation_ref: str, available: bool, /) -> None:
@@ -327,11 +287,7 @@ class ProviderStatusBoard:
     def _project(self) -> str | None:
         if self._fatal:
             return "unready:fatal"
-        if self._attempt_recovery.reconciliation_required:
-            return ProviderHoldStatus.RECONCILIATION.value
-        if self._attempt_recovery.terminal_redelivery:
-            return "unready:terminal_redelivery"
-        if not self._attempt_recovery.server_available:
+        if not self._attempt_reconciliation.server_available:
             return "unready:server_a"
         statuses = tuple(self._lane_status(ref) for ref in self.implementation_refs)
         if len(statuses) == 1 and statuses[0] == "unready:processor":

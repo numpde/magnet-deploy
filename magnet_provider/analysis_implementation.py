@@ -29,11 +29,6 @@ _IMPLEMENTATION_REF = re.compile(
     re.ASCII,
 )
 _MAX_IDENTITY_FIELD_CHARACTERS = 128
-_STATE_SLOT = re.compile(
-    r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*[.]json",
-    re.ASCII,
-)
-_MAX_STATE_SLOT_CHARACTERS = 128
 _PREPARATION_EVIDENCE = re.compile(
     r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*",
     re.ASCII,
@@ -104,7 +99,6 @@ class AnalysisImplementation:
     maximum_result_bytes: int
     failure_policy_path: Path
     parse_failure_policy: Callable[[bytes], AnalysisFailurePolicy]
-    terminal_state_slot: str
     hello_description_path: Path
     prepare: Callable[[], PreparedRuntimeActivation]
 
@@ -128,14 +122,6 @@ class AnalysisImplementation:
         _require_absolute_path("failure_policy_path", self.failure_policy_path)
         if not callable(self.parse_failure_policy):
             raise TypeError("parse_failure_policy must be callable")
-        if (
-            type(self.terminal_state_slot) is not str
-            or len(self.terminal_state_slot) > _MAX_STATE_SLOT_CHARACTERS
-            or _STATE_SLOT.fullmatch(self.terminal_state_slot) is None
-        ):
-            raise ValueError(
-                "terminal_state_slot must be a bounded .json filename"
-            )
         _require_absolute_path(
             "hello_description_path", self.hello_description_path
         )

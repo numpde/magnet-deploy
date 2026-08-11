@@ -40,7 +40,7 @@ _OUTCOME_NAMES = frozenset(
         "InvalidFailResponseEvidence",
         "DriftingFailResponseEvidence",
         "ReconciliationEvidence",
-        "TerminalIntentOutcome",
+        "TerminalCommandOutcome",
         "RunOneOutcome",
         "FatalRunError",
     }
@@ -108,16 +108,13 @@ class RunOutcomePostureTests(unittest.TestCase):
             node
             for node in ast.walk(admission)
             if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_run_selected_job"
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "_controller"
+            and node.func.attr == "run_selected_job"
         )
-        self.assertTrue(
-            any(
-                keyword.arg == "as_disposition"
-                and isinstance(keyword.value, ast.Constant)
-                and keyword.value.value is True
-                for keyword in selected_call.keywords
-            )
+        self.assertFalse(
+            any(keyword.arg == "as_disposition" for keyword in selected_call.keywords)
         )
         controller_attributes = {
             node.attr
@@ -126,19 +123,9 @@ class RunOutcomePostureTests(unittest.TestCase):
             and isinstance(node.value, ast.Name)
             and node.value.id == "_controller"
         }
-        self.assertEqual(controller_attributes, {"SelectedJobDisposition"})
-
-        compatibility = _function(lane_tree, "_run_selected_job")
-        compatibility_attributes = {
-            node.attr
-            for node in ast.walk(compatibility)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "_controller"
-        }
         self.assertEqual(
-            compatibility_attributes,
-            {"SelectedJobDisposition", "run_selected_job", "_run_selected_job"},
+            controller_attributes,
+            {"SelectedJobDisposition", "run_selected_job"},
         )
 
         imports = _imported_modules(lane_tree)

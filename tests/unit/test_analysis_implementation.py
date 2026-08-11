@@ -93,18 +93,6 @@ class AnalysisImplementationTests(unittest.TestCase):
             requirement,
         )
 
-    def test_rejects_invalid_terminal_state_slot(self) -> None:
-        for value in (
-            "../escape",
-            "terminal-intent.fixture.v1",
-            "terminal-intent.fixture.v1.json.lock",
-            "terminal-intent.fixture.v1.json.pending",
-        ):
-            with self.subTest(value=value), self.assertRaises(
-                (TypeError, ValueError)
-            ):
-                _implementation(terminal_state_slot=value)
-
     def test_rejects_every_malformed_static_field(self) -> None:
         cases = (
             ("identity", object(), TypeError),
@@ -120,7 +108,6 @@ class AnalysisImplementationTests(unittest.TestCase):
             ("failure_policy_path", "/policy.toml", TypeError),
             ("failure_policy_path", Path("policy.toml"), ValueError),
             ("parse_failure_policy", None, TypeError),
-            ("terminal_state_slot", "invalid", ValueError),
             ("hello_description_path", "/hello.md", TypeError),
             ("hello_description_path", Path("hello.md"), ValueError),
             ("prepare", None, TypeError),
@@ -191,7 +178,6 @@ def _implementation(**changes: object) -> AnalysisImplementation:
         "maximum_result_bytes": 1024,
         "failure_policy_path": Path("/reviewed/failure-policy.toml"),
         "parse_failure_policy": Mock(),
-        "terminal_state_slot": "terminal-intent.fixture.v1.json",
         "hello_description_path": Path("/reviewed/about/hello.md"),
         "prepare": Mock(),
     }

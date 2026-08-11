@@ -17,10 +17,9 @@ from magnet_provider.provider_status import (
     read_provider_status,
     require_analysis_lane_control_status_board,
     require_analysis_lane_hold_status_board,
-    require_analysis_lane_recovery_status_board,
     require_analysis_lane_status_board,
     require_analysis_lane_terminal_status_board,
-    require_provider_attempt_recovery_status_board,
+    require_provider_attempt_reconciliation_status_board,
 )
 
 
@@ -29,7 +28,6 @@ _CONTROL_STATUS_PORTS = (
     "set_analysis_available",
 )
 _TERMINAL_STATUS_PORTS = ("set_terminal_redelivery",)
-_RECOVERY_STATUS_PORTS = ("set_terminal_redelivery", "set_hold", "publish_fatal")
 _LANE_STATUS_PORTS = (
     *_CONTROL_STATUS_PORTS,
     *_TERMINAL_STATUS_PORTS,
@@ -42,19 +40,13 @@ _LANE_STATUS_PORTS = (
 
 
 class ProviderStatusTests(unittest.TestCase):
-    def test_attempt_recovery_status_validator_is_exact_and_effect_free(self) -> None:
-        ports = {
-            name: Mock()
-            for name in (
-                "set_attempt_recovery_server_available",
-                "set_attempt_recovery_terminal_redelivery",
-                "publish_attempt_recovery_reconciliation",
-                "publish_fatal",
-            )
-        }
+    def test_attempt_reconciliation_status_port_is_narrow_and_effect_free(self) -> None:
+        ports = {"set_attempt_reconciliation_server_available": Mock()}
         board = SimpleNamespace(stop_event=asyncio.Event(), **ports)
 
-        self.assertIs(require_provider_attempt_recovery_status_board(board), board)
+        self.assertIs(
+            require_provider_attempt_reconciliation_status_board(board), board
+        )
         for operation in ports.values():
             operation.assert_not_called()
         for name in ("stop_event", *ports):
@@ -62,7 +54,7 @@ class ProviderStatusTests(unittest.TestCase):
                 values = {"stop_event": asyncio.Event(), **ports}
                 values[name] = object()
                 with self.assertRaises(TypeError):
-                    require_provider_attempt_recovery_status_board(
+                    require_provider_attempt_reconciliation_status_board(
                         SimpleNamespace(**values)
                     )
 
@@ -109,49 +101,18 @@ class ProviderStatusTests(unittest.TestCase):
         self.assertIs(require_analysis_lane_terminal_status_board(board), board)
         board.set_terminal_redelivery.assert_not_called()
 
-    def test_recovery_status_validator_requires_composed_ports(self) -> None:
-        board = SimpleNamespace(
-            stop_event=asyncio.Event(),
-            set_terminal_redelivery=Mock(),
-            set_hold=Mock(),
-            publish_fatal=Mock(),
-        )
-        self.assertIs(require_analysis_lane_recovery_status_board(board), board)
-        for port in _RECOVERY_STATUS_PORTS:
-            for invalid in (None, object()):
-                with self.subTest(port=port, invalid=invalid):
-                    ports = {
-                        "stop_event": asyncio.Event(),
-                        **{name: Mock() for name in _RECOVERY_STATUS_PORTS},
-                    }
-                    if invalid is None:
-                        del ports[port]
-                    else:
-                        ports[port] = invalid
-                    with self.assertRaises(TypeError):
-                        require_analysis_lane_recovery_status_board(
-                            SimpleNamespace(**ports)
-                        )
-
-    def test_control_and_recovery_share_terminal_status_validator(self) -> None:
+    def test_control_composes_terminal_status_validator(self) -> None:
         control = SimpleNamespace(
             set_terminal_redelivery=Mock(),
             set_attempt_observation_available=Mock(),
             set_analysis_available=Mock(),
-        )
-        recovery = SimpleNamespace(
-            stop_event=asyncio.Event(),
-            set_terminal_redelivery=Mock(),
-            set_hold=Mock(),
-            publish_fatal=Mock(),
         )
         with patch(
             "magnet_provider.provider_status.require_analysis_lane_terminal_status_board",
             wraps=require_analysis_lane_terminal_status_board,
         ) as validate_terminal:
             require_analysis_lane_control_status_board(control)
-            require_analysis_lane_recovery_status_board(recovery)
-        self.assertEqual(validate_terminal.call_count, 2)
+        validate_terminal.assert_called_once_with(control)
 
     def test_hold_status_validator_accepts_minimal_exact_board(self) -> None:
         board = SimpleNamespace(stop_event=asyncio.Event(), set_hold=Mock())
@@ -197,7 +158,6 @@ class ProviderStatusTests(unittest.TestCase):
             [
                 ("RECONCILIATION", "held:reconciliation"),
                 ("ATTEMPT_CONFLICT", "held:attempt_conflict"),
-                ("ATTEMPT_IN_PROGRESS", "held:attempt_in_progress"),
                 ("FEED_CAPACITY", "unready:feed_capacity"),
             ],
         )
@@ -315,22 +275,15 @@ class ProviderStatusTests(unittest.TestCase):
             ],
         )
 
-    def test_attempt_recovery_status_projects_process_health(self) -> None:
+    def test_attempt_reconciliation_projects_server_health(self) -> None:
         board = _ready_status_board()
         with patch("magnet_provider.provider_status._replace_status") as publish:
-            board.set_attempt_recovery_server_available(False)
-            board.set_attempt_recovery_terminal_redelivery(True)
-            board.publish_attempt_recovery_reconciliation()
-            board.publish_fatal()
+            board.set_attempt_reconciliation_server_available(False)
+            board.set_attempt_reconciliation_server_available(True)
 
         self.assertEqual(
             [item.args[1] for item in publish.call_args_list],
-            [
-                "unready:server_a",
-                "unready:terminal_redelivery",
-                "held:reconciliation",
-                "unready:fatal",
-            ],
+            ["unready:server_a", "ready"],
         )
 
     def test_status_board_requires_the_owned_hold_enum(self) -> None:

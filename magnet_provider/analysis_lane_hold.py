@@ -18,7 +18,6 @@ import magnet_provider.run_outcome as _run_outcome
 
 AnalysisLaneHoldOutcome: TypeAlias = (
     _job_feed.JobFeedPageBudgetReached
-    | _run_outcome.ExistingInProgress
     | _run_outcome.StartConflict
     | _run_outcome.ReconciliationEvidence
 )
@@ -48,15 +47,6 @@ def report_analysis_lane_hold(
                 )
             )
             return ProviderHoldStatus.FEED_CAPACITY
-        case _run_outcome.ExistingInProgress(start_receipt=receipt):
-            event_logging.emit(
-                _events.AttemptInProgress(
-                    provider_attempt_key=receipt.provider_attempt_key,
-                    execution_attempt_ref=receipt.execution_attempt_ref,
-                    started_at=receipt.started_at,
-                )
-            )
-            return ProviderHoldStatus.ATTEMPT_IN_PROGRESS
         case _run_outcome.StartConflict(provider_attempt_key=provider_attempt_key):
             event_logging.emit(
                 _events.AttemptConflict(
@@ -94,7 +84,6 @@ async def hold_analysis_lane(
 def _is_analysis_lane_hold_outcome(value: object, /) -> bool:
     return type(value) in {
         _job_feed.JobFeedPageBudgetReached,
-        _run_outcome.ExistingInProgress,
         _run_outcome.StartConflict,
     } or _run_outcome.is_reconciliation_evidence(value)
 

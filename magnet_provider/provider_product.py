@@ -196,12 +196,8 @@ def _require_unique_implementation_facts(
     analysis_kinds = tuple(
         item.identity.analysis_kind_ref for item in implementations
     )
-    state_slots = tuple(
-        item.terminal_state_slot for item in implementations
-    )
     _require_unique(keys, f"{owner} implementation refs")
     _require_unique(analysis_kinds, f"{owner} analysis kinds")
-    _require_unique(state_slots, f"{owner} terminal state slots")
 
 
 def _require_unique(values: tuple[str, ...], fact_name: str) -> None:

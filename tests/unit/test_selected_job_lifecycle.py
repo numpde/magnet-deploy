@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import magnet_provider.controller as _controller
+from magnet_provider.provider_attempt_recovery import ProviderAttemptOwnership
 import magnet_provider.run_outcome as _run_outcome
 
 
@@ -53,10 +54,10 @@ class SelectedJobDispositionTests(unittest.IsolatedAsyncioTestCase):
                 object(),
                 lane=object(),
                 provider_client=object(),
-                terminal_intents=object(),
                 status_board=object(),
                 forced_shutdown=asyncio.Event(),
                 pace=object(),
+                attempt_ownership=ProviderAttemptOwnership(),
             )
         selected_job.assert_awaited_once()
         return disposition

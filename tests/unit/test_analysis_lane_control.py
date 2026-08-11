@@ -15,7 +15,6 @@ import magnet_provider.provider_events as _events
 from magnet_provider.provider_pacing import ProviderPacingError
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import StatusPublishError
-from magnet_provider.terminal_intent import TerminalIntentUnavailable
 from magnet_provider.run_generation import CreatedAtWindow
 
 
@@ -233,21 +232,14 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             await cancelled.wait_before_start_redelivery()
         self.assertIsNone(cancelled.operation_control_error)
 
-    async def test_terminal_retry_events_deduplicate_and_preserve_cutoff(self) -> None:
-        unavailable = TerminalIntentUnavailable(operation="load", reason="busy")
+    async def test_terminal_redelivery_deduplicates_and_preserves_cutoff(self) -> None:
         with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
             control = self.control()
-            self.assertTrue(await control.wait_before_terminal_retention_retry(unavailable))
-            self.assertTrue(await control.wait_before_terminal_retention_retry(unavailable))
-            self.assertTrue(await control.wait_before_terminal_retirement_retry(unavailable))
+            self.assertTrue(await control.wait_before_terminal_redelivery())
             self.assertTrue(await control.wait_before_terminal_redelivery())
         self.assertEqual(
             [type(call.args[1]) for call in emit.call_args_list],
-            [
-                _events.TerminalRetentionUnavailable,
-                _events.TerminalRetirementUnavailable,
-                _events.TerminalDeliveryUnavailable,
-            ],
+            [_events.TerminalDeliveryUnavailable],
         )
         self.assertEqual([name for name, _ in control.status_board.calls], ["terminal"])
 
@@ -255,13 +247,10 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TerminalRetryCutoff):
             await cutoff.wait_before_terminal_redelivery()
         self.assertIsNone(cutoff.terminal_retry_error)
-        malformed = self.control()
-        self.assertFalse(await malformed.wait_before_terminal_retention_retry(object()))  # type: ignore[arg-type]
-        self.assertIsInstance(malformed.terminal_retry_error, TypeError)
         replacement = self.control(
             pace=AsyncMock(side_effect=[RuntimeError("first"), RuntimeError("second")])
         )
-        self.assertFalse(await replacement.wait_before_terminal_retention_retry(unavailable))
+        self.assertFalse(await replacement.wait_before_terminal_redelivery())
         first = replacement.terminal_retry_error
-        self.assertFalse(await replacement.wait_before_terminal_retention_retry(unavailable))
+        self.assertFalse(await replacement.wait_before_terminal_redelivery())
         self.assertIsNot(replacement.terminal_retry_error, first)

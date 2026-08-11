@@ -795,7 +795,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             valid = status(
                 FAKE_DOCKER_PS_OUTPUT="\n".join(rows),
                 FAKE_DOCKER_VOLUME_OUTPUT=(
-                    f"magnet-deploy-provider-{deployment}_provider-state\t"
+                    f"magnet-deploy-provider-{deployment}_runner-session-e01\t"
                     f"magnet-deploy-provider-{deployment}\t{deployment}"
                 ),
                 FAKE_DOCKER_EXEC_OUTPUT="ready\n",
@@ -819,7 +819,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             bad_lifecycle = status(
                 FAKE_DOCKER_PS_OUTPUT="\n".join(rows),
                 FAKE_DOCKER_VOLUME_OUTPUT=(
-                    f"magnet-deploy-provider-{deployment}_provider-state\t"
+                    f"magnet-deploy-provider-{deployment}_runner-session-e01\t"
                     f"{project}\t{deployment}"
                 ),
                 FAKE_DOCKER_EXEC_OUTPUT="ready\nstopping\n",
@@ -875,10 +875,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             provider_only = status(
                 FAKE_DOCKER_PS_OUTPUT=provider_only_row,
-                FAKE_DOCKER_VOLUME_OUTPUT=(
-                    f"magnet-deploy-provider-{deployment}_provider-state\t"
-                    f"{project}\t{deployment}"
-                ),
                 FAKE_DOCKER_EXEC_OUTPUT="ready\n",
             )
             provider_only_commands = docker_log.read_text().splitlines()
@@ -889,7 +885,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "\n".join(rows)
             + "\nprovider lifecycle note: 1 Compose one-off container record(s) "
             "shown above; excluded from durable service state\n"
-            f"volume=magnet-deploy-provider-{deployment}_provider-state\t"
+            f"volume=magnet-deploy-provider-{deployment}_runner-session-e01\t"
             f"deployment={deployment}\nready\n",
         )
         assert_observation_commands(valid_commands, 3)
@@ -1578,11 +1574,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("@sha256:", from_lines[0])
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
         self.assertIn(f"USER {provider_uid}:{provider_uid}", dockerfile)
-        self.assertIn(
-            f"install -d -o {provider_uid} -g {provider_uid} -m 0700 "
-            "/var/lib/magnet-provider",
-            dockerfile,
-        )
         self.assertNotIn("requirements.lock /tmp", dockerfile)
         self.assertIn('ENTRYPOINT ["magnet-provider-product"]', dockerfile)
         self.assertNotIn("magnet_provider_products.default", dockerfile)
@@ -1604,7 +1595,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "pids_limit: 64",
             "mem_limit: 256m",
             "memswap_limit: 256m",
-            "provider-state:/var/lib/magnet-provider",
             "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
             f"uid={provider_uid},gid={provider_uid}",
             "/run/config/magnet-provider/provider.toml",

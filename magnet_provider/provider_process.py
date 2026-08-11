@@ -1,9 +1,8 @@
 """Compose and own the production provider process.
 
 This module joins startup files, shared external clients, lane services, status
-projection, signals, bounded drain, and ordered parent cleanup. Each lane
-service owns terminal recovery, activation, and serial admission; this process
-root owns their composition and shared lifetime.
+projection, signals, bounded drain, and ordered parent cleanup. It composes
+continual Attempt reconciliation beside lane activation and serial admission.
 """
 
 from __future__ import annotations
@@ -79,16 +78,6 @@ from magnet_provider.startup_documents import (
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderSigningCredential,
     parse_provider_signing_credential,
-)
-from magnet_provider.terminal_intent import (
-    FileTerminalIntentStore,
-    discover_file_terminal_intent_slots,
-)
-
-
-_TERMINAL_INTENT_DIRECTORY = Path("/var/lib/magnet-provider")
-_ATTEMPT_RECOVERY_TERMINAL_INTENT_SLOT = Path(
-    ".startup-attempt-recovery-terminal-intent.v1.json"
 )
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _CONFIG_MAX_BYTES = 64 * 1024
@@ -166,58 +155,41 @@ async def _run_provider_lifecycle(
     credential: ProviderSigningCredential,
     provider_client: ProviderHttpClient,
     services: tuple[AnalysisLaneService, ...],
-    receipt_only_attempt_recovery_terminal_intents: tuple[
-        FileTerminalIntentStore, ...
-    ],
-    startup_cleanup_terminal_intents: FileTerminalIntentStore,
     status_board: ProviderStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
-    """Recover all durable work before activating lanes and reading feeds."""
+    """Run reconciliation and lane work under one shared ownership authority."""
 
     require_provider_pace(pace)
-    for service in services:
-        recovery_exit = await service.recover_terminal_intent(
-            pace,
-            provider_client=provider_client,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-        )
-        if recovery_exit is not None:
-            return recovery_exit
-    if status_board.stop_event.is_set():
-        return 0
-
-    recovery_exit = await _attempt_recovery.recover_interrupted_provider_attempts(
-        policy=configured.shared.startup_attempt_recovery,
-        receipt_only_terminal_intents=(
-            receipt_only_attempt_recovery_terminal_intents
-        ),
-        startup_cleanup_terminal_intents=startup_cleanup_terminal_intents,
-        provider_client=provider_client,
-        status_board=status_board,
-        forced_shutdown=forced_shutdown,
-        pace=pace,
-    )
-    if recovery_exit is not None:
-        return recovery_exit
-    if status_board.stop_event.is_set():
-        return 0
+    attempt_ownership = _attempt_recovery.ProviderAttemptOwnership()
 
     return await run_process_operations(
         pace,
-        operations=tuple(
+        operations=(
             (
-                service.identity.implementation_ref,
+                "attempt-reconciliation",
                 partial(
-                    service.run,
-                    credential=credential,
+                    _attempt_recovery.reconcile_provider_attempts,
+                    policy=configured.shared.attempt_reconciliation,
+                    attempt_ownership=attempt_ownership,
                     provider_client=provider_client,
                     status_board=status_board,
-                    forced_shutdown=forced_shutdown,
                 ),
-            )
-            for service in services
+            ),
+            *tuple(
+                (
+                    service.identity.implementation_ref,
+                    partial(
+                        service.run,
+                        credential=credential,
+                        provider_client=provider_client,
+                        status_board=status_board,
+                        forced_shutdown=forced_shutdown,
+                        attempt_ownership=attempt_ownership,
+                    ),
+                )
+                for service in services
+            ),
         ),
         stop_event=status_board.stop_event,
     )
@@ -229,7 +201,7 @@ async def _run_provider(
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
-    """Recover retained API work before loading new-analysis authority."""
+    """Load process authority and run continual provider work."""
 
     configured, credential = _load_startup_inputs(
         product,
@@ -245,10 +217,6 @@ async def _run_provider(
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
     services: list[AnalysisLaneService] = []
-    receipt_only_attempt_recovery_terminal_intents: list[
-        FileTerminalIntentStore
-    ] = []
-    startup_cleanup_terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
         STATUS_PATH,
@@ -275,40 +243,7 @@ async def _run_provider(
             clock=lambda: int(time.time()),
         )
         for spec in configured.lanes:
-            services.append(
-                AnalysisLaneService(
-                    spec,
-                    FileTerminalIntentStore(
-                        _TERMINAL_INTENT_DIRECTORY
-                        / spec.implementation.terminal_state_slot,
-                        server_a_origin=provider_client.origin,
-                        provider_ref=credential.provider_ref,
-                    ),
-                )
-            )
-        configured_terminal_slots = frozenset(
-            spec.implementation.terminal_state_slot for spec in configured.lanes
-        )
-        for path in discover_file_terminal_intent_slots(
-            _TERMINAL_INTENT_DIRECTORY,
-            excluded_names=(
-                configured_terminal_slots
-                | {_ATTEMPT_RECOVERY_TERMINAL_INTENT_SLOT.name}
-            ),
-        ):
-            receipt_only_attempt_recovery_terminal_intents.append(
-                FileTerminalIntentStore(
-                    path,
-                    server_a_origin=provider_client.origin,
-                    provider_ref=credential.provider_ref,
-                )
-            )
-        startup_cleanup_terminal_intents = FileTerminalIntentStore(
-            _TERMINAL_INTENT_DIRECTORY
-            / _ATTEMPT_RECOVERY_TERMINAL_INTENT_SLOT,
-            server_a_origin=provider_client.origin,
-            provider_ref=credential.provider_ref,
-        )
+            services.append(AnalysisLaneService(spec))
         operations = (
             (
                 "provider-lifecycle",
@@ -318,12 +253,6 @@ async def _run_provider(
                     credential=credential,
                     provider_client=provider_client,
                     services=tuple(services),
-                    receipt_only_attempt_recovery_terminal_intents=(
-                        tuple(receipt_only_attempt_recovery_terminal_intents)
-                    ),
-                    startup_cleanup_terminal_intents=(
-                        startup_cleanup_terminal_intents
-                    ),
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
                 ),
@@ -387,14 +316,6 @@ async def _run_provider(
                 loop,
                 tuple(installed_signal_handlers),
                 cleanup_failures,
-                process_terminal_intents=(
-                    tuple(receipt_only_attempt_recovery_terminal_intents)
-                    + (
-                        (startup_cleanup_terminal_intents,)
-                        if startup_cleanup_terminal_intents is not None
-                        else ()
-                    )
-                ),
             ),
             name="provider-final-cleanup",
         )
