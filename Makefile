@@ -256,20 +256,17 @@ runner/lock/write runner/lock/check runner/lock/upgrade:
 provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
 runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
 runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
-provider/deployment/init: override PROVIDER_DEPLOYMENT_ACTION := init
-provider/deployment/list: override PROVIDER_DEPLOYMENT_ACTION := list
-provider/deployment/config: override PROVIDER_DEPLOYMENT_ACTION := config
-provider/deployment/up: override PROVIDER_DEPLOYMENT_ACTION := up
 provider/deployment/config/localhost: override PROVIDER_DEPLOYMENT_ACTION := config
 provider/deployment/up/localhost: override PROVIDER_DEPLOYMENT_ACTION := up
 provider/deployment/config/localhost provider/deployment/up/localhost: override PROVIDER_LOCALHOST := 1
-provider/deployment/status: override PROVIDER_DEPLOYMENT_ACTION := status
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
-provider/deployment/down: override PROVIDER_DEPLOYMENT_ACTION := down
-provider/image/build runner/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/config/localhost provider/deployment/up/localhost provider/deployment/status provider/logs provider/deployment/down runner/logs:
+provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
+	@scripts/provider-deployment.sh "$(@F)"
+
+provider/image/build runner/image/build provider/deployment/config/localhost provider/deployment/up/localhost provider/logs runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # Runtime proofs share the reviewed probe image prerequisite, then each action
