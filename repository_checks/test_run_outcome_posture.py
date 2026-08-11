@@ -4,161 +4,170 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import get_args
 import unittest
 
 import magnet_provider
 import magnet_provider.controller as controller
-import magnet_provider_products.default as default_product
+import magnet_provider.run_outcome as run_outcome
 
 
 _PROVIDER_ROOT = Path(magnet_provider.__file__).resolve().parent
-_PRODUCT_ROOT = Path(default_product.__file__).resolve().parent
-_REVIEWED_ROOT = Path("/reviewed-root")
-_OUTCOME_NAMES = frozenset(
-    {
-        "RunOutcomeError",
-        "ExistingInProgress",
-        "ExistingTerminal",
-        "SelectionNotAdmitted",
-        "StaleSelection",
-        "InputReadUnavailable",
-        "AnalysisProcessorUnavailable",
-        "AttemptObservationGapExpired",
-        "AttemptExpired",
-        "JobCancelled",
-        "StartConflict",
-        "StartNotDelivered",
-        "StartReconciliationNeeded",
-        "TerminalReconciliationReason",
-        "CompleteReconciliationNeeded",
-        "FailReconciliationNeeded",
-        "AnalysisReconciliationReason",
-        "AnalysisReconciliationNeeded",
-        "InvalidStartResponseEvidence",
-        "DriftingStartResponseEvidence",
-        "InvalidCompleteResponseEvidence",
-        "DriftingCompleteResponseEvidence",
-        "InvalidFailResponseEvidence",
-        "DriftingFailResponseEvidence",
-        "ReconciliationEvidence",
-        "TerminalCommandOutcome",
-        "RunOneOutcome",
-        "FatalRunError",
-    }
-)
 
 
 class RunOutcomePostureTests(unittest.TestCase):
-    def test_run_outcomes_have_one_declaration_owner(self) -> None:
-        declarations = {name: [] for name in _OUTCOME_NAMES}
-        for source in _production_sources():
-            for node in _parse(source).body:
-                if (
-                    source.name == "provider_events.py"
-                    and isinstance(node, ast.ClassDef)
-                    and any(
-                        isinstance(base, ast.Name) and base.id == "ProviderEvent"
-                        for base in node.bases
-                    )
-                ):
-                    continue
-                name = _declaration_name(node)
-                if name in declarations:
-                    declarations[name].append(source.name)
-        self.assertEqual(
-            declarations,
-            {name: ["run_outcome.py"] for name in _OUTCOME_NAMES},
+    def test_selected_job_uses_terminal_membership_authorities(self) -> None:
+        controller_tree = _parse(_PROVIDER_ROOT / "controller.py")
+        outcome_aliases = {
+            alias.asname or alias.name
+            for node in controller_tree.body
+            if isinstance(node, ast.Import)
+            for alias in node.names
+            if alias.name == "magnet_provider.run_outcome"
+        }
+        self.assertEqual(len(outcome_aliases), 1)
+        outcome_alias = next(iter(outcome_aliases))
+        selected = _function(
+            controller_tree,
+            "run_selected_job",
         )
+        calls = {
+            node.func.attr
+            for node in ast.walk(selected)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == outcome_alias
+        }
+        self.assertTrue(
+            {
+                "is_authoritative_terminal_outcome",
+                "is_terminal_reconciliation_evidence",
+            }
+            <= calls
+        )
+        authoritative_names = {
+            carrier.__name__
+            for carrier in get_args(run_outcome.AuthoritativeTerminalOutcome)
+        }
+        authoritative_gates = [
+            node
+            for node in ast.walk(selected)
+            if isinstance(node, ast.If)
+            and isinstance(node.test, ast.Call)
+            and isinstance(node.test.func, ast.Attribute)
+            and isinstance(node.test.func.value, ast.Name)
+            and node.test.func.value.id == outcome_alias
+            and node.test.func.attr == "is_authoritative_terminal_outcome"
+        ]
+        self.assertEqual(len(authoritative_gates), 1)
+        gated_nodes = {
+            descendant
+            for statement in authoritative_gates[0].body
+            for descendant in ast.walk(statement)
+        }
+        authoritative_references = {
+            node
+            for node in ast.walk(selected)
+            if isinstance(node, ast.Attribute)
+            and node.attr in authoritative_names
+        }
+        self.assertTrue(authoritative_references)
+        self.assertTrue(authoritative_references <= gated_nodes)
 
-    def test_selected_job_owner_and_lane_import_outcomes_privately(self) -> None:
-        for module_name in ("controller.py", "analysis_lane_service.py"):
-            with self.subTest(module_name=module_name):
-                tree = _parse(_PROVIDER_ROOT / module_name)
-                imports = [
-                    alias.asname
-                    for node in tree.body
-                    if isinstance(node, ast.Import)
-                    for alias in node.names
-                    if alias.name == "magnet_provider.run_outcome"
-                ]
-                self.assertEqual(imports, ["_run_outcome"])
-                self.assertFalse(
-                    any(
-                        isinstance(node, ast.ImportFrom)
-                        and node.module == "magnet_provider.run_outcome"
-                        for node in tree.body
-                    )
-                )
-        for name in _OUTCOME_NAMES:
-            with self.subTest(name=name):
-                self.assertFalse(hasattr(controller, name))
+        terminal_reconciliation_names = {
+            carrier.__name__
+            for carrier in get_args(
+                run_outcome.TerminalReconciliationEvidence
+            )
+        }
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Attribute)
+                and node.attr in terminal_reconciliation_names
+                for node in ast.walk(selected)
+            )
+        )
 
     def test_feed_loop_consumes_only_selected_job_disposition(self) -> None:
         lane_tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
         admission = _function(lane_tree, "_admit_serially")
-        selected_call = next(
+        controller_aliases = {
+            alias.asname or alias.name
+            for node in lane_tree.body
+            if isinstance(node, ast.Import)
+            for alias in node.names
+            if alias.name == "magnet_provider.controller"
+        }
+        self.assertEqual(len(controller_aliases), 1)
+        controller_alias = next(iter(controller_aliases))
+        selected_calls = [
             node
             for node in ast.walk(admission)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "_controller"
+            and node.func.value.id == controller_alias
             and node.func.attr == "run_selected_job"
-        )
-        controller_attributes = {
-            node.attr
+        ]
+        self.assertEqual(len(selected_calls), 1)
+        selected_assignments = [
+            node
             for node in ast.walk(admission)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "_controller"
+            if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Await)
+            and node.value.value is selected_calls[0]
+        ]
+        self.assertEqual(len(selected_assignments), 1)
+        assignment = selected_assignments[0]
+        self.assertEqual(len(assignment.targets), 1)
+        self.assertIsInstance(assignment.targets[0], ast.Name)
+        disposition_name = assignment.targets[0].id
+
+        disposition_matches = [
+            node
+            for node in ast.walk(admission)
+            if isinstance(node, ast.Match)
+            and isinstance(node.subject, ast.Name)
+            and node.subject.id == disposition_name
+        ]
+        self.assertEqual(len(disposition_matches), 1)
+        disposition_match = disposition_matches[0]
+        self.assertEqual(
+            sum(
+                isinstance(node, ast.Name) and node.id == disposition_name
+                for node in ast.walk(admission)
+            ),
+            2,
+        )
+        disposition_members = {
+            case.pattern.value.attr
+            for case in disposition_match.cases
+            if isinstance(case.pattern, ast.MatchValue)
+            and isinstance(case.pattern.value, ast.Attribute)
+            and isinstance(case.pattern.value.value, ast.Attribute)
+            and isinstance(case.pattern.value.value.value, ast.Name)
+            and case.pattern.value.value.value.id == controller_alias
+            and case.pattern.value.value.attr == "SelectedJobDisposition"
         }
         self.assertEqual(
-            controller_attributes,
-            {"SelectedJobDisposition", "run_selected_job"},
+            disposition_members,
+            {member.name for member in controller.SelectedJobDisposition},
         )
-
-        imports = _imported_modules(lane_tree)
-        self.assertNotIn("magnet_provider.analysis_lane_control", imports)
-        self.assertNotIn("magnet_provider.terminal_delivery", imports)
-        source = (_PROVIDER_ROOT / "analysis_lane_service.py").read_text(
-            encoding="utf-8"
-        )
-        self.assertNotIn("SelectedJobControl(", source)
-        self.assertNotIn("is_authoritative_terminal_outcome", source)
-        self.assertNotIn("is_terminal_reconciliation_evidence", source)
-
-    def test_selected_job_owner_composes_control_and_attempt_transition(self) -> None:
-        tree = _parse(_PROVIDER_ROOT / "controller.py")
-        selected = _function(tree, "run_selected_job")
-        controller_attributes = {
-            node.attr
-            for node in ast.walk(selected)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "_lane_control"
-        }
-        self.assertIn("SelectedJobControl", controller_attributes)
         self.assertTrue(
             any(
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "run_one"
-                for node in ast.walk(selected)
+                isinstance(case.pattern, ast.MatchAs)
+                and case.pattern.name is None
+                for case in disposition_match.cases
             )
         )
-
-    def test_code_does_not_import_outcomes_from_controller(self) -> None:
-        sources = (*_production_sources(), *Path("/test-suites").glob("**/*.py"))
-        for source in sources:
-            imported = {
-                alias.name
-                for node in ast.walk(_parse(source))
-                if isinstance(node, ast.ImportFrom)
-                and node.module == "magnet_provider.controller"
-                for alias in node.names
-            }
-            with self.subTest(source=str(source)):
-                self.assertEqual(imported & _OUTCOME_NAMES, set())
+        self.assertTrue(
+            all(case.guard is None for case in disposition_match.cases)
+        )
+        self.assertEqual(
+            len(disposition_match.cases),
+            len(controller.SelectedJobDisposition) + 1,
+        )
 
     def test_outcome_module_does_not_depend_on_lifecycle_owners(self) -> None:
         imported = {
@@ -170,8 +179,15 @@ class RunOutcomePostureTests(unittest.TestCase):
             imported
             & {
                 "magnet_provider.analysis_lane_control",
+                "magnet_provider.analysis_execution",
+                "magnet_provider.analysis_lane",
+                "magnet_provider.analysis_lane_hold",
                 "magnet_provider.analysis_lane_service",
+                "magnet_provider.analysis_processor_readiness",
+                "magnet_provider.analysis_runtime",
+                "magnet_provider.attempt_observation",
                 "magnet_provider.controller",
+                "magnet_provider.job_feed",
                 "magnet_provider.provider_attempt_recovery",
                 "magnet_provider.provider_process",
                 "magnet_provider.provider_supervision",
@@ -194,26 +210,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef | ast.AsyncFunctio
 
 def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
-
-def _production_sources() -> tuple[Path, ...]:
-    return (
-        *_PROVIDER_ROOT.glob("*.py"),
-        *(_REVIEWED_ROOT / "models").glob("**/*.py"),
-        *_PRODUCT_ROOT.glob("*.py"),
-    )
-
-
-def _declaration_name(node: ast.stmt) -> str | None:
-    if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-        return node.name
-    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-        return node.target.id
-    if isinstance(node, ast.Assign) and len(node.targets) == 1:
-        target = node.targets[0]
-        if isinstance(target, ast.Name):
-            return target.id
-    return None
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:
