@@ -69,7 +69,7 @@ export MAGNET_DIR_INPUT
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
-override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
+override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
 .PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 
@@ -78,19 +78,23 @@ help:
 		'Magnet provider' \
 		'' \
 		'Verify this checkout:' \
-		'  make test                     Rebuild current source and run all supported local tests and checks.' \
+		'  make test                     Run the complete default test and check lane.' \
 		'                                Uses no network, credentials, OpenAI, GPU, sibling checkout, or lock resolution.' \
 		'                                Test and check lanes do not write the checkout.' \
+		'                                Production-image runtime proofs and external-service checks remain opt-in.' \
 		'  make test-image/base/build    Build the exact local test dependency base after checkout or lock/base changes.' \
 		'                                This explicit preparation is networked; make test itself is not.' \
+		'  make check/test-image         Rebuild the current checkout test/probe image from that prepared base.' \
+		'                                Networkless; fails with the base-build command when its exact base is absent.' \
 		'' \
 		'Operating boundary:' \
 		'  Proof lanes refuse root; production operations prefer one designated non-root account per Docker daemon.' \
 		'  A root-operated server is supported only from an all-ancestor root-protected checkout.' \
-		'  Image builds capture a clean committed checkout before work; their immutable captured inputs define the artifact.' \
+		'  Deployable provider and runner builds capture a clean committed checkout; captured inputs define the artifact.' \
+		'  Test-image preparation intentionally rebuilds current checkout bytes and is not deployment provenance.' \
 		'  provider/deployment/up and both runtime proof lanes require a clean committed checkout throughout selection.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
-		'  Public commands ask for missing required inputs on a terminal; automation passes them explicitly.' \
+		'  Selectors prompt on a terminal when safe; automation and localhost CA selection pass inputs explicitly.' \
 		'' \
 		'Provider signing credentials (local host operation):' \
 		'  make provider/credential/install DEPLOYMENT=<name>' \
@@ -108,7 +112,8 @@ help:
 		'                                Copy-pasteable CPU declaration example.' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
 		'                                Copy-pasteable CUDA declaration example.' \
-		'  Runtime CUDA selection additionally requires GPU_DEVICE=GPU-<uuid>.' \
+		'  For unattended CUDA runner/provider proofs, pass GPU_DEVICE=GPU-<uuid>.' \
+		'  Named deployments instead read each implementation gpu_device from deployment.toml.' \
 		'  Lock artifact: models/<RUNNER>/runner/targets/<TARGET>/requirements.lock' \
 		'  make runner/lock/check RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve with existing version preferences; byte-check without checkout writes.' \
@@ -122,6 +127,8 @@ help:
 		'  Images remain shared across deployments.' \
 		'  make provider/deployment/init DEPLOYMENT=<name>' \
 		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
+		'                                Adds missing reviewed examples without replacement.' \
+		'                                Rerunning may tighten modes throughout existing implementation private-input directories.' \
 		'  make provider/deployment/list List initialized deployments.' \
 		'  First deployment: initialize, build provider, install credentials, edit config/endpoints and target map, build runners, then run up.' \
 		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
@@ -143,6 +150,8 @@ help:
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
 		'                                Continual reconciliation retires API-indexed orphaned Attempts without gating normal lane work.' \
+		'                                After readiness, prunes superseded frozen inputs and any owned obsolete provider-state volume.' \
+		'                                Retained runner volumes are not removed.' \
 		'  make provider/deployment/config/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host-gateway mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
@@ -165,7 +174,7 @@ help:
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
-		'                                Stop and remove the provider and all selected runner containers.' \
+		'                                Stop the provider, then remove every admitted project-owned container and its network.' \
 		'                                Safe to repeat; preserves project volumes.' \
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'' \
@@ -239,8 +248,17 @@ test-image/base/build:
 # base guard prevents Compose from replacing preparation with a pull.
 check/test-image:
 	@$(NON_ROOT_GUARD); \
-	if ! docker image inspect "$(TEST_BASE_IMAGE)" >/dev/null; then \
-		printf '%s\n' 'Missing the exact local test dependency base.' 'Run: make test-image/base/build' >&2; \
+	inspection_status=0; \
+	inspection="$$(docker image inspect --format '{{.Id}}' "$(TEST_BASE_IMAGE)" 2>&1)" || inspection_status=$$?; \
+	if (( inspection_status == 130 || inspection_status == 143 )); then exit "$$inspection_status"; fi; \
+	if (( inspection_status != 0 )); then \
+		inspection="$${inspection#$$'\n'}"; \
+		[[ -n "$$inspection" ]] || inspection='Docker returned no diagnostic.'; \
+		printf '%s\n' \
+			'Cannot prepare the checkout test image: Docker could not inspect its exact local dependency base.' \
+			"  required image: $(TEST_BASE_IMAGE)" \
+			'  Docker diagnostic:' "$$inspection" \
+			'If Docker is available and the image is absent, run: make test-image/base/build' >&2; \
 		exit 2; \
 	fi; \
 	$(TEST_COMPOSE_CMD) config --quiet; \
@@ -293,7 +311,7 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 	NMR_API_V1_DIR=''; revision='$(NMR_API_V1_REVISION)'; \
 	resolve_operator_input NMR_API_V1_DIR NMR_API_V1_DIR \
 		"$${NMR_API_V1_DIR_INPUT_ORIGIN:-}" "$${NMR_API_V1_DIR_INPUT:-}"; \
-	if [[ -z "$$NMR_API_V1_DIR" || "$$NMR_API_V1_DIR" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
+	if [[ -z "$$NMR_API_V1_DIR" || "$$NMR_API_V1_DIR" != /* ]]; then printf '%s\n' 'Cannot project the NMR API contract: NMR_API_V1_DIR is not an absolute checkout path.' 'Pass NMR_API_V1_DIR=/absolute/path/to/nmr-api-v1 and retry.' >&2; exit 2; fi; \
 	case "$$action" in \
 	diff) \
 		candidate_revision=''; \
@@ -348,7 +366,13 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 		stage="contracts/upstream/.nmr_api_v1.tmp.$$$$"; old="contracts/upstream/.nmr_api_v1.old.$$$$"; \
 		trap 'rm -rf "$$tmp" "$$stage"; if [[ -d "$$old" && ! -e contracts/upstream/nmr_api_v1 ]]; then mv "$$old" contracts/upstream/nmr_api_v1; fi' EXIT; \
 		cp -a "$$tmp/rendered/nmr_api_v1" "$$stage"; \
-		mv contracts/upstream/nmr_api_v1 "$$old"; mv "$$stage" contracts/upstream/nmr_api_v1; rm -rf "$$old"; \
+		mv contracts/upstream/nmr_api_v1 "$$old"; mv "$$stage" contracts/upstream/nmr_api_v1; \
+		if ! rm -rf "$$old"; then \
+			printf '%s\n' \
+				'The updated NMR API contract projection is installed, but its predecessor could not be removed.' \
+				"Inspect any predecessor content remaining at: $$old" >&2; \
+			exit 2; \
+		fi; \
 		;; \
 	esac
 
@@ -414,17 +438,17 @@ interpreter/model-behavior:
 		"$${INTERPRETER_CONFIG_DIR_INPUT_ORIGIN:-}" "$${INTERPRETER_CONFIG_DIR_INPUT:-}"; \
 	repeats="$${INTERPRETER_REPEATS_INPUT:-1}"; \
 	if [[ "$$config_dir" != /* || ! -d "$$config_dir" ]]; then \
-		printf '%s\n' 'CONFIG_DIR must be an existing absolute directory.' >&2; exit 2; \
+		printf '%s\n' 'Cannot run interpreter model behavior: CONFIG_DIR is not an existing absolute directory.' 'Pass CONFIG_DIR=/absolute/path/to/interpreter-config and retry.' >&2; exit 2; \
 	fi; \
 	if [[ "$$config_dir" == *:* || "$$config_dir" == *,* || "$$config_dir" == *$$'\n'* ]]; then \
-		printf '%s\n' 'CONFIG_DIR contains unsupported path characters.' >&2; exit 2; \
+		printf '%s\n' "Cannot mount interpreter CONFIG_DIR: its path contains ':', ',' or a newline." 'Select an existing absolute directory without those characters and retry.' >&2; exit 2; \
 	fi; \
 	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
 		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
 	fi; \
 	$(MAKE) --no-print-directory check/test-image; \
 	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
-	if [[ -z "$$image" ]]; then printf '%s\n' 'Reviewed test image is unavailable.' >&2; exit 2; fi; \
+	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
 	docker run --rm --init --network host --read-only \
 		--user "$$(id -u):$$(id -g)" --cap-drop ALL \
 		--security-opt no-new-privileges:true --pids-limit 64 \
