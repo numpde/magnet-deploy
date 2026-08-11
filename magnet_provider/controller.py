@@ -245,6 +245,13 @@ async def run_selected_job(
                             execution_attempt_ref=outcome.execution_attempt_ref,
                         )
                     )
+                elif type(outcome) is _run_outcome.AttemptExpired:
+                    event_logging.emit(
+                        _events.AttemptExpired(
+                            provider_attempt_key=outcome.provider_attempt_key,
+                            execution_attempt_ref=outcome.execution_attempt_ref,
+                        )
+                    )
                 # A terminal transition may retire processor availability.  Clear
                 # the old readiness fact before probing again; only the shared
                 # readiness campaign may restore it.
@@ -673,6 +680,11 @@ async def _run_one_lifecycle(
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
         )
+    if type(outcome) is _attempt_observation.AttemptExpiredObserved:
+        return _run_outcome.AttemptExpired(
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+        )
     if type(outcome) is _analysis.AnalysisUnavailable:
         reason = (
             _run_outcome.AnalysisReconciliationReason
@@ -717,11 +729,19 @@ async def _run_one_lifecycle(
             result_schema_id=outcome.result_schema_id,
             canonical_result=outcome.canonical_result,
         )
-        return await _terminal_delivery.deliver_terminal_command(
+        return await _deliver_terminal_command_with_conflict_confirmation(
             complete_command,
             event_logging=event_logging,
             provider_attempt_key=provider_attempt_key,
+            job_ref=feed.job_ref,
             provider_client=provider_client,
+            report_observation_availability=(
+                report_attempt_observation_availability
+            ),
+            wait_before_observation=wait_before_attempt_observation,
+            maximum_observation_gap_seconds=(
+                maximum_cancellation_observation_gap_seconds
+            ),
             wait_before_redelivery=wait_before_terminal_redelivery,
         )
 
@@ -770,13 +790,78 @@ async def _run_one_lifecycle(
     # The prepared command now owns the exact terminal bytes. Drop the semantic
     # carrier before I/O so detached delivery failures retain one representation.
     del outcome, resolved_failure
-    return await _terminal_delivery.deliver_terminal_command(
+    return await _deliver_terminal_command_with_conflict_confirmation(
         fail_command,
         event_logging=event_logging,
         provider_attempt_key=provider_attempt_key,
+        job_ref=feed.job_ref,
         provider_client=provider_client,
+        report_observation_availability=(
+            report_attempt_observation_availability
+        ),
+        wait_before_observation=wait_before_attempt_observation,
+        maximum_observation_gap_seconds=(
+            maximum_cancellation_observation_gap_seconds
+        ),
         wait_before_redelivery=wait_before_terminal_redelivery,
     )
+
+
+async def _deliver_terminal_command_with_conflict_confirmation(
+    command: _terminal_delivery.TerminalCommand,
+    *,
+    event_logging: ProviderEventLogging,
+    provider_attempt_key: str,
+    job_ref: str,
+    provider_client: _provider_protocol.ProviderProtocolClient,
+    report_observation_availability: (
+        _attempt_observation.AttemptObservationAvailability
+    ),
+    wait_before_observation: _attempt_observation.AttemptObservationWait,
+    maximum_observation_gap_seconds: float,
+    wait_before_redelivery: _terminal_delivery.TerminalRedeliveryWait,
+) -> _run_outcome.TerminalCommandOutcome:
+    outcome = await _terminal_delivery.deliver_terminal_command(
+        command,
+        event_logging=event_logging,
+        provider_attempt_key=provider_attempt_key,
+        provider_client=provider_client,
+        wait_before_redelivery=wait_before_redelivery,
+    )
+    if (
+        not _run_outcome.is_terminal_reconciliation_evidence(outcome)
+        or outcome.reason
+        is not _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+    ):
+        return outcome
+
+    try:
+        observation = await _attempt_observation.begin_attempt_observation(
+            provider_client=provider_client,
+            execution_attempt_ref=command.execution_attempt_ref,
+            job_ref=job_ref,
+            report_availability=report_observation_availability,
+            wait_before_observation=wait_before_observation,
+            maximum_observation_gap_seconds=maximum_observation_gap_seconds,
+        )
+        if type(observation) is _attempt_observation.RunningAttemptObservation:
+            observation = await observation.aclose()
+    except _attempt_observation.AttemptObservationError as error:
+        event_logging.emit(
+            _events.AttemptObservationFailed(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=command.execution_attempt_ref,
+                reason=error.reason,
+            )
+        )
+        return outcome
+
+    if type(observation) is _attempt_observation.AttemptExpiredObserved:
+        return _run_outcome.AttemptExpired(
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=command.execution_attempt_ref,
+        )
+    return outcome
 
 
 async def _race_analysis_with_attempt_observation(
@@ -796,8 +881,11 @@ async def _race_analysis_with_attempt_observation(
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     maximum_observation_gap_seconds: float,
-) -> _analysis_execution.AnalysisExecutionOutcome | _attempt_observation.JobCancellationObserved:
-    """Race one immutable analysis task against authoritative cancellation."""
+) -> (
+    _analysis_execution.AnalysisExecutionOutcome
+    | _attempt_observation.ClosedAttemptObservation
+):
+    """Race one immutable analysis task against authoritative Attempt closure."""
 
     observation = await _attempt_observation.begin_attempt_observation(
         provider_client=provider_client,
@@ -808,6 +896,8 @@ async def _race_analysis_with_attempt_observation(
         maximum_observation_gap_seconds=maximum_observation_gap_seconds,
     )
     if type(observation) is _attempt_observation.JobCancellationObserved:
+        return observation
+    if type(observation) is _attempt_observation.AttemptExpiredObserved:
         return observation
     if type(observation) is _attempt_observation.AttemptTerminalObserved:
         raise _attempt_observation.AttemptObservationError(
@@ -872,8 +962,13 @@ async def _race_analysis_with_attempt_observation(
 def _closed_observation_outcome(
     observation: _attempt_observation.ClosedAttemptObservation | None,
     /,
-) -> _attempt_observation.JobCancellationObserved:
+) -> (
+    _attempt_observation.JobCancellationObserved
+    | _attempt_observation.AttemptExpiredObserved
+):
     if type(observation) is _attempt_observation.JobCancellationObserved:
+        return observation
+    if type(observation) is _attempt_observation.AttemptExpiredObserved:
         return observation
     if type(observation) is _attempt_observation.AttemptTerminalObserved:
         raise _attempt_observation.AttemptObservationError(

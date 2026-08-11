@@ -158,6 +158,7 @@ class ProviderAttemptReconciliationBehaviorTests(
             ("in_progress", 1),
             ("succeeded", 0),
             ("failed", 0),
+            ("expired", 0),
             (_protocol.ExecutionAttemptNotFound(), 0),
         ):
             with self.subTest(observed=observed):
@@ -271,6 +272,7 @@ class ProviderAttemptReconciliationBehaviorTests(
         item = _item()
         for later_observation, expected_failures in (
             ("succeeded", 1),
+            ("expired", 1),
             (_protocol.ExecutionAttemptNotFound(), 1),
             ("in_progress", 2),
         ):
@@ -333,6 +335,23 @@ class ProviderAttemptReconciliationBehaviorTests(
                     self.assertEqual(commands[0], commands[1])
                 if later_observation != "in_progress":
                     self.assertEqual(status.server_availability[-1], True)
+
+    async def test_failure_conflict_confirmed_expired_is_resolved(self) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.reads = [
+            _snapshot(item, "in_progress"),
+            _snapshot(item, "expired"),
+        ]
+        api.failures = [_protocol.ExecutionAttemptConflict()]
+
+        await _run_one_sweep(api)
+
+        self.assertEqual(_calls(api, "fail"), 1)
+        self.assertEqual(_calls(api, "read"), 2)
 
     async def test_still_in_progress_does_not_announce_fail_recovery(self) -> None:
         item = _item()

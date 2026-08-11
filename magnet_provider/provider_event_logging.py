@@ -53,6 +53,7 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.AttemptConflict: logging.INFO,
         _events.ReconciliationRequired: logging.INFO,
         _events.JobCancelled: logging.INFO,
+        _events.AttemptExpired: logging.INFO,
         _events.AttemptTerminalReplayed: logging.INFO,
         _events.ServerAUnavailable: logging.INFO,
         _events.ProviderAttemptReconciliationUnavailable: logging.INFO,

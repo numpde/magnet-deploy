@@ -358,6 +358,15 @@ _EVENT_CASES = (
         "outcome.execution_attempt_ref='execution:one'",
     ),
     (
+        events.AttemptExpired(
+            provider_attempt_key="attempt-key",
+            execution_attempt_ref="execution:one",
+        ),
+        "provider_event='attempt_expired'; "
+        "outcome.provider_attempt_key='attempt-key'; "
+        "outcome.execution_attempt_ref='execution:one'",
+    ),
+    (
         events.AttemptTerminalReplayed(
             job_ref="job:one",
             provider_attempt_key="attempt-key",

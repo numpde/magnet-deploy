@@ -743,6 +743,14 @@ class JobCancelled(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class AttemptExpired(ProviderEvent):
+    EVENT_CODE = "attempt_expired"
+
+    provider_attempt_key: str = _event_field(label="outcome.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(label="outcome.execution_attempt_ref")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AttemptTerminalReplayed(ProviderEvent):
     EVENT_CODE = "attempt_terminal_replayed"
 
@@ -889,6 +897,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptConflict,
     ReconciliationRequired,
     JobCancelled,
+    AttemptExpired,
     AttemptTerminalReplayed,
     ServerAUnavailable,
     ProviderAttemptReconciliationUnavailable,

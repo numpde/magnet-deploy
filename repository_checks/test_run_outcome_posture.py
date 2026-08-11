@@ -24,6 +24,7 @@ _OUTCOME_NAMES = frozenset(
         "InputReadUnavailable",
         "AnalysisProcessorUnavailable",
         "AttemptObservationGapExpired",
+        "AttemptExpired",
         "JobCancelled",
         "StartConflict",
         "StartNotDelivered",

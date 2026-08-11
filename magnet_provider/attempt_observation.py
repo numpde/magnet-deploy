@@ -1,4 +1,4 @@
-"""Own authoritative ExecutionAttempt observation and cancellation races.
+"""Own authoritative ExecutionAttempt observation and lifecycle closure.
 
 This module is the sole owner of bounded Attempt snapshot reads, response
 classification, lifecycle interpretation, observation availability, pacing,
@@ -33,6 +33,11 @@ class JobCancellationObserved:
 
 
 @dataclass(frozen=True, slots=True)
+class AttemptExpiredObserved:
+    """Server A authoritatively expired the Attempt."""
+
+
+@dataclass(frozen=True, slots=True)
 class AttemptTerminalObserved:
     """The Attempt is terminal in one authoritative lifecycle snapshot."""
 
@@ -45,7 +50,7 @@ class AttemptTerminalObserved:
 
 
 ClosedAttemptObservation: TypeAlias = (
-    JobCancellationObserved | AttemptTerminalObserved
+    JobCancellationObserved | AttemptExpiredObserved | AttemptTerminalObserved
 )
 
 
@@ -116,6 +121,7 @@ class RunningAttemptObservation:
             else:
                 if type(result) not in {
                     JobCancellationObserved,
+                    AttemptExpiredObserved,
                     AttemptTerminalObserved,
                 }:
                     self._error_reason = "observer_result"
@@ -287,6 +293,8 @@ def _interpret_snapshot(snapshot: AttemptSnapshot, /) -> _AttemptObservation:
             return _AttemptActiveObserved()
         if snapshot.job_state == "cancelled":
             return JobCancellationObserved()
+    if snapshot.attempt_state == "expired":
+        return AttemptExpiredObserved()
     return AttemptTerminalObserved(
         attempt_state=snapshot.attempt_state,
         job_state=snapshot.job_state,

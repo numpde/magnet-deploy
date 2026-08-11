@@ -57,6 +57,7 @@ from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
+    AttemptExpired,
     AttemptObservationGapExpired,
     CompleteReconciliationNeeded,
     DriftingStartResponseEvidence,
@@ -719,6 +720,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         for state, disposition in (
             ("succeeded", StartDisposition.REPLAYED_SUCCEEDED),
             ("failed", StartDisposition.REPLAYED_FAILED),
+            ("expired", StartDisposition.REPLAYED_EXPIRED),
         ):
             with self.subTest(state=state):
                 calls: list[str] = []
@@ -945,6 +947,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ("in_progress", ExistingInProgress, StartDisposition.REPLAYED_IN_PROGRESS),
             ("succeeded", ExistingTerminal, StartDisposition.REPLAYED_SUCCEEDED),
             ("failed", ExistingTerminal, StartDisposition.REPLAYED_FAILED),
+            ("expired", ExistingTerminal, StartDisposition.REPLAYED_EXPIRED),
         )
         for state, result_type, disposition in cases:
             with self.subTest(state=state):
@@ -1122,6 +1125,34 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
+    async def test_expiry_stops_and_joins_analysis_without_terminal(self) -> None:
+        calls: list[str] = []
+        processor = _BlockingAnalysisScript(calls)
+
+        async def observe_now() -> bool:
+            await processor.entered.wait()
+            return True
+
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                _attempt_read_response(attempt_state="expired"),
+            ),
+        )
+        outcome = await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+            wait_before_attempt_observation=observe_now,
+        )
+
+        self.assertIs(type(outcome), AttemptExpired)
+        self.assertTrue(processor.joined.is_set())
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     async def test_controller_cancellation_joins_analysis_and_observer(
         self,
     ) -> None:
@@ -1177,6 +1208,37 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIs(type(outcome), JobCancelled)
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_expiry_before_analysis_never_enters_processor(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(attempt_state="expired"),
+            ),
+        )
+        processor = _AnalysisScript(
+            calls,
+            AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+        )
+
+        outcome = await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertEqual(
+            outcome,
+            AttemptExpired(
+                provider_attempt_key=client.start_command.provider_attempt_key,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            ),
+        )
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
@@ -1437,12 +1499,99 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_complete_conflict_remains_terminal_reconciliation(self) -> None:
+    async def test_terminal_conflict_requires_confirmed_expiry(self) -> None:
+        confirmations = (
+            _attempt_read_response(),
+            _attempt_read_response(job_state="cancelled"),
+            _attempt_read_response(attempt_state="succeeded"),
+            _attempt_read_response(attempt_state="failed"),
+        )
+        for confirmation in confirmations:
+            with self.subTest(confirmation=confirmation):
+                calls: list[str] = []
+                client = _ProtocolScript(
+                    calls,
+                    complete_outcomes=(ExecutionAttemptConflict(),),
+                    attempt_read_outcomes=(
+                        _attempt_read_response(),
+                        confirmation,
+                    ),
+                )
+
+                result = await _run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=_AnalysisScript(
+                        calls,
+                        AnalysisSucceeded(
+                            RESULT_SCHEMA_ID,
+                            CANONICAL_RESULT,
+                        ),
+                    ),
+                )
+
+                self.assertIs(type(result), CompleteReconciliationNeeded)
+                self.assertIs(
+                    result.reason,
+                    TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+                )
+                self.assertIsNotNone(client.complete_command)
+                self.assertEqual(len(client.attempt_reads), 2)
+
+    async def test_terminal_conflict_confirmed_expired_discards_local_outcome(
+        self,
+    ) -> None:
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                {"complete_outcomes": (ExecutionAttemptConflict(),)},
+            ),
+            (
+                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
+                {"fail_outcomes": (ExecutionAttemptConflict(),)},
+            ),
+        )
+        for analysis_outcome, terminal_outcomes in cases:
+            with self.subTest(outcome_type=type(analysis_outcome).__name__):
+                calls: list[str] = []
+                client = _ProtocolScript(
+                    calls,
+                    attempt_read_outcomes=(
+                        _attempt_read_response(),
+                        _attempt_read_response(attempt_state="expired"),
+                    ),
+                    **terminal_outcomes,
+                )
+
+                result = await _run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=_AnalysisScript(calls, analysis_outcome),
+                )
+
+                self.assertIs(type(result), AttemptExpired)
+                self.assertEqual(len(client.attempt_reads), 2)
+
+    async def test_terminal_conflict_waits_through_read_outage_for_expiry(
+        self,
+    ) -> None:
         calls: list[str] = []
+        availability: list[bool] = []
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return True
+
         client = _ProtocolScript(
             calls,
             complete_outcomes=(ExecutionAttemptConflict(),),
-            attempt_read_outcomes=(_attempt_read_response(),),
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                ExecutionAttemptReadUnavailable(),
+                _attempt_read_response(attempt_state="expired"),
+            ),
         )
 
         result = await _run_one(
@@ -1453,15 +1602,77 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 calls,
                 AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
             ),
+            report_attempt_observation_availability=report,
+            wait_before_attempt_observation=AsyncMock(return_value=True),
         )
+
+        self.assertIs(type(result), AttemptExpired)
+        self.assertEqual(availability, [False])
+        self.assertEqual(len(client.attempt_reads), 3)
+
+    async def test_untrusted_terminal_conflict_confirmation_is_not_expiry(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            complete_outcomes=(ExecutionAttemptConflict(),),
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                canonical_json_bytes({"not": "an Attempt snapshot"}),
+            ),
+        )
+
+        with self.assertLogs("magnet_provider", logging.WARNING):
+            result = await _run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                ),
+            )
 
         self.assertIs(type(result), CompleteReconciliationNeeded)
         self.assertIs(
             result.reason,
             TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
         )
-        self.assertIsNotNone(client.complete_command)
-        self.assertEqual(client.attempt_reads, [EXECUTION_ATTEMPT_REF])
+
+    async def test_terminal_conflict_confirmation_propagates_cancellation(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        waits = 0
+
+        async def cancel_wait() -> bool:
+            nonlocal waits
+            waits += 1
+            if waits == 1:
+                await asyncio.Future()
+            raise asyncio.CancelledError
+
+        client = _ProtocolScript(
+            calls,
+            complete_outcomes=(ExecutionAttemptConflict(),),
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                ExecutionAttemptReadUnavailable(),
+            ),
+        )
+
+        with self.assertRaises(asyncio.CancelledError):
+            await _run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                ),
+                wait_before_attempt_observation=cancel_wait,
+            )
 
     async def test_transient_terminal_unavailability_redelivers_exact_intent(
         self,

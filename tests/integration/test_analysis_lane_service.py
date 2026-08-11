@@ -126,6 +126,7 @@ from magnet_provider.analysis_lane_service import (
 
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
+    AttemptExpired,
     AttemptObservationGapExpired,
     CompleteReconciliationNeeded,
     ExistingInProgress,
@@ -787,6 +788,63 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(
             run.call_args.kwargs["event_logging"], ProviderEventLogging
         )
+
+    async def test_expired_attempt_reports_and_revalidates_before_continuing(
+        self,
+    ) -> None:
+        effects: list[str] = []
+        hold = AsyncMock()
+        outcome = AttemptExpired(
+            provider_attempt_key="magnet-provider.v1:" + "1" * 64,
+            execution_attempt_ref="execution_attempt:sha256:" + "2" * 64,
+        )
+        loaded = ProviderEventLogging.load()
+        event_logging = ProviderEventLogging(
+            _destinations={
+                **loaded._destinations,
+                _events.AttemptExpired: lambda _message: effects.append(
+                    "attempt_expired"
+                ),
+            }
+        )
+
+        with (
+            patch(
+                "magnet_provider.controller.run_one",
+                AsyncMock(return_value=outcome),
+            ),
+            patch(
+                "magnet_provider.controller.ProviderEventLogging.load",
+                return_value=event_logging,
+            ),
+            patch(
+                "magnet_provider.controller._lane_hold.hold_analysis_lane",
+                hold,
+            ),
+            patch(
+                "magnet_provider.provider_status._replace_status",
+                side_effect=lambda _path, value: effects.append(value),
+            ),
+        ):
+            result = await _controller.run_selected_job(
+                _selection("job:first"),
+                lane=_running_lane_for_processor(),
+                provider_client=object(),
+                status_board=_ready_status_board(),
+                forced_shutdown=asyncio.Event(),
+                pace=AsyncMock(return_value=False),
+                attempt_ownership=ProviderAttemptOwnership(),
+            )
+
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
+        self.assertEqual(
+            effects,
+            ["attempt_expired", "unready:processor", "ready"],
+        )
+        hold.assert_not_awaited()
 
     async def test_recovery_status_failure_preserves_analysis_outcome(
         self,

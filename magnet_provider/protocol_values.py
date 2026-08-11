@@ -17,7 +17,9 @@ _API_UTC_TIMESTAMP = re.compile(
     re.ASCII,
 )
 _SHA256_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
-_EXECUTION_ATTEMPT_STATES = frozenset({"in_progress", "succeeded", "failed"})
+_EXECUTION_ATTEMPT_STATES = frozenset(
+    {"in_progress", "succeeded", "failed", "expired"}
+)
 
 MAX_JOB_FEED_PAGE_ITEMS = 100
 

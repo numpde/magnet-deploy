@@ -42,6 +42,15 @@ class AttemptReadResponseTests(unittest.TestCase):
                 self.assertEqual(snapshot.attempt_state, "in_progress")
                 self.assertEqual(snapshot.job_state, job_state)
 
+        for attempt_state in ("succeeded", "failed", "expired"):
+            with self.subTest(attempt_state=attempt_state):
+                snapshot = parse_attempt_read_response(
+                    _response(state=attempt_state),
+                    expected_execution_attempt_ref=ATTEMPT_REF,
+                    expected_job_ref=JOB_REF,
+                )
+                self.assertEqual(snapshot.attempt_state, attempt_state)
+
     def test_rejects_untrusted_shape_and_vocabulary(self) -> None:
         cases = (
             (_response(extra="value"), "invalid_response_shape"),

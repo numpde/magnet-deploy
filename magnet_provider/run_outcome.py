@@ -60,6 +60,7 @@ class ExistingTerminal:
         if self.start_receipt.disposition not in {
             StartDisposition.REPLAYED_SUCCEEDED,
             StartDisposition.REPLAYED_FAILED,
+            StartDisposition.REPLAYED_EXPIRED,
         }:
             raise RunOutcomeError("existing_terminal_receipt")
 
@@ -92,6 +93,18 @@ class AttemptObservationGapExpired:
 @dataclass(frozen=True, slots=True)
 class JobCancelled:
     """Server A cancelled the Job and local analysis has reached a stop."""
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+        _require_execution_attempt_ref(self.execution_attempt_ref)
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptExpired:
+    """Server A expired the Attempt and local work has reached a stop."""
 
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -312,6 +325,7 @@ AuthoritativeTerminalOutcome: TypeAlias = (
     AttemptCompleteReceipt
     | AttemptFailReceipt
     | JobCancelled
+    | AttemptExpired
 )
 _AUTHORITATIVE_TERMINAL_OUTCOME_TYPES = get_args(AuthoritativeTerminalOutcome)
 

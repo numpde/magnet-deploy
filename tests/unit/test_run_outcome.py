@@ -13,6 +13,7 @@ from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.run_outcome import (
     _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
     AnalysisProcessorUnavailable,
+    AttemptExpired,
     AttemptObservationGapExpired,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
@@ -98,6 +99,7 @@ class RunOutcomeTests(unittest.TestCase):
             InputReadUnavailable: (),
             AnalysisProcessorUnavailable: (),
             AttemptObservationGapExpired: (),
+            AttemptExpired: ("provider_attempt_key", "execution_attempt_ref"),
             JobCancelled: ("provider_attempt_key", "execution_attempt_ref"),
             StartConflict: ("provider_attempt_key",),
             StartNotDelivered: (),
@@ -165,6 +167,7 @@ class RunOutcomeTests(unittest.TestCase):
                 {
                     AttemptCompleteReceipt,
                     AttemptFailReceipt,
+                    AttemptExpired,
                     JobCancelled,
                 }
             ),
@@ -240,7 +243,8 @@ class RunOutcomeTests(unittest.TestCase):
             replayed=False,
         )
         cancelled = JobCancelled(_ATTEMPT_KEY, _ATTEMPT_REF)
-        for value in (complete, failed, cancelled):
+        expired = AttemptExpired(_ATTEMPT_KEY, _ATTEMPT_REF)
+        for value in (complete, failed, cancelled, expired):
             self.assertTrue(is_authoritative_terminal_outcome(value))
 
         class CompleteSubclass(AttemptCompleteReceipt):
@@ -317,6 +321,7 @@ class RunOutcomeTests(unittest.TestCase):
 
         ExistingTerminal(self._receipt(StartDisposition.REPLAYED_SUCCEEDED))
         ExistingTerminal(self._receipt(StartDisposition.REPLAYED_FAILED))
+        ExistingTerminal(self._receipt(StartDisposition.REPLAYED_EXPIRED))
         for carrier, disposition, reason in (
             (
                 ExistingInProgress,
@@ -374,8 +379,13 @@ class RunOutcomeTests(unittest.TestCase):
 
     def test_evidence_and_identity_fields_fail_closed(self) -> None:
         cases = (
+            (lambda: AttemptExpired("", _ATTEMPT_REF), "provider_attempt_key"),
             (lambda: JobCancelled("", _ATTEMPT_REF), "provider_attempt_key"),
             (lambda: StartConflict(""), "provider_attempt_key"),
+            (
+                lambda: AttemptExpired(_ATTEMPT_KEY, "bad"),
+                "execution_attempt_ref",
+            ),
             (
                 lambda: JobCancelled(_ATTEMPT_KEY, "bad"),
                 "execution_attempt_ref",

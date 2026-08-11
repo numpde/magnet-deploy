@@ -25,6 +25,7 @@ _OBSERVATION_NAMES = frozenset(
         "AttemptObservationAvailability",
         "AttemptObservationWait",
         "JobCancellationObserved",
+        "AttemptExpiredObserved",
         "AttemptTerminalObserved",
         "ClosedAttemptObservation",
         "AttemptObservationError",
@@ -79,11 +80,23 @@ class AttemptObservationPostureTests(unittest.TestCase):
     def test_controller_is_the_only_observation_campaign_consumer(self) -> None:
         controller = _parse(_PROVIDER_ROOT / "controller.py")
         terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
-        controller_attributes = _module_alias_attributes(
-            controller, "_attempt_observation"
-        )
+        campaign_calls = {
+            name: _module_alias_attributes(
+                _function(controller, name), "_attempt_observation"
+            ).count("begin_attempt_observation")
+            for name in (
+                "_race_analysis_with_attempt_observation",
+                "_deliver_terminal_command_with_conflict_confirmation",
+            )
+        }
 
-        self.assertEqual(controller_attributes.count("begin_attempt_observation"), 1)
+        self.assertEqual(
+            campaign_calls,
+            {
+                "_race_analysis_with_attempt_observation": 1,
+                "_deliver_terminal_command_with_conflict_confirmation": 1,
+            },
+        )
         self.assertNotIn(
             "magnet_provider.attempt_observation",
             _imported_modules(terminal_delivery),
@@ -221,6 +234,17 @@ class AttemptObservationPostureTests(unittest.TestCase):
 
 def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def _function(tree: ast.Module, name: str) -> ast.AsyncFunctionDef:
+    matches = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == name
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one async function named {name}")
+    return matches[0]
 
 
 def _provider_runtime_sources() -> tuple[Path, ...]:

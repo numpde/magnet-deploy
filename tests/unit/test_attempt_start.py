@@ -104,6 +104,7 @@ class AttemptStartResponseTests(unittest.TestCase):
             ("in_progress", True, StartDisposition.REPLAYED_IN_PROGRESS),
             ("succeeded", True, StartDisposition.REPLAYED_SUCCEEDED),
             ("failed", True, StartDisposition.REPLAYED_FAILED),
+            ("expired", True, StartDisposition.REPLAYED_EXPIRED),
         )
         for state, replayed, disposition in cases:
             with self.subTest(state=state, replayed=replayed):
@@ -118,7 +119,7 @@ class AttemptStartResponseTests(unittest.TestCase):
                 self.assertEqual(receipt.started_at.tzinfo, UTC)
 
     def test_terminal_without_replay_is_typed_drift(self) -> None:
-        for state in ("succeeded", "failed"):
+        for state in ("succeeded", "failed", "expired"):
             with self.subTest(state=state):
                 with self.assertRaises(StartResponseDrift) as caught:
                     parse_attempt_start_response(

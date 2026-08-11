@@ -6,6 +6,7 @@ import asyncio
 import unittest
 
 from magnet_provider.attempt_observation import (
+    AttemptExpiredObserved,
     AttemptObservationError,
     AttemptTerminalObserved,
     JobCancellationObserved,
@@ -108,10 +109,34 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.reads, [EXECUTION_ATTEMPT_REF])
 
     async def test_initial_terminal_snapshot_returns_closed_reason(self) -> None:
-        client = _ReadScript((_response(attempt_state="succeeded"),))
+        for state in ("succeeded", "failed"):
+            with self.subTest(state=state):
+                client = _ReadScript((_response(attempt_state=state),))
 
+                observation = await begin_attempt_observation(
+                    provider_client=client,
+                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                    job_ref=JOB_REF,
+                    report_availability=_accept_availability,
+                    wait_before_observation=_never_observe,
+                    maximum_observation_gap_seconds=45,
+                )
+
+                self.assertEqual(
+                    observation,
+                    AttemptTerminalObserved(
+                        attempt_state=state,
+                        job_state="open",
+                    ),
+                )
+                self.assertEqual(
+                    observation.failure_reason,
+                    f"attempt_{state}_job_open",
+                )
+
+    async def test_expired_snapshot_is_an_authoritative_close(self) -> None:
         observation = await begin_attempt_observation(
-            provider_client=client,
+            provider_client=_ReadScript((_response(attempt_state="expired"),)),
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             job_ref=JOB_REF,
             report_availability=_accept_availability,
@@ -119,17 +144,7 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
             maximum_observation_gap_seconds=45,
         )
 
-        self.assertEqual(
-            observation,
-            AttemptTerminalObserved(
-                attempt_state="succeeded",
-                job_state="open",
-            ),
-        )
-        self.assertEqual(
-            observation.failure_reason,
-            "attempt_succeeded_job_open",
-        )
+        self.assertIs(type(observation), AttemptExpiredObserved)
 
     async def test_initial_read_loss_reports_unavailable_and_recovered(
         self,

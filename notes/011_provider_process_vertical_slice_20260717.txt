@@ -68,16 +68,16 @@ Current, implemented boundaries:
   narrow Attempt-progress provider port; Attempt reads and terminal mutations
   are supplied through their owning campaign ports rather than a copied client.
 - `~/repos/magnet-deploy/magnet_provider/attempt_observation.py` is the sole
-  authoritative Attempt reader and cancellation interpreter. The controller
-  owns the live observation task; terminal delivery uses its completion-conflict
-  cancellation operation without reading Attempts itself. It consumes only the
+  authoritative Attempt reader and lifecycle interpreter. The controller owns
+  the live observation task and uses the same reader after a terminal conflict;
+  terminal delivery does not read Attempts. Observation consumes only the
   narrow Attempt-read provider port.
 - Cancellation remains authoritative process control: if publishing the
   retry-cancelled observer event fails, the original cancellation still wins.
 - `~/repos/magnet-deploy/magnet_provider/terminal_delivery.py` owns live
   complete/fail command delivery and redelivery, cumulative commit uncertainty,
-  receipt parsing, terminal reconciliation evidence, and completion-conflict
-  cancellation resolution. It does not persist commands.
+  receipt parsing, and terminal reconciliation evidence. It does not persist
+  commands or interpret Attempt snapshots.
 - `~/repos/magnet-deploy/magnet_provider/run_outcome.py` owns the closed result
   and reconciliation vocabulary returned by selected-Job execution. The
   controller constructs these values; the lane service consumes them.
@@ -437,12 +437,18 @@ uniformly jittered from four through six seconds. This keeps the average
 pickup delay small without synchronizing providers or permitting an immediate
 retry. Pacing is not a generic retry framework. After a fresh start, the
 controller first reads that exact Attempt and then observes it concurrently
-with analysis. Server A cancellation stops and joins local analysis before the
-controller returns; transient read loss changes process health and is bounded
-by `[attempt_observation].maximum_gap_seconds`. Exceeding that bound holds the
+with analysis. Server A cancellation or expiry stops and joins local analysis
+before the controller returns and prevents a terminal mutation. Transient read
+loss changes process health and is bounded by
+`[attempt_observation].maximum_gap_seconds`. Exceeding that bound holds the
 started Attempt rather than permitting unobserved model work. The observer
 continues during graceful drain because the already-started Attempt, unlike new
-admission, remains process-owned.
+admission, remains process-owned. Exact replay of an already expired start is
+also terminal and never enters analysis. If complete or fail reports a conflict,
+the controller binds one fresh snapshot through the same observation campaign;
+only authoritative expiry discards the local result. A cancelled Job does not
+terminate its admitted Attempt, so an active or otherwise terminal Attempt
+retains reconciliation.
 
 Terminal redelivery is a live selected-Job pacing consumer. The controller
 prepares one exact complete/fail command and terminal delivery retries that same
@@ -503,12 +509,17 @@ The existing typed facts decide the outer action once:
 
     Job cancellation observed                stop and join local analysis;
                                               submit no terminal mutation;
-                                              or, after a completion conflict,
-                                              bind one exact Attempt snapshot
-                                              and discard the local result only
-                                              for in-progress plus cancelled;
                                               recheck processor readiness,
                                               then continue the traversal
+
+    Attempt expiry observed                  stop and join local analysis;
+                                              submit no terminal mutation; an
+                                              expired start replay is terminal;
+                                              after a terminal conflict, discard
+                                              the local result only when a fresh
+                                              exact snapshot proves expiry;
+                                              recheck processor readiness, then
+                                              continue the traversal
 
     Attempt observation unavailable          publish unready:server_a and
                                               continue bounded observation;
@@ -524,8 +535,7 @@ The existing typed facts decide the outer action once:
                                               forced retry cutoff exits without
                                               inventing a result; unresolved
                                               non-transient evidence returns
-                                              reconciliation; the late-cancellation
-                                              case above continues
+                                              reconciliation
 
     JobFeedUnavailable                       publish unready:server_a, end the
                                               traversal, pace, then retain

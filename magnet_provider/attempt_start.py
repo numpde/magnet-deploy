@@ -60,6 +60,7 @@ class StartDisposition(Enum):
     REPLAYED_IN_PROGRESS = "replayed_in_progress"
     REPLAYED_SUCCEEDED = "replayed_succeeded"
     REPLAYED_FAILED = "replayed_failed"
+    REPLAYED_EXPIRED = "replayed_expired"
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,8 +190,12 @@ def parse_attempt_start_response(
         disposition = StartDisposition.REPLAYED_IN_PROGRESS
     elif response.state == "succeeded":
         disposition = StartDisposition.REPLAYED_SUCCEEDED
-    else:
+    elif response.state == "failed":
         disposition = StartDisposition.REPLAYED_FAILED
+    elif response.state == "expired":
+        disposition = StartDisposition.REPLAYED_EXPIRED
+    else:
+        raise AttemptStartError("state_mapping")
     return AttemptStartReceipt(
         provider_attempt_key=command.provider_attempt_key,
         execution_attempt_ref=response.execution_attempt_ref,
