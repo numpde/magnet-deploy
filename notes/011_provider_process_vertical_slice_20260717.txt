@@ -52,9 +52,10 @@ Current, implemented boundaries:
   control. Implementation packages depend on this contract, not the controller.
 - `~/repos/magnet-deploy/magnet_provider/controller.py` consumes the analysis
   and provider-protocol contracts while owning one selected Job from
-  authoritative input read through attempt start and the scientific decision
-  to prepare one exact complete or fail command. It invokes terminal delivery
-  but does not retain, deliver, parse receipts, or retire commands.
+  authoritative input read through Attempt mutation, analysis and cancellation
+  coordination, terminal delivery, reconciliation or hold interpretation, and
+  post-terminal readiness. It delegates those campaigns to their focused
+  owners and returns only a feed-level disposition to the lane service.
 - `~/repos/magnet-deploy/magnet_provider/analysis_execution.py` owns progress
   reporting, processor invocation, and the safe retry campaign for one
   immutable analysis request. The controller races that campaign against
@@ -79,8 +80,10 @@ Current, implemented boundaries:
   receipt parsing, and terminal reconciliation evidence. It does not persist
   commands or interpret Attempt snapshots.
 - `~/repos/magnet-deploy/magnet_provider/run_outcome.py` owns the closed result
-  and reconciliation vocabulary returned by selected-Job execution. The
-  controller constructs these values; the lane service consumes them.
+  and reconciliation vocabulary returned by Attempt execution. The controller
+  and its focused campaigns construct these values at their owning boundaries;
+  the controller consumes them, while the lane service sees only the closed
+  feed-level disposition.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   resource-free activation plan, runtime-owner cleanup ports, and bounded
   cleanup evidence.
@@ -93,9 +96,10 @@ Current, implemented boundaries:
   processor.
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane_service.py` owns one
   configured lane's startup preflight, partial activation resources, serial
-  admission, one-Job control, readiness, retry, hold, and lane-local status
-  decisions. Its process-owned service retains a partial runtime owner before
-  activation but never stores a running lane.
+  feed traversal, feed-level pacing and status, and delegation of each selected
+  Job. Its process-owned service retains a partial runtime owner before
+  activation but never stores a running lane or interprets Attempt, terminal,
+  or reconciliation outcomes.
 - `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns the lane
   status port, the closed hold-status vocabulary and precedence, and atomic
   process-status projection.
@@ -236,11 +240,12 @@ Feed traversal
     must not rescan pages, copy page validation, or restart at cursor `None`
     after every candidate.
 
-One-Job lifecycle
-    `run_one(...)` remains the only attempt-admission and Server A mutation
-    owner. In particular, its processor readiness check stays immediately
-    before the start mutation. The outer loop classifies the returned fact; it
-    does not reproduce lifecycle phases.
+Selected-Job lifecycle
+    `run_selected_job(...)` owns the complete selected-Job lifecycle and
+    returns only a feed-level disposition. `run_one(...)` remains the focused
+    Attempt-transition seam, including the processor-readiness check
+    immediately before the start mutation. The lane does not reproduce
+    lifecycle phases or classify rich Attempt outcomes.
     Cached runner sessions retire on an already-observable idle EOF before this
     mutation without claiming that the peer cannot fail after the observation.
 
@@ -409,10 +414,11 @@ pool, scheduler, per-Job task registry, or speculative prefetch. Each lane loads
 its failure policy, prepares its activation plan and authority, publishes its
 cleanup owner, and acquires runtime resources without a startup recovery gate.
 It traverses provider-attempted Jobs once, then repeatedly traverses
-never-attempted Jobs and invokes `run_one(...)` serially. A product hello
-publisher runs beside the lanes. On stop, one parent fence drains all operations
-to one deadline; forced shutdown interrupts the shared HTTP channel and every
-published runtime. Final cleanup joins those resources before the process
+never-attempted Jobs and delegates each selection to `run_selected_job(...)`
+serially. A product hello publisher runs beside the lanes. On stop, one parent
+fence drains all operations to one deadline; forced shutdown interrupts the
+shared HTTP channel and every published runtime. Final cleanup joins those
+resources before the process
 returns.
 
 The initial attempted-Job traversal lets the current generation replay its
@@ -820,10 +826,11 @@ Signal handlers only set a stop event. The process root then:
 
 Closing Server A first blocks this process from beginning a later delivery
 after local result production is interrupted. It does not decide whether a
-request already handed to the transport committed; the controller's existing
-reconciliation evidence remains authoritative. When this process itself forces
-that close, the durable record is the recovery authority: cutoff-induced adapter
-or retry failures do not manufacture a fatal or reconciliation report. A close
+request already handed to the transport committed. Command-bound
+reconciliation evidence records that unresolved delivery uncertainty; Server A
+remains the lifecycle authority. The selected-Job owner returns failure without
+manufacturing a terminal result or hold. A later provider process re-reads
+Server A and reconciles only an unclaimed Attempt still in progress. A close
 failure does not strand
 the other owners: it is retained through the inner interruption and published
 by the process root as secondary `cleanup_failed` evidence naming the safe
@@ -992,8 +999,8 @@ fact owned and tested. Do not commit a standalone loop, status codec, config
 type, or deployment file without its first real consumer.
 
 
-Decisions still required before production
-------------------------------------------
+Implemented recovery decisions
+------------------------------
 
 - The provider deliberately keeps no local Attempt or terminal-command journal.
   A crash may therefore leave an in-progress Attempt, but never causes the
@@ -1004,13 +1011,19 @@ Decisions still required before production
   rather than gating startup.
 - One in-memory Attempt owner is shared by every lane and the continual
   reconciliation campaign. A selected-Job claim lasts through controller
-  outcome interpretation and any hold; the reconciler claims from point read
-  through cleanup resolution. This prevents either campaign from acting on
-  the other's live Attempt without persisting runtime identity.
+  outcome interpretation and any hold; the reconciler claims before current
+  point-read revalidation and retains that claim through cleanup resolution.
+  This prevents either campaign from acting on the other's live Attempt without
+  persisting runtime identity.
 - Attempt reconciliation has one process-wide polling interval in process
-  configuration. Inventory or point-read outages withdraw Server A readiness
-  and retry without blocking unrelated lane work. No startup cleanup command
-  file or Attempt journal is created.
+  configuration. Inventory, point-read, or interruption-failure delivery
+  outages withdraw Server A readiness and retry without blocking unrelated lane
+  work. No startup cleanup command file or Attempt journal is created.
+
+
+Decisions still required before production
+------------------------------------------
+
 - Measure and choose the production runner request and interpreter deadlines.
   The example's 300-second runner, 25-second LLM request, 60-second
   assistant-turn retry envelope, and 240-second whole-interpretation values are
