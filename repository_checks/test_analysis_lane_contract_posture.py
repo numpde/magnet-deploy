@@ -91,7 +91,7 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
 
     def test_selected_job_owner_interprets_terminal_membership(self) -> None:
         controller_tree = _parse(_CONTROLLER_PATH)
-        selected = _function(controller_tree, "_run_selected_job")
+        selected = _function(controller_tree, "run_selected_job")
         called_attributes = {
             node.func.attr
             for node in ast.walk(selected)

@@ -5,11 +5,10 @@ module owns everything after a ``SelectedJob`` enters the lane: pre-start
 admission, Attempt mutation ordering, analysis/cancellation coordination,
 terminal delivery, reconciliation/hold decisions, and post-terminal readiness.
 
-``run_one`` remains the focused Attempt-transition seam used by the existing
-phase-level tests.  Production callers use ``run_selected_job`` and therefore
-see only the lane-level disposition needed to continue feed orchestration.
-Keeping both functions in this module is intentional: rich Attempt facts never
-cross back into the lane service, so there is one owner of the transition graph.
+``run_one`` remains the focused Attempt-transition seam used by phase-level
+tests.  Production callers use ``run_selected_job`` and therefore see only the
+lane-level disposition needed to continue feed orchestration. Rich Attempt
+facts never cross back into the lane service.
 """
 
 from __future__ import annotations
@@ -116,62 +115,16 @@ async def run_selected_job(
     pace: ProviderPace,
     attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
 ) -> SelectedJobDisposition:
-    """Run one selected Job and return only the next feed-level action.
+    """Own one selected Job and return only the next feed-level action.
 
     Attempt and reconciliation outcomes are intentionally consumed here.  The
     caller owns the feed, not the Attempt lifecycle, so exposing those outcomes
     would recreate a second state machine in ``analysis_lane_service``.
     """
 
-    action = await _run_selected_job(
-        selection,
-        lane=lane,
-        provider_client=provider_client,
-        status_board=status_board,
-        forced_shutdown=forced_shutdown,
-        pace=pace,
-        attempt_ownership=attempt_ownership,
-    )
-    if action is None:
-        return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
-    if type(action) in {
-        _run_outcome.InputReadUnavailable,
-        _run_outcome.StartNotDelivered,
-    }:
-        # The selected-Job path has already withdrawn Server A readiness and
-        # paced once.  Only a new feed response may restore that readiness, so
-        # the caller must abandon the current traversal rather than interpreting
-        # the reason for the outage itself.
-        return SelectedJobDisposition.START_FRESH_TRAVERSAL
-    if type(action) is int and action == 0:
-        return SelectedJobDisposition.EXIT_SUCCESS
-    if type(action) is int and action == 1:
-        return SelectedJobDisposition.EXIT_FAILURE
-    raise _run_outcome.FatalRunError("selected_job_disposition")
-
-
-async def _run_selected_job(
-    selection: _job_feed.SelectedJob,
-    *,
-    lane: RunningAnalysisLane,
-    provider_client: _provider_protocol.ProviderProtocolClient,
-    status_board: AnalysisLaneStatusBoard,
-    forced_shutdown: asyncio.Event,
-    pace: ProviderPace,
-    attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
-) -> int | None | _run_outcome.InputReadUnavailable | _run_outcome.StartNotDelivered:
-    """Own every selected-Job decision between feed admission and lane action.
-
-    ``run_one`` owns the ordered Attempt transition itself.  This surrounding
-    loop owns operational retry, health publication, hold projection, and the
-    precedence of deferred control failures.  Both live in this module so the
-    effective result is no longer split between a returned outcome and mutable
-    state interpreted by another lifecycle owner.
-    """
-
     provider_attempt_key = _provider_attempt_key_for(selection, lane.authority)
     if not attempt_ownership.claim(provider_attempt_key):
-        return None
+        return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
     try:
         policy = lane.configured.policy
         identity = lane.identity
@@ -217,7 +170,7 @@ async def _run_selected_job(
                     ),
                 )
             except _lane_control.TerminalRetryCutoff:
-                return 1
+                return SelectedJobDisposition.EXIT_FAILURE
             except _run_outcome.FatalRunError as error:
                 if (
                     forced_shutdown.is_set()
@@ -225,7 +178,7 @@ async def _run_selected_job(
                         error.reconciliation
                     )
                 ):
-                    return 1
+                    return SelectedJobDisposition.EXIT_FAILURE
                 if control.terminal_retry_error is not None:
                     if error.reconciliation is not None:
                         _lane_hold.report_analysis_lane_hold(
@@ -246,16 +199,17 @@ async def _run_selected_job(
                 # Reconciliation evidence is already scrubbed of input and command
                 # bytes.  Hold here, where the mutation history is still known,
                 # rather than asking the feed owner to reconstruct its meaning.
-                return await _lane_hold.hold_analysis_lane(
+                await _lane_hold.hold_analysis_lane(
                     status_board,
                     error.reconciliation,
                     identity=identity,
                     event_logging=event_logging,
                 )
+                return SelectedJobDisposition.EXIT_FAILURE
 
             if type(outcome) is _run_outcome.AttemptObservationGapExpired:
                 stop_event.set()
-                return 0
+                return SelectedJobDisposition.EXIT_SUCCESS
 
             if control.terminal_retry_error is not None:
                 if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
@@ -304,20 +258,21 @@ async def _run_selected_job(
                     status_board=status_board,
                     pace=pace,
                 ):
-                    return 0
-                return None
+                    return SelectedJobDisposition.EXIT_SUCCESS
+                return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
             if _run_outcome.is_terminal_reconciliation_evidence(outcome):
-                return await _lane_hold.hold_analysis_lane(
+                await _lane_hold.hold_analysis_lane(
                     status_board,
                     outcome,
                     identity=identity,
                     event_logging=event_logging,
                 )
+                return SelectedJobDisposition.EXIT_FAILURE
 
             match outcome:
                 case _run_outcome.StaleSelection():
-                    return None
+                    return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.ExistingTerminal(start_receipt=receipt):
                     event_logging.emit(
                         _events.AttemptTerminalReplayed(
@@ -328,9 +283,9 @@ async def _run_selected_job(
                             started_at=receipt.started_at,
                         )
                     )
-                    return None
+                    return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.SelectionNotAdmitted():
-                    return None
+                    return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.AnalysisProcessorUnavailable():
                     # ``run_one`` discards the decoded Job input before returning.
                     # After readiness recovers, the loop deliberately invokes it
@@ -343,39 +298,46 @@ async def _run_selected_job(
                         status_board=status_board,
                         pace=pace,
                     ):
-                        return 0
-                case _run_outcome.InputReadUnavailable() | _run_outcome.StartNotDelivered():
+                        return SelectedJobDisposition.EXIT_SUCCESS
+                case (
+                    _run_outcome.InputReadUnavailable()
+                    | _run_outcome.StartNotDelivered()
+                ):
                     status_board.set_feed_available(
                         identity.implementation_ref,
                         False,
                     )
                     event_logging.emit(_events.ServerAUnavailable())
                     if await call_provider_pace(pace, stop_event, poll_interval):
-                        return 0
-                    return outcome
+                        return SelectedJobDisposition.EXIT_SUCCESS
+                    # Only a new feed response may restore readiness after this
+                    # selected-Job path withdrew it and paced once.
+                    return SelectedJobDisposition.START_FRESH_TRAVERSAL
                 case _run_outcome.ExistingInProgress():
-                    return None
+                    return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartConflict():
-                    return await _lane_hold.hold_analysis_lane(
+                    await _lane_hold.hold_analysis_lane(
                         status_board,
                         outcome,
                         identity=identity,
                         event_logging=event_logging,
                     )
+                    return SelectedJobDisposition.EXIT_FAILURE
                 case (
                     _run_outcome.StartReconciliationNeeded()
                     | _run_outcome.AnalysisReconciliationNeeded()
                 ):
-                    return await _lane_hold.hold_analysis_lane(
+                    await _lane_hold.hold_analysis_lane(
                         status_board,
                         outcome,
                         identity=identity,
                         event_logging=event_logging,
                     )
+                    return SelectedJobDisposition.EXIT_FAILURE
                 case _:
                     raise _run_outcome.FatalRunError("unexpected_run_outcome")
 
-        return 0
+        return SelectedJobDisposition.EXIT_SUCCESS
     finally:
         attempt_ownership.release(provider_attempt_key)
 
@@ -414,7 +376,7 @@ async def run_one(
     """Advance one Job through the Attempt transition engine.
 
     This function intentionally does not decide feed traversal, lane holds, or
-    process exit.  Its rich result is consumed by ``_run_selected_job`` in this
+    process exit. Its rich result is consumed by ``run_selected_job`` in this
     same module.  Keeping it callable preserves focused tests of mutation order
     without making those results part of the production lane-service contract.
     """

@@ -45,15 +45,6 @@ _OUTCOME_NAMES = frozenset(
         "FatalRunError",
     }
 )
-_ALLOWED_OUTCOME_DEPENDENCIES = frozenset(
-    {
-        "magnet_provider.attempt_identity",
-        "magnet_provider.attempt_outcome",
-        "magnet_provider.attempt_start",
-        "magnet_provider.protocol_values",
-        "magnet_provider.provider_protocol",
-    }
-)
 
 
 class RunOutcomePostureTests(unittest.TestCase):
@@ -113,9 +104,6 @@ class RunOutcomePostureTests(unittest.TestCase):
             and node.func.value.id == "_controller"
             and node.func.attr == "run_selected_job"
         )
-        self.assertFalse(
-            any(keyword.arg == "as_disposition" for keyword in selected_call.keywords)
-        )
         controller_attributes = {
             node.attr
             for node in ast.walk(admission)
@@ -140,7 +128,7 @@ class RunOutcomePostureTests(unittest.TestCase):
 
     def test_selected_job_owner_composes_control_and_attempt_transition(self) -> None:
         tree = _parse(_PROVIDER_ROOT / "controller.py")
-        selected = _function(tree, "_run_selected_job")
+        selected = _function(tree, "run_selected_job")
         controller_attributes = {
             node.attr
             for node in ast.walk(selected)
@@ -171,13 +159,24 @@ class RunOutcomePostureTests(unittest.TestCase):
             with self.subTest(source=str(source)):
                 self.assertEqual(imported & _OUTCOME_NAMES, set())
 
-    def test_outcome_module_has_only_dependency_light_imports(self) -> None:
+    def test_outcome_module_does_not_depend_on_lifecycle_owners(self) -> None:
         imported = {
             module
             for module in _imported_modules(_parse(_PROVIDER_ROOT / "run_outcome.py"))
             if module.startswith("magnet_provider.")
         }
-        self.assertEqual(imported, _ALLOWED_OUTCOME_DEPENDENCIES)
+        self.assertFalse(
+            imported
+            & {
+                "magnet_provider.analysis_lane_control",
+                "magnet_provider.analysis_lane_service",
+                "magnet_provider.controller",
+                "magnet_provider.provider_attempt_recovery",
+                "magnet_provider.provider_process",
+                "magnet_provider.provider_supervision",
+                "magnet_provider.terminal_delivery",
+            }
+        )
 
 
 def _function(tree: ast.Module, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:

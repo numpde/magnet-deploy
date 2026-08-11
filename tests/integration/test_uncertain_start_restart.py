@@ -144,7 +144,7 @@ class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
 
 
 class _LaneService:
-    """Represent a lane whose retained-terminal recovery is already complete."""
+    """Represent one lane running beside continual reconciliation."""
 
     def __init__(
         self,

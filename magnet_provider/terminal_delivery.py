@@ -78,11 +78,6 @@ class _InvalidRetryDecision(ValueError):
         super().__init__(reason)
 
 
-def _require_callable_callbacks(*callbacks: object) -> None:
-    if any(not callable(callback) for callback in callbacks):
-        raise ValueError("terminal delivery callbacks are invalid")
-
-
 async def _retry_decision(
     callback: Callable[..., Awaitable[object]],
     *arguments: object,
@@ -182,12 +177,11 @@ async def deliver_terminal_command(
 ) -> _run_outcome.TerminalCommandOutcome:
     """Deliver one exact command until receipt or bounded reconciliation."""
 
-    if not is_terminal_command(command):
-        raise _run_outcome.FatalRunError("terminal_command_type")
-    provider_client = require_terminal_delivery_provider_client(provider_client)
-    _require_callable_callbacks(wait_before_redelivery)
-    execution_attempt_ref = command.execution_attempt_ref
     command_sha256 = terminal_command_sha256(command)
+    provider_client = require_terminal_delivery_provider_client(provider_client)
+    if not callable(wait_before_redelivery):
+        raise ValueError("terminal delivery callback is invalid")
+    execution_attempt_ref = command.execution_attempt_ref
     if type(command) is PreparedAttemptComplete:
         try:
             outcome, commit_possible = await _deliver_terminal(
@@ -377,13 +371,12 @@ def _terminal_reconciliation_for_command(
     provider_attempt_key: str,
     reason: _run_outcome.TerminalReconciliationReason,
 ) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
-    if not is_terminal_command(command):
-        raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
+    command_sha256 = terminal_command_sha256(command)
     facts = {
         "reason": reason,
         "provider_attempt_key": provider_attempt_key,
         "execution_attempt_ref": command.execution_attempt_ref,
-        "terminal_command_sha256": terminal_command_sha256(command),
+        "terminal_command_sha256": command_sha256,
     }
     match command:
         case PreparedAttemptComplete():
@@ -391,7 +384,6 @@ def _terminal_reconciliation_for_command(
         case PreparedAttemptFail():
             return _run_outcome.FailReconciliationNeeded(**facts)
     raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
-
 
 
 def _retry_failure_reconciliation(

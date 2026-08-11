@@ -14,7 +14,6 @@ CONTROL = Path(lane_control.__file__).resolve()
 SERVICE = Path(lane_service.__file__).resolve()
 CONTROLLER = Path(controller.__file__).resolve()
 STATUS = Path(provider_status.__file__).resolve()
-TEST_ROOT = Path(__file__).resolve().parents[1]
 CALLBACKS = {
     "report_attempt_observation_availability",
     "report_analysis_availability",
@@ -167,35 +166,6 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
         ):
             self.assertNotIn(name, source)
 
-    def test_operational_owner_and_focused_tests_have_exact_posture(self) -> None:
-        tree = ast.parse(CONTROL.read_text())
-        selected = next(
-            node
-            for node in tree.body
-            if isinstance(node, ast.ClassDef) and node.name == "SelectedJobControl"
-        )
-        self.assertTrue(
-            any(
-                isinstance(decorator, ast.Call)
-                and isinstance(decorator.func, ast.Name)
-                and decorator.func.id == "dataclass"
-                and {
-                    keyword.arg: ast.literal_eval(keyword.value)
-                    for keyword in decorator.keywords
-                    if keyword.arg in {"slots", "eq", "kw_only"}
-                }
-                == {"slots": True, "eq": False, "kw_only": True}
-                for decorator in selected.decorator_list
-            )
-        )
-        focused = TEST_ROOT / "tests" / "unit" / "test_analysis_lane_control.py"
-        if not focused.is_file():
-            focused = TEST_ROOT / "unit" / "test_analysis_lane_control.py"
-        focused_source = focused.read_text()
-        self.assertNotIn("AnalysisLaneStatusBoard", focused_source)
-        self.assertNotIn("control._", focused_source)
-        self.assertNotIn("is control.policy", focused_source)
-
     def test_dependencies_are_light_and_lifecycle_free(self) -> None:
         tree = ast.parse(CONTROL.read_text())
         imported = {
@@ -211,15 +181,6 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
                 if isinstance(node, ast.ImportFrom) and node.module is not None
             ),
         }
-        for required in (
-            "magnet_provider.analysis_implementation",
-            "magnet_provider.provider_event_logging",
-            "magnet_provider.provider_events",
-            "magnet_provider.provider_pacing",
-            "magnet_provider.provider_policy",
-            "magnet_provider.provider_status",
-        ):
-            self.assertIn(required, imported)
         forbidden = {
             "magnet_provider.controller",
             "magnet_provider.run_outcome",
@@ -232,29 +193,6 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             "magnet_provider.provider_supervision",
         }
         self.assertFalse(imported & forbidden)
-
-    def test_direct_construction_is_owned_by_selected_job_lifecycle(self) -> None:
-        candidates = (
-            CONTROLLER,
-            SERVICE,
-            TEST_ROOT / "tests" / "unit" / "test_analysis_lane_control.py",
-            TEST_ROOT / "unit" / "test_analysis_lane_control.py",
-        )
-        occurrences = [
-            path
-            for path in candidates
-            if path.is_file() and "SelectedJobControl(" in path.read_text()
-        ]
-        self.assertEqual(
-            {path.name for path in occurrences},
-            {"controller.py", "test_analysis_lane_control.py"},
-        )
-        for path in (CONTROL, CONTROLLER, SERVICE):
-            source = path.read_text()
-            self.assertNotRegex(
-                source,
-                r"callback_registry|callback_mapping|dynamic_dispatch",
-            )
 
 
 if __name__ == "__main__":

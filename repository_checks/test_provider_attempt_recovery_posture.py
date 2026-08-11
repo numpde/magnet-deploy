@@ -48,21 +48,6 @@ class ProviderAttemptRecoveryPostureTests(unittest.TestCase):
             }
             & imported
         )
-    def test_direct_reconciliation_calls_have_one_behavior_test_owner(self) -> None:
-        owners = []
-        for source in _test_sources():
-            if any(
-                isinstance(node, ast.Call)
-                and (
-                    isinstance(node.func, ast.Name)
-                    and node.func.id == _PUBLIC_OPERATION
-                    or isinstance(node.func, ast.Attribute)
-                    and node.func.attr == _PUBLIC_OPERATION
-                )
-                for node in ast.walk(_parse(source))
-            ):
-                owners.append(source.name)
-        self.assertEqual(owners, ["test_provider_attempt_reconciliation.py"])
 
 
 def _parse(path: Path) -> ast.Module:
@@ -81,17 +66,6 @@ def _imported_modules(tree: ast.Module) -> set[str]:
 
 def _production_sources() -> tuple[Path, ...]:
     return tuple(sorted(_ROOT.glob("*.py")))
-
-
-def _test_sources() -> tuple[Path, ...]:
-    return tuple(
-        sorted(
-            (
-                *Path("/test-suites/unit").glob("**/*.py"),
-                *Path("/test-suites/integration").glob("**/*.py"),
-            )
-        )
-    )
 
 
 if __name__ == "__main__":

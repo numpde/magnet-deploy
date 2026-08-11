@@ -1,4 +1,9 @@
-"""Continually reconcile abandoned provider Attempts from Server A facts."""
+"""Reconcile abandoned provider Attempts without gating normal lane work.
+
+Inventory discovers candidates. A current point read is the authority for
+whether an unclaimed Attempt may be failed, so stale inventory never authorizes
+a mutation by itself.
+"""
 
 from __future__ import annotations
 
@@ -51,6 +56,12 @@ _FAILURE_MESSAGE = (
 )
 
 
+class _ReconciliationStopped(Exception):
+    """Unwind nested retries after the shared stop authority decides to stop."""
+
+    pass
+
+
 class ProviderAttemptRecoveryClient(
     ProviderExecutionAttemptInventoryClient,
     _provider_protocol.ProviderAttemptReadClient,
@@ -78,7 +89,11 @@ def require_provider_attempt_recovery_client(
 
 @dataclass(slots=True, eq=False)
 class ProviderAttemptOwnership:
-    """Own live-process claims without persisting provider runtime identity."""
+    """Exclude reconciliation from Attempts owned by this event-loop process.
+
+    Claim and release contain no await point, so one shared instance serializes
+    lane and reconciliation ownership without a lock or persisted runtime ID.
+    """
 
     _claimed: set[str] = field(init=False, default_factory=set, repr=False)
 
@@ -101,7 +116,11 @@ async def reconcile_provider_attempts(
     provider_client: ProviderAttemptRecoveryClient,
     status_board: ProviderAttemptReconciliationStatusBoard,
 ) -> int:
-    """Reconcile current abandoned Attempts until graceful process stop."""
+    """Discover, revalidate, and fail abandoned Attempts until graceful stop.
+
+    Temporary inventory, point-read, and fail outages affect reconciliation
+    health only. The process supervisor runs lanes beside this campaign.
+    """
 
     provider_client = require_provider_attempt_recovery_client(provider_client)
     status_board = require_provider_attempt_reconciliation_status_board(status_board)
@@ -126,50 +145,49 @@ async def reconcile_provider_attempts(
         if not unavailable_operations:
             status_board.set_attempt_reconciliation_server_available(True)
 
-    while not stop_event.is_set():
-        cursor: str | None = None
-        while True:
-            page = await _inventory_page(
-                cursor,
-                provider_client=provider_client,
-                stop_event=stop_event,
-                pace=pace,
-                retry_interval=policy.poll_interval_seconds,
-                report_unavailable=report_unavailable,
-                report_recovered=report_recovered,
-            )
-            if type(page) is int:
-                return page
-            if stop_event.is_set():
-                return 0
-            for item in page.attempts:
+    try:
+        while not stop_event.is_set():
+            cursor: str | None = None
+            while True:
+                page = await _inventory_page(
+                    cursor,
+                    provider_client=provider_client,
+                    stop_event=stop_event,
+                    pace=pace,
+                    retry_interval=policy.poll_interval_seconds,
+                    report_unavailable=report_unavailable,
+                    report_recovered=report_recovered,
+                )
                 if stop_event.is_set():
-                    return 0
-                if not attempt_ownership.claim(item.provider_attempt_key):
-                    continue
-                try:
-                    candidate_exit = await _reconcile_candidate(
-                        item,
-                        provider_client=provider_client,
-                        stop_event=stop_event,
-                        pace=pace,
-                        retry_interval=policy.poll_interval_seconds,
-                        report_unavailable=report_unavailable,
-                        report_recovered=report_recovered,
-                    )
-                finally:
-                    attempt_ownership.release(item.provider_attempt_key)
-                if candidate_exit is not None:
-                    return candidate_exit
-            cursor = page.next_cursor
-            if cursor is None:
-                break
-        if await call_provider_pace(
-            pace,
-            stop_event,
-            policy.poll_interval_seconds,
-        ):
-            return 0
+                    raise _ReconciliationStopped
+                for item in page.attempts:
+                    if stop_event.is_set():
+                        raise _ReconciliationStopped
+                    if not attempt_ownership.claim(item.provider_attempt_key):
+                        continue
+                    try:
+                        await _reconcile_candidate(
+                            item,
+                            provider_client=provider_client,
+                            stop_event=stop_event,
+                            pace=pace,
+                            retry_interval=policy.poll_interval_seconds,
+                            report_unavailable=report_unavailable,
+                            report_recovered=report_recovered,
+                        )
+                    finally:
+                        attempt_ownership.release(item.provider_attempt_key)
+                cursor = page.next_cursor
+                if cursor is None:
+                    break
+            if await call_provider_pace(
+                pace,
+                stop_event,
+                policy.poll_interval_seconds,
+            ):
+                raise _ReconciliationStopped
+    except _ReconciliationStopped:
+        return 0
     return 0
 
 
@@ -182,7 +200,7 @@ async def _inventory_page(
     retry_interval: float,
     report_unavailable: Callable[[str], None],
     report_recovered: Callable[[str], None],
-) -> ExecutionAttemptInventoryPage | int:
+) -> ExecutionAttemptInventoryPage:
     while not stop_event.is_set():
         page = await provider_client.read_execution_attempt_inventory_page(
             limit=_INVENTORY_LIMIT,
@@ -191,7 +209,7 @@ async def _inventory_page(
         if type(page) is ExecutionAttemptInventoryUnavailable:
             report_unavailable("inventory")
             if await call_provider_pace(pace, stop_event, retry_interval):
-                return 0
+                raise _ReconciliationStopped
             continue
         if type(page) is _provider_protocol.ProviderProtocolFailure:
             raise FatalRunError(
@@ -201,7 +219,7 @@ async def _inventory_page(
             raise FatalRunError("attempt_reconciliation_inventory_result")
         report_recovered("inventory")
         return page
-    return 0
+    raise _ReconciliationStopped
 
 
 async def _reconcile_candidate(
@@ -213,7 +231,7 @@ async def _reconcile_candidate(
     retry_interval: float,
     report_unavailable: Callable[[str], None],
     report_recovered: Callable[[str], None],
-) -> int | None:
+) -> None:
     snapshot = await _read_current_attempt(
         item,
         provider_client=provider_client,
@@ -223,12 +241,10 @@ async def _reconcile_candidate(
         report_unavailable=report_unavailable,
         report_recovered=report_recovered,
     )
-    if type(snapshot) is int:
-        return snapshot
     if snapshot is None or snapshot.attempt_state != "in_progress":
         return None
     if stop_event.is_set():
-        return 0
+        raise _ReconciliationStopped
     command = prepare_attempt_fail(
         execution_attempt_ref=item.execution_attempt_ref,
         failure_code=_FAILURE_CODE,
@@ -255,7 +271,7 @@ async def _read_current_attempt(
     retry_interval: float,
     report_unavailable: Callable[[str], None],
     report_recovered: Callable[[str], None],
-) -> AttemptSnapshot | int | None:
+) -> AttemptSnapshot | None:
     while not stop_event.is_set():
         outcome = await provider_client.read_execution_attempt(
             item.execution_attempt_ref
@@ -263,7 +279,7 @@ async def _read_current_attempt(
         if type(outcome) is _provider_protocol.ExecutionAttemptReadUnavailable:
             report_unavailable("attempt_read")
             if await call_provider_pace(pace, stop_event, retry_interval):
-                return 0
+                raise _ReconciliationStopped
             continue
         if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
             report_recovered("attempt_read")
@@ -286,7 +302,7 @@ async def _read_current_attempt(
             ) from None
         report_recovered("attempt_read")
         return snapshot
-    return 0
+    raise _ReconciliationStopped
 
 
 async def _fail_abandoned_attempt(
@@ -299,7 +315,7 @@ async def _fail_abandoned_attempt(
     retry_interval: float,
     report_unavailable: Callable[[str], None],
     report_recovered: Callable[[str], None],
-) -> int | None:
+) -> None:
     while not stop_event.is_set():
         outcome = await provider_client.fail_attempt(command)
         if type(outcome) is bytes:
@@ -341,8 +357,6 @@ async def _fail_abandoned_attempt(
                 report_unavailable=report_unavailable,
                 report_recovered=report_recovered,
             )
-            if type(snapshot) is int:
-                return snapshot
             if snapshot is None or snapshot.attempt_state != "in_progress":
                 report_recovered("attempt_fail")
                 return None
@@ -351,7 +365,7 @@ async def _fail_abandoned_attempt(
             raise FatalRunError("attempt_reconciliation_fail_result")
         report_unavailable("attempt_fail")
         if await call_provider_pace(pace, stop_event, retry_interval):
-            return 0
+            raise _ReconciliationStopped
         if (
             outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
@@ -365,9 +379,7 @@ async def _fail_abandoned_attempt(
                 report_unavailable=report_unavailable,
                 report_recovered=report_recovered,
             )
-            if type(snapshot) is int:
-                return snapshot
             if snapshot is None or snapshot.attempt_state != "in_progress":
                 report_recovered("attempt_fail")
                 return None
-    return 0
+    raise _ReconciliationStopped

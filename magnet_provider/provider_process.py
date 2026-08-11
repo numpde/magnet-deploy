@@ -160,7 +160,6 @@ async def _run_provider_lifecycle(
 ) -> int:
     """Run reconciliation and lane work under one shared ownership authority."""
 
-    require_provider_pace(pace)
     attempt_ownership = _attempt_recovery.ProviderAttemptOwnership()
 
     return await run_process_operations(
@@ -345,9 +344,8 @@ async def _validate_startup(
     _load_server_tls_trust(configured.shared)
     _prepare_provider_http_profile(configured.shared, credential)
     _prepare_configured_provider_hello(configured, credential.provider_ref)
-    # Shared prerequisites precede implementation-owned reads in runtime too. This
-    # keeps competing-invalid-input precedence identical without moving model
-    # preparation ahead of retained-terminal recovery in the live path.
+    # Shared prerequisites precede implementation-owned reads in runtime too,
+    # keeping competing-invalid-input precedence identical between commands.
     for spec in configured.lanes:
         validate_analysis_lane_startup(spec, credential)
     # A successful validation command is one completed observation. Load here,
@@ -398,7 +396,7 @@ def _load_startup_inputs(
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> tuple[ConfiguredProvider, ProviderSigningCredential]:
-    """Load process configuration and signing identity ahead of recovery."""
+    """Load configuration and signing identity before resource acquisition."""
 
     try:
         config = _load_config(

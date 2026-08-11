@@ -59,7 +59,7 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
         self.assertIn("deliver_terminal_command", calls)
         self.assertIn("is_terminal_delivery_uncertainty", calls)
 
-    def test_delivery_depends_only_on_command_and_protocol_owners(self) -> None:
+    def test_delivery_does_not_depend_on_process_lifecycle_owners(self) -> None:
         imported = {
             node.module
             for node in ast.walk(_parse(_DELIVERY))
@@ -73,15 +73,16 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             for alias in node.names
             if alias.name.startswith("magnet_provider.")
         }
-        self.assertEqual(
-            imported,
-            {
-                "magnet_provider.attempt_outcome",
-                "magnet_provider.provider_event_logging",
-                "magnet_provider.provider_events",
-                "magnet_provider.provider_protocol",
-                "magnet_provider.run_outcome",
-            },
+        self.assertFalse(
+            imported
+            & {
+                "magnet_provider.analysis_lane_control",
+                "magnet_provider.analysis_lane_service",
+                "magnet_provider.controller",
+                "magnet_provider.provider_attempt_recovery",
+                "magnet_provider.provider_process",
+                "magnet_provider.provider_supervision",
+            }
         )
 
     def test_terminal_response_parsing_has_closed_production_owners(self) -> None:

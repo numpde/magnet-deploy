@@ -64,7 +64,6 @@ from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
 import httpx
 
 import magnet_provider.controller as _controller
-from magnet_provider.controller import _run_selected_job
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_attempt_recovery import ProviderAttemptOwnership
 
@@ -576,7 +575,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         run_one = AsyncMock()
         with patch("magnet_provider.controller.run_one", run_one):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
                 provider_client=object(),
@@ -586,7 +585,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ownership,
             )
 
-        self.assertIsNone(result)
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
         run_one.assert_not_awaited()
         self.assertFalse(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
@@ -610,7 +612,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.controller._lane_hold.hold_analysis_lane",
             side_effect=hold,
         ):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
                 provider_client=object(),
@@ -620,7 +622,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ownership,
             )
 
-        self.assertEqual(result, 1)
+        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
         self.assertTrue(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
 
@@ -641,7 +643,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         with patch("magnet_provider.controller.run_one", side_effect=run_one):
             task = asyncio.create_task(
-                _run_selected_job(
+                _controller.run_selected_job(
                     selection,
                     lane=lane,
                     provider_client=object(),
@@ -684,7 +686,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.controller.run_one",
             AsyncMock(return_value=outcome),
         ):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
                 provider_client=object(),
@@ -694,7 +696,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ownership,
             )
 
-        self.assertIsNone(result)
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
         self.assertTrue(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
 
@@ -716,7 +721,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
             report_hold,
         ):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
@@ -726,7 +731,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertEqual(result, 0)
+        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_SUCCESS)
         self.assertTrue(stop_event.is_set())
         self.assertEqual(terminal_events, [])
         hold.assert_not_awaited()
@@ -764,7 +769,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             patch("magnet_provider.controller.run_one", side_effect=run_one) as run,
             patch("magnet_provider.provider_status._replace_status"),
         ):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
                 provider_client=provider,
@@ -774,7 +779,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertIsNone(result)
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
         run.assert_awaited_once()
         self.assertIsInstance(
             run.call_args.kwargs["event_logging"], ProviderEventLogging
@@ -816,9 +824,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             with self.assertRaises(StatusPublishError):
-                await _run_selected_job(
+                await _controller.run_selected_job(
                     _selection("job:first"),
-                lane=_running_lane_for_processor(),
+                    lane=_running_lane_for_processor(),
                     provider_client=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
@@ -861,7 +869,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ),
             self.assertLogs("magnet_provider", logging.INFO) as logs,
         ):
-            outcome = await _run_selected_job(
+            outcome = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
@@ -871,7 +879,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertIsNone(outcome)
+        self.assertIs(
+            outcome,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
         self.assertEqual(
             statuses,
             ["unready:server_a", "unready:processor", "ready"],
@@ -1106,7 +1117,6 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop.set()
                 return True
 
-
         async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             return False
 
@@ -1123,7 +1133,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=lambda _path, value: statuses.append(value),
             ),
         ):
-            exit_code = await _run_selected_job(
+            exit_code = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(StopDuringReadiness()),
                 provider_client=object(),
@@ -1133,7 +1143,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertEqual(exit_code, 0)
+        self.assertIs(
+            exit_code,
+            _controller.SelectedJobDisposition.EXIT_SUCCESS,
+        )
         self.assertEqual(statuses, ["unready:processor"])
 
     async def test_terminal_recheck_preserves_server_outage_until_feed_recovers(
@@ -1431,7 +1444,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=outcome),
             ),
         ):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
@@ -1441,7 +1454,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertIsNone(result)
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
             [
@@ -1471,7 +1487,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 [_logged_event(record) for record in logs.records],
                 [("INFO", {"provider_event": "server_a_unavailable"})],
             )
-            return True
+            return False
 
         with patch(
             "magnet_provider.controller.run_one",
@@ -1480,7 +1496,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_status._replace_status",
             side_effect=lambda _path, status: statuses.append(status),
         ), self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
@@ -1490,7 +1506,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertEqual(result, 0)
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.START_FRESH_TRAVERSAL,
+        )
         self.assertEqual(pace_calls, [(status_board.stop_event, 5)])
 
     async def test_uncertain_start_uses_delay_only_pacing_before_conflict_hold(
@@ -1513,7 +1532,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.controller._lane_hold.hold_analysis_lane",
             hold,
         ):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
                 provider_client=client,
@@ -1523,7 +1542,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertEqual(result, 1)
+        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
         self.assertIs(client.start_commands[0], client.start_commands[1])
         pace.assert_awaited_once_with(None, 5)
         self.assertIs(type(hold.await_args.args[1]), StartConflict)
@@ -1548,7 +1567,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             report_hold,
         ):
             with self.assertRaises(RuntimeError) as raised:
-                await _run_selected_job(
+                await _controller.run_selected_job(
                     selection,
                     lane=lane,
                     provider_client=client,
@@ -1595,7 +1614,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.controller.run_one",
             side_effect=run_one_during_stop,
         ), patch("magnet_provider.provider_status._replace_status"):
-            result = await _run_selected_job(
+            result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
                 provider_client=object(),
@@ -1605,7 +1624,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertEqual(result, 1)
+        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
         pace.assert_awaited_once_with(None, 5)
 
     async def test_redelivery_status_failure_reports_released_evidence(
@@ -1638,7 +1657,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             side_effect=StatusPublishError(),
         ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             with self.assertRaises(StatusPublishError):
-                await _run_selected_job(
+                await _controller.run_selected_job(
                     _selection("job:first"),
                 lane=_running_lane_for_processor(),
                     provider_client=object(),
