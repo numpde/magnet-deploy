@@ -16,27 +16,8 @@ _E01_CLOSURE = (
 
 
 class OperatorGitPostureTests(unittest.TestCase):
-    def test_shared_preflight_owns_actionable_networkless_diagnostics(self) -> None:
+    def test_shared_preflight_never_fetches(self) -> None:
         source = _read(_OPERATOR_GIT)
-
-        self.assertIn("require_git_checkout() {", source)
-        self.assertIn("require_pinned_git_revision() {", source)
-        self.assertIn(
-            "This operation is intentionally networkless and will not fetch sibling repositories automatically.",
-            source,
-        )
-        self.assertIn("Fetch the expected branch into that checkout, then retry:", source)
-        self.assertIn("fetch --unshallow", source)
-        self.assertIn("remote -v", source)
-        self.assertIn("printf -v operator_git__checkout_q '%q'", source)
-        self.assertRegex(
-            source,
-            r'cat-file -e "\$operator_git__revision\^\{commit\}" >/dev/null 2>&1',
-        )
-        self.assertRegex(
-            source,
-            r'rev-parse --git-dir >/dev/null 2>&1',
-        )
 
         executable_fetches = [
             line

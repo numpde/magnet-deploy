@@ -153,7 +153,7 @@ if grep -Fq 'fatal:' "$work/malformed.err"; then
 fi
 
 set +e
-require_selected_git_revision nmr-api-v1-candidate "$checkout" not-a-commit origin main \
+require_selected_git_revision nmr-api-v1-candidate "$checkout" not-a-commit \
     > "$work/malformed-candidate.out" 2> "$work/malformed-candidate.err"
 status=$?
 set -e

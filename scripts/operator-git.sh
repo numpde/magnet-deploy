@@ -66,9 +66,8 @@ require_pinned_git_revision() {
 }
 
 require_selected_git_revision() {
-    [[ $# -eq 3 || $# -eq 5 ]] || return 2
+    [[ $# -eq 3 ]] || return 2
     local operator_git__label=$1 operator_git__checkout=$2 operator_git__revision=$3
-    local operator_git__fetch_remote=${4:-} operator_git__fetch_ref=${5:-}
 
     [[ "$operator_git__revision" =~ ^[0-9a-f]{40}$ ]] || {
         operator_git_error \
@@ -79,8 +78,7 @@ require_selected_git_revision() {
     }
     operator_git_require_revision_available \
         "$operator_git__label" "$operator_git__checkout" \
-        "$operator_git__revision" Selected \
-        "$operator_git__fetch_remote" "$operator_git__fetch_ref"
+        "$operator_git__revision" Selected '' ''
 }
 
 operator_git_require_revision_available() {
