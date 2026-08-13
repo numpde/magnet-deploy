@@ -112,6 +112,75 @@ class ProviderOperationSupervisionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(sibling_joined.is_set())
 
+    async def test_prior_cancellation_does_not_hide_operation_cancellation(
+        self,
+    ) -> None:
+        stop = asyncio.Event()
+        sibling_started = asyncio.Event()
+        sibling_joined = asyncio.Event()
+        emergency_release = asyncio.Event()
+
+        async def block(_pace: ProviderPace) -> int:
+            sibling_started.set()
+            try:
+                await emergency_release.wait()
+            finally:
+                sibling_joined.set()
+            return 0
+
+        async def cancel_self(_pace: ProviderPace) -> int:
+            await sibling_started.wait()
+            task = asyncio.current_task()
+            assert task is not None
+            task.cancel()
+            await asyncio.sleep(0)
+            raise AssertionError("self-cancelled operation resumed")
+
+        owner = asyncio.current_task()
+        assert owner is not None
+        owner.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.sleep(0)
+        release = asyncio.get_running_loop().call_later(
+            1,
+            emergency_release.set,
+        )
+        try:
+            with self.assertRaises(asyncio.CancelledError):
+                await run_process_operations(
+                    AsyncMock(),
+                    operations=(("blocking", block), ("trigger", cancel_self)),
+                    stop_event=stop,
+                )
+        finally:
+            owner.uncancel()
+            release.cancel()
+            emergency_release.set()
+
+        self.assertTrue(sibling_joined.is_set())
+
+    async def test_pending_cancellation_starts_no_operation(self) -> None:
+        operation_started = asyncio.Event()
+
+        async def operation(_pace: ProviderPace) -> int:
+            operation_started.set()
+            return 0
+
+        owner = asyncio.current_task()
+        assert owner is not None
+        owner.cancel()
+        try:
+            with self.assertRaises(asyncio.CancelledError):
+                await run_process_operations(
+                    AsyncMock(),
+                    operations=(("operation", operation),),
+                    stop_event=asyncio.Event(),
+                )
+        finally:
+            owner.uncancel()
+
+        self.assertFalse(operation_started.is_set())
+
     async def test_preserves_raw_failure_after_joining_sibling(self) -> None:
         sibling_started = asyncio.Event()
         sibling_joined = asyncio.Event()

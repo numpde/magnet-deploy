@@ -39,6 +39,7 @@ class OperationExitedEarly(RuntimeError):
 class _OperationGroupState:
     stop_event: asyncio.Event
     owner: asyncio.Task[object] | None
+    initial_owner_cancellations: int
     # None remains when a sibling interruption prevents a native outcome.
     outcomes: list[int | BaseException | None]
     stopping_siblings: asyncio.Event = field(default_factory=asyncio.Event)
@@ -56,7 +57,10 @@ class _OperationGroupState:
         try:
             exit_code = await operation(pace)
         except asyncio.CancelledError as error:
-            if self.owner is not None and self.owner.cancelling():
+            if (
+                self.owner is not None
+                and self.owner.cancelling() > self.initial_owner_cancellations
+            ):
                 raise
             if self.stopping_siblings.is_set():
                 raise
@@ -88,9 +92,13 @@ async def run_process_operations(
     """Join every process operation and preserve declared failure precedence."""
 
     require_provider_pace(pace)
+    # Deliver cancellation already pending before this group acquires children.
+    await asyncio.sleep(0)
+    owner = asyncio.current_task()
     state = _OperationGroupState(
         stop_event,
-        asyncio.current_task(),
+        owner,
+        0 if owner is None else owner.cancelling(),
         [None] * len(operations),
     )
 
