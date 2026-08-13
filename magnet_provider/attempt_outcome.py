@@ -117,6 +117,15 @@ class InvalidFailResponse(AttemptOutcomeError):
 
 
 @dataclass(frozen=True, slots=True)
+class _ValidatedFailResponse:
+    execution_attempt_ref: str
+    failure_code: str
+    failure_message: str
+    committed_at: datetime
+    replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AttemptFailReceipt:
     execution_attempt_ref: str
     committed_at: datetime
@@ -380,19 +389,34 @@ def parse_attempt_fail_response(
         raise InvalidFailResponse("wrong_response_schema_id")
 
     try:
-        response = _validated_fail_response(document)
+        execution_attempt_ref = _require_execution_attempt_ref(
+            document["execution_attempt_ref"]
+        )
+        failure_code = require_failure_code(document["failure_code"])
+        failure_message = require_failure_message(document["failure_message"])
+        committed_at = _parse_server_timestamp(document["committed_at"])
+        replayed = document["replayed"]
+        if type(replayed) is not bool:
+            raise AttemptOutcomeError("replayed_type")
+        response = _ValidatedFailResponse(
+            execution_attempt_ref=execution_attempt_ref,
+            failure_code=failure_code,
+            failure_message=failure_message,
+            committed_at=committed_at,
+            replayed=replayed,
+        )
     except AttemptOutcomeError as exc:
         raise InvalidFailResponse(exc.reason) from None
-    if response[0] != command.execution_attempt_ref:
+    if response.execution_attempt_ref != command.execution_attempt_ref:
         raise FailResponseDrift("execution_attempt_ref_mismatch")
-    if response[1] != command.failure_code:
+    if response.failure_code != command.failure_code:
         raise FailResponseDrift("failure_code_mismatch")
-    if response[2] != command.failure_message:
+    if response.failure_message != command.failure_message:
         raise FailResponseDrift("failure_message_mismatch")
     return AttemptFailReceipt(
-        execution_attempt_ref=response[0],
-        committed_at=response[3],
-        replayed=response[4],
+        execution_attempt_ref=response.execution_attempt_ref,
+        committed_at=response.committed_at,
+        replayed=response.replayed,
     )
 
 
@@ -467,27 +491,6 @@ def _validate_fail_receipt(value: AttemptFailReceipt) -> None:
     _require_utc_datetime("committed_at", value.committed_at)
     if type(value.replayed) is not bool:
         raise AttemptOutcomeError("replayed_type")
-
-
-def _validated_fail_response(
-    document: dict[str, object],
-) -> tuple[str, str, str, datetime, bool]:
-    execution_attempt_ref = _require_execution_attempt_ref(
-        document["execution_attempt_ref"]
-    )
-    failure_code = require_failure_code(document["failure_code"])
-    failure_message = require_failure_message(document["failure_message"])
-    replayed = document["replayed"]
-    committed_at = _parse_server_timestamp(document["committed_at"])
-    if type(replayed) is not bool:
-        raise AttemptOutcomeError("replayed_type")
-    return (
-        execution_attempt_ref,
-        failure_code,
-        failure_message,
-        committed_at,
-        replayed,
-    )
 
 
 def _analysis_result_ref_for(

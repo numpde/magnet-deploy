@@ -493,6 +493,10 @@ class AttemptFailResponseTests(unittest.TestCase):
             (_fail_response(failure_code=""), "invalid_failure_code"),
             (_fail_response(failure_code="Bad code"), "invalid_failure_code"),
             (
+                _fail_response(failure_code="", committed_at="bad"),
+                "invalid_failure_code",
+            ),
+            (
                 _fail_response(failure_message="private\0message"),
                 "invalid_failure_message",
             ),
