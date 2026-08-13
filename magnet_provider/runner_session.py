@@ -242,23 +242,36 @@ class RunnerSession:
         # it before releasing ownership so no late reader can consume data from
         # a request that its controller has already abandoned.
         self.retire()
-        cancelled = False
+        owner = asyncio.current_task()
+        owner_cancelled = False
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            owner_cancelled = True
+        owner_cancellation_count = 0 if owner is None else owner.cancelling()
         while not operation.done():
             try:
                 await asyncio.shield(operation)
             except asyncio.CancelledError:
                 # A second cancellation cannot release sole ownership while
                 # the thread may still be reading or validating this stream.
-                cancelled = True
+                if (
+                    not operation.done()
+                    or (
+                        owner is not None
+                        and owner.cancelling() > owner_cancellation_count
+                    )
+                ):
+                    owner_cancelled = True
             except Exception:
                 break
         try:
             operation.result()
         except asyncio.CancelledError:
-            cancelled = True
+            pass
         except Exception:
             pass
-        if cancelled:
+        if owner_cancelled:
             raise asyncio.CancelledError()
 
     def _exchange_with_timeout(

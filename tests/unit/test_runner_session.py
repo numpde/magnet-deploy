@@ -301,6 +301,57 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(peer.is_alive())
         self.assertEqual(failures, [])
 
+    async def test_worker_cancellation_does_not_invent_owner_cancellation(
+        self,
+    ) -> None:
+        owner, runner = socket.socketpair()
+        validator_entered = threading.Event()
+        release_validator = threading.Event()
+
+        def serve_response() -> None:
+            with runner:
+                request = receive_runner_document(
+                    runner,
+                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                )
+                send_runner_document(
+                    runner,
+                    request,
+                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                )
+
+        def cancel_after_release(
+            _response: JsonValue,
+            _request: JsonValue,
+        ) -> RunnerTerminalOutcome:
+            validator_entered.set()
+            if not release_validator.wait(timeout=1):
+                raise AssertionError("test validator was not released")
+            raise asyncio.CancelledError
+
+        peer = threading.Thread(target=serve_response, daemon=True)
+        peer.start()
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=cancel_after_release,
+            request_timeout=0.03,
+        )
+        operation = asyncio.create_task(session.exchange({"request_id": 1}))
+        try:
+            self.assertTrue(await asyncio.to_thread(validator_entered.wait, 1))
+            await asyncio.sleep(0.05)
+            release_validator.set()
+            with self.assertRaises(RunnerRequestIndeterminate):
+                await operation
+            self.assertEqual(operation.cancelling(), 0)
+        finally:
+            release_validator.set()
+            await session.aclose()
+            runner.close()
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+
     async def test_reuses_one_connection_and_restores_the_socket_timeout(self) -> None:
         owner, runner = socket.socketpair()
         failures: list[BaseException] = []
