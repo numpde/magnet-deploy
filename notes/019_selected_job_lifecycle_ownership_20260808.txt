@@ -39,7 +39,7 @@ The new production boundary is:
 The lane sees only:
 
     CONTINUE_CURRENT_TRAVERSAL
-    START_FRESH_TRAVERSAL
+    CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING
     EXIT_SUCCESS
     EXIT_FAILURE
 
@@ -111,9 +111,9 @@ Fresh feed evidence after selected-Job Server A outage
 
 Input-read unavailability and a start delivery proven not committed withdraw
 Server A readiness and pace once.  The selected-Job owner then returns
-``START_FRESH_TRAVERSAL``.  This means that a fresh traversal is required before
-Server A readiness may be restored; it does not invalidate selections that were
-already obtained from the current feed response.
+``CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING``.  The current feed
+response remains valid, but a fresh traversal is required before Server A
+readiness may be restored.
 
 The lane therefore continues consuming already-read selections from the current
 traversal.  If one of them reaches a terminal outcome and the processor is

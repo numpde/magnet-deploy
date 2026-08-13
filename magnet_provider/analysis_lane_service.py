@@ -445,7 +445,10 @@ async def _admit_serially(
                         match disposition:
                             case _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL:
                                 pass
-                            case _controller.SelectedJobDisposition.START_FRESH_TRAVERSAL:
+                            case (
+                                _controller.SelectedJobDisposition
+                                .CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING
+                            ):
                                 # The selected-Job owner has already withdrawn
                                 # Server A readiness and paced once.  Keep
                                 # candidates already obtained from this traversal;

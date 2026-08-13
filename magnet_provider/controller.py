@@ -60,7 +60,9 @@ class SelectedJobDisposition(StrEnum):
     """The only selected-Job facts that feed traversal is allowed to observe."""
 
     CONTINUE_CURRENT_TRAVERSAL = "continue_current_traversal"
-    START_FRESH_TRAVERSAL = "start_fresh_traversal"
+    CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING = (
+        "continue_current_traversal_with_feed_recovery_pending"
+    )
     EXIT_SUCCESS = "exit_success"
     EXIT_FAILURE = "exit_failure"
 
@@ -319,7 +321,10 @@ async def run_selected_job(
                         return SelectedJobDisposition.EXIT_SUCCESS
                     # Only a new feed response may restore readiness after this
                     # selected-Job path withdrew it and paced once.
-                    return SelectedJobDisposition.START_FRESH_TRAVERSAL
+                    return (
+                        SelectedJobDisposition
+                        .CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING
+                    )
                 case _run_outcome.ExistingInProgress():
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartConflict():

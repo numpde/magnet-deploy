@@ -1566,7 +1566,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(
             result,
-            _controller.SelectedJobDisposition.START_FRESH_TRAVERSAL,
+            _controller.SelectedJobDisposition
+            .CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING,
         )
         self.assertEqual(pace_calls, [(status_board.stop_event, 5)])
 
