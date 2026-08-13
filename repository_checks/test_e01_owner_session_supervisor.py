@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import MagicMock, Mock, patch
 
 
 SUPERVISOR_PATH = Path(
@@ -24,6 +25,35 @@ WAIT_SECONDS = 5
 
 
 class OwnerSessionSupervisorTests(unittest.TestCase):
+    def test_terminal_worker_exit_outranks_simultaneous_owner_loss(self) -> None:
+        module = _load_supervisor()
+        owner_fd = 10
+        pidfd = 20
+        worker = Mock(pid=123, wait=Mock(return_value=7), poll=Mock(return_value=7))
+        events = MagicMock()
+        events.__enter__.return_value = events
+        events.poll.return_value = [
+            (owner_fd, select.EPOLLHUP),
+            (pidfd, select.EPOLLIN),
+        ]
+
+        with patch.object(module.select, "epoll", return_value=events), patch.object(
+            module.subprocess, "Popen", return_value=worker
+        ), patch.object(module.os, "pidfd_open", return_value=pidfd), patch.object(
+            module.os, "close"
+        ) as close, patch.object(module, "_terminate_worker") as terminate:
+            result = module.supervise_owned_worker(
+                owner_session_fd=owner_fd,
+                worker_argv=("worker",),
+                terminate_grace_seconds=1,
+                kill_wait_seconds=1,
+            )
+
+        self.assertEqual(result, 7)
+        worker.wait.assert_called_once_with()
+        terminate.assert_not_called()
+        close.assert_called_once_with(pidfd)
+
     def test_preserves_normal_worker_exit_status(self) -> None:
         owner, worker = socket.socketpair()
         with owner, worker:

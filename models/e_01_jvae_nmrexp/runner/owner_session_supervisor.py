@@ -102,6 +102,18 @@ def supervise_owned_worker(
                     kill_wait_seconds=kill_wait_seconds,
                 )
                 raise _SupervisorShutdown(signal_number)
+            # One epoll batch has no event chronology. A terminal worker result
+            # is authoritative; owner loss matters only while work remains.
+            if pidfd in observed:
+                returncode = worker.wait()
+                if returncode == 0:
+                    log = _LOGGER.info
+                elif returncode == _OWNER_SESSION_LOST_STATUS:
+                    log = _LOGGER.warning
+                else:
+                    log = _LOGGER.error
+                log("event=worker_exited returncode=%d", returncode)
+                return returncode
             if observed.get(owner_session_fd, 0):
                 returncode = _terminate_worker(
                     worker,
@@ -109,17 +121,7 @@ def supervise_owned_worker(
                     kill_wait_seconds=kill_wait_seconds,
                 )
                 raise OwnerSessionLost(returncode)
-            if pidfd not in observed:
-                raise RuntimeError("watchdog returned without an owner or worker event")
-            returncode = worker.wait()
-            if returncode == 0:
-                log = _LOGGER.info
-            elif returncode == _OWNER_SESSION_LOST_STATUS:
-                log = _LOGGER.warning
-            else:
-                log = _LOGGER.error
-            log("event=worker_exited returncode=%d", returncode)
-            return returncode
+            raise RuntimeError("watchdog returned without an owner or worker event")
         except WorkerTerminationTimeout:
             # SIGKILL and the complete reap bound were already spent. A second
             # cleanup attempt would silently double the caller's hard limit.
