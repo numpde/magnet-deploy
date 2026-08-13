@@ -990,6 +990,7 @@ async def _join_after_cancel(
     """
 
     owner = asyncio.current_task()
+    owner_cancellation_count = 0 if owner is None else owner.cancelling()
     while not task.done():
         try:
             await asyncio.shield(task)
@@ -1008,5 +1009,8 @@ async def _join_after_cancel(
         failed = cancellation_requested
     else:
         failed = False
-    owner_cancelled = owner is not None and owner.cancelling() > 0
+    owner_cancelled = (
+        owner is not None
+        and owner.cancelling() > owner_cancellation_count
+    )
     return failed, owner_cancelled

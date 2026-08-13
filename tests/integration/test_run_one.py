@@ -2257,6 +2257,28 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
     """Prove the public controller boundary retains only reviewed evidence."""
 
+    async def test_handled_earlier_cancellation_does_not_cancel_run(self) -> None:
+        calls: list[str] = []
+        owner = asyncio.current_task()
+        assert owner is not None
+        owner.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.sleep(0)
+        try:
+            result = await _run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=_ProtocolScript(calls),
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
+                ),
+            )
+        finally:
+            owner.uncancel()
+
+        self.assertIs(type(result), AttemptFailReceipt)
+
     async def test_cancellation_cleanup_failure_holds_attempt(self) -> None:
         calls: list[str] = []
         processor = _BlockingAnalysisScript(calls, cleanup_fails=True)
