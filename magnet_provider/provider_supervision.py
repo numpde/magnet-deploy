@@ -138,6 +138,7 @@ async def run_with_shutdown_drain(
         name=task_name,
     )
     stop_waiter = asyncio.create_task(stop_event.wait(), name="provider-stop")
+    cancellation: asyncio.CancelledError | None = None
     try:
         done, _ = await asyncio.wait(
             (operation_task, stop_waiter),
@@ -146,7 +147,9 @@ async def run_with_shutdown_drain(
         stop_observed = stop_waiter in done
         if not stop_observed:
             stop_waiter.cancel()
-            await _join_task(stop_waiter)
+            join_cancellation = await _join_task(stop_waiter)
+            if join_cancellation is not None:
+                raise join_cancellation
             # A signal can land after the operation wins but before its stop
             # waiter is joined. Preserve the observable stopping transition.
             stop_observed = stop_event.is_set()
@@ -172,7 +175,9 @@ async def run_with_shutdown_drain(
                 try:
                     await force_close()
                 finally:
-                    await _join_task(operation_task)
+                    join_cancellation = await _join_task(operation_task)
+                    if join_cancellation is not None:
+                        raise join_cancellation
                 raise ProcessOperationFailed from None
         operation_error = (
             None if operation_task.cancelled() else operation_task.exception()
@@ -187,23 +192,54 @@ async def run_with_shutdown_drain(
                 raise operation_error
             raise ProcessOperationFailed from None
         return operation_task.result()
+    except asyncio.CancelledError as error:
+        cancellation = error
+        raise
     finally:
         stop_waiter.cancel()
-        await _join_task(stop_waiter)
+        join_cancellation = await _join_task(stop_waiter)
+        if cancellation is None:
+            cancellation = join_cancellation
+        force_close_error: BaseException | None = None
         if not operation_task.done():
             stop_event.set()
             cutoff_event.set()
-            await force_close()
-            await _join_task(operation_task)
+            try:
+                await force_close()
+            except asyncio.CancelledError as error:
+                if cancellation is None:
+                    cancellation = error
+            except BaseException as error:
+                force_close_error = error
+            finally:
+                join_cancellation = await _join_task(operation_task)
+                if cancellation is None:
+                    cancellation = join_cancellation
+        if cancellation is not None:
+            raise cancellation
+        if force_close_error is not None:
+            raise force_close_error
 
 
-async def _join_task(task: asyncio.Task[object]) -> None:
-    """Join sole-owned cleanup while consuming cancellation at this boundary."""
+async def _join_task(
+    task: asyncio.Task[object],
+) -> asyncio.CancelledError | None:
+    """Join sole-owned work and retain cancellation delivered to its owner."""
 
+    owner = asyncio.current_task()
+    cancellation: asyncio.CancelledError | None = None
     while not task.done():
+        cancellation_count = 0 if owner is None else owner.cancelling()
         try:
             await asyncio.shield(task)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as error:
+            if (
+                cancellation is None
+                and owner is not None
+                and owner.cancelling() > cancellation_count
+            ):
+                cancellation = error
             continue
         except Exception:
             break
+    return cancellation

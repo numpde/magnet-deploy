@@ -507,6 +507,121 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(completed.is_set())
         self.assertTrue(joined.is_set())
 
+    async def test_cancellation_while_joining_waiter_is_not_lost(self) -> None:
+        waiter_cancelling = asyncio.Event()
+        release_waiter = asyncio.Event()
+
+        class DelayedCancellationEvent(asyncio.Event):
+            async def wait(self) -> bool:
+                try:
+                    return await super().wait()
+                except asyncio.CancelledError:
+                    waiter_cancelling.set()
+                    await release_waiter.wait()
+                    raise
+
+        stop = DelayedCancellationEvent()
+
+        async def complete(_pace: ProviderPace) -> int:
+            return 7
+
+        force_close = AsyncMock()
+        supervising = asyncio.create_task(
+            run_with_shutdown_drain(
+                complete,
+                pace=AsyncMock(),
+                task_name="join-cancellation-proof",
+                status_board=_status_board(stop),
+                shutdown_drain_timeout=1,
+                force_close=force_close,
+            )
+        )
+        await waiter_cancelling.wait()
+        supervising.cancel()
+        release_waiter.set()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await supervising
+
+        force_close.assert_not_awaited()
+
+    async def test_prior_cancellation_does_not_reclassify_child_cancellation(
+        self,
+    ) -> None:
+        async def complete(_pace: ProviderPace) -> int:
+            return 7
+
+        async def run_after_caught_cancellation() -> int:
+            owner = asyncio.current_task()
+            if owner is None:
+                raise AssertionError("test task must have an owner")
+            owner.cancel()
+            try:
+                await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                pass
+            return await run_with_shutdown_drain(
+                complete,
+                pace=AsyncMock(),
+                task_name="prior-cancellation-proof",
+                status_board=_status_board(asyncio.Event()),
+                shutdown_drain_timeout=1,
+                force_close=AsyncMock(),
+            )
+
+        task = asyncio.create_task(run_after_caught_cancellation())
+        self.assertEqual(await task, 7)
+        self.assertEqual(task.cancelling(), 1)
+
+    async def test_cancellation_precedes_force_close_failure_after_join(
+        self,
+    ) -> None:
+        operation_released = asyncio.Event()
+        operation_waiting_to_finish = asyncio.Event()
+        allow_operation_to_finish = asyncio.Event()
+        operation_joined = asyncio.Event()
+        force_close_started = asyncio.Event()
+
+        async def operation(_pace: ProviderPace) -> int:
+            try:
+                await operation_released.wait()
+                operation_waiting_to_finish.set()
+                await allow_operation_to_finish.wait()
+            finally:
+                operation_joined.set()
+            return 0
+
+        async def force_close() -> None:
+            force_close_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                operation_released.set()
+                raise RuntimeError("private force-close failure") from None
+
+        supervising = asyncio.create_task(
+            run_with_shutdown_drain(
+                operation,
+                pace=AsyncMock(),
+                task_name="force-close-cancellation-proof",
+                status_board=_status_board(asyncio.Event()),
+                shutdown_drain_timeout=1,
+                force_close=force_close,
+            )
+        )
+        await asyncio.sleep(0)
+        supervising.cancel()
+        await force_close_started.wait()
+        supervising.cancel()
+        await operation_waiting_to_finish.wait()
+        self.assertFalse(supervising.done())
+        allow_operation_to_finish.set()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await supervising
+
+        self.assertTrue(operation_joined.is_set())
+
     async def test_stopping_is_not_overwritten_by_draining_operation(self) -> None:
         stop = asyncio.Event()
         operation_started = asyncio.Event()
