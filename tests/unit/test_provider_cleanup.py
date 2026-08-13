@@ -289,6 +289,52 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             any("operation='analysis_runtime_close'" in item for item in messages)
         )
 
+    async def test_failed_cleanup_reporting_does_not_strand_later_cleanup(
+        self,
+    ) -> None:
+        events: list[str] = []
+        first = _Service(_FIRST_IDENTITY, "first", events)
+        second = _Service(_SECOND_IDENTITY, "second", events)
+        provider_client = Mock()
+        provider_client.join_response_cleanup = AsyncMock(
+            side_effect=lambda: events.append("response_cleanup")
+        )
+        loop = Mock()
+        loop.remove_signal_handler.side_effect = lambda handled: events.append(
+            f"signal:{handled.name}"
+        )
+        event_logging = _event_logging()
+        event_logging.emit.side_effect = RuntimeError("private event destination")
+        failures = set()
+
+        with patch(
+            "magnet_provider.provider_cleanup.ProviderEventLogging.load",
+            return_value=event_logging,
+        ):
+            await finalize_provider(
+                _Server(events, fail=True),
+                provider_client,
+                (first, second),
+                loop,
+                (signal.SIGINT,),
+                failures,
+            )
+
+        self.assertEqual(
+            events,
+            [
+                "server_close",
+                "first_close",
+                "second_close",
+                "response_cleanup",
+                "signal:SIGINT",
+            ],
+        )
+        self.assertEqual(failures, {(None, None, "server_http_close")})
+        event_logging.emit.assert_called_once_with(
+            CleanupFailed(operation="server_http_close")
+        )
+
     async def test_signal_removal_failure_does_not_strand_later_handlers(self) -> None:
         events: list[signal.Signals] = []
         loop = Mock()

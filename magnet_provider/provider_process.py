@@ -228,7 +228,7 @@ async def _run_provider(
     loop = asyncio.get_running_loop()
     installed_signal_handlers: list[signal.Signals] = []
     # Inner interruption and final teardown share bounded evidence: each owned
-    # cleanup operation is published once before later cleanup can block.
+    # cleanup failure is recorded once and publication is attempted once.
     cleanup_failures: set[CleanupFailureKey] = set()
     forced_shutdown = asyncio.Event()
 

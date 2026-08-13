@@ -28,30 +28,35 @@ def report_cleanup_failure(
     identity: AnalysisImplementationIdentity | None = None,
     resource_name: str | None = None,
 ) -> None:
-    """Send each deduplicated failure through its cleanup campaign policy."""
+    """Record each failure before best-effort cleanup-event publication."""
 
     owner_key = None if identity is None else identity.implementation_ref
     failure_key = (owner_key, resource_name, operation)
     if failure_key in failures:
         return
     failures.add(failure_key)
-    event_logging.emit(
-        _events.CleanupFailed(
-            operation=operation,
-            reason=reason,
-            implementation_ref=(
-                None
-                if identity is None or resource_name is None
-                else identity.implementation_ref
-            ),
-            analysis_kind_ref=(
-                None
-                if identity is None or resource_name is None
-                else identity.analysis_kind_ref
-            ),
-            resource_name=(None if identity is None else resource_name),
+    try:
+        event_logging.emit(
+            _events.CleanupFailed(
+                operation=operation,
+                reason=reason,
+                implementation_ref=(
+                    None
+                    if identity is None or resource_name is None
+                    else identity.implementation_ref
+                ),
+                analysis_kind_ref=(
+                    None
+                    if identity is None or resource_name is None
+                    else identity.analysis_kind_ref
+                ),
+                resource_name=(None if identity is None else resource_name),
+            )
         )
-    )
+    except Exception:
+        # The recorded key still makes finalization fail. Cleanup-event
+        # publication failure must not strand resources not yet reached.
+        pass
 
 
 async def join_cleanup_task(task: asyncio.Task[None]) -> None:
