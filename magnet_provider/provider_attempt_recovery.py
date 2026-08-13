@@ -329,7 +329,6 @@ async def _fail_abandoned_attempt(
                 raise FatalRunError(
                     f"attempt_reconciliation_fail_drift:{error.reason}"
                 ) from None
-            report_recovered("attempt_fail")
             ProviderEventLogging.load().emit(
                 _events.AttemptFailed(
                     provider_attempt_key=item.provider_attempt_key,
@@ -339,6 +338,7 @@ async def _fail_abandoned_attempt(
                     replayed=receipt.replayed,
                 )
             )
+            report_recovered("attempt_fail")
             return None
         if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
             report_recovered("attempt_fail")

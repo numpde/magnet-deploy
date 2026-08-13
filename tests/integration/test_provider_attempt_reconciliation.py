@@ -33,6 +33,7 @@ from magnet_provider.provider_policy import (
     ProviderAttemptReconciliationPolicy,
 )
 import magnet_provider.provider_protocol as _protocol
+from magnet_provider.provider_status import StatusPublishError
 
 
 _ATTEMPT_KEY = "magnet-provider.v1:" + "a" * 64
@@ -414,11 +415,59 @@ class ProviderAttemptReconciliationBehaviorTests(
         self.assertEqual(await task, 0)
         self.assertIs(status.server_availability[-1], True)
         self.assertEqual(
-            event_logging.emit.call_args_list[-2].args[0],
+            event_logging.emit.call_args_list[-1].args[0],
             _events.ProviderAttemptReconciliationRecovered(
                 operation="attempt_fail"
             ),
         )
+
+    async def test_committed_failure_precedes_recovery_status_failure(
+        self,
+    ) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None)
+        ]
+        api.reads = [_snapshot(item, "in_progress")]
+        api.failures = [
+            _protocol.ExecutionAttemptUnavailable(
+                _protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            ),
+            "receipt",
+        ]
+        effects: list[object] = []
+        status = _Status()
+
+        def publish_availability(available: bool) -> None:
+            effects.append(("status", available))
+            if available and ("status", False) in effects:
+                raise StatusPublishError()
+
+        status.set_attempt_reconciliation_server_available = Mock(
+            side_effect=publish_availability
+        )
+        event_logging = Mock(spec=ProviderEventLogging)
+        event_logging.emit.side_effect = effects.append
+
+        with self.assertRaises(StatusPublishError):
+            await _run(
+                api,
+                status=status,
+                event_logging=event_logging,
+            )
+
+        attempt_failed = next(
+            effect
+            for effect in effects
+            if type(effect) is _events.AttemptFailed
+        )
+        recovered = _events.ProviderAttemptReconciliationRecovered(
+            operation="attempt_fail"
+        )
+        self.assertLess(effects.index(attempt_failed), effects.index(recovered))
+        self.assertLess(effects.index(recovered), len(effects) - 1)
+        self.assertEqual(effects[-1], ("status", True))
 
     async def test_stop_after_inventory_prevents_candidate_work(self) -> None:
         item = _item()
