@@ -52,6 +52,7 @@ from magnet_provider.attempt_start import (
     StartDisposition,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
+import magnet_provider.controller as _controller
 from magnet_provider.controller import run_one
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
@@ -2256,6 +2257,81 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
 class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
     """Prove the public controller boundary retains only reviewed evidence."""
+
+    async def test_cancellation_during_failure_cleanup_precedes_analysis_failure(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        observer_joined = asyncio.Event()
+        cleanup_started = asyncio.Event()
+        release_cleanup = asyncio.Event()
+
+        class FailingProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisOutcome:
+                raise RuntimeError("private processor failure")
+
+        async def observe_until_cancelled() -> bool:
+            try:
+                await asyncio.Future()
+            finally:
+                observer_joined.set()
+            raise AssertionError("observer resumed after cancellation")
+
+        real_join = _controller._join_after_cancel
+
+        async def join_after_primary_failure(
+            task: asyncio.Task[object],
+            *,
+            cancellation_requested: bool,
+        ) -> tuple[bool, bool]:
+            cleanup_started.set()
+            owner_cancelled = False
+            try:
+                await release_cleanup.wait()
+            except asyncio.CancelledError:
+                owner_cancelled = True
+                await release_cleanup.wait()
+            failed, joined_owner_cancelled = await real_join(
+                task,
+                cancellation_requested=cancellation_requested,
+            )
+            return failed, owner_cancelled or joined_owner_cancelled
+
+        with patch.object(
+            _controller,
+            "_join_after_cancel",
+            side_effect=join_after_primary_failure,
+        ):
+            operation = asyncio.create_task(
+                _run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=FailingProcessor(
+                        calls,
+                        AnalysisIndeterminate(),
+                    ),
+                    wait_before_attempt_observation=observe_until_cancelled,
+                )
+            )
+            await cleanup_started.wait()
+
+            operation.cancel()
+            await asyncio.sleep(0)
+            release_cleanup.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await operation
+
+        self.assertTrue(observer_joined.is_set())
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
 
     async def test_handled_earlier_cancellation_does_not_cancel_analysis_join(
         self,
