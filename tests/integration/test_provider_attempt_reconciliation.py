@@ -571,14 +571,21 @@ class ProviderAttemptReconciliationBehaviorTests(
     async def test_overlapping_pages_consider_one_attempt_once_per_sweep(
         self,
     ) -> None:
-        item = _item()
+        items = tuple(
+            _indexed_item(index)
+            for index in range(MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS)
+        )
+        repeated = items[0]
         api = _ScriptedAttemptAPI()
         api.inventory = [
-            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor="YQ"),
-            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None),
+            ExecutionAttemptInventoryPage(attempts=items, next_cursor="YQ"),
+            ExecutionAttemptInventoryPage(
+                attempts=(repeated,),
+                next_cursor=None,
+            ),
         ]
-        api.reads = [_snapshot(item, "in_progress")]
-        api.failures = ["receipt"]
+        api.reads = [_snapshot(item, "in_progress") for item in items]
+        api.failures = ["receipt"] * len(items)
         event_logging = Mock(spec=ProviderEventLogging)
 
         async def stop_after_sweep(
@@ -594,14 +601,23 @@ class ProviderAttemptReconciliationBehaviorTests(
         )
 
         self.assertEqual(result, 0)
-        self.assertEqual(_calls(api, "read"), 1)
-        self.assertEqual(_calls(api, "fail"), 1)
+        self.assertEqual(_calls(api, "read"), len(items))
+        commands = _values(api, "fail")
+        self.assertEqual(len(commands), len(items))
+        self.assertEqual(
+            sum(
+                command.execution_attempt_ref
+                == repeated.execution_attempt_ref
+                for command in commands
+            ),
+            1,
+        )
         self.assertEqual(
             sum(
                 type(call.args[0]) is _events.AttemptFailed
                 for call in event_logging.emit.call_args_list
             ),
-            1,
+            len(items),
         )
 
     async def test_graceful_shutdown_stops_future_reconciliation(self) -> None:
