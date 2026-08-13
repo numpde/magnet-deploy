@@ -953,18 +953,14 @@ async def _race_analysis_with_attempt_observation(
     except BaseException:
         analysis_was_running = not analysis.done()
         analysis.cancel()
-        _, owner_cancelled = await _join_after_cancel(
+        await _join_after_cancel(
             analysis,
             cancellation_requested=analysis_was_running,
         )
         try:
             await observation.aclose()
-        except asyncio.CancelledError:
-            owner_cancelled = True
         except BaseException:
             pass
-        if owner_cancelled:
-            raise asyncio.CancelledError
         raise
 
 
