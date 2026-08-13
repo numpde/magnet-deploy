@@ -152,6 +152,29 @@ class ProviderStatusTests(unittest.TestCase):
         self.assertIs(require_analysis_lane_control_status_board(board), board)
         self.assertIs(require_analysis_lane_status_board(board), board)
 
+    def test_status_board_has_owner_identity_and_focused_representation(self) -> None:
+        stop_event = asyncio.Event()
+        first = ProviderStatusBoard(Path("/unused"), ("e01",), stop_event)
+        second = ProviderStatusBoard(Path("/unused"), ("e01",), stop_event)
+
+        self.assertNotEqual(first, second)
+        rendered = repr(first)
+        self.assertIn("/unused", rendered)
+        self.assertIn("implementation_refs=('e01',)", rendered)
+        for operational_state in (
+            "stop_event",
+            "_last_status",
+            "_fatal",
+            "_stopping",
+            "_attempt_reconciliation",
+            "_facts",
+        ):
+            with self.subTest(operational_state=operational_state):
+                self.assertNotIn(operational_state, rendered)
+        with patch("magnet_provider.provider_status._replace_status"):
+            first.set_processor_ready("e01", False)
+        self.assertEqual(repr(first), rendered)
+
     def test_hold_status_vocabulary_retains_projection_precedence(self) -> None:
         self.assertEqual(
             [(status.name, status.value) for status in ProviderHoldStatus],

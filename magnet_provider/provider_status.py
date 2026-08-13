@@ -180,18 +180,19 @@ class _ProviderAttemptReconciliationStatusFacts:
     server_available: bool = True
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class ProviderStatusBoard:
     path: Path
     implementation_refs: tuple[str, ...]
-    stop_event: asyncio.Event
-    _last_status: str | None = field(init=False, default=None)
-    _fatal: bool = field(init=False, default=False)
-    _stopping: bool = field(init=False, default=False)
+    stop_event: asyncio.Event = field(repr=False)
+    _last_status: str | None = field(init=False, default=None, repr=False)
+    _fatal: bool = field(init=False, default=False, repr=False)
+    _stopping: bool = field(init=False, default=False, repr=False)
     _attempt_reconciliation: _ProviderAttemptReconciliationStatusFacts = field(
-        init=False
+        init=False,
+        repr=False,
     )
-    _facts: dict[str, _AnalysisLaneStatusFacts] = field(init=False)
+    _facts: dict[str, _AnalysisLaneStatusFacts] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._attempt_reconciliation = _ProviderAttemptReconciliationStatusFacts()
