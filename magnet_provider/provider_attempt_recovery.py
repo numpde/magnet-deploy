@@ -148,6 +148,7 @@ async def reconcile_provider_attempts(
     try:
         while not stop_event.is_set():
             cursor: str | None = None
+            seen_attempt_keys: set[str] = set()
             while True:
                 page = await _inventory_page(
                     cursor,
@@ -163,8 +164,11 @@ async def reconcile_provider_attempts(
                 for item in page.attempts:
                     if stop_event.is_set():
                         raise _ReconciliationStopped
+                    if item.provider_attempt_key in seen_attempt_keys:
+                        continue
                     if not attempt_ownership.claim(item.provider_attempt_key):
                         continue
+                    seen_attempt_keys.add(item.provider_attempt_key)
                     try:
                         await _reconcile_candidate(
                             item,

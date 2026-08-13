@@ -568,6 +568,42 @@ class ProviderAttemptReconciliationBehaviorTests(
             ],
         )
 
+    async def test_overlapping_pages_consider_one_attempt_once_per_sweep(
+        self,
+    ) -> None:
+        item = _item()
+        api = _ScriptedAttemptAPI()
+        api.inventory = [
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor="YQ"),
+            ExecutionAttemptInventoryPage(attempts=(item,), next_cursor=None),
+        ]
+        api.reads = [_snapshot(item, "in_progress")]
+        api.failures = ["receipt"]
+        event_logging = Mock(spec=ProviderEventLogging)
+
+        async def stop_after_sweep(
+            _interrupt: object,
+            _interval: float,
+        ) -> bool:
+            return True
+
+        result = await _run(
+            api,
+            pace=stop_after_sweep,
+            event_logging=event_logging,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(_calls(api, "read"), 1)
+        self.assertEqual(_calls(api, "fail"), 1)
+        self.assertEqual(
+            sum(
+                type(call.args[0]) is _events.AttemptFailed
+                for call in event_logging.emit.call_args_list
+            ),
+            1,
+        )
+
     async def test_graceful_shutdown_stops_future_reconciliation(self) -> None:
         api = _ScriptedAttemptAPI()
         status = _Status()
