@@ -106,7 +106,7 @@ class InvalidAnalysisRuntimeStartupError(RuntimeError):
         super().__init__(f"{self.stage}: {self.detail}")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class AnalysisLaneService:
     """Own one configured lane's activation and partially acquired resources."""
 

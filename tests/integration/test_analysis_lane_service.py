@@ -461,6 +461,15 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         require_protocol.assert_called_once_with(client)
         require_feed.assert_called_once_with(client)
 
+    def test_each_service_has_identity_ownership(self) -> None:
+        configured = _v1_2_spec()
+        first = AnalysisLaneService(configured)
+        second = AnalysisLaneService(configured)
+
+        self.assertIs(first.configured, configured)
+        self.assertIs(second.configured, configured)
+        self.assertNotEqual(first, second)
+
     def test_invalid_owner_is_rejected_before_activation(self) -> None:
         configured = _v1_2_spec()
         activate_owner = Mock()
