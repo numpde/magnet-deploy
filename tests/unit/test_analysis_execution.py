@@ -265,6 +265,43 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
         self.assertIs(processor.reporters[0], processor.reporters[1])
         self.assertIs(processor.reporters[1], processor.reporters[2])
 
+    async def test_separate_executions_have_separate_progress_owners(self) -> None:
+        calls: list[str] = []
+        processor = _Processor(
+            calls,
+            (
+                _analysis_contract.AnalysisIndeterminate(),
+                _analysis_contract.AnalysisIndeterminate(),
+            ),
+        )
+        client = _ProtocolClient(calls)
+        event_logging = _capturing_event_logging([])
+
+        async def unexpected_availability(_available: bool) -> bool:
+            raise AssertionError("availability callback was not expected")
+
+        async def unexpected_retry() -> bool:
+            raise AssertionError("retry callback was not expected")
+
+        for _ in range(2):
+            await _analysis_execution.execute_analysis_until_available(
+                _analysis_request(),
+                event_logging=event_logging,
+                implementation_ref=_IMPLEMENTATION_REF,
+                analysis_kind_ref=_ANALYSIS_KIND_REF,
+                execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+                provider_client=client,
+                analysis_processor=processor,
+                report_availability=unexpected_availability,
+                wait_before_retry=unexpected_retry,
+            )
+
+        first, second = processor.reporters
+        self.assertIsNot(first, second)
+        self.assertNotEqual(first, second)
+        self.assertNotIn("_ProtocolClient", repr(first))
+        self.assertNotIn("ProviderEventLogging", repr(first))
+
     async def test_phase_regression_is_progress_reporting_failure(self) -> None:
         calls: list[str] = []
         async def ok(_v: bool) -> bool:

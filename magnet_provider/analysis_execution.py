@@ -53,12 +53,14 @@ class _AttemptProgressState:
     last_attempted_condition_code: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class _BoundAttemptProgressReporter:
-    """Bind progress commands to one immutable attempt."""
+    """Own mutable progress state for one immutable Attempt identity."""
 
-    provider_client: _provider_protocol.ProviderAttemptProgressClient
-    event_logging: ProviderEventLogging
+    provider_client: _provider_protocol.ProviderAttemptProgressClient = field(
+        repr=False
+    )
+    event_logging: ProviderEventLogging = field(repr=False)
     provider_attempt_key: str
     execution_attempt_ref: str
     _state: _AttemptProgressState = field(
