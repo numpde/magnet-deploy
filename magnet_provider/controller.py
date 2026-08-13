@@ -312,11 +312,11 @@ async def run_selected_job(
                     _run_outcome.InputReadUnavailable()
                     | _run_outcome.StartNotDelivered()
                 ):
+                    event_logging.emit(_events.ServerAUnavailable())
                     status_board.set_feed_available(
                         identity.implementation_ref,
                         False,
                     )
-                    event_logging.emit(_events.ServerAUnavailable())
                     if await call_provider_pace(pace, stop_event, poll_interval):
                         return SelectedJobDisposition.EXIT_SUCCESS
                     # Only a new feed response may restore readiness after this

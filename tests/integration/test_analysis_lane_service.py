@@ -63,6 +63,7 @@ from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
 
 import httpx
 
+import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_attempt_recovery import ProviderAttemptOwnership
@@ -1836,6 +1837,141 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             [_logged_event(record) for record in logs.records],
             [("INFO", {"provider_event": "status_publish_failed"})],
         )
+
+    async def test_feed_outage_precedes_its_failed_status_projection(self) -> None:
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+                JobFeedUnavailable(),
+            )
+        )
+        effects: list[object] = []
+        event_logging = Mock(spec=ProviderEventLogging)
+        event_logging.emit.side_effect = effects.append
+
+        def publish(_path: Path, status: str) -> None:
+            effects.append(("status", status))
+            if status == "unready:server_a" and ("status", "ready") in effects:
+                raise StatusPublishError()
+
+        pace = AsyncMock(return_value=False)
+        with patch.object(
+            ProviderEventLogging,
+            "load",
+            return_value=event_logging,
+        ), patch(
+            "magnet_provider.provider_status._replace_status",
+            side_effect=publish,
+        ):
+            result = await _admit_serially(
+                **_admission_arguments(
+                    provider,
+                    asyncio.Event(),
+                    Path("/unused"),
+                    pace,
+                )
+            )
+
+        outage = _events.JobFeedUnavailable()
+        failed_status = ("status", "unready:server_a")
+        self.assertEqual(result, 1)
+        failed_status_index = max(
+            index
+            for index, effect in enumerate(effects)
+            if effect == failed_status
+        )
+        self.assertLess(effects.index(outage), failed_status_index)
+        self.assertIn(_events.StatusPublishFailed(), effects)
+        pace.assert_not_awaited()
+
+    async def test_selected_job_outage_precedes_failed_status_projection(
+        self,
+    ) -> None:
+        effects: list[object] = []
+        loaded = ProviderEventLogging.load()
+        event_logging = ProviderEventLogging(
+            _destinations={
+                **loaded._destinations,
+                _events.ServerAUnavailable: effects.append,
+            }
+        )
+        status_board = _ready_status_board()
+        pace = AsyncMock()
+
+        def fail_status(_path: Path, status: str) -> None:
+            effects.append(("status", status))
+            raise StatusPublishError()
+
+        with patch.object(
+            ProviderEventLogging,
+            "load",
+            return_value=event_logging,
+        ), patch(
+            "magnet_provider.controller.run_one",
+            AsyncMock(return_value=InputReadUnavailable()),
+        ), patch(
+            "magnet_provider.provider_status._replace_status",
+            side_effect=fail_status,
+        ), self.assertRaises(StatusPublishError):
+            await _controller.run_selected_job(
+                _selection("job:first"),
+                lane=_running_lane_for_processor(),
+                provider_client=object(),
+                status_board=status_board,
+                forced_shutdown=asyncio.Event(),
+                pace=pace,
+                attempt_ownership=ProviderAttemptOwnership(),
+            )
+
+        self.assertEqual(
+            effects,
+            [
+                "provider_event='server_a_unavailable'",
+                ("status", "unready:server_a"),
+            ],
+        )
+        pace.assert_not_awaited()
+
+    async def test_processor_outage_precedes_failed_status_projection(
+        self,
+    ) -> None:
+        effects: list[object] = []
+        event_logging = Mock(spec=ProviderEventLogging)
+        event_logging.emit.side_effect = effects.append
+        status_board = _ready_status_board()
+        pace = AsyncMock()
+
+        def fail_status(_path: Path, status: str) -> None:
+            effects.append(("status", status))
+            raise StatusPublishError()
+
+        with patch(
+            "magnet_provider.provider_status._replace_status",
+            side_effect=fail_status,
+        ), self.assertRaises(StatusPublishError):
+            await _processor_readiness.wait_for_processor_ready(
+                _running_lane_for_processor(),
+                event_logging=event_logging,
+                starts_unavailable=True,
+                status_board=status_board,
+                pace=pace,
+            )
+
+        self.assertEqual(
+            effects,
+            [
+                _events.AnalysisProcessorUnavailable(
+                    implementation_ref=_ADMISSION_IDENTITY.implementation_ref,
+                    analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
+                ),
+                ("status", "unready:processor"),
+            ],
+        )
+        pace.assert_not_awaited()
 
     async def test_admission_failure_uses_its_traversal_policy(self) -> None:
         first_outage = Mock()

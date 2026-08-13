@@ -416,12 +416,14 @@ async def _admit_serially(
                         )
 
                     case _job_feed.JobFeedUnavailable():
+                        traversal_event_logging.emit(
+                            _events.JobFeedUnavailable()
+                        )
                         if not awaiting_feed_recovery:
                             status_board.set_feed_available(
                                 lane.identity.implementation_ref, False
                             )
                         awaiting_feed_recovery = True
-                        traversal_event_logging.emit(_events.JobFeedUnavailable())
                         if await call_provider_pace(pace, stop_event, poll_interval):
                             return 0
                         break

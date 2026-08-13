@@ -40,16 +40,15 @@ async def wait_for_processor_ready(
 
     def publish_unavailable() -> None:
         nonlocal unavailability_reported
-        status_board.set_processor_ready(lane.identity.implementation_ref, False)
-        if unavailability_reported:
-            return
-        event_logging.emit(
-            _events.AnalysisProcessorUnavailable(
-                implementation_ref=lane.identity.implementation_ref,
-                analysis_kind_ref=lane.identity.analysis_kind_ref,
+        if not unavailability_reported:
+            event_logging.emit(
+                _events.AnalysisProcessorUnavailable(
+                    implementation_ref=lane.identity.implementation_ref,
+                    analysis_kind_ref=lane.identity.analysis_kind_ref,
+                )
             )
-        )
-        unavailability_reported = True
+            unavailability_reported = True
+        status_board.set_processor_ready(lane.identity.implementation_ref, False)
 
     if starts_unavailable:
         publish_unavailable()
