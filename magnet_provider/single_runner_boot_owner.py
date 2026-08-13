@@ -209,18 +209,34 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         active_done = asyncio.Event()
         self._active = True
         self._active_done = active_done
-        retire = True
         try:
-            result = await operation(boot)
-            retire = not _is_reusable(boot)
+            try:
+                result = await operation(boot)
+                reusable = _is_reusable(boot)
+            except BaseException:
+                owner = asyncio.current_task()
+                initial_owner_cancellations = (
+                    0 if owner is None else owner.cancelling()
+                )
+                try:
+                    await self._detach(boot)
+                except asyncio.CancelledError:
+                    if owner is not None and (
+                        owner.cancelling() > initial_owner_cancellations
+                    ):
+                        raise
+                    # A cancelled close task remains visible to aclose.
+                except BaseException:
+                    # A failed close task remains visible to aclose; it must
+                    # not replace this operation's established failure.
+                    pass
+                raise
+            if not reusable or self._closed:
+                await self._detach(boot)
             return result
         finally:
-            try:
-                if retire or self._closed:
-                    await self._detach(boot)
-            finally:
-                self._active = False
-                active_done.set()
+            self._active = False
+            active_done.set()
 
     async def _detach(self, boot: _BootT) -> None:
         if self._boot is boot:
@@ -233,9 +249,9 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         elif self._closing_boot is not boot:
             raise RuntimeError("another runner boot is already closing")
         cancelled = await _join_future(close_task)
-        close_task.result()
         if cancelled:
             raise asyncio.CancelledError()
+        close_task.result()
 
     def _forget_closed_boot(self) -> None:
         close_task = self._boot_close_task
@@ -255,9 +271,9 @@ class SingleRunnerBootOwner(Generic[_BootT]):
             self._signal_startup_interrupt()
             self._close_task = asyncio.create_task(self._close())
         cancelled = await _join_future(self._close_task)
-        self._close_task.result()
         if cancelled:
             raise asyncio.CancelledError()
+        self._close_task.result()
 
     async def _close(self) -> None:
         """Join startup and active use before releasing connector state."""

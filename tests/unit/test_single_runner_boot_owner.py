@@ -9,6 +9,10 @@ import unittest
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 
 
+class _CloseFailure(BaseException):
+    pass
+
+
 class _FakeBoot:
     def __init__(self) -> None:
         self.reusable = True
@@ -122,6 +126,63 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             await owner.use(_success)
         await owner.aclose()
 
+    async def test_operation_failure_precedes_retained_close_failure(self) -> None:
+        boot = _FakeBoot()
+        close_failure = _CloseFailure("close failed")
+        boot.close_error = close_failure
+        owner = _owner(boot)
+        await owner.ensure_ready()
+
+        with self.assertRaisesRegex(RuntimeError, "fixture failure"):
+            await owner.use(_failure)
+        with self.assertRaises(_CloseFailure) as raised:
+            await owner.aclose()
+
+        self.assertIs(raised.exception, close_failure)
+
+    async def test_operation_cancellation_precedes_retained_close_failure(
+        self,
+    ) -> None:
+        boot = _FakeBoot()
+        close_failure = RuntimeError("close failed")
+        boot.close_error = close_failure
+        owner = _owner(boot)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        await owner.ensure_ready()
+        operation = asyncio.create_task(
+            owner.use(_blocking(started, release))
+        )
+        await started.wait()
+
+        operation.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await operation
+        with self.assertRaises(RuntimeError) as raised:
+            await owner.aclose()
+
+        self.assertIs(raised.exception, close_failure)
+
+    async def test_cancellation_during_detach_precedes_both_failures(self) -> None:
+        boot = _FakeBoot()
+        boot.close_release = asyncio.Event()
+        close_failure = RuntimeError("close failed")
+        boot.close_error = close_failure
+        owner = _owner(boot)
+        await owner.ensure_ready()
+        operation = asyncio.create_task(owner.use(_failure))
+        await boot.closed.wait()
+
+        operation.cancel()
+        await asyncio.sleep(0)
+        boot.close_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await operation
+        with self.assertRaises(RuntimeError) as raised:
+            await owner.aclose()
+
+        self.assertIs(raised.exception, close_failure)
+
     async def test_malformed_reuse_evidence_retires_opened_boot(self) -> None:
         opened = _FakeBoot()
         opened.reuse_error = TypeError("malformed opened boot")
@@ -156,6 +217,28 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 for thread in threading.enumerate()
             )
         )
+
+    async def test_close_cancellation_precedes_retained_close_failure(
+        self,
+    ) -> None:
+        boot = _FakeBoot()
+        boot.close_release = asyncio.Event()
+        close_failure = RuntimeError("close failed")
+        boot.close_error = close_failure
+        owner = _owner(boot)
+        await owner.ensure_ready()
+        closing = asyncio.create_task(owner.aclose())
+        await boot.closed.wait()
+
+        closing.cancel()
+        await asyncio.sleep(0)
+        boot.close_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await closing
+        with self.assertRaises(RuntimeError) as raised:
+            await owner.aclose()
+
+        self.assertIs(raised.exception, close_failure)
 
     async def test_replaces_an_observably_closed_idle_boot(self) -> None:
         first = _FakeBoot()
