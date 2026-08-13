@@ -995,15 +995,27 @@ async def _join_after_cancel(
     """
 
     owner = asyncio.current_task()
+    owner_cancelled = False
+    try:
+        await asyncio.sleep(0)
+    except asyncio.CancelledError:
+        owner_cancelled = True
     owner_cancellation_count = 0 if owner is None else owner.cancelling()
     while not task.done():
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
             # shield surfaces both child and owner cancellation. Keep joining;
-            # the owner state below distinguishes interruption without
-            # abandoning the child's cleanup.
-            pass
+            # a still-running child or a new owner cancellation request
+            # distinguishes owner interruption without abandoning cleanup.
+            if (
+                not task.done()
+                or (
+                    owner is not None
+                    and owner.cancelling() > owner_cancellation_count
+                )
+            ):
+                owner_cancelled = True
         except Exception:
             break
     try:
@@ -1014,8 +1026,4 @@ async def _join_after_cancel(
         failed = cancellation_requested
     else:
         failed = False
-    owner_cancelled = (
-        owner is not None
-        and owner.cancelling() > owner_cancellation_count
-    )
     return failed, owner_cancelled

@@ -2257,8 +2257,16 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
     """Prove the public controller boundary retains only reviewed evidence."""
 
-    async def test_handled_earlier_cancellation_does_not_cancel_run(self) -> None:
+    async def test_handled_earlier_cancellation_does_not_cancel_analysis_join(
+        self,
+    ) -> None:
         calls: list[str] = []
+        processor = _BlockingAnalysisScript(calls)
+
+        async def observe_now() -> bool:
+            await processor.entered.wait()
+            return True
+
         owner = asyncio.current_task()
         assert owner is not None
         owner.cancel()
@@ -2268,16 +2276,20 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_one(
                 _selection(),
                 authority=_authority(),
-                provider_client=_ProtocolScript(calls),
-                analysis_processor=_AnalysisScript(
+                provider_client=_ProtocolScript(
                     calls,
-                    ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
+                    attempt_read_outcomes=(
+                        _attempt_read_response(),
+                        _attempt_read_response(job_state="cancelled"),
+                    ),
                 ),
+                analysis_processor=processor,
+                wait_before_attempt_observation=observe_now,
             )
         finally:
             owner.uncancel()
 
-        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertIs(type(result), JobCancelled)
 
     async def test_cancellation_cleanup_failure_holds_attempt(self) -> None:
         calls: list[str] = []

@@ -350,12 +350,24 @@ async def _join_after_cancel(
     """Join the observer and preserve concurrent cancellation of its owner."""
 
     owner = asyncio.current_task()
+    owner_cancelled = False
+    try:
+        await asyncio.sleep(0)
+    except asyncio.CancelledError:
+        owner_cancelled = True
     owner_cancellation_count = 0 if owner is None else owner.cancelling()
     while not task.done():
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
-            pass
+            if (
+                not task.done()
+                or (
+                    owner is not None
+                    and owner.cancelling() > owner_cancellation_count
+                )
+            ):
+                owner_cancelled = True
         except Exception:
             break
     try:
@@ -366,8 +378,4 @@ async def _join_after_cancel(
         failed = cancellation_requested
     else:
         failed = False
-    owner_cancelled = (
-        owner is not None
-        and owner.cancelling() > owner_cancellation_count
-    )
     return failed, owner_cancelled

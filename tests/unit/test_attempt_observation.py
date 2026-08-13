@@ -340,6 +340,38 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             owner.uncancel()
 
+    async def test_pending_cancellation_is_delivered_after_close(self) -> None:
+        entered = asyncio.Event()
+        cleanup_joined = asyncio.Event()
+
+        async def wait() -> bool:
+            entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cleanup_joined.set()
+
+        observation = await begin_attempt_observation(
+            provider_client=_ReadScript((_response(),)),
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            job_ref=JOB_REF,
+            report_availability=_accept_availability,
+            wait_before_observation=wait,
+            maximum_observation_gap_seconds=45,
+        )
+        self.assertIs(type(observation), RunningAttemptObservation)
+        await entered.wait()
+
+        owner = asyncio.current_task()
+        assert owner is not None
+        owner.cancel()
+        try:
+            with self.assertRaises(asyncio.CancelledError):
+                await observation.aclose()
+        finally:
+            owner.uncancel()
+        self.assertTrue(cleanup_joined.is_set())
+
     async def test_read_failures_are_bounded(self) -> None:
         cases = (
             (ExecutionAttemptNotFound(), "attempt_not_found"),
