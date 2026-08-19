@@ -3,16 +3,27 @@ requires = ["setuptools==79.0.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "magnet-runner-contract-e02"
+name = "magnet-provider-binding-e02"
 version = "0.1.0"
-description = "Dependency-light E02 runner contract"
+description = "Combined 1H/13C analysis binding and runner contract"
 requires-python = ">=3.11"
-dependencies = ["magnet-provider-core==0.1.0"]
+dependencies = [
+    "httpx==0.28.1",
+    "magnet-provider-core==0.1.0",
+]
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = [".", "provider"]
 include = [
     "magnet.stairway.e_02_ch_nmrexp.client_input",
     "magnet_runner_contracts.runner_e_02_ch_nmrexp",
+    "magnet_provider_bindings.e_02_ch_nmrexp",
 ]
 namespaces = true
+
+[tool.setuptools.package-data]
+"magnet_provider_bindings.e_02_ch_nmrexp" = [
+    "prompts/*.md",
+    "about/*.md",
+    "analysis_failure_policy.toml",
+]

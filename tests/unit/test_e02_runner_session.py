@@ -14,7 +14,7 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
 )
 
 
-class E02RunnerSessionTests(unittest.TestCase):
+class RunnerSessionTests(unittest.TestCase):
     def test_model_input_round_trips_integer_nullable_and_both_nuclei(self) -> None:
         value = ClientNmrInput.from_json_dict(
             {

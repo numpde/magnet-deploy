@@ -1,0 +1,586 @@
+from __future__ import annotations
+
+from hashlib import sha256
+from importlib.resources import files
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch, sentinel
+
+from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
+
+from magnet_provider.analysis_contract import (
+    AnalysisIndeterminate,
+    AnalysisRequest,
+    AnalysisSucceeded,
+    ClassifiedAnalysisFailure,
+)
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider.interpreter import (
+    InterpretationResult,
+    InterpreterProtocolError,
+)
+from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider.analysis_implementation import (
+    AnalysisImplementationPreparationError,
+)
+from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
+from magnet_provider_bindings.e_02_ch_nmrexp import binding as combined_binding
+from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import (
+    FailureKind,
+    parse_analysis_failure_policy,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.binding import (
+    IMPLEMENTATION,
+    prepare_binding,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import (
+    parse_binding_config_v1,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
+    BindingConfig,
+    InterpreterPolicy,
+    RunnerPolicy,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
+    GeneratedCandidate,
+    GenerationFailure,
+    GenerationIndeterminate,
+    GenerationSucceeded,
+    require_generation_backend,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
+    AnalysisProcessor,
+    InterpretationCapability,
+    REQUIRED_NUCLEI,
+    RESULT_SCHEMA_ID,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.provider_input import (
+    MAX_PROVIDER_INPUT_TEXT_BYTES,
+    SourceTextError,
+    admit_source_text,
+)
+from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
+    encode_model_input,
+)
+
+
+_MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.processor"
+_BINDING_MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.binding"
+_RUNTIME_MODULE = "magnet_provider.openai_chat_generation_runtime"
+
+
+class _Backend:
+    def __init__(self, result: object) -> None:
+        self.result = result
+        self.calls: list[tuple[ClientNmrInput, str]] = []
+
+    async def ensure_ready(self) -> None:
+        return None
+
+    async def generate(
+        self,
+        *,
+        client_input: ClientNmrInput,
+        provider_attempt_key: str,
+    ) -> object:
+        self.calls.append((client_input, provider_attempt_key))
+        if isinstance(self.result, BaseException):
+            raise self.result
+        return self.result
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _Progress:
+    def __init__(self) -> None:
+        self.phases: list[AttemptProgressPhase] = []
+
+    async def report(self, phase: AttemptProgressPhase, /) -> None:
+        self.phases.append(phase)
+
+    async def report_condition(self, _condition_code: str | None, /) -> None:
+        raise AssertionError("condition reporting was not expected")
+
+
+class SourceTextAdmissionTests(unittest.TestCase):
+    def test_retains_exact_freeform_text(self) -> None:
+        text = "  Formula: C₂H₆O\n\t1H and 13C data  "
+
+        self.assertIs(admit_source_text(text), text)
+
+    def test_rejects_only_bounded_text_policy_violations(self) -> None:
+        cases = (
+            (None, "invalid_text"),
+            ("", "invalid_text"),
+            ("a" * (MAX_PROVIDER_INPUT_TEXT_BYTES + 1), "text_too_large"),
+            ("private\x00value", "text_contains_forbidden_character"),
+            ("private\rvalue", "text_contains_forbidden_character"),
+            ("private\N{ZERO WIDTH SPACE}value", "text_contains_forbidden_character"),
+        )
+        for value, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(SourceTextError) as raised:
+                    admit_source_text(value)  # type: ignore[arg-type]
+                self.assertEqual(raised.exception.reason, reason)
+                self.assertNotIn("private", str(raised.exception))
+
+    def test_byte_limit_is_inclusive(self) -> None:
+        text = "é" * (MAX_PROVIDER_INPUT_TEXT_BYTES // 2)
+
+        self.assertIs(admit_source_text(text), text)
+        with self.assertRaises(SourceTextError) as raised:
+            admit_source_text(text + "é")
+        self.assertEqual(raised.exception.reason, "text_too_large")
+
+
+class GenerationPortTests(unittest.TestCase):
+    def test_validator_retains_the_exact_backend_without_invocation(self) -> None:
+        backend = _Backend(GenerationFailure.REQUEST_REJECTED)
+
+        self.assertIs(require_generation_backend(backend), backend)
+        self.assertEqual(backend.calls, [])
+
+    def test_validator_requires_each_callable_port(self) -> None:
+        for port in ("ensure_ready", "generate", "aclose"):
+            for defect in ("missing", "noncallable"):
+                backend = SimpleNamespace(
+                    ensure_ready=lambda: None,
+                    generate=lambda: None,
+                    aclose=lambda: None,
+                )
+                if defect == "missing":
+                    delattr(backend, port)
+                else:
+                    setattr(backend, port, None)
+                with self.subTest(port=port, defect=defect):
+                    with self.assertRaisesRegex(TypeError, rf"{port} must be callable"):
+                        require_generation_backend(backend)
+
+    def test_success_carrier_rejects_malformed_semantic_evidence(self) -> None:
+        candidate = GeneratedCandidate("CCO")
+        valid = {
+            "candidates": (candidate,),
+            "decode": {},
+            "model_input": {},
+            "seed": 0,
+        }
+        defects = (
+            valid | {"candidates": ()},
+            valid | {"candidates": [candidate]},
+            valid | {"candidates": (object(),)},
+            valid | {"decode": []},
+            valid | {"model_input": []},
+            valid | {"seed": True},
+            valid | {"seed": -1},
+        )
+        for arguments in defects:
+            with self.subTest(arguments=arguments):
+                with self.assertRaises((TypeError, ValueError)):
+                    GenerationSucceeded(**arguments)  # type: ignore[arg-type]
+
+
+class InterpretationCapabilityTests(unittest.TestCase):
+    def test_constructs_exact_input_only_when_both_nuclei_are_present(self) -> None:
+        semantic_input = _semantic_input()
+
+        result = InterpretationCapability().construct_interpretation(
+            semantic_input
+        )
+
+        self.assertEqual(result, ClientNmrInput.from_json_dict(semantic_input))
+        self.assertEqual(
+            tuple(spectrum.nucleus for spectrum in result.spectra),
+            REQUIRED_NUCLEI,
+        )
+
+    def test_missing_required_spectrum_is_protocol_evidence(self) -> None:
+        for missing in REQUIRED_NUCLEI:
+            value = _semantic_input()
+            del value["nmr"][missing]
+            with self.subTest(missing=missing):
+                with self.assertRaises(InterpreterProtocolError) as raised:
+                    InterpretationCapability().construct_interpretation(value)
+                self.assertEqual(
+                    raised.exception.reason,
+                    "submitted_value_outside_capability",
+                )
+
+    def test_malformed_interpretation_is_protocol_evidence(self) -> None:
+        with self.assertRaises(InterpreterProtocolError) as raised:
+            InterpretationCapability().construct_interpretation(
+                _semantic_input() | {"extra": True}
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "submitted_value_not_constructible",
+        )
+
+    def test_packaged_prompt_describes_the_admitted_shape(self) -> None:
+        prompt = files(
+            "magnet_provider_bindings.e_02_ch_nmrexp"
+        ).joinpath("prompts/interpreter.md").read_text(encoding="utf-8")
+
+        for fact in ("atom_inventory", '"1H"', '"13C"', "formal_charge"):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, prompt)
+
+
+class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_success_preserves_interpretation_and_execution_evidence(
+        self,
+    ) -> None:
+        model_input = _client_input()
+        generation = GenerationSucceeded(
+            candidates=(GeneratedCandidate("CCO"), GeneratedCandidate("COC")),
+            decode={"num_return_sequences": 2},
+            model_input=encode_model_input(model_input),
+            seed=41,
+        )
+        backend = _Backend(generation)
+        progress = _Progress()
+        interpretation = InterpretationResult(
+            value=model_input,
+            configuration_id="primary",
+            model="interpreter-model",
+            attempted_configuration_ids=("primary",),
+        )
+
+        with patch(
+            f"{_MODULE}.interpret",
+            new=AsyncMock(return_value=interpretation),
+        ):
+            outcome = await _processor(backend).process(
+                _request(),
+                progress=progress,
+            )
+
+        self.assertIs(type(outcome), AnalysisSucceeded)
+        result = parse_canonical_json_bytes(outcome.canonical_result)
+        self.assertEqual(outcome.result_schema_id, RESULT_SCHEMA_ID)
+        self.assertEqual(
+            result["candidates"],
+            [
+                {"index": 0, "smiles": "CCO"},
+                {"index": 1, "smiles": "COC"},
+            ],
+        )
+        self.assertNotIn("tokens", outcome.canonical_result.decode("utf-8"))
+        self.assertNotIn("token_ids", outcome.canonical_result.decode("utf-8"))
+        self.assertEqual(
+            result["interpretation"],
+            {
+                "attempted_configuration_ids": ["primary"],
+                "configuration_id": "primary",
+                "model": "interpreter-model",
+            },
+        )
+        self.assertEqual(backend.calls, [(model_input, "e02-test-attempt")])
+        self.assertEqual(
+            progress.phases,
+            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
+        )
+
+    async def test_generation_terminal_vocabulary_maps_without_retry_policy(
+        self,
+    ) -> None:
+        cases = (
+            (
+                GenerationFailure.REQUEST_REJECTED,
+                ClassifiedAnalysisFailure("runner_request_rejected"),
+            ),
+            (
+                GenerationFailure.EXECUTION_FAILED,
+                ClassifiedAnalysisFailure("runner_execution_failed"),
+            ),
+            (GenerationIndeterminate(), AnalysisIndeterminate()),
+        )
+        interpretation = InterpretationResult(
+            value=_client_input(),
+            configuration_id="primary",
+            model="interpreter-model",
+            attempted_configuration_ids=("primary",),
+        )
+        for generation, expected in cases:
+            with self.subTest(generation=generation), patch(
+                f"{_MODULE}.interpret",
+                new=AsyncMock(return_value=interpretation),
+            ):
+                outcome = await _processor(_Backend(generation)).process(
+                    _request(),
+                    progress=_Progress(),
+                )
+            self.assertEqual(outcome, expected)
+
+
+class BindingContractTests(unittest.TestCase):
+    def test_static_implementation_identity_is_complete(self) -> None:
+        self.assertEqual(IMPLEMENTATION.identity.implementation_ref, "e02")
+        self.assertEqual(
+            IMPLEMENTATION.identity.analysis_kind_ref,
+            "mol_from_1h_13c_formula",
+        )
+        self.assertEqual(IMPLEMENTATION.result_schema_id, RESULT_SCHEMA_ID)
+        self.assertEqual(
+            IMPLEMENTATION.runner_requirement.runner_contract_id,
+            "magnet.e02.runner.v1",
+        )
+
+    def test_example_configuration_and_failure_policy_are_complete(self) -> None:
+        parse_binding_config_v1(
+            Path(
+                "/reviewed-root/models/e_02_ch_nmrexp/provider/e02.toml.example"
+            ).read_bytes()
+        )
+        policy = parse_analysis_failure_policy(
+            IMPLEMENTATION.failure_policy_path.read_bytes()
+        )
+        self.assertEqual(
+            tuple(rule.kind for rule in policy.rules),
+            tuple(kind.value for kind in FailureKind),
+        )
+
+    def test_policy_rejects_invalid_timeout_envelopes(self) -> None:
+        for startup, request in (
+            (True, 300),
+            (0, 300),
+            (46, 300),
+            (45, float("inf")),
+        ):
+            with self.subTest(startup=startup, request=request):
+                with self.assertRaises(ValueError):
+                    RunnerPolicy(
+                        startup_timeout_seconds=startup,
+                        request_timeout_seconds=request,
+                    )
+        with self.assertRaises(ValueError):
+            InterpreterPolicy(
+                call_policy=OpenAIChatCallPolicy(
+                    request_timeout_seconds=25,
+                    turn_timeout_seconds=60,
+                ),
+                interpretation_timeout_seconds=float("inf"),
+            )
+
+    def test_implementation_reads_its_own_binding_document(self) -> None:
+        raw = Path(
+            "/reviewed-root/models/e_02_ch_nmrexp/provider/e02.toml.example"
+        ).read_bytes()
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            return_value=raw,
+        ) as read, patch.object(
+            combined_binding,
+            "_endpoint_specs",
+            return_value=(sentinel.endpoint,),
+        ):
+            IMPLEMENTATION.prepare()
+
+        read.assert_called_once_with(
+            Path("/run/config/magnet-provider/implementations/e02.toml"),
+            maximum_bytes=8192,
+        )
+
+    def test_invalid_private_configuration_is_bounded(self) -> None:
+        private = b'private_path = "/secret/config.toml"'
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            return_value=private,
+        ):
+            with self.assertRaises(
+                AnalysisImplementationPreparationError
+            ) as raised:
+                IMPLEMENTATION.prepare()
+
+        self.assertEqual(raised.exception.stage, "binding_config")
+        self.assertEqual(raised.exception.reason, "invalid_configuration")
+        self.assertNotIn("secret", str(raised.exception))
+
+
+class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_activation_uses_the_prepared_snapshot_and_owned_resources(
+        self,
+    ) -> None:
+        config = _binding_config()
+        specs = (sentinel.endpoint_spec,)
+        http = Mock(aclose=AsyncMock())
+        endpoints = Mock(
+            endpoints=(sentinel.endpoint,),
+            join_response_releases=AsyncMock(),
+        )
+        backend = Mock(
+            ensure_ready=AsyncMock(),
+            generate=AsyncMock(),
+            aclose=AsyncMock(),
+        )
+        with patch(
+            f"{_BINDING_MODULE}._endpoint_specs",
+            return_value=specs,
+        ), patch(
+            f"{_BINDING_MODULE}.UnixRunnerBackend",
+            return_value=backend,
+        ) as open_backend:
+            prepared = prepare_binding(config)
+            open_backend.assert_not_called()
+            runtime = prepared.construct_owner()
+            open_backend.assert_not_called()
+            with patch(
+                f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+                return_value=http,
+            ), patch(
+                f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
+                return_value=endpoints,
+            ) as bind_endpoints:
+                processor = prepared.activate_owner(runtime)
+
+        self.assertIs(type(processor), AnalysisProcessor)
+        open_backend.assert_called_once_with(
+            socket_path="/run/magnet/implementations/e02/runner.sock",
+            startup_timeout=45.0,
+            request_timeout=300.0,
+        )
+        bind_endpoints.assert_called_once_with(
+            specs,
+            config.interpreter.call_policy,
+            http_client=http,
+        )
+        await runtime.aclose()
+        backend.aclose.assert_awaited_once_with()
+
+    async def test_processor_failure_leaves_acquired_resources_closable(
+        self,
+    ) -> None:
+        config = _binding_config()
+        http = Mock(aclose=AsyncMock())
+        endpoints = Mock(
+            endpoints=(sentinel.endpoint,),
+            join_response_releases=AsyncMock(),
+        )
+        backend = Mock(
+            ensure_ready=AsyncMock(),
+            generate=AsyncMock(),
+            aclose=AsyncMock(),
+        )
+        with patch(
+            f"{_BINDING_MODULE}._endpoint_specs",
+            return_value=(sentinel.endpoint_spec,),
+        ), patch(
+            f"{_BINDING_MODULE}.UnixRunnerBackend",
+            return_value=backend,
+        ), patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=http,
+        ), patch(
+            f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
+            return_value=endpoints,
+        ), patch(
+            f"{_BINDING_MODULE}.AnalysisProcessor",
+            side_effect=ValueError("processor invalid"),
+        ):
+            prepared = prepare_binding(config)
+            runtime = prepared.construct_owner()
+            with self.assertRaisesRegex(ValueError, "processor invalid"):
+                prepared.activate_owner(runtime)
+
+        await runtime.aclose()
+        endpoints.join_response_releases.assert_awaited_once_with()
+        http.aclose.assert_awaited_once_with()
+        backend.aclose.assert_awaited_once_with()
+
+    def test_endpoint_configuration_failure_is_bounded(self) -> None:
+        private = "/private/path?api_key=secret\nforged"
+        with patch(
+            f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
+            side_effect=ValueError(private),
+        ), self.assertRaises(
+            AnalysisImplementationPreparationError
+        ) as raised:
+            combined_binding._endpoint_specs()
+
+        self.assertEqual(raised.exception.stage, "endpoint_specs")
+        self.assertEqual(raised.exception.reason, "invalid_configuration")
+        self.assertNotIn(private, str(raised.exception))
+
+
+def _processor(backend: _Backend) -> AnalysisProcessor:
+    async def endpoint(_prompt: list[dict[str, object]]) -> object:
+        raise AssertionError("patched interpretation should bypass endpoint")
+
+    from magnet_provider.interpreter import InterpreterEndpoint
+
+    return AnalysisProcessor(
+        interpreter_endpoints=(
+            InterpreterEndpoint("primary", "interpreter-model", endpoint),
+        ),
+        interpretation_timeout_seconds=1,
+        generation_backend=backend,
+    )
+
+
+def _binding_config() -> BindingConfig:
+    return BindingConfig(
+        runner=RunnerPolicy(
+            startup_timeout_seconds=45,
+            request_timeout_seconds=300,
+        ),
+        interpreter=InterpreterPolicy(
+            call_policy=OpenAIChatCallPolicy(
+                request_timeout_seconds=25,
+                turn_timeout_seconds=60,
+            ),
+            interpretation_timeout_seconds=240,
+        ),
+    )
+
+
+def _request() -> AnalysisRequest:
+    text = "molecular formula and both spectra"
+    raw = text.encode("utf-8")
+    return AnalysisRequest(
+        provider_attempt_key="e02-test-attempt",
+        job_input=VerifiedJobInput(
+            job_ref="job:e02-test",
+            input_fingerprint="sha256:" + sha256(raw).hexdigest(),
+            input_byte_length=len(raw),
+            specification_text=text,
+        ),
+    )
+
+
+def _client_input() -> ClientNmrInput:
+    return ClientNmrInput.from_json_dict(_semantic_input())
+
+
+def _semantic_input() -> dict[str, object]:
+    peak = {
+        "integral": 1.0,
+        "j_vals": [],
+        "multiplicity": "s",
+        "shift_hi": 50.0,
+        "shift_lo": 50.0,
+    }
+    return {
+        "atom_inventory": [
+            {"atomic_number": 6, "isotope": 0, "formal_charge": 0, "count": 2},
+            {"atomic_number": 8, "isotope": 0, "formal_charge": 0, "count": 1},
+        ],
+        "nmr": {
+            "1H": {
+                "mhz": 400.0,
+                "peaks": [peak.copy()],
+                "solvent": "CDCl3",
+            },
+            "13C": {
+                "mhz": 100.0,
+                "peaks": [peak.copy()],
+                "solvent": "CDCl3",
+            },
+        },
+    }
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,6 +22,9 @@ from magnet_provider.analysis_runtime import (
     PreparedRuntimeActivation,
 )
 from magnet_provider.local_input import LocalDocumentSpec
+from magnet_provider.openai_chat_generation_runtime import (
+    OpenAIChatGenerationRuntime,
+)
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpointSpec,
     bind_openai_chat_endpoints,
@@ -43,11 +46,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
     IMPLEMENTATION_REF,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
+    E01AnalysisProcessor,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
-    E01Runtime,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
     E01UnixRunnerBackend,
@@ -78,15 +79,12 @@ def _activate_owner(
     config: _E01BindingConfig,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
 ) -> ProviderAnalysisProcessor:
-    e01_runtime = cast(E01Runtime, owner)
-    return e01_runtime.activate(
+    runtime = cast(OpenAIChatGenerationRuntime, owner)
+    endpoints, generation_backend = runtime.acquire(
         bind_interpreter_endpoints=partial(
             bind_openai_chat_endpoints,
             endpoint_specs,
             config.interpreter.call_policy,
-        ),
-        interpretation_timeout_seconds=(
-            config.interpreter.interpretation_timeout_seconds
         ),
         open_generation_backend=partial(
             E01UnixRunnerBackend,
@@ -95,6 +93,13 @@ def _activate_owner(
             request_timeout=config.runner.request_timeout_seconds,
         ),
     )
+    return E01AnalysisProcessor(
+        interpreter_endpoints=endpoints.endpoints,
+        interpretation_timeout_seconds=(
+            config.interpreter.interpretation_timeout_seconds
+        ),
+        generation_backend=generation_backend,
+    )
 
 
 def prepare_e01_binding(
@@ -102,7 +107,7 @@ def prepare_e01_binding(
 ) -> PreparedRuntimeActivation:
     endpoint_specs = _endpoint_specs()
     return PreparedRuntimeActivation(
-        construct_owner=E01Runtime,
+        construct_owner=OpenAIChatGenerationRuntime,
         activate_owner=partial(
             _activate_owner,
             config=config,

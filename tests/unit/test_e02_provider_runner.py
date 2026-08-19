@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import asyncio
+import socket
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
+
+from magnet_provider.canonical_json import JsonValue
+from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
+    RunnerTerminalOutcome,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
+    GeneratedCandidate,
+    GenerationFailure,
+    GenerationIndeterminate,
+    GenerationSucceeded,
+    GenerationUnavailable,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp.runner import Runner
+from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
+    UnixRunnerBackend,
+)
+from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
+    GENERATE_REQUEST_SCHEMA_ID,
+    GENERATE_RESPONSE_SCHEMA_ID,
+    MAX_SEED,
+    encode_model_input,
+    validate_generate_request,
+)
+
+
+class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.client, self.peer = socket.socketpair()
+        self.runner = Runner(self.client, request_timeout=1)
+
+    async def asyncTearDown(self) -> None:
+        self.peer.close()
+        await self.runner.aclose()
+
+    async def test_generate_requests_bounded_sampling_without_tokens(
+        self,
+    ) -> None:
+        response = _response()
+        exchange = AsyncMock(
+            return_value=(RunnerTerminalOutcome.SUCCEEDED, response)
+        )
+        with patch.object(self.runner._session, "exchange", exchange):
+            results = [
+                await self.runner.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key=provider_attempt_key,
+                )
+                for provider_attempt_key in (
+                    "attempt-key",
+                    "attempt-key",
+                    "another-attempt-key",
+                )
+            ]
+
+        for outcome, observed in results:
+            self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
+            self.assertIs(observed, response)
+        requests = tuple(call.args[0] for call in exchange.await_args_list)
+        request = requests[0]
+        self.assertIs(validate_generate_request(request), request)
+        decode = request["decode"]
+        self.assertIsInstance(decode, dict)
+        self.assertIs(decode["do_sample"], True)
+        self.assertGreater(decode["num_return_sequences"], 1)
+        self.assertIsNotNone(decode["top_p"])
+        self.assertIs(request["return_token_ids"], False)
+        self.assertIs(request["return_tokens"], False)
+        self.assertIs(type(request["seed"]), int)
+        self.assertGreaterEqual(request["seed"], 0)
+        self.assertLessEqual(request["seed"], MAX_SEED)
+        self.assertEqual(requests[0]["seed"], requests[1]["seed"])
+        self.assertNotEqual(requests[0]["seed"], requests[2]["seed"])
+
+    async def test_execution_failure_retires_the_current_boot(self) -> None:
+        with patch.object(
+            self.runner._session,
+            "exchange",
+            new=AsyncMock(
+                return_value=(RunnerTerminalOutcome.EXECUTION_FAILED, {})
+            ),
+        ):
+            outcome, _response_document = await self.runner.generate(
+                client_input=_client_input(),
+                provider_attempt_key="attempt-key",
+            )
+
+        self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
+        self.assertFalse(self.runner.is_reusable)
+
+
+class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_success_retains_smiles_and_detached_execution_evidence(
+        self,
+    ) -> None:
+        response = _response()
+        backend, owner = _backend()
+        owner.use.return_value = (RunnerTerminalOutcome.SUCCEEDED, response)
+
+        result = await backend.generate(
+            client_input=_client_input(),
+            provider_attempt_key="attempt-key",
+        )
+
+        self.assertEqual(
+            result,
+            GenerationSucceeded(
+                candidates=(GeneratedCandidate("CCO"),),
+                decode=response["decode"],
+                model_input=response["model_input"],
+                seed=17,
+            ),
+        )
+        response["decode"]["num_return_sequences"] = 9
+        self.assertEqual(result.decode, {"num_return_sequences": 1})
+
+    async def test_failure_outcomes_discard_untrusted_payloads(self) -> None:
+        for outcome, expected in (
+            (
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                GenerationFailure.REQUEST_REJECTED,
+            ),
+            (
+                RunnerTerminalOutcome.EXECUTION_FAILED,
+                GenerationFailure.EXECUTION_FAILED,
+            ),
+        ):
+            with self.subTest(outcome=outcome):
+                backend, owner = _backend()
+                owner.use.return_value = (outcome, {})
+
+                result = await backend.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key="attempt-key",
+                )
+
+                self.assertIs(result, expected)
+
+    async def test_startup_timeout_is_generation_unavailability(self) -> None:
+        backend, owner = _backend()
+        owner.ensure_ready.side_effect = TimeoutError
+
+        with self.assertRaises(GenerationUnavailable):
+            await backend.ensure_ready()
+
+    async def test_uncertain_exchange_is_generation_indeterminate(self) -> None:
+        backend, owner = _backend()
+        owner.use.side_effect = RunnerRequestIndeterminate
+
+        with self.assertRaises(GenerationIndeterminate):
+            await backend.generate(
+                client_input=_client_input(),
+                provider_attempt_key="attempt-key",
+            )
+
+    async def test_close_delegates_and_preserves_cancellation(self) -> None:
+        backend, owner = _backend()
+        await backend.aclose()
+        owner.aclose.assert_awaited_once_with()
+
+        cancelled_backend, cancelled_owner = _backend()
+        cancelled_owner.aclose.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await cancelled_backend.aclose()
+
+
+def _backend() -> tuple[UnixRunnerBackend, SimpleNamespace]:
+    owner = SimpleNamespace(
+        ensure_ready=AsyncMock(),
+        use=AsyncMock(),
+        aclose=AsyncMock(),
+    )
+
+    class OwnerFactory:
+        def __class_getitem__(cls, _item: object) -> type[OwnerFactory]:
+            return cls
+
+        def __new__(cls, **_kwargs: object) -> SimpleNamespace:
+            return owner
+
+    with patch(
+        "magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend."
+        "SingleRunnerBootOwner",
+        OwnerFactory,
+    ):
+        backend = UnixRunnerBackend(
+            socket_path="/run/test/runner.sock",
+            startup_timeout=1,
+            request_timeout=1,
+        )
+    return backend, owner
+
+
+def _response() -> dict[str, JsonValue]:
+    return {
+        "candidates": [{"smiles": "CCO"}],
+        "decode": {"num_return_sequences": 1},
+        "model_input": encode_model_input(_client_input()),
+        "request_id": 1,
+        "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+        "seed": 17,
+    }
+
+
+def _client_input() -> ClientNmrInput:
+    peak = {
+        "integral": 1.0,
+        "j_vals": [],
+        "multiplicity": "s",
+        "shift_hi": 50.0,
+        "shift_lo": 50.0,
+    }
+    return ClientNmrInput.from_json_dict(
+        {
+            "atom_inventory": [
+                {
+                    "atomic_number": 6,
+                    "isotope": 0,
+                    "formal_charge": 0,
+                    "count": 2,
+                }
+            ],
+            "nmr": {
+                "1H": {
+                    "mhz": 400.0,
+                    "peaks": [peak.copy()],
+                    "solvent": "CDCl3",
+                },
+                "13C": {
+                    "mhz": 100.0,
+                    "peaks": [peak.copy()],
+                    "solvent": "CDCl3",
+                },
+            },
+        }
+    )
+
+
+if __name__ == "__main__":
+    unittest.main()

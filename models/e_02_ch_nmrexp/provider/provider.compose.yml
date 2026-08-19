@@ -1,0 +1,25 @@
+# Contribute the combined-NMR binding document and its private runner session.
+services:
+  provider:
+    depends_on:
+      runner-e02:
+        condition: service_started
+    volumes:
+      - runner-session-e02:/run/magnet/implementations/e02
+      - type: bind
+        source: "${E02_BINDING_CONFIG_PATH:?set E02_BINDING_CONFIG_PATH through make}"
+        target: /run/config/magnet-provider/implementations/e02.toml
+        read_only: true
+      - type: bind
+        source: "${E02_SECRET_ROOT:?set E02_SECRET_ROOT through make}"
+        target: /run/secrets/magnet-provider/implementations/e02
+        read_only: true
+
+  runner-e02:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+
+volumes:
+  runner-session-e02:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

@@ -1,23 +1,18 @@
-"""Own the live local resources behind one E01 analysis processor."""
+"""Own resources for analyses that opt into OpenAI chat plus generation."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 import httpx
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpoints
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GenerationBackend,
-    require_e01_generation_backend,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 
 
-class BindInterpreterEndpoints(Protocol):
+class _BindEndpoints(Protocol):
     def __call__(
         self,
         *,
@@ -25,36 +20,45 @@ class BindInterpreterEndpoints(Protocol):
     ) -> OpenAIChatEndpoints: ...
 
 
-class E01Runtime:
-    """Bind and close the interpreter and generation resources for E01."""
+class _GenerationBackend(Protocol):
+    async def aclose(self) -> None: ...
+
+
+_BackendT = TypeVar("_BackendT", bound=_GenerationBackend)
+
+
+class OpenAIChatGenerationRuntime:
+    """Acquire and close one OpenAI chat client and generation backend."""
 
     def __init__(self) -> None:
         self._interpreter_http: httpx.AsyncClient | None = None
         self._interpreter_endpoints: OpenAIChatEndpoints | None = None
-        self._generation_backend: E01GenerationBackend | None = None
+        self._generation_backend: _GenerationBackend | None = None
         self._local_close_task: asyncio.Task[tuple[str, ...]] | None = None
         self._close_task: asyncio.Task[tuple[str, ...]] | None = None
 
-    def activate(
+    def acquire(
         self,
         *,
-        bind_interpreter_endpoints: BindInterpreterEndpoints,
-        interpretation_timeout_seconds: float,
-        open_generation_backend: Callable[[], object],
-    ) -> E01AnalysisProcessor:
-        """Construct one processor while retaining every acquired resource."""
+        bind_interpreter_endpoints: _BindEndpoints,
+        open_generation_backend: Callable[[], _BackendT],
+    ) -> tuple[OpenAIChatEndpoints, _BackendT]:
+        """Retain resources for binding-owned processor construction."""
 
-        if self._interpreter_http is not None or self._local_close_task is not None:
-            raise RuntimeError("E01 runtime preparation is not available")
-        endpoints = self._open_interpreter(bind_interpreter_endpoints)
-        generation_backend = self._open_generation_backend(
-            open_generation_backend
-        )
-        return self._construct_processor(
-            endpoints,
-            generation_backend,
-            interpretation_timeout_seconds,
-        )
+        if (
+            self._interpreter_http is not None
+            or self._local_close_task is not None
+        ):
+            raise RuntimeError("OpenAI chat generation runtime is not available")
+
+        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+        self._interpreter_http = interpreter_http
+        endpoints = bind_interpreter_endpoints(http_client=interpreter_http)
+        self._interpreter_endpoints = endpoints
+
+        generation_backend = open_generation_backend()
+        self._generation_backend = generation_backend
+        return endpoints, generation_backend
 
     async def interrupt(self) -> None:
         """Interrupt local I/O before joining effectful parent work."""
@@ -71,38 +75,6 @@ class E01Runtime:
             self._close_task = asyncio.create_task(self._close())
         failures = await _join_cleanup(self._close_task)
         _raise_cleanup_failures(failures)
-
-    def _open_interpreter(
-        self,
-        bind: BindInterpreterEndpoints,
-    ) -> OpenAIChatEndpoints:
-        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
-        self._interpreter_http = interpreter_http
-        endpoints = bind(http_client=interpreter_http)
-        self._interpreter_endpoints = endpoints
-        return endpoints
-
-    def _open_generation_backend(
-        self,
-        open_generation_backend: Callable[[], object],
-    ) -> E01GenerationBackend:
-        generation_backend = require_e01_generation_backend(
-            open_generation_backend()
-        )
-        self._generation_backend = generation_backend
-        return generation_backend
-
-    def _construct_processor(
-        self,
-        endpoints: OpenAIChatEndpoints,
-        generation_backend: E01GenerationBackend,
-        timeout: float,
-    ) -> E01AnalysisProcessor:
-        return E01AnalysisProcessor(
-            interpreter_endpoints=endpoints.endpoints,
-            interpretation_timeout_seconds=timeout,
-            generation_backend=generation_backend,
-        )
 
     async def _interrupt(self) -> tuple[str, ...]:
         operations = []

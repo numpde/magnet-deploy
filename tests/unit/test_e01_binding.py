@@ -22,7 +22,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
-_RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
+_RUNTIME_MODULE = "magnet_provider.openai_chat_generation_runtime"
 _BOOT_OWNER_MODULE = "magnet_provider.single_runner_boot_owner"
 _E01_CONFIG = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
@@ -103,7 +103,10 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
 
     def test_constructs_runtime_only_when_invoked(self) -> None:
         runtime = object()
-        with patch(f"{_BINDING_MODULE}.E01Runtime", return_value=runtime) as build:
+        with patch(
+            f"{_BINDING_MODULE}.OpenAIChatGenerationRuntime",
+            return_value=runtime,
+        ) as build:
             with patch(
                 f"{_BINDING_MODULE}._endpoint_specs",
                 return_value=(object(),),
@@ -126,7 +129,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         ) as backend, patch(
             f"{_BOOT_OWNER_MODULE}.ThreadPoolExecutor"
         ) as executor, patch(
-            f"{_RUNTIME_MODULE}.E01AnalysisProcessor"
+            f"{_BINDING_MODULE}.E01AnalysisProcessor"
         ) as processor:
             prepared.construct_owner()
 
@@ -182,12 +185,54 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         await runtime.aclose()
         backend.aclose.assert_awaited_once_with()
 
+    async def test_processor_failure_leaves_acquired_resources_closable(
+        self,
+    ) -> None:
+        config = _e01_config()
+        http = Mock(aclose=AsyncMock())
+        endpoints = Mock(
+            endpoints=(sentinel.endpoint,),
+            join_response_releases=AsyncMock(),
+        )
+        backend = Mock(
+            ensure_ready=AsyncMock(),
+            generate=AsyncMock(),
+            aclose=AsyncMock(),
+        )
+        with patch(
+            f"{_BINDING_MODULE}._endpoint_specs",
+            return_value=(sentinel.endpoint_spec,),
+        ), patch(
+            f"{_BINDING_MODULE}.E01UnixRunnerBackend",
+            return_value=backend,
+        ), patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=http,
+        ), patch(
+            f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
+            return_value=endpoints,
+        ), patch(
+            f"{_BINDING_MODULE}.E01AnalysisProcessor",
+            side_effect=ValueError("processor invalid"),
+        ):
+            prepared = prepare_e01_binding(config)
+            runtime = prepared.construct_owner()
+            with self.assertRaisesRegex(ValueError, "processor invalid"):
+                prepared.activate_owner(runtime)
+
+        await runtime.aclose()
+        endpoints.join_response_releases.assert_awaited_once_with()
+        http.aclose.assert_awaited_once_with()
+        backend.aclose.assert_awaited_once_with()
+
     def test_untyped_preparation_failure_remains_fatal(self) -> None:
         failure = ValueError("unexpected binding defect")
         with patch(
             f"{_BINDING_MODULE}._endpoint_specs",
             side_effect=failure,
-        ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct:
+        ), patch(
+            f"{_BINDING_MODULE}.OpenAIChatGenerationRuntime"
+        ) as construct:
             with self.assertRaises(ValueError) as raised:
                 prepare_e01_binding(_e01_config())
 
@@ -210,7 +255,15 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         config = _e01_config()
         interpreter_http = Mock()
         endpoints = object()
-        runtime = Mock()
+        generation_backend = Mock()
+        runtime = Mock(
+            acquire=Mock(
+                return_value=(
+                    Mock(endpoints=(sentinel.endpoint,)),
+                    generation_backend,
+                )
+            )
+        )
         specs = (object(),)
         with patch(
             f"{_BINDING_MODULE}._endpoint_specs",
@@ -222,7 +275,9 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         ) as bind:
             prepared_binding = prepare_e01_binding(config)
             prepared_binding.activate_owner(runtime)
-            callback = runtime.activate.call_args.kwargs["bind_interpreter_endpoints"]
+            callback = runtime.acquire.call_args.kwargs[
+                "bind_interpreter_endpoints"
+            ]
             self.assertIs(callback(http_client=interpreter_http), endpoints)
 
         prepare.assert_called_once_with()
