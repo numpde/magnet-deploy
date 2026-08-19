@@ -48,6 +48,11 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.execution_attempt_inventory import (
+    EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
+    MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
+    render_execution_attempt_inventory_query,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
     ANALYSIS_KIND_REF as E01_ANALYSIS_KIND_REF,
 )
@@ -424,6 +429,9 @@ class _ServerAHandler(_BaseHandler):
             if target.path == "/provider/v1/jobs":
                 self._send_json(self._feed(target.query))
                 return
+            if target.path == "/provider/v1/execution-attempts":
+                self._send_json(self._attempt_inventory(target.query))
+                return
             if unquote(target.path) == f"/provider/v1/jobs/{_JOB_REF}/input":
                 self._send_json(self._input())
                 return
@@ -550,6 +558,18 @@ class _ServerAHandler(_BaseHandler):
             ] if job_is_visible else [],
             "next_cursor": None,
             "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+        }
+
+    def _attempt_inventory(self, raw_query: str) -> dict[str, object]:
+        expected_query = render_execution_attempt_inventory_query(
+            limit=MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
+        ).decode("ascii")
+        if raw_query != expected_query:
+            raise ValueError("invalid_attempt_inventory_query_value")
+        return {
+            "attempts": [],
+            "next_cursor": None,
+            "schema_id": EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
         }
 
     def _input(self) -> dict[str, object]:
