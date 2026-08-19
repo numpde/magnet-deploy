@@ -126,6 +126,8 @@ models/*/runner/targets/*/*
 !models/*/runner/targets/*/serve.compose.yml
 # The operator-Git posture test reads the pinned-closure owner itself.
 !models/e_01_jvae_nmrexp/render_magnet_closure.sh
+!models/e_02_ch_nmrexp/render_magnet_closure.sh
+!models/e_02_ch_nmrexp/render_release.sh
 # E01's binding consumes this dependency-light typed-input projection from the
 # pinned Magnet closure. Admit that reviewed leaf without admitting the heavy
 # model source around it; product membership separately selects its package.
@@ -138,6 +140,15 @@ models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/*
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/
 models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/*
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py
+!models/e_02_ch_nmrexp/magnet/
+models/e_02_ch_nmrexp/magnet/*
+!models/e_02_ch_nmrexp/magnet/stairway/
+models/e_02_ch_nmrexp/magnet/stairway/*
+!models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/
+models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/*
+!models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/
+models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/*
+!models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py
 
 **/__pycache__
 **/*.py[cod]

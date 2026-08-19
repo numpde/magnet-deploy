@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools==79.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magnet-runner-contract-e02"
+version = "0.1.0"
+description = "Dependency-light E02 runner contract"
+requires-python = ">=3.11"
+dependencies = ["magnet-provider-core==0.1.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "magnet.stairway.e_02_ch_nmrexp.client_input",
+    "magnet_runner_contracts.runner_e_02_ch_nmrexp",
+]
+namespaces = true

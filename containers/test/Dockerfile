@@ -23,7 +23,7 @@ RUN python -B -P scripts/toml-to-bash.py strings \
     && test -s .runnerless-implementation-manifests \
     && test "$(wc -l < .runnerless-implementation-manifests)" -eq 1 \
     && grep -Eq '[^[:space:]]' .runnerless-implementation-manifests \
-    && set -- /build \
+    && set -- /build /build/models/e_02_ch_nmrexp \
     && while IFS= read -r manifest; do \
         project="${manifest%/provider/deployment.toml}"; \
         model="${project#models/}"; \

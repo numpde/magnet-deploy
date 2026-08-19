@@ -1,0 +1,15 @@
+services:
+  runner-e02:
+    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
+    environment:
+      E02_DEVICE: cuda:0
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids:
+                - "${E02_GPU_DEVICE:?set E02_GPU_DEVICE to one NVIDIA GPU UUID}"
+              capabilities:
+                - gpu

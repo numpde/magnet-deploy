@@ -1,0 +1,30 @@
+services:
+  runner-e02:
+    # The production service restarts after an unexpected provider loss. This
+    # bounded check instead observes the first supervisor's terminal status.
+    restart: "no"
+
+  provider-check:
+    image: "${RUNNER_CHECK_IMAGE_REF:?set RUNNER_CHECK_IMAGE_REF through make}"
+    pull_policy: never
+    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
+    user: "65532:65532"
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: 1.0
+    mem_limit: 256m
+    memswap_limit: 256m
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
+    volumes:
+      - runner-session-e02:/run/magnet
+    entrypoint:
+      - python
+      - -P
+      - /reviewed-root/models/e_02_ch_nmrexp/runner/serve_check.py

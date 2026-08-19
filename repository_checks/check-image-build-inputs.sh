@@ -100,7 +100,7 @@ write_fixture models/test_runner/runner/serve.compose.yml $'services:\n  runner:
 write_fixture models/test_runner/runner/serve-check.compose.yml \
     $'services:\n  provider-check: {}\n'
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
-    $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
+    $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
     $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
@@ -113,7 +113,7 @@ write_fixture models/other_runner/runner/Dockerfile.runner $'FROM scratch\n'
 write_fixture models/other_runner/runner/check-inputs.sh $'#!/bin/sh\nexit 0\n'
 chmod 0755 "$fixture/models/other_runner/runner/check-inputs.sh"
 write_fixture models/other_runner/magnet_runner_contracts/runner_other_runner/identity.py \
-    $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.other-runner.v1"\n'
+    $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.other-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "OTHER_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "OTHER_GPU_DEVICE"\n'
 write_fixture models/other_runner/runner/image-inputs.txt \
     $'models/other_runner/magnet_runner_contracts/runner_other_runner/identity.py\nmodels/other_runner/runner/Dockerfile.runner\nmodels/other_runner/runner/worker.py\n'
 write_fixture models/other_runner/runner/worker.py $'WORKER=1\n'
@@ -429,14 +429,14 @@ run_runner_build FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.other-contract.v1
     fail 'runner build accepted an image with the wrong contract label'
 
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
-    $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
+    $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 commit_fixture 'mismatch runner identity' >/dev/null
 run_runner_build
 [[ "$runner_build_status" == 2 && ! -s "$docker_log" && \
     "$(<"$runner_stderr")" == *'captured identity selects other_runner'* ]] ||
     fail 'runner build admitted a captured identity for another runner'
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
-    $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
+    $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 revision=$(commit_fixture 'restore runner identity')
 
 run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"

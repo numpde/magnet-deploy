@@ -398,16 +398,23 @@ load_e01_provider_proof() {
 
 read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
-    local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
-    local key declared_runner
-    # Standalone proof relies on the current rule that runners are not shared
-    # between implementations. Shared runners need their own Compose-input
-    # authority rather than a reverse lookup through provider declarations.
-    read_implementation_manifest key declared_runner "$manifest" || return
-    [[ "$declared_runner" == "$runner" ]] ||
-        fail "runner provider manifest selects $declared_runner instead of $runner"
-    implementation_runner_image_environment image_environment "$key"
-    implementation_gpu_device_environment gpu_environment "$key"
+    local runner=$3
+    local source="$repo_root/models/$runner/magnet_runner_contracts/runner_$runner/identity.py"
+    require_source_file "$source"
+    local rendered status=0
+    rendered="$(python3 -B -P -c \
+        'import runpy, sys; values = runpy.run_path(sys.argv[1]); print(values["RUNNER_IMAGE_ENVIRONMENT"]); print(values["RUNNER_GPU_DEVICE_ENVIRONMENT"])' \
+        "$source")" || status=$?
+    (( status == 0 )) || fail "runner Compose inputs could not be read: $runner"
+    local -a environments=()
+    mapfile -t environments <<< "$rendered"
+    [[ ${#environments[@]} -eq 2 ]] ||
+        fail "runner Compose inputs are incomplete: $runner"
+    image_environment=${environments[0]}
+    gpu_environment=${environments[1]}
+    [[ "$image_environment" =~ ^[A-Z][A-Z0-9_]*$ && \
+        "$gpu_environment" =~ ^[A-Z][A-Z0-9_]*$ ]] ||
+        fail "runner Compose inputs are invalid: $runner"
 }
 
 read_runner_identity() {
