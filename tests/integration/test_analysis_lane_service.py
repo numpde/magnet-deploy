@@ -205,14 +205,14 @@ from magnet_provider.provider_product import (
 )
 
 
+from magnet_provider.process_config_v1_4 import decode_provider_policy_v1_4
+
+
 from magnet_provider.provider_status import (
     ProviderStatusBoard,
     StatusPublishError,
     _replace_status,
 )
-
-
-from magnet_provider_products.default import PRODUCT
 
 
 from magnet_provider.startup_documents import (
@@ -243,6 +243,13 @@ class _LaneOperationExitedEarly(AssertionError):
 
 
 _ADMISSION_IDENTITY = E01_IMPLEMENTATION.identity
+
+
+_LANE_SERVICE_PRODUCT = ProviderProduct(
+    product_id="lane_service_fixture",
+    implementations=(E01_IMPLEMENTATION,),
+    decode_policy=decode_provider_policy_v1_4,
+)
 
 
 _FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
@@ -463,7 +470,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         require_feed.assert_called_once_with(client)
 
     def test_each_service_has_identity_ownership(self) -> None:
-        configured = _v1_2_spec()
+        configured = _configured_e01_lane()
         first = AnalysisLaneService(configured)
         second = AnalysisLaneService(configured)
 
@@ -472,7 +479,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first, second)
 
     def test_invalid_owner_is_rejected_before_activation(self) -> None:
-        configured = _v1_2_spec()
+        configured = _configured_e01_lane()
         activate_owner = Mock()
         prepared = PreparedRuntimeActivation(
             construct_owner=Mock(return_value=object()),
@@ -490,7 +497,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         activate_owner.assert_not_called()
 
     async def test_invalid_activated_processor_retains_owner_for_cleanup(self) -> None:
-        configured = _v1_2_spec()
+        configured = _configured_e01_lane()
         owner = _CloseOwner()
         prepared = PreparedRuntimeActivation(
             construct_owner=Mock(return_value=owner),
@@ -535,7 +542,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(raised.exception.detail, "invalid_preparer_result")
 
     def test_activation_is_one_shot_after_construction_failure(self) -> None:
-        configured = _v1_2_spec()
+        configured = _configured_e01_lane()
         failure = RuntimeError("private constructor failure")
         construct_owner = Mock(side_effect=failure)
         prepared = PreparedRuntimeActivation(
@@ -2094,7 +2101,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_owner_is_published_before_activation_callback_starts(self) -> None:
         runtime = _ready_runtime()
-        configured = _v1_2_spec()
+        configured = _configured_e01_lane()
         resources = AnalysisLaneService(configured=configured)
         processor = _TrackingProcessor(
             configured.implementation.identity.analysis_kind_ref,
@@ -2121,7 +2128,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_activation_failure_leaves_owner_published_for_cleanup(self) -> None:
         runtime = _ready_runtime()
-        configured = _v1_2_spec()
+        configured = _configured_e01_lane()
         resources = AnalysisLaneService(configured=configured)
         failure = RuntimeError("private activation defect")
         prepared = _prepared_activation(
@@ -2495,7 +2502,10 @@ def _v1_2_preparation_failure(
         new=reader,
     ):
         try:
-            _prepare_lane_activation(_v1_2_spec(), _signing_credential())
+            _prepare_lane_activation(
+                _configured_e01_lane(),
+                _signing_credential(),
+            )
         except AnalysisImplementationPreparationStartupError as error:
             return error
     raise AssertionError("implementation preparation unexpectedly succeeded")
@@ -2729,9 +2739,9 @@ def _prepared_activation(
     )
 
 
-def _v1_2_spec() -> ConfiguredAnalysisLane:
-    spec, = PRODUCT.configure(_CONFIG.encode("utf-8")).lanes
-    return spec
+def _configured_e01_lane() -> ConfiguredAnalysisLane:
+    lane, = _LANE_SERVICE_PRODUCT.configure(_CONFIG.encode("utf-8")).lanes
+    return lane
 
 
 def _multi_implementation_product() -> ProviderProduct:
@@ -3072,7 +3082,7 @@ def _signing_credential() -> ProviderSigningCredential:
 
 _CONFIG = """\
 schema_id = "magnet.provider.process.config.v1-4"
-product_id = "default"
+product_id = "lane_service_fixture"
 
 [server_a]
 origin = "https://api.example.test"
