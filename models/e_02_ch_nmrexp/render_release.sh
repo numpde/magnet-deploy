@@ -179,9 +179,12 @@ fi
 mv --no-copy "$candidate" "$RELEASE"
 installed=1
 check_release_content
-rm -rf --one-file-system "$OLD"
+# Verification commits the new release. Cleanup may leave OLD for operator
+# review, but it must never roll back to predecessor data that cleanup touched.
 old_saved=0
 installed=0
 trap - EXIT
 rm -rf "$work"
+rm -rf --one-file-system "$OLD" ||
+    fail "could not remove previous E02 release: $OLD"
 printf 'wrote E02 release from %s\n' "$SOURCE_CHECKPOINT"

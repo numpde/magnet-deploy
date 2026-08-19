@@ -447,9 +447,10 @@
     <div class="shell">
       <h1>Magnet provider analysis lifecycle</h1>
       <p class="lede">
-        A process-and-boundary map for one E01 analysis: what is implemented
-        today, what each serving proof actually proves, and how the pieces form
-        one same-host provider runtime.
+        A process-and-boundary map for the shared provider lifecycle and one E01
+        worked example: what is implemented today, what each serving proof
+        actually proves, and how independently owned model runners join one
+        same-host provider runtime.
       </p>
       <div class="legend" aria-label="Status legend">
         <span class="tag current">implemented now</span>
@@ -467,7 +468,7 @@
           <h2>The essential truth</h2>
           <p class="section-copy">
             The repository now implements the recurring provider process, its
-            production image, and the same-host provider/runner composition.
+            production image, and the same-host provider/runner compositions.
             A networkless aggregate lane completes one Job through the real
             process entrypoint, TLS clients, interpreter transport, private UDS,
             and checkpoint-backed CPU runner. Live Server A operation remains a
@@ -546,6 +547,18 @@
         </article>
       </div>
       <div class="callout current">
+        <h3>The default product selects two independent model implementations</h3>
+        <p>
+          The product composes the E01 proton-NMR implementation and the
+          <a href="../models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py">E02 combined proton/carbon-NMR implementation</a>.
+          They reuse the generic Attempt lifecycle, runner-session mechanics,
+          and owner-session supervision, but each implementation owns its input
+          admission, prompt, wire contract, generation policy, and model
+          artifacts. Shared process mechanics do not make their scientific
+          behavior interchangeable.
+        </p>
+      </div>
+      <div class="callout current">
         <h3>Source-of-truth rule</h3>
         <p>
           This page explains ownership and sequence; it does not own protocol
@@ -578,9 +591,9 @@
           <div class="card-title"><h3>Process</h3><span class="tag boundary">failure and resource boundary</span></div>
           <p>
             An operating-system process has its own memory and lifetime. The
-            target needs three because the credentialed lifecycle owner, the
-            small lifetime fence, and the heavy model worker have distinct
-            dependencies and failure responsibilities.
+            target has one credentialed lifecycle owner plus a small lifetime
+            fence and heavy model worker for each runner-backed implementation.
+            Those roles have distinct dependencies and failure responsibilities.
           </p>
         </article>
         <article class="card">
@@ -884,15 +897,16 @@
         </table>
       </div>
       <div class="callout">
-        <h3>Why three processes, not two?</h3>
+        <h3>Why runner-backed implementations add two process roles</h3>
         <p>
-          Three is not a universal law. It is the smallest current composition
-          that simultaneously keeps provider credentials out of the heavy
-          worker and gives a small independent process authority to kill that
-          worker when the provider session dies. A two-process design becomes
-          better if the provider directly owns and reaps the worker, or the
-          runtime supplies an equivalent owner-death fence. Until then, removing
-          the supervisor would remove a guarantee, not merely a box.
+          One provider process is shared by all lanes. Each runner-backed
+          implementation adds one supervisor and one worker: the smallest current
+          pair that keeps provider credentials out of the heavy worker while
+          giving an independent process authority to kill that worker when its
+          provider session dies. A single added worker becomes better if the
+          shared provider can directly own and reap it, or the runtime supplies an
+          equivalent owner-death fence. Until then, removing the supervisor would
+          remove a guarantee, not merely a box.
         </p>
       </div>
     </section>
@@ -900,11 +914,14 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Current three-process provider runtime</h2>
+          <h2>Current runner-backed process topology</h2>
           <p class="section-copy">
-            These are the three application roles visible during provider operation.
-            Shell and container-init processes are operational wrappers, not
-            analysis responsibilities.
+            One provider process owns every selected lane. Each runner-backed
+            implementation contributes its own supervisor and model worker, so
+            the current two-implementation default product has five application
+            processes. The map shows the three distinct roles, not a fixed
+            process count. Shell and container-init processes are operational
+            wrappers, not analysis responsibilities.
           </p>
         </div>
         <span class="tag current">current process tree</span>
@@ -933,14 +950,14 @@
           </p>
           <div class="inside">
             <div>Signed Server A client and generic controller</div>
-            <div>E01 processor, interpreter, and injected generation backend</div>
+            <div>Shared interpreter resource lifecycle; implementation-owned E01 and E02 processors and backends</div>
             <div>Closed lifecycle status and signal handling</div>
           </div>
         </article>
-        <div class="connector">connects UDS</div>
+        <div class="connector">connects one private UDS per runner</div>
         <article class="process current">
           <div class="process-title">
-            <h3><a href="../magnet_provider/owner_session_supervisor.py">2. Supervisor</a></h3>
+            <h3><a href="../magnet_provider/owner_session_supervisor.py">2. Supervisor per runner</a></h3>
             <span class="tag boundary">lifetime only</span>
           </div>
           <p>
@@ -956,16 +973,19 @@
         <div class="connector">passes connected fd</div>
         <article class="process current">
           <div class="process-title">
-            <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">3. Model worker</a></h3>
+            <h3>3. Model worker per runner</h3>
             <span class="tag current">heavy process</span>
           </div>
           <p>
-            Loads the copied E01 component on the selected device, announces
-            readiness, validates model and decode input, calls inference, and
-            emits one exact success, rejection, or execution-failure response.
+            The implementation-owned
+            <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">E01 worker</a>
+            or <a href="../models/e_02_ch_nmrexp/runner/serving_worker.py">E02 worker</a>
+            loads its selected component, announces readiness, validates its own
+            model and decode input, calls inference, and emits its own exact
+            success, rejection, or execution-failure response.
           </p>
           <div class="inside">
-            <div><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Checkpoint, Torch, tokenizer, model vocabulary</a></div>
+            <div>Implementation-owned checkpoint or release, Torch, tokenizer, and vocabulary</div>
             <div>One request at a time; no durable queue</div>
           </div>
         </article>
@@ -999,13 +1019,13 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Production lifecycle for one Job</h2>
+          <h2>E01 worked lifecycle for one Job</h2>
           <p class="section-copy">
             The ordering is intentional. A later boundary never gets authority
             to reinterpret facts already fixed by an earlier owner.
           </p>
         </div>
-        <span class="tag target">sequential critical path</span>
+        <span class="tag target">E01 sequential critical path</span>
       </div>
 
       <ol class="flow target">
@@ -1374,7 +1394,7 @@
             <li><a href="../magnet_provider/analysis_implementation.py"><code>magnet_provider/analysis_implementation.py</code></a> — complete static implementation contract and resource-free activation-preparation entry point</li>
             <li><a href="../magnet_provider/analysis_lane.py"><code>magnet_provider/analysis_lane.py</code></a> — configured implementation policy and the sole activated live-lane authority</li>
             <li><a href="../magnet_provider/provider_product.py"><code>magnet_provider/provider_product.py</code></a> — closed implementation selection, the sole policy-to-implementation join, and the complete configured runtime product authority</li>
-            <li><a href="../products/default/provider/magnet_provider_products/default/__init__.py"><code>magnet_provider_products.default</code></a> — production composition root selecting the E01 implementation</li>
+            <li><a href="../products/default/provider/magnet_provider_products/default/__init__.py"><code>magnet_provider_products.default</code></a> — production composition root selecting the independent E01 and E02 implementations</li>
             <li><a href="../magnet_provider/provider_http.py"><code>magnet_provider/provider_http.py</code></a> — signed Server A implementation of the provider protocol</li>
             <li><a href="../magnet_provider/attempt_read.py"><code>magnet_provider/attempt_read.py</code></a> — identity-bound Attempt lifecycle snapshots</li>
             <li><a href="../magnet_provider/job_feed.py"><code>magnet_provider/job_feed.py</code></a> — selected-Job ownership, bounded discovery, cursor progression, and the feed client port and validator</li>

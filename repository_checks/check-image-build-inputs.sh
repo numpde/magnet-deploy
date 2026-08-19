@@ -26,6 +26,7 @@ export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
 for script in \
     image-build-inputs.sh \
+    check-product-runner-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
     provider-implementation-manifest.py \
@@ -997,6 +998,11 @@ assert_file_excludes "${input_bundles[0]}/compose.yml" \
     'mixed frozen composition invented a runner image input'
 
 select_runnerless_deployment
+: > "$work/runnerless-runner-check.log"
+FAKE_RUNNER_CHECK_LOG="$work/runnerless-runner-check.log" \
+    "$fixture/scripts/check-product-runner-inputs.sh"
+[[ ! -s "$work/runnerless-runner-check.log" ]] ||
+    fail 'product runner-input check invoked a runner for a runnerless implementation'
 commit_fixture 'exercise provider-only replacement' >/dev/null
 runnerless_provider_inventory='{"implementations":['"$embedded_record"'],"product_id":"runnerless_fixture"}'
 run_deployment_up \

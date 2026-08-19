@@ -2,6 +2,8 @@
 services:
   provider:
     depends_on:
+      # The socket disappears after attachment, so READY proves model readiness;
+      # Compose owns only peer-process startup ordering.
       runner-e02:
         condition: service_started
     volumes:
