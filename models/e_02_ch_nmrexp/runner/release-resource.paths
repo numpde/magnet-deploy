@@ -1,0 +1,5 @@
+magnet/datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json
+magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json
+magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json

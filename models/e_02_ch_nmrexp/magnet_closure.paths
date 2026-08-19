@@ -43,7 +43,6 @@ stairway/e_02_ch_nmrexp/model/node_posterior/gaussian.py
 stairway/e_02_ch_nmrexp/model/nodeset.py
 stairway/e_02_ch_nmrexp/model/transformer.py
 stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json
-stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml
 tokenizers/from_inventory.py
 tokenizers/output_token_contract.py
 tokenizers/special_token_ids.py

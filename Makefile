@@ -51,9 +51,13 @@ override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT := $(value NMR_API_V1_CANDIDATE_REVISION)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN := $(origin NMR_API_V1_CANDIDATE_REVISION)
 override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
+override E02_CHECKPOINT_INPUT := $(value E02_CHECKPOINT)
+override E02_CHECKPOINT_INPUT_ORIGIN := $(origin E02_CHECKPOINT)
+override E02_CONFIG_INPUT := $(value E02_CONFIG)
+override E02_CONFIG_INPUT_ORIGIN := $(origin E02_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E02_CHECKPOINT E02_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export PROFILE_INPUT PROFILE_INPUT_ORIGIN PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
@@ -66,12 +70,14 @@ export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRE
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
+export E02_CHECKPOINT_INPUT E02_CHECKPOINT_INPUT_ORIGIN
+export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e02-closure/write e02-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 
 help:
 	@printf '%s\n' \
@@ -220,6 +226,9 @@ help:
 		'                                Check copied E02 inference source and its committed source manifest.' \
 		'  make e02-closure/write [MAGNET_DIR=/abs/path]' \
 		'                                Replace copied E02 inference source from its pinned Git revision.' \
+		'  make e02-release/check        Verify the committed E02 checkpoint, config, and inference resources.' \
+		'  make e02-release/write E02_CHECKPOINT=/abs/checkpoint.pt E02_CONFIG=/abs/config.yaml' \
+		'                                Replace the E02 release at stable runtime paths and regenerate its manifest.' \
 		'' \
 		'Focused checks (included by make test):' \
 		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
@@ -391,6 +400,12 @@ e01-closure/check e01-closure/write:
 e02-closure/check e02-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_02_ch_nmrexp/render_magnet_closure.sh "--$(@F)"
 
+e02-release/check:
+	@models/e_02_ch_nmrexp/render_release.sh --check
+
+e02-release/write:
+	@models/e_02_ch_nmrexp/render_release.sh --write
+
 check/container-posture: override TEST_SUITE := repository
 test/unit test/contract test/integration: override TEST_SUITE = $(@F)
 $(INSTALLED_TEST_TARGETS): check/test-image
@@ -466,4 +481,4 @@ interpreter/model-behavior:
 		/test-suites/model_behavior/run_e01_interpreter.py \
 		--config-dir /run/interpreter-config --repeats "$$repeats"
 
-test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS)
+test: e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS)
