@@ -20,6 +20,8 @@ import sys
 from collections.abc import Sequence
 
 from magnet_provider.owner_session_endpoint import open_owner_session_directory
+
+
 _SUPERVISOR_LOCK_NAME = ".owner-session.lock"
 _OWNER_SESSION_LOST_STATUS = 72
 _LOGGER = logging.getLogger("magnet_runner.supervisor")
@@ -89,6 +91,8 @@ def supervise_owned_worker(
             pidfd = os.pidfd_open(worker.pid)
             events.register(pidfd, select.EPOLLIN)
             observed = dict(events.poll())
+            # One epoll batch has no event chronology. Process shutdown owns the
+            # whole batch; otherwise a terminal worker result outranks owner loss.
             if shutdown_fd is not None and shutdown_fd in observed:
                 signal_number = _read_shutdown_signal(shutdown_fd)
                 _terminate_worker(
@@ -97,8 +101,6 @@ def supervise_owned_worker(
                     kill_wait_seconds=kill_wait_seconds,
                 )
                 raise _SupervisorShutdown(signal_number)
-            # One epoll batch has no event chronology. A terminal worker result
-            # is authoritative; owner loss matters only while work remains.
             if pidfd in observed:
                 returncode = worker.wait()
                 if returncode == 0:

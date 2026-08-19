@@ -74,6 +74,7 @@ for path in \
     "$runner_root/serve.compose.yml" \
     "$runner_root/serve.sh" \
     "$runner_root/serve_check.py" \
+    "$identity" \
     "$source_manifest" \
     "$artifacts"; do
     require_file "$path"
@@ -151,11 +152,12 @@ actual_lock_copies=$(grep -E '^COPY models/.*/runner/targets/.*/requirements\.lo
 [[ "$(grep -Ec -- '--(extra-)?index-url' "$dockerfile")" == 0 ]] ||
     fail "runner image must consume package indexes from the generated target lock: $dockerfile"
 
-mapfile -t compose_environments < <(
+compose_environment_output=$(
     python3 -B -P -c \
         'import runpy, sys; values = runpy.run_path(sys.argv[1]); print(values["RUNNER_IMAGE_ENVIRONMENT"]); print(values["RUNNER_GPU_DEVICE_ENVIRONMENT"])' \
         "$identity"
-)
+) || fail 'runner identity Compose inputs could not be read'
+mapfile -t compose_environments <<< "$compose_environment_output"
 [[ ${#compose_environments[@]} -eq 2 ]] ||
     fail 'runner identity has incomplete Compose inputs'
 export "${compose_environments[0]}=magnet-deploy/check-inputs:local"

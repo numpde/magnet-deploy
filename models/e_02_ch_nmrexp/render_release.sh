@@ -76,6 +76,8 @@ check_manifest_inventory() (
 
 check_release_content() (
     local tmp
+    [[ -d "$RELEASE" && ! -L "$RELEASE" ]] ||
+        fail "expected a non-symlink E02 release directory: $RELEASE"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     printf '%s\n' artifacts.sha256 checkpoint.pt config.yaml > "$tmp/expected"

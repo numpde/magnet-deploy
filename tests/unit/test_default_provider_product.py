@@ -41,20 +41,18 @@ class DefaultProviderProductTests(unittest.TestCase):
 
     def test_runtime_membership_matches_deployment_membership(self) -> None:
         deployment = tomllib.loads(_DEPLOYMENT.read_text())
-        deployed = tuple(
+        deployed_refs = {
             tomllib.loads(
                 (Path("/reviewed-root") / manifest).read_text()
             )["implementation_ref"]
             for manifest in deployment["implementation_manifests"]
-        )
+        }
+        runtime_refs = {
+            implementation.identity.implementation_ref
+            for implementation in PRODUCT.implementations
+        }
 
-        self.assertEqual(
-            tuple(
-                implementation.identity.implementation_ref
-                for implementation in PRODUCT.implementations
-            ),
-            deployed,
-        )
+        self.assertEqual(runtime_refs, deployed_refs)
 
     def test_configuration_is_resource_free(self) -> None:
         with patch(

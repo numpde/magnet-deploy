@@ -517,7 +517,9 @@
           </div>
           <p>
             A <a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">provider-side composition probe</a>,
-            a <a href="../magnet_provider/owner_session_supervisor.py">shared owner-session supervisor</a>,
+            an <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">E01 runner launcher</a>
+            that supplies E01 endpoint identity to the
+            <a href="../magnet_provider/owner_session_supervisor.py">shared owner-session supervisor</a>,
             and a <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">heavy model worker</a>
             are composed through the production <a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml">runner service</a>
             and private Unix-socket volume on CPU or CUDA.
@@ -666,7 +668,7 @@
           </div>
           <ol class="flow">
             <li><strong>Construct typed input.</strong> The probe routes its local vector through the existing <a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> constructor.</li>
-            <li><strong>Start the fence.</strong> Compose starts the production <a href="../magnet_provider/owner_session_supervisor.py">supervisor</a>; the separate provider probe attaches through <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py"><code>E01UnixRunnerBackend</code></a>.</li>
+            <li><strong>Start the fence.</strong> Compose starts the <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">E01 launcher</a>, which supplies its identity-owned socket path to the <a href="../magnet_provider/owner_session_supervisor.py">shared supervisor</a>; the separate provider probe attaches through <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py"><code>E01UnixRunnerBackend</code></a>.</li>
             <li><strong>Start and load worker.</strong> After accepting that one owner, the supervisor spawns the heavy worker on the inherited connected descriptor.</li>
             <li><strong>Require readiness.</strong> The worker loads the verified model and sends one bounded ready frame before requests are admitted.</li>
             <li><strong>Exchange serial requests.</strong> The <a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">proof</a> covers loaded-vocabulary rejection, boot reuse, deterministic interpretation, and processor success; focused unit tests own synthetic execution-failure and capacity cases.</li>
@@ -856,7 +858,7 @@
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/owner_session_supervisor.py">Supervisor process</a></strong></td>
-              <td>Today it enforces one exact invariant: the worker may live only while the provider-owned session lives, even when model code is stuck.</td>
+              <td>The runner-owned launcher selects the endpoint; the shared supervisor enforces one exact invariant: the worker may live only while the provider-owned session lives, even when model code is stuck.</td>
               <td>The worker cannot reliably police its own death, and the separately composed provider is not its direct lifecycle parent.</td>
               <td>It is replaceable—not sacred. Delete it if the runtime or a direct provider parent can prove the same accept-once, owner-loss, kill, and reap behavior.</td>
             </tr>
@@ -1396,7 +1398,8 @@
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py</code></a> — Unix attachment plus generic-runner to E01 generation translation</li>
             <li><a href="../models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/identity.py"><code>models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/identity.py</code></a> — dependency-free E01 runner and endpoint identity</li>
             <li><a href="../models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/session.py"><code>models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/session.py</code></a> — shared E01 schemas, limits, and payload validators</li>
-            <li><a href="../magnet_provider/owner_session_supervisor.py"><code>owner_session_supervisor.py</code></a> — shared process lifetime fence</li>
+            <li><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"><code>models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py</code></a> — E01 endpoint composition root</li>
+            <li><a href="../magnet_provider/owner_session_supervisor.py"><code>magnet_provider/owner_session_supervisor.py</code></a> — shared process lifetime fence</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py"><code>serving_worker.py</code></a> — heavy model service</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml"><code>serve.compose.yml</code></a> — shared production runner composition</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serve_check.py"><code>serve_check.py</code></a> — provider-side composition proof</li>

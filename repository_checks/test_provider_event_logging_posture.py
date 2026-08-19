@@ -17,7 +17,7 @@ _PROVIDER_ROOT = Path(magnet_provider.__file__).resolve().parent
 _PRODUCT_ROOT = Path(default_product.__file__).resolve().parent
 _POLICY_PATH = _PROVIDER_ROOT / "provider_event_logging.py"
 _PROCESS_PATH = _PROVIDER_ROOT / "provider_process.py"
-_SUPERVISOR_PATH = _PROVIDER_ROOT / "owner_session_supervisor.py"
+_RUNNER_LIFECYCLE_PATH = _PROVIDER_ROOT / "owner_session_supervisor.py"
 _SEVERITY_METHODS = {
     "critical",
     "debug",
@@ -32,10 +32,10 @@ _SEVERITY_METHODS = {
 
 
 class ProviderEventLoggingPostureTests(unittest.TestCase):
-    def test_only_owned_runtime_boundaries_import_logging(self) -> None:
+    def test_provider_logging_has_only_policy_and_process_owners(self) -> None:
         importers = {
             path
-            for path in _provider_sources()
+            for path in _provider_event_sources()
             if any(
                 module == "logging" or module.startswith("logging.")
                 for module in _imported_modules(_parse(path))
@@ -43,7 +43,7 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
         }
         self.assertEqual(
             importers,
-            {_POLICY_PATH, _PROCESS_PATH, _SUPERVISOR_PATH},
+            {_POLICY_PATH, _PROCESS_PATH},
         )
 
     def test_process_logging_configuration_does_not_emit_events(self) -> None:
@@ -57,7 +57,7 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
         self.assertEqual(severity_calls, set())
 
 
-def _provider_sources() -> tuple[Path, ...]:
+def _provider_event_sources() -> tuple[Path, ...]:
     sources = set(_PROVIDER_ROOT.rglob("*.py"))
     sources.update(_PRODUCT_ROOT.rglob("*.py"))
     sources.update(
@@ -65,6 +65,9 @@ def _provider_sources() -> tuple[Path, ...]:
         for provider_root in (_SOURCE_ROOT / "models").glob("*/provider")
         for path in provider_root.rglob("*.py")
     )
+    # The shared supervisor is a runner process-lifecycle owner, not a source
+    # of provider-domain events. Its logging behavior has a focused unit owner.
+    sources.remove(_RUNNER_LIFECYCLE_PATH)
     if not sources:
         raise AssertionError("provider source inventory is empty")
     return tuple(sorted(sources))

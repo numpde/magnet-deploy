@@ -88,6 +88,46 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
         terminate.assert_not_called()
         close.assert_called_once_with(pidfd)
 
+    def test_process_shutdown_outranks_other_events_in_the_same_batch(self) -> None:
+        module = _load_supervisor()
+        owner_fd = 10
+        shutdown_fd = 11
+        pidfd = 20
+        worker = Mock(pid=123, wait=Mock(), poll=Mock(return_value=7))
+        events = MagicMock()
+        events.__enter__.return_value = events
+        events.poll.return_value = [
+            (owner_fd, select.EPOLLHUP),
+            (pidfd, select.EPOLLIN),
+            (shutdown_fd, select.EPOLLIN),
+        ]
+
+        with patch.object(module.select, "epoll", return_value=events), patch.object(
+            module.subprocess, "Popen", return_value=worker
+        ), patch.object(module.os, "pidfd_open", return_value=pidfd), patch.object(
+            module.os, "close"
+        ) as close, patch.object(
+            module, "_read_shutdown_signal", return_value=signal.SIGTERM
+        ), patch.object(
+            module, "_terminate_worker", return_value=7
+        ) as terminate, self.assertRaises(module._SupervisorShutdown) as raised:
+            module.supervise_owned_worker(
+                owner_session_fd=owner_fd,
+                worker_argv=("worker",),
+                terminate_grace_seconds=1,
+                kill_wait_seconds=1,
+                shutdown_fd=shutdown_fd,
+            )
+
+        self.assertEqual(raised.exception.signal_number, signal.SIGTERM)
+        terminate.assert_called_once_with(
+            worker,
+            terminate_grace_seconds=1,
+            kill_wait_seconds=1,
+        )
+        worker.wait.assert_not_called()
+        close.assert_called_once_with(pidfd)
+
     def test_preserves_normal_worker_exit_status(self) -> None:
         owner, worker = socket.socketpair()
         with owner, worker:
@@ -138,14 +178,14 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                     owner.close()
                 _stop_process(supervisor)
 
-    def test_private_endpoint_rejects_unsafe_or_existing_paths(self) -> None:
+    def test_private_endpoint_rejects_an_unsafe_parent_directory(self) -> None:
         module = _load_supervisor()
         worker_argv = [sys.executable, __file__, "worker-exit", "0"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             socket_path = root / "owner.sock"
-
             os.chmod(root, 0o755)
+
             with self.assertRaises(PermissionError):
                 module.serve_one_owned_worker(
                     socket_path=str(socket_path),
@@ -154,8 +194,13 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                     kill_wait_seconds=1,
                 )
 
-            os.chmod(root, 0o700)
+    def test_private_endpoint_preserves_an_existing_regular_file(self) -> None:
+        module = _load_supervisor()
+        worker_argv = [sys.executable, __file__, "worker-exit", "0"]
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
             socket_path.write_text("keep", encoding="ascii")
+
             with self.assertRaises(FileExistsError):
                 module.serve_one_owned_worker(
                     socket_path=str(socket_path),
@@ -165,9 +210,16 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 )
             self.assertEqual(socket_path.read_text(encoding="ascii"), "keep")
 
+    def test_private_endpoint_rejects_an_unsafe_supervisor_lock(self) -> None:
+        module = _load_supervisor()
+        worker_argv = [sys.executable, __file__, "worker-exit", "0"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            socket_path = root / "owner.sock"
             lock_path = root / ".owner-session.lock"
-            socket_path.unlink()
+            lock_path.touch()
             lock_path.chmod(0o640)
+
             with self.assertRaises(PermissionError):
                 module.serve_one_owned_worker(
                     socket_path=str(socket_path),
@@ -176,8 +228,12 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                     kill_wait_seconds=1,
                 )
             self.assertFalse(socket_path.exists())
-            lock_path.chmod(0o600)
 
+    def test_private_endpoint_preserves_a_suspicious_socket(self) -> None:
+        module = _load_supervisor()
+        worker_argv = [sys.executable, __file__, "worker-exit", "0"]
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
             suspicious_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             suspicious_socket.bind(str(socket_path))
             os.chmod(socket_path, 0o660)
@@ -194,6 +250,12 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 suspicious_socket.close()
                 socket_path.unlink()
 
+    def test_private_endpoint_rejects_the_reserved_lock_name(self) -> None:
+        module = _load_supervisor()
+        worker_argv = [sys.executable, __file__, "worker-exit", "0"]
+        with tempfile.TemporaryDirectory() as directory:
+            lock_path = Path(directory) / ".owner-session.lock"
+
             with self.assertRaisesRegex(ValueError, "reserved lock leaf"):
                 module.serve_one_owned_worker(
                     socket_path=str(lock_path),
@@ -202,10 +264,16 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                     kill_wait_seconds=1,
                 )
 
+    def test_private_endpoint_rejects_symlink_directory_traversal(self) -> None:
+        module = _load_supervisor()
+        worker_argv = [sys.executable, __file__, "worker-exit", "0"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
             target = root / "target"
             target.mkdir(mode=0o700)
             link = root / "link"
             link.symlink_to(target, target_is_directory=True)
+
             with self.assertRaises(ValueError):
                 module.serve_one_owned_worker(
                     socket_path=str(link / "owner.sock"),
@@ -214,14 +282,18 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                     kill_wait_seconds=1,
                 )
 
+    def test_private_endpoint_rejects_a_relative_path(self) -> None:
+        module = _load_supervisor()
         with self.assertRaises(ValueError):
             module.serve_one_owned_worker(
                 socket_path="relative.sock",
-                worker_argv=worker_argv,
+                worker_argv=[sys.executable, __file__, "worker-exit", "0"],
                 terminate_grace_seconds=0.05,
                 kill_wait_seconds=1,
             )
 
+    def test_private_endpoint_rejects_a_leaf_too_long_for_held_bind(self) -> None:
+        module = _load_supervisor()
         short_root = Path("/tmp") / f"u{os.getpid():x}"
         short_root.mkdir(mode=0o700)
         try:
@@ -231,7 +303,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "held-directory bind path"):
                 module.serve_one_owned_worker(
                     socket_path=str(short_root / maximum_leaf),
-                    worker_argv=worker_argv,
+                    worker_argv=[sys.executable, __file__, "worker-exit", "0"],
                     terminate_grace_seconds=0.05,
                     kill_wait_seconds=1,
                 )
