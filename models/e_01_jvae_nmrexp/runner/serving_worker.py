@@ -108,7 +108,7 @@ def _serve_loaded(
     connection: socket.socket,
     *,
     inference: MoleculeInference,
-    load_seconds: float | None = None,
+    load_seconds: float,
 ) -> int:
     """Serve one owner after the model-load readiness prerequisite succeeds."""
 
@@ -125,18 +125,17 @@ def _serve_loaded(
         connection,
         {"schema_id": READY_SCHEMA_ID},
     )
-    if load_seconds is not None:
-        _LOGGER.info(
-            "event=model_ready device=%s load_seconds=%.3f "
-            "element_capacity=%d atom_capacity=%d peak_capacity=%d "
-            "couplings_per_peak_capacity=%d",
-            inference.resources.device,
-            load_seconds,
-            _MAX_ELEMENTS,
-            atom_slots,
-            _MAX_PEAKS,
-            _MAX_J_VALUES,
-        )
+    _LOGGER.info(
+        "event=model_ready device=%s load_seconds=%.3f "
+        "element_capacity=%d atom_capacity=%d peak_capacity=%d "
+        "couplings_per_peak_capacity=%d",
+        inference.resources.device,
+        load_seconds,
+        _MAX_ELEMENTS,
+        atom_slots,
+        _MAX_PEAKS,
+        _MAX_J_VALUES,
+    )
 
     while True:
         request_started_at = time.monotonic()

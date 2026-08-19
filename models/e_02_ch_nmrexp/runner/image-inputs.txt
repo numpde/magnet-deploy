@@ -1,6 +1,7 @@
 magnet_provider/__init__.py
 magnet_provider/canonical_json.py
 magnet_provider/owner_session_endpoint.py
+magnet_provider/owner_session_supervisor.py
 magnet_provider/runner_session.py
 models/e_02_ch_nmrexp/magnet-closure.sha256
 models/e_02_ch_nmrexp/magnet/

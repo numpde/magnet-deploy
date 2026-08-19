@@ -98,7 +98,7 @@ def _serve_loaded(
     connection: socket.socket,
     *,
     inference: NmrInference,
-    load_seconds: float | None = None,
+    load_seconds: float,
 ) -> int:
     """Serve one owner after the model-load readiness prerequisite succeeds."""
 
@@ -115,17 +115,16 @@ def _serve_loaded(
         connection,
         {"schema_id": READY_SCHEMA_ID},
     )
-    if load_seconds is not None:
-        _LOGGER.info(
-            "event=model_ready device=%s load_seconds=%.3f "
-            "atom_capacity=%d peak_capacity=%d "
-            "couplings_per_peak_capacity=%d",
-            inference.device,
-            load_seconds,
-            atom_slots,
-            _MAX_PEAKS,
-            NMR_J_SLOTS,
-        )
+    _LOGGER.info(
+        "event=model_ready device=%s load_seconds=%.3f "
+        "atom_capacity=%d peak_capacity=%d "
+        "couplings_per_peak_capacity=%d",
+        inference.device,
+        load_seconds,
+        atom_slots,
+        _MAX_PEAKS,
+        NMR_J_SLOTS,
+    )
 
     while True:
         request_started_at = time.monotonic()

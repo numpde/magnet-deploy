@@ -17,6 +17,7 @@ _PROVIDER_ROOT = Path(magnet_provider.__file__).resolve().parent
 _PRODUCT_ROOT = Path(default_product.__file__).resolve().parent
 _POLICY_PATH = _PROVIDER_ROOT / "provider_event_logging.py"
 _PROCESS_PATH = _PROVIDER_ROOT / "provider_process.py"
+_SUPERVISOR_PATH = _PROVIDER_ROOT / "owner_session_supervisor.py"
 _SEVERITY_METHODS = {
     "critical",
     "debug",
@@ -31,7 +32,7 @@ _SEVERITY_METHODS = {
 
 
 class ProviderEventLoggingPostureTests(unittest.TestCase):
-    def test_only_policy_and_process_configuration_import_logging(self) -> None:
+    def test_only_owned_runtime_boundaries_import_logging(self) -> None:
         importers = {
             path
             for path in _provider_sources()
@@ -40,7 +41,10 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
                 for module in _imported_modules(_parse(path))
             )
         }
-        self.assertEqual(importers, {_POLICY_PATH, _PROCESS_PATH})
+        self.assertEqual(
+            importers,
+            {_POLICY_PATH, _PROCESS_PATH, _SUPERVISOR_PATH},
+        )
 
     def test_process_logging_configuration_does_not_emit_events(self) -> None:
         severity_calls = {

@@ -16,6 +16,11 @@ from magnet_provider.execution_attempt_inventory import (
     parse_execution_attempt_inventory_page,
     render_execution_attempt_inventory_query,
 )
+from magnet_provider.job_feed import (
+    JobFeedPage,
+    parse_job_feed_page,
+    render_job_feed_query,
+)
 
 _FIXTURE_PATH = Path(
     "/reviewed-root/products/default/provider/proof/"
@@ -71,21 +76,28 @@ class ProviderProcessFixtureContractTests(unittest.TestCase):
         )
         for analysis_kind_ref in non_scenario_analysis_kind_refs:
             with self.subTest(analysis_kind_ref=analysis_kind_ref):
+                query = render_job_feed_query(
+                    analysis_kind_ref=analysis_kind_ref,
+                    has_provider_execution_attempt=False,
+                    limit=10,
+                ).decode("ascii")
                 response = self.fixture["_ServerAHandler"]._feed(
                     SimpleNamespace(),
-                    f"analysis_kind_ref={analysis_kind_ref}&limit=10&"
-                    "has_provider_execution_attempt=false",
+                    query,
                 )
 
                 self.assertEqual(
-                    response,
-                    {
-                        "analysis_kind_ref": analysis_kind_ref,
-                        "has_provider_execution_attempt": False,
-                        "jobs": [],
-                        "next_cursor": None,
-                        "schema_id": "nmr.provider.jobs.list.response.v1",
-                    },
+                    parse_job_feed_page(
+                        canonical_json_bytes(response),
+                        analysis_kind_ref=analysis_kind_ref,
+                        has_provider_execution_attempt=False,
+                        limit=10,
+                    ),
+                    JobFeedPage(
+                        has_provider_execution_attempt=False,
+                        jobs=(),
+                        next_cursor=None,
+                    ),
                 )
 
     def test_attempt_reconciliation_receives_a_valid_empty_inventory(

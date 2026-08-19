@@ -16,6 +16,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01InterpreterPolicy,
     E01RunnerPolicy,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
+    MAXIMUM_DOCUMENT_BYTES,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
 )
@@ -85,7 +88,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
 
         read.assert_called_once_with(
             Path("/run/config/magnet-provider/implementations/e01.toml"),
-            maximum_bytes=8192,
+            maximum_bytes=MAXIMUM_DOCUMENT_BYTES,
         )
 
     def test_implementation_redacts_invalid_e01_document(self) -> None:

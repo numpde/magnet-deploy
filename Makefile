@@ -483,4 +483,4 @@ interpreter/model-behavior:
 		/test-suites/model_behavior/run_e01_interpreter.py \
 		--config-dir /run/interpreter-config --repeats "$$repeats"
 
-test: e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS)
+test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS)

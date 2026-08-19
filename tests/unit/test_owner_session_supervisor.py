@@ -1,8 +1,12 @@
+"""Prove the shared runner owner-session process lifecycle behavior."""
+
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
 from pathlib import Path
+import runpy
 import select
 import signal
 import socket
@@ -14,10 +18,10 @@ import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
+import magnet_provider.owner_session_supervisor as owner_session_supervisor
 
-SUPERVISOR_PATH = Path(
-    "/reviewed-root/models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"
-)
+
+SUPERVISOR_PATH = Path(owner_session_supervisor.__file__).resolve()
 OWNER_LOST_EXIT = 72
 # The reviewed container is CPU-limited. This bounds test-harness observation;
 # production termination limits remain the explicit arguments under test.
@@ -25,6 +29,36 @@ WAIT_SECONDS = 5
 
 
 class OwnerSessionSupervisorTests(unittest.TestCase):
+    def test_each_model_launcher_supplies_its_owned_socket_identity(self) -> None:
+        launchers = (
+            (
+                Path(
+                    "/reviewed-root/models/e_01_jvae_nmrexp/runner/"
+                    "owner_session_supervisor.py"
+                ),
+                "magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity",
+            ),
+            (
+                Path(
+                    "/reviewed-root/models/e_02_ch_nmrexp/runner/"
+                    "owner_session_supervisor.py"
+                ),
+                "magnet_runner_contracts.runner_e_02_ch_nmrexp.identity",
+            ),
+        )
+        for launcher, identity_module in launchers:
+            with self.subTest(launcher=launcher):
+                identity = importlib.import_module(identity_module)
+                with patch.object(
+                    owner_session_supervisor,
+                    "main",
+                    return_value=73,
+                ) as main, self.assertRaises(SystemExit) as raised:
+                    runpy.run_path(str(launcher), run_name="__main__")
+
+                self.assertEqual(raised.exception.code, 73)
+                main.assert_called_once_with(identity.RUNNER_SOCKET_PATH)
+
     def test_terminal_worker_exit_outranks_simultaneous_owner_loss(self) -> None:
         module = _load_supervisor()
         owner_fd = 10
@@ -509,7 +543,7 @@ def _wait_for_private_endpoint(
 
 def _load_supervisor():
     spec = importlib.util.spec_from_file_location(
-        "e01_owner_session_supervisor",
+        "owner_session_supervisor",
         SUPERVISOR_PATH,
     )
     if spec is None or spec.loader is None:
@@ -543,8 +577,7 @@ def _run_helper(argv: list[str]) -> int:
             return OWNER_LOST_EXIT
     if mode == "private-supervisor":
         module = _load_supervisor()
-        module.RUNNER_SOCKET_PATH = arguments[0]
-        return module.main(arguments[1:])
+        return module.main(arguments[0], arguments[1:])
     raise ValueError(f"unknown helper mode: {mode}")
 
 

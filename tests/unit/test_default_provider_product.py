@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import textwrap
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +23,9 @@ _EXPECTED_INVENTORY = (
     b'"runner_ref":"e_02_ch_nmrexp"}],"product_id":"default"}'
 )
 _POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()
+_DEPLOYMENT = Path(
+    "/reviewed-root/products/default/provider-deployment.toml"
+)
 
 
 class DefaultProviderProductTests(unittest.TestCase):
@@ -33,6 +37,23 @@ class DefaultProviderProductTests(unittest.TestCase):
         self.assertIs(
             PRODUCT.implementations[1],
             COMBINED_NMR_IMPLEMENTATION,
+        )
+
+    def test_runtime_membership_matches_deployment_membership(self) -> None:
+        deployment = tomllib.loads(_DEPLOYMENT.read_text())
+        deployed = tuple(
+            tomllib.loads(
+                (Path("/reviewed-root") / manifest).read_text()
+            )["implementation_ref"]
+            for manifest in deployment["implementation_manifests"]
+        )
+
+        self.assertEqual(
+            tuple(
+                implementation.identity.implementation_ref
+                for implementation in PRODUCT.implementations
+            ),
+            deployed,
         )
 
     def test_configuration_is_resource_free(self) -> None:

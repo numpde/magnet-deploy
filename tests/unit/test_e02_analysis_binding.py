@@ -36,6 +36,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding import (
     prepare_binding,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import (
+    MAXIMUM_DOCUMENT_BYTES,
     parse_binding_config_v1,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
@@ -381,7 +382,7 @@ class BindingContractTests(unittest.TestCase):
 
         read.assert_called_once_with(
             Path("/run/config/magnet-provider/implementations/e02.toml"),
-            maximum_bytes=8192,
+            maximum_bytes=MAXIMUM_DOCUMENT_BYTES,
         )
 
     def test_invalid_private_configuration_is_bounded(self) -> None:

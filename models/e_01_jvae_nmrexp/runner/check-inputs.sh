@@ -13,6 +13,7 @@ readonly source_manifest="$runner_root/magnet-closure.sha256"
 readonly artifacts="$runner_root/checkpoint-artifacts.sha256"
 readonly build_lock="$runner_root/build-requirements.lock"
 readonly targets_root="$runner_root/targets"
+readonly identity="$model_root/magnet_runner_contracts/runner_e_01_jvae_nmrexp/identity.py"
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -150,12 +151,19 @@ actual_lock_copies=$(grep -E '^COPY models/.*/runner/targets/.*/requirements\.lo
 [[ "$(grep -Ec -- '--(extra-)?index-url' "$dockerfile")" == 0 ]] ||
     fail "runner image must consume package indexes from the generated target lock: $dockerfile"
 
-export E01_RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local
+mapfile -t compose_environments < <(
+    python3 -B -P -c \
+        'import runpy, sys; values = runpy.run_path(sys.argv[1]); print(values["RUNNER_IMAGE_ENVIRONMENT"]); print(values["RUNNER_GPU_DEVICE_ENVIRONMENT"])' \
+        "$identity"
+)
+[[ ${#compose_environments[@]} -eq 2 ]] ||
+    fail 'runner identity has incomplete Compose inputs'
+export "${compose_environments[0]}=magnet-deploy/check-inputs:local"
 export RUNNER_CHECK_IMAGE_REF=magnet-deploy/check-inputs:local
 # Config rendering cannot grant device access. This syntactically valid dummy
 # satisfies the current CUDA overlay while the runtime still requires an
 # operator-selected GPU UUID.
-export E01_GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000
+export "${compose_environments[1]}=GPU-00000000-0000-0000-0000-000000000000"
 for target_root in "${target_roots[@]}"; do
     compose_files=(
         -f "$runner_root/serve.compose.yml"

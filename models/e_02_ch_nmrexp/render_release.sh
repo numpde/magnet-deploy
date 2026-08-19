@@ -75,6 +75,14 @@ check_manifest_inventory() (
 )
 
 check_release_content() (
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    printf '%s\n' artifacts.sha256 checkpoint.pt config.yaml > "$tmp/expected"
+    find "$RELEASE" -mindepth 1 -maxdepth 1 -printf '%f\n' |
+        LC_ALL=C sort > "$tmp/observed"
+    cmp "$tmp/expected" "$tmp/observed" ||
+        fail 'E02 release directory has an unexpected path inventory'
     require_regular_file "$RELEASE/checkpoint.pt"
     require_regular_file "$RELEASE/config.yaml"
     require_regular_file "$RELEASE/artifacts.sha256"
