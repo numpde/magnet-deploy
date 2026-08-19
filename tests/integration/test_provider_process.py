@@ -58,6 +58,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_IMPLEMENTATION,
 )
+from magnet_provider_bindings.e_02_ch_nmrexp import binding as e02_binding
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeCleanupError,
     AnalysisRuntimeOwner,
@@ -406,24 +407,40 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 credential_path,
             ), patch(
                 "magnet_provider.analysis_implementation.read_bounded_regular_file",
-                return_value=_E01_BINDING_CONFIG.encode("utf-8"),
+                side_effect=_binding_config_bytes,
             ), patch.object(
                 e01_binding,
+                "_INTERPRETER_CONFIG_PATH",
+                interpreter_directory,
+            ), patch.object(
+                e02_binding,
                 "_INTERPRETER_CONFIG_PATH",
                 interpreter_directory,
             ), patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
                 wraps=e01_binding._endpoint_specs,
-            ) as prepare_activation_plan, patch.object(
+            ) as prepare_e01_activation, patch(
+                "magnet_provider_bindings.e_02_ch_nmrexp.binding._endpoint_specs",
+                wraps=e02_binding._endpoint_specs,
+            ) as prepare_e02_activation, patch.object(
                 e01_binding,
-                "E01Runtime",
-            ) as construct_runtime, patch(
+                "OpenAIChatGenerationRuntime",
+            ) as construct_e01_runtime, patch.object(
+                e02_binding,
+                "OpenAIChatGenerationRuntime",
+            ) as construct_e02_runtime, patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "E01UnixRunnerBackend"
-            ) as construct_backend, patch(
+            ) as construct_e01_backend, patch(
+                "magnet_provider_bindings.e_02_ch_nmrexp.binding."
+                "UnixRunnerBackend"
+            ) as construct_e02_backend, patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "bind_openai_chat_endpoints"
-            ) as bind_endpoints, patch(
+            ) as bind_e01_endpoints, patch(
+                "magnet_provider_bindings.e_02_ch_nmrexp.binding."
+                "bind_openai_chat_endpoints"
+            ) as bind_e02_endpoints, patch(
                 "magnet_provider.provider_process.httpx.AsyncClient"
             ) as construct_http, patch(
                 "magnet_provider.provider_process.ProviderHttpClient"
@@ -436,10 +453,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     )
 
         self.assertEqual(exit_code, 0)
-        prepare_activation_plan.assert_called_once_with()
-        construct_runtime.assert_not_called()
-        construct_backend.assert_not_called()
-        bind_endpoints.assert_not_called()
+        prepare_e01_activation.assert_called_once_with()
+        prepare_e02_activation.assert_called_once_with()
+        construct_e01_runtime.assert_not_called()
+        construct_e02_runtime.assert_not_called()
+        construct_e01_backend.assert_not_called()
+        construct_e02_backend.assert_not_called()
+        bind_e01_endpoints.assert_not_called()
+        bind_e02_endpoints.assert_not_called()
         construct_http.assert_not_called()
         construct_provider.assert_not_called()
         self.assertEqual(
@@ -744,7 +765,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             return_value=DecodedProviderPolicy(
                 config_schema_id="fixture.config.v1",
                 shared=_shared_policy(drain_timeout=13),
-                implementation_policies=(("e01", _lane_policy()),),
+                implementation_policies=(
+                    ("e01", _lane_policy()),
+                    ("e02", _lane_policy()),
+                ),
             )
         )
         product = replace(PRODUCT, decode_policy=decoder)
@@ -759,7 +783,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         decoder.assert_called_once_with(
             b"ignored by fixture decoder",
             expected_product_id=product.product_id,
-            expected_implementation_refs=("e01",),
+            expected_implementation_refs=("e01", "e02"),
         )
 
     def _startup_config_error(
@@ -1793,18 +1817,34 @@ maximum_gap_seconds = 45
 [implementations.e01.analysis_unavailable]
 initial_retry_interval_seconds = 5
 maximum_retry_interval_seconds = 60
+
+[implementations.e02]
+operational_poll_interval_seconds = 5
+
+[implementations.e02.run_generation]
+id = "test-generation"
+not_before = 2026-07-17T00:00:00Z
+
+[implementations.e02.feed]
+page_size = 50
+maximum_pages = 2
+
+[implementations.e02.attempt_observation]
+maximum_gap_seconds = 45
+
+[implementations.e02.analysis_unavailable]
+initial_retry_interval_seconds = 5
+maximum_retry_interval_seconds = 60
 """
 
 
-_E01_BINDING_CONFIG = """\
-schema_id = "magnet.provider.binding.e01.config.v1"
-
-[runner]
-startup_timeout_seconds = 45
-request_timeout_seconds = 300
-
-[interpreter]
-request_timeout_seconds = 25
-turn_timeout_seconds = 60
-interpretation_timeout_seconds = 240
-"""
+def _binding_config_bytes(path: Path, **_kwargs: object) -> bytes:
+    examples = {
+        "e01.toml": Path(
+            "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
+        ),
+        "e02.toml": Path(
+            "/reviewed-root/models/e_02_ch_nmrexp/provider/e02.toml.example"
+        ),
+    }
+    return examples[path.name].read_bytes()

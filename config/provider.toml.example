@@ -52,3 +52,30 @@ maximum_gap_seconds = 45
 # immutable request. Intervals are jittered; success or a new Job resets them.
 initial_retry_interval_seconds = 5
 maximum_retry_interval_seconds = 60
+
+[implementations.e02]
+# This cadence intentionally governs ordinary operational retries throughout
+# this lane; it is not merely a feed polling interval.
+operational_poll_interval_seconds = 5
+
+[implementations.e02.run_generation]
+# Changing this value deliberately creates a new provider attempt-key domain.
+id = "replace-with-release-generation"
+not_before = 2026-07-17T00:00:00Z
+# Omit not_after only for a deliberately open-ended generation.
+# not_after = 2026-08-17T00:00:00Z
+
+[implementations.e02.feed]
+page_size = 50
+maximum_pages = 20
+
+[implementations.e02.attempt_observation]
+# Prolonged loss of cancellation visibility stops local analysis instead of
+# spending model resources against an unknowable Job state.
+maximum_gap_seconds = 45
+
+[implementations.e02.analysis_unavailable]
+# Retry only when a processor explicitly authorizes re-invoking the same
+# immutable request. Intervals are jittered; success or a new Job resets them.
+initial_retry_interval_seconds = 5
+maximum_retry_interval_seconds = 60

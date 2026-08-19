@@ -1,14 +1,9 @@
 services:
-  runner-e01:
-    # Production restarts after provider loss. The bounded proof observes the
-    # first supervisor's terminal result instead.
-    restart: "no"
-
   fixture:
     entrypoint:
       - python
       - -P
-      - /reviewed-root/models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py
+      - /reviewed-root/products/default/provider/proof/provider_process_fixture.py
     command:
       - serve
       - /fixture
@@ -18,7 +13,7 @@ services:
         - CMD
         - python
         - -P
-        - /reviewed-root/models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py
+        - /reviewed-root/products/default/provider/proof/provider_process_fixture.py
         - healthcheck
       interval: 1s
       timeout: 3s

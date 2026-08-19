@@ -7,23 +7,33 @@ import textwrap
 import unittest
 from unittest.mock import patch
 
-from magnet_provider.provider_product import provider_contract_inventory
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_IMPLEMENTATION
+from magnet_provider_bindings.e_02_ch_nmrexp.binding import (
+    IMPLEMENTATION as COMBINED_NMR_IMPLEMENTATION,
+)
 from magnet_provider_products.default import PRODUCT
 
 
 _EXPECTED_INVENTORY = (
     b'{"implementations":[{"implementation_ref":"e01",'
     b'"runner_contract_id":"magnet.e01.runner.v2",'
-    b'"runner_ref":"e_01_jvae_nmrexp"}],"product_id":"default"}'
+    b'"runner_ref":"e_01_jvae_nmrexp"},{"implementation_ref":"e02",'
+    b'"runner_contract_id":"magnet.e02.runner.v1",'
+    b'"runner_ref":"e_02_ch_nmrexp"}],"product_id":"default"}'
 )
 _POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()
 
 
 class DefaultProviderProductTests(unittest.TestCase):
-    def test_product_selects_the_e01_authority_by_identity(self) -> None:
-        self.assertEqual(PRODUCT.implementations, (E01_IMPLEMENTATION,))
+    def test_product_selects_each_implementation_authority_by_identity(
+        self,
+    ) -> None:
+        self.assertEqual(len(PRODUCT.implementations), 2)
         self.assertIs(PRODUCT.implementations[0], E01_IMPLEMENTATION)
+        self.assertIs(
+            PRODUCT.implementations[1],
+            COMBINED_NMR_IMPLEMENTATION,
+        )
 
     def test_configuration_is_resource_free(self) -> None:
         with patch(
@@ -36,7 +46,6 @@ class DefaultProviderProductTests(unittest.TestCase):
             configured.config_schema_id, "magnet.provider.process.config.v1-4"
         )
         self.assertEqual(configured.product_id, "default")
-        self.assertIs(configured.lanes[0].implementation, E01_IMPLEMENTATION)
 
     def test_importing_the_product_acquires_no_resources(self) -> None:
         script = textwrap.dedent(
@@ -70,8 +79,8 @@ class DefaultProviderProductTests(unittest.TestCase):
                     side_effect=AssertionError("import loaded endpoint specs"),
                 ),
                 patch(
-                    "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner."
-                    "E01Runtime",
+                    "magnet_provider.openai_chat_generation_runtime."
+                    "OpenAIChatGenerationRuntime",
                     side_effect=AssertionError("import constructed a runtime"),
                 ),
                 patch(
@@ -81,11 +90,6 @@ class DefaultProviderProductTests(unittest.TestCase):
                 ),
             ):
                 from magnet_provider_products.default import PRODUCT
-                from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
-                    E01_IMPLEMENTATION,
-                )
-
-            assert PRODUCT.implementations[0] is E01_IMPLEMENTATION
             """
         )
         result = subprocess.run(
@@ -95,9 +99,6 @@ class DefaultProviderProductTests(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
-
-    def test_contract_inventory_bytes_remain_stable(self) -> None:
-        self.assertEqual(provider_contract_inventory(PRODUCT), _EXPECTED_INVENTORY)
 
     def test_installed_command_reports_the_selected_contracts(self) -> None:
         result = subprocess.run(

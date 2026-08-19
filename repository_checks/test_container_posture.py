@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 
@@ -500,11 +501,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 ),
                 encoding="ascii",
             )
-            product_text = product.read_text(encoding="ascii")
             target_example = root / "products/default/deployment.toml.example"
             shutil.copy2(
                 Path(__file__).parent
-                / "fixtures/two-implementation-deployment-targets.toml",
+                / "fixtures/three-implementation-deployment-targets.toml",
                 target_example,
             )
             config = root / "config"
@@ -517,6 +517,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             e01_template.mkdir(parents=True, exist_ok=True)
             (e01_template / "e01.toml.example").write_text(
                 "E01 config\n", encoding="ascii"
+            )
+            e02_template = root / "models/e_02_ch_nmrexp/provider"
+            e02_template.mkdir(parents=True, exist_ok=True)
+            (e02_template / "e02.toml.example").write_text(
+                "combined NMR config\n", encoding="ascii"
             )
             other_template = root / "models/other/provider"
             other_template.mkdir(parents=True)
@@ -568,6 +573,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             provider_config = config / "deployments/local-a/provider.toml"
             deployment_targets = config / "deployments/local-a/deployment.toml"
             e01_config = config / "deployments/local-a/implementations/e01.toml"
+            e02_config = config / "deployments/local-a/implementations/e02.toml"
             other_config = config / "deployments/local-a/implementations/other.toml"
             embedded_config = (
                 config
@@ -606,6 +612,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(e01_config.read_text(), "E01 config\n")
             self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
+            self.assertTrue(e02_config.is_file())
             self.assertEqual(installed_example.read_text(), "endpoint config\n")
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(other_config.read_text(), "other config\n")
@@ -1535,12 +1542,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn('  provider:\n    restart: "no"', provider_check)
-        e01_check = REVIEWED_ROOT / (
-            "models/e_01_jvae_nmrexp/provider/provider-check.compose.yml"
+        product_check = REVIEWED_ROOT / (
+            "products/default/provider/proof/provider-check.compose.yml"
         )
-        e01_check_text = e01_check.read_text(encoding="utf-8")
-        self.assertIn("  runner-e01:\n", e01_check_text)
-        self.assertIn('    restart: "no"', e01_check_text)
+        product_check_text = product_check.read_text(encoding="utf-8")
+        self.assertNotRegex(
+            product_check_text,
+            r"(?m)^  runner-[a-z0-9_]+:\s*$",
+        )
         for path in sorted(
             (REVIEWED_ROOT / "models").glob(
                 "*/runner/serve-check.compose.yml"
@@ -1581,11 +1590,19 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         compose = (
             REVIEWED_ROOT / "compose/provider.yml"
         ).read_text(encoding="utf-8")
-        e01_compose = (
-            REVIEWED_ROOT
-            / "models/e_01_jvae_nmrexp/provider/provider.compose.yml"
-        ).read_text(encoding="utf-8")
-        product_compose = compose + e01_compose
+        product = tomllib.loads(
+            (
+                REVIEWED_ROOT
+                / "products/default/provider-deployment.toml"
+            ).read_text(encoding="utf-8")
+        )
+        implementation_compose = "".join(
+            (
+                REVIEWED_ROOT / Path(manifest).parent / "provider.compose.yml"
+            ).read_text(encoding="utf-8")
+            for manifest in product["implementation_manifests"]
+        )
+        product_compose = compose + implementation_compose
         self.assertIn("- magnet-provider-product", compose)
         self.assertNotIn("magnet_provider_products.default", compose)
         for required in (
@@ -1702,11 +1719,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, runner_lock_compose)
 
+
 def _copy_default_product_deployment(root: Path) -> None:
+    product_deployment = "products/default/provider-deployment.toml"
+    product = tomllib.loads(
+        (REVIEWED_ROOT / product_deployment).read_text(encoding="utf-8")
+    )
     sources = (
         "products/default/deployment.toml.example",
-        "products/default/provider-deployment.toml",
-        "models/e_01_jvae_nmrexp/provider/deployment.toml",
+        product_deployment,
+        *product["implementation_manifests"],
         "scripts/provider-implementation-manifest.py",
         "scripts/toml-to-bash.py",
     )

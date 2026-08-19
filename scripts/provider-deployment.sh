@@ -51,12 +51,8 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    provider-check|provider-interpreter-outage-check)
-        reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
-        reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
-        reject_command_line_input LOCALHOST_CA_CERTIFICATE \
-            "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
-        ;;
+    provider-check|provider-interpreter-outage-check) \
+        reject_deployment_and_runner_inputs ;;
     config|up)
         reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
         reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
@@ -166,37 +162,9 @@ readonly provider_maximum_shutdown_drain_seconds=330
 readonly provider_validation_operation=provider-startup-validation
 readonly provider_fixture_init_operation=provider-proof-fixture-init
 
-product_runner_service=
-product_compose=
-product_check_compose=
-product_runner_ref=
-product_runner_image_environment=
-product_gpu_device_environment=
-product_binding_config_path=
-product_binding_config_environment=
-product_secret_root_environment=
+readonly product_proof_root="$repo_root/products/default/provider/proof"
+readonly product_check_compose="$product_proof_root/provider-check.compose.yml"
 provider_product_id=
-
-retain_e01_proof_implementation() {
-    local key=$1 manifest=$2 runner=$3
-    [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
-    [[ "$runner" == e_01_jvae_nmrexp ]] ||
-        fail 'E01 provider proof requires runner e_01_jvae_nmrexp'
-    product_runner_ref=$runner
-    implementation_runner_service product_runner_service "$key"
-    implementation_runner_image_environment \
-        product_runner_image_environment "$key"
-    implementation_gpu_device_environment \
-        product_gpu_device_environment "$key"
-    # Each model owns the provider and proof contributions beside its manifest.
-    product_compose="${manifest%/*}/provider.compose.yml"
-    product_check_compose="${manifest%/*}/provider-check.compose.yml"
-    product_binding_config_path="implementations/$key.toml"
-    implementation_binding_config_environment \
-        product_binding_config_environment "$key"
-    implementation_secret_root_environment \
-        product_secret_root_environment "$key"
-}
 
 read_toml_string() {
     local -n toml_output=$1
@@ -268,16 +236,6 @@ implementation_runner_service() {
 implementation_runner_volume() {
     local -n volume_output=$1
     volume_output="runner-session-$2"
-}
-
-implementation_runner_image_environment() {
-    local -n environment_output=$1
-    environment_output="${2^^}_RUNNER_IMAGE_REF"
-}
-
-implementation_gpu_device_environment() {
-    local -n environment_output=$1
-    environment_output="${2^^}_GPU_DEVICE"
 }
 
 implementation_binding_config_environment() {
@@ -384,20 +342,13 @@ read_selected_gpu() {
     done
 }
 
-load_e01_provider_proof() {
+load_provider_product_proof() {
     load_provider_product_declaration
-    ((${#product_implementation_refs[@]} == 1)) ||
-        fail 'E01 provider proof requires an E01-only product'
-    local key=${product_implementation_refs[0]}
-    local runner=${product_runner_ref_by_implementation[$key]}
-    [[ -n "$runner" ]] ||
-        fail 'E01 provider proof requires an E01 runner requirement'
-    retain_e01_proof_implementation \
-        "$key" "${product_implementation_manifest_by_ref[$key]}" "$runner"
+    require_deployment_targets "$provider_targets_example"
 }
 
 read_runner_compose_environments() {
-    local -n image_environment=$1 gpu_environment=$2
+    local -n image_environment_output=$1 gpu_environment_output=$2
     local runner=$3
     local source="$repo_root/models/$runner/magnet_runner_contracts/runner_$runner/identity.py"
     require_source_file "$source"
@@ -410,10 +361,10 @@ read_runner_compose_environments() {
     mapfile -t environments <<< "$rendered"
     [[ ${#environments[@]} -eq 2 ]] ||
         fail "runner Compose inputs are incomplete: $runner"
-    image_environment=${environments[0]}
-    gpu_environment=${environments[1]}
-    [[ "$image_environment" =~ ^[A-Z][A-Z0-9_]*$ && \
-        "$gpu_environment" =~ ^[A-Z][A-Z0-9_]*$ ]] ||
+    image_environment_output=${environments[0]}
+    gpu_environment_output=${environments[1]}
+    [[ "$image_environment_output" =~ ^[A-Z][A-Z0-9_]*$ && \
+        "$gpu_environment_output" =~ ^[A-Z][A-Z0-9_]*$ ]] ||
         fail "runner Compose inputs are invalid: $runner"
 }
 
@@ -488,11 +439,6 @@ require_provider_contract_inventory() {
         'Cannot select the provider image: its product contract inventory does not match the reviewed provider product.'
 }
 
-resolve_product_runner_inputs() {
-    RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT="$product_runner_ref" \
-        resolve_runner_inputs "$1" "$2" 1
-}
-
 export_runner_compose_inputs() {
     local image_environment=$1 image=$2 gpu_environment=$3 gpu=$4
     export "$image_environment=$image" || return
@@ -525,9 +471,10 @@ retain_runner_selection() {
     local key=$1 _manifest=$2 runner=$3 source=$4
     local targets_name=$5 gpus_name=$6 target configured
     local -n target_output=$targets_name gpu_output=$gpus_name
-    local gpu_environment
+    local image_environment gpu_environment
     read_implementation_target target configured "$source" "$key" || return
-    implementation_gpu_device_environment gpu_environment "$key"
+    read_runner_compose_environments \
+        image_environment gpu_environment "$runner"
     target_output[$key]=$target
     gpu_output[$key]="$(select_configured_runner_gpu_device \
         "$runner" "$target" "$gpu_environment" "$configured")" || return
@@ -579,6 +526,20 @@ freeze_compose_snapshot() {
     local path=$1 rendered=$2 status=0
     [[ -n "$rendered" ]] || return 1
     printf '%s\n' "$rendered" > "$path" || status=$?
+    (( status == 0 )) || return "$status"
+    [[ -s "$path" && -f "$path" && ! -L "$path" ]] || return 1
+    chmod 0400 -- "$path"
+}
+
+freeze_provider_proof_restart_override() {
+    local path=$1 services_name=$2 service status=0
+    local -n services=$services_name
+    {
+        printf 'services:\n'
+        for service in "${services[@]}"; do
+            printf '  %s:\n    restart: "no"\n' "$service"
+        done
+    } > "$path" || status=$?
     (( status == 0 )) || return "$status"
     [[ -s "$path" && -f "$path" && ! -L "$path" ]] || return 1
     chmod 0400 -- "$path"
@@ -1412,16 +1373,37 @@ reconcile_owned_provider_fixture_init_container() {
     fi
 }
 
-# The only semantic fixture is E01-specific. Keep this boundary honest until a
-# second binding supplies the first materially different proof contract.
-run_e01_provider_check() (
+verify_provider_proof_runner_inputs() {
+    local key=$1 _manifest=$2 runner=$3 targets_name=$4 revision=$5
+    local -n targets=$targets_name
+    local observed_revision
+    capture_checked_runner_revision \
+        observed_revision "$runner" "${targets[$key]}" || return
+    [[ "$observed_revision" == "$revision" ]] || fail \
+        'Cannot begin provider proof: a runner input check selected a different checkout revision.'
+}
+
+append_provider_proof_binding() {
+    local key=$1 manifest=$2 fixture=$3 files_name=$4
+    local binding_environment secret_environment
+    local -n files=$files_name
+    implementation_binding_config_environment binding_environment "$key"
+    implementation_secret_root_environment secret_environment "$key"
+    export "$binding_environment=$fixture/implementations/$key.toml" || return
+    export "$secret_environment=$fixture/secrets/$key" || return
+    local contribution="${manifest%/*}/provider.compose.yml"
+    require_source_file "$contribution" || return
+    files+=(-f "$contribution")
+}
+
+run_default_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
     local scenario=$1
     [[ "$scenario" == nominal || "$scenario" == interpreter-outage ]] ||
         fail "unknown provider proof scenario: $scenario"
     local -r interpreter_outage_observation_seconds=120
-    local -r proof_fixture=/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py
+    local -r proof_fixture=/reviewed-root/products/default/provider/proof/provider_process_fixture.py
 
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
@@ -1431,39 +1413,31 @@ run_e01_provider_check() (
     require_source_executable "$local_image_reference"
     require_source_file "$provider_compose"
     require_source_file "$provider_check_compose"
-    require_source_file "$product_compose"
     require_source_file "$product_check_compose"
 
-    local runner target
-    resolve_product_runner_inputs runner target || exit $?
-    local runner_root="$repo_root/models/$runner/runner"
-    local shared_compose="$runner_root/serve.compose.yml"
-    local target_compose="$runner_root/targets/$target/serve.compose.yml"
-    require_source_file "$shared_compose"
-    require_source_file "$target_compose"
-
     local revision
-    capture_checked_runner_revision revision "$runner" "$target"
+    capture_clean_checkout_revision revision provider-proof
+    declare -A selected_targets=() selected_gpus=() runner_images=()
+    local status=0
+    visit_runner_backed_implementations retain_runner_selection \
+        "$provider_targets_example" selected_targets selected_gpus || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: Docker Compose could not inspect every selected runner target. No disposable service was started.'
+    visit_runner_backed_implementations verify_provider_proof_runner_inputs \
+        selected_targets "$revision"
+    local -a runner_services=()
+    visit_runner_backed_implementations append_implementation_runner_service \
+        runner_services
 
-    local provider_input_id runner_input_id status=0
+    local provider_input_id
+    status=0
     provider_input_id="$(
         "$image_build_inputs" id provider "$revision" "$image_platform"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: committed provider inputs could not be identified. No disposable service was started.'
-    status=0
-    runner_input_id="$(
-        "$image_build_inputs" id runner "$revision" "$image_platform" \
-            "$runner" "$target"
-    )" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider proof: committed runner inputs could not be identified. No disposable service was started.'
-
-    local provider_ref runner_image_ref provider_image_id runner_image_id
+    local provider_ref provider_image_id
     provider_ref="$("$local_image_reference" provider "$provider_input_id")"
-    runner_image_ref="$(
-        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
-    )"
     status=0
     provider_image_id="$(
         "$image_identity_resolver" provider "$provider_ref" "$provider_input_id"
@@ -1476,15 +1450,11 @@ run_e01_provider_check() (
     require_provider_contract_inventory \
         "$provider_image_id" "$provider_contract_inventory"
     status=0
-    local runner_contract
-    read_selected_runner_contract runner_contract "$runner"
-    runner_image_id="$(
-        "$image_identity_resolver" runner "$runner_image_ref" \
-            "$runner_input_id" "$runner" "$runner_contract" "$target"
-    )" || status=$?
+    visit_runner_backed_implementations resolve_implementation_runner_image \
+        selected_targets "$revision" "$image_platform" runner_images || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider proof: the required runner image is not ready locally. No disposable service was started.' \
-        "Build it with: make runner/image/build RUNNER=$runner TARGET=$target"
+        'Cannot begin provider proof: one or more required runner images are not ready locally. No disposable service was started.' \
+        'Build the missing image with: make runner/image/build RUNNER=<runner> TARGET=<target>'
 
     local -r fixture_ref=magnet-deploy/python-unit-test:local
     local fixture_image_id
@@ -1498,19 +1468,17 @@ run_e01_provider_check() (
     [[ "$fixture_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
         'Cannot begin provider proof: Docker returned a malformed fixture image identity. No disposable service was started.'
 
-    local gpu_device=''
-    status=0
-    resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
-        "$product_gpu_device_environment" "${GPU_DEVICE_INPUT_ORIGIN:-}" \
-        "${GPU_DEVICE_INPUT:-}" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider proof: Docker Compose could not inspect the selected runner inputs. No disposable service was started.'
-
-    local project check_lock
+    local project check_lock proof_selection key
+    proof_selection="$(
+        for key in "${product_implementation_refs[@]}"; do
+            [[ -z "${product_runner_ref_by_implementation[$key]}" ]] ||
+                printf '%s=%s\n' "$key" "${selected_targets[$key]}"
+        done
+    )"
     derive_disposable_proof_scope \
-        project check_lock provider "$runner" "$target"
+        project check_lock provider "$provider_product_id" "$proof_selection"
     acquire_runtime_lock "$check_lock" \
-        "provider proof for RUNNER=$runner TARGET=$target"
+        "provider proof for product $provider_product_id"
 
     local fixture_directory='' composition_snapshot=''
     local fixture_init_container="$project-fixture-init"
@@ -1577,7 +1545,8 @@ run_e01_provider_check() (
                     fi
                     evidence_status=0
                     run_provider_check_compose 60s logs --no-color --tail 80 \
-                        fixture provider >&2 || evidence_status=$?
+                        fixture provider "${runner_services[@]}" >&2 || \
+                        evidence_status=$?
                     if (( evidence_status == 130 || evidence_status == 143 )); then
                         exit_external_failure "$evidence_status" \
                             "Provider proof evidence collection was interrupted; project $project and fixture $fixture_directory may remain."
@@ -1621,8 +1590,8 @@ run_e01_provider_check() (
             fi
         fi
         if (( primary_status == 0 )); then
-            printf 'Provider composition proved: scenario=%s provider=%s runner=%s fixture=%s\n' \
-                "$scenario" "$provider_image_id" "$runner_image_id" \
+            printf 'Provider composition proved: scenario=%s provider=%s runners=%s fixture=%s\n' \
+                "$scenario" "$provider_image_id" "${#runner_images[@]}" \
                 "$fixture_image_id" || primary_status=$?
         fi
         exit "$primary_status"
@@ -1671,9 +1640,8 @@ run_e01_provider_check() (
 
     local provider_fixture="$fixture_directory/provider"
     local peer_fixture="$fixture_directory/peer"
-    local binding_fixture="$provider_fixture/$product_binding_config_path"
-    local implementation_fixture="${binding_fixture%/*}"
-    local interpreter_fixture="$provider_fixture/openai-chat-completions.d"
+    local implementation_fixture="$provider_fixture/implementations"
+    local secret_fixture="$provider_fixture/secrets"
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
     # shellcheck source=scripts/provider-secret-access.sh
@@ -1682,17 +1650,30 @@ run_e01_provider_check() (
         'Cannot begin provider proof: host command setfacl is required to grant the fixed provider UID access to ephemeral fixture material.'
     local -a fixture_directories=(
         "$provider_fixture" "$implementation_fixture"
-        "$interpreter_fixture" "$peer_fixture"
+        "$secret_fixture" "$peer_fixture"
     )
     local -a fixture_files=(
         "$provider_fixture/provider.toml"
-        "$binding_fixture"
         "$provider_fixture/provider.signing.private.json"
         "$provider_fixture/server-a-ca.crt"
-        "$interpreter_fixture/10-fixture.toml"
         "$peer_fixture/server.crt"
         "$peer_fixture/server.key"
     )
+    for key in "${product_implementation_refs[@]}"; do
+        fixture_files+=("$implementation_fixture/$key.toml")
+    done
+    [[ -z "$(find "$secret_fixture" -mindepth 1 \
+        ! -type d ! -type f -print -quit)" ]] || fail \
+        'Cannot begin provider proof: the product fixture created an unsupported secret entry.'
+    local -a product_secret_directories=() product_secret_files=()
+    mapfile -d '' -t product_secret_directories < <(
+        find "$secret_fixture" -mindepth 1 -type d -print0
+    )
+    mapfile -d '' -t product_secret_files < <(
+        find "$secret_fixture" -mindepth 1 -type f -print0
+    )
+    fixture_directories+=("${product_secret_directories[@]}")
+    fixture_files+=("${product_secret_files[@]}")
     local -r interpreter_outage_container_path=/fixture/interpreter.unavailable
     local interpreter_outage_marker=''
     if [[ "$scenario" == interpreter-outage ]]; then
@@ -1719,14 +1700,10 @@ run_e01_provider_check() (
         'Cannot begin provider proof: provider file access could not be granted to the private fixture.'
 
     export IMAGE_PLATFORM="$image_platform"
-    export_runner_compose_inputs "$product_runner_image_environment" \
-        "$runner_image_id" "$product_gpu_device_environment" "$gpu_device"
     export PROVIDER_IMAGE_REF="$provider_image_id"
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
-    export "$product_binding_config_environment=$binding_fixture"
-    export "$product_secret_root_environment=$provider_fixture"
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
     export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
     export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
@@ -1735,15 +1712,28 @@ run_e01_provider_check() (
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
     export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
     composition_snapshot="$fixture_directory/compose.yml"
+    local runner_restart_override="$fixture_directory/runner-restart.yml"
+    freeze_provider_proof_restart_override \
+        "$runner_restart_override" runner_services || fail \
+        'Cannot begin provider proof: runner restart policy could not be frozen in the private fixture.'
+    local -a compose_files=()
+    visit_runner_backed_implementations append_frozen_implementation_runner \
+        selected_targets selected_gpus runner_images compose_files
+    compose_files+=(-f "$provider_compose")
+    visit_provider_implementations append_provider_proof_binding \
+        "$provider_fixture" compose_files
+    compose_files+=(
+        -f "$provider_deployment_compose"
+        -f "$provider_check_compose"
+        -f "$product_check_compose"
+        -f "$runner_restart_override"
+    )
     local rendered_composition
     status=0
     rendered_composition="$(
         run_bounded 60s docker compose -p "$project" \
             --project-directory "$repo_root" \
-            -f "$shared_compose" -f "$target_compose" \
-            -f "$provider_compose" -f "$product_compose" \
-            -f "$provider_check_compose" \
-            -f "$product_check_compose" config
+            "${compose_files[@]}" config
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: Docker Compose could not render the disposable topology. No provider or runner service was started.'
@@ -1770,32 +1760,44 @@ run_e01_provider_check() (
     scenario_start_attempted=1
     run_provider_check_compose 3m up -d --no-build --pull never
 
-    local fixture_container provider_container runner_container
+    local fixture_container provider_container service container
+    local -a runner_containers=()
     fixture_container="$(
         run_provider_check_compose 60s ps -q --no-trunc --all fixture
     )"
     provider_container="$(
         run_provider_check_compose 60s ps -q --no-trunc --all provider
     )"
-    runner_container="$(
-        run_provider_check_compose 60s ps -q --no-trunc --all \
-            "$product_runner_service"
-    )"
+    for service in "${runner_services[@]}"; do
+        container="$(
+            run_provider_check_compose 60s ps -q --no-trunc --all "$service"
+        )"
+        runner_containers+=("$container")
+    done
     local observed
-    for observed in "$fixture_container" "$provider_container" "$runner_container"; do
+    for observed in \
+        "$fixture_container" "$provider_container" "${runner_containers[@]}"; do
         [[ "$observed" =~ ^[0-9a-f]{64}$ ]] || fail \
             'Cannot complete provider proof: the disposable project did not identify exactly one container per service.'
     done
 
-    local observed_images
+    local observed_images expected_images
+    local -a expected_image_records=("$fixture_image_id" "$provider_image_id")
+    for key in "${product_implementation_refs[@]}"; do
+        [[ -z "${product_runner_ref_by_implementation[$key]}" ]] ||
+            expected_image_records+=("${runner_images[$key]}")
+    done
+    printf -v expected_images '%s\n' "${expected_image_records[@]}"
+    expected_images=${expected_images%$'\n'}
     status=0
     observed_images="$(
         run_bounded 60s docker inspect --format '{{.Image}}' \
-            "$fixture_container" "$provider_container" "$runner_container"
+            "$fixture_container" "$provider_container" \
+            "${runner_containers[@]}"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot complete provider proof: Docker could not inspect the exact scenario images.'
-    [[ "$observed_images" == "$fixture_image_id"$'\n'"$provider_image_id"$'\n'"$runner_image_id" ]] || fail \
+    [[ "$observed_images" == "$expected_images" ]] || fail \
         'Cannot complete provider proof: one or more scenario containers did not use the selected immutable image.'
 
     if [[ "$scenario" == interpreter-outage ]]; then
@@ -1824,16 +1826,21 @@ run_e01_provider_check() (
             status=0
             participant_states="$(
                 run_bounded 5s docker inspect --format '{{.State.Running}}' \
-                    "$fixture_container" "$provider_container" "$runner_container"
+                    "$fixture_container" "$provider_container" \
+                    "${runner_containers[@]}"
             )" || status=$?
             if (( status == 130 || status == 143 )); then
                 exit "$status"
             fi
             (( status == 0 )) || exit_external_failure "$status" \
                 'Cannot complete provider outage proof: Docker could not inspect the exact scenario participants while waiting for degradation.'
-            [[ "$participant_states" == $'true\ntrue\ntrue' ]] || fail \
+            local expected_running_states
+            printf -v expected_running_states 'true\n%.0s' \
+                "${expected_image_records[@]}"
+            expected_running_states=${expected_running_states%$'\n'}
+            [[ "$participant_states" == "$expected_running_states" ]] || fail \
                 'Cannot complete provider outage proof: a scenario participant stopped before live interpreter degradation was proved.' \
-                "Running states (fixture, provider, runner): ${participant_states//$'\n'/, }"
+                "Running states (fixture, provider, runners): ${participant_states//$'\n'/, }"
             if (( status_observed )) && \
                 [[ "$observed_status" == unready:analysis ]]; then
                 break
@@ -1855,7 +1862,7 @@ run_e01_provider_check() (
             'Cannot continue provider outage proof: the interpreter outage marker could not be removed, so recovery cannot be proved and cleanup will attempt to stop the disposable scenario.'
     fi
 
-    local fixture_status provider_status runner_status
+    local fixture_status provider_status runner_status index
     status=0
     fixture_status="$(run_bounded 10m docker wait "$fixture_container")" || \
         status=$?
@@ -1881,16 +1888,19 @@ run_e01_provider_check() (
         'Cannot complete provider proof: provider shutdown returned, but the exact provider terminal status was not observed within 30 seconds.'
     [[ "$provider_status" == 0 ]] || fail \
         "Cannot complete provider proof: the provider exited with status $provider_status after completing the Job."
-    status=0
-    runner_status="$(run_bounded 45s docker wait "$runner_container")" || \
-        status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot complete provider proof: the provider exited cleanly, but runner owner-loss status was not observed within 45 seconds.'
-    [[ "$runner_status" == 72 ]] || fail \
-        "Cannot complete provider proof: the runner returned $runner_status after provider owner close; expected owner-loss status 72."
+    for index in "${!runner_containers[@]}"; do
+        status=0
+        runner_status="$(
+            run_bounded 45s docker wait "${runner_containers[$index]}"
+        )" || status=$?
+        if (( status == 130 || status == 143 )); then
+            exit "$status"
+        fi
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot complete provider proof: the provider exited cleanly, but ${runner_services[$index]} owner-loss status was not observed within 45 seconds."
+        [[ "$runner_status" == 72 ]] || fail \
+            "Cannot complete provider proof: ${runner_services[$index]} returned $runner_status after provider owner close; expected owner-loss status 72."
+    done
 )
 
 resolve_initialized_deployment() {
@@ -2181,8 +2191,8 @@ export_implementation_provider_inputs() {
 export_implementation_runner_inputs() {
     local key=$1 runner=$2 target=$3 revision=$4 platform=$5 gpu=$6
     local image image_environment gpu_environment
-    implementation_runner_image_environment image_environment "$key"
-    implementation_gpu_device_environment gpu_environment "$key"
+    read_runner_compose_environments \
+        image_environment gpu_environment "$runner"
     resolve_preview_runner_image image "$runner" "$target" \
         "$revision" "$platform" || return
     gpu="$(select_configured_runner_gpu_device \
@@ -2266,8 +2276,8 @@ append_frozen_implementation_runner() {
     local -n targets=$targets_name gpus=$gpus_name images=$images_name
     local target=${targets[$key]} gpu=${gpus[$key]}
     local image_environment gpu_environment
-    implementation_runner_image_environment image_environment "$key"
-    implementation_gpu_device_environment gpu_environment "$key"
+    read_runner_compose_environments \
+        image_environment gpu_environment "$runner"
     export_runner_compose_inputs "$image_environment" "${images[$key]}" \
         "$gpu_environment" "$gpu" || return
     append_runner_compose_files "$files_name" "$runner" "$target"
@@ -3471,7 +3481,7 @@ case "$action" in
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
     provider-check|provider-interpreter-outage-check)
-        load_e01_provider_proof
+        load_provider_product_proof
         ;;
     init) load_provider_product_declaration ;;
 esac
@@ -3482,9 +3492,9 @@ case "$action" in
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;
-    provider-check) run_e01_provider_check nominal ;;
+    provider-check) run_default_provider_check nominal ;;
     provider-interpreter-outage-check) \
-        run_e01_provider_check interpreter-outage ;;
+        run_default_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;

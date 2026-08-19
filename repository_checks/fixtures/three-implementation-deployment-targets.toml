@@ -4,5 +4,8 @@ product_id = "default"
 [implementations.e01]
 target = "cpu-x86_64"
 
+[implementations.e02]
+target = "cpu-x86_64"
+
 [implementations.other]
 target = "cpu-x86_64"

@@ -687,7 +687,7 @@
           <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">processor</a>, Unix backend,
           and real worker, but injects a deterministic interpreter callable and
           does not contact Server A or execute <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
-          The separate <a href="../models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py">aggregate provider check</a>
+          The separate <a href="../products/default/provider/proof/provider_process_fixture.py">aggregate provider check</a>
           owns that production-entrypoint proof without replacing the narrower diagnostics.
         </p>
       </div>
@@ -1387,7 +1387,7 @@
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py</code></a> — exact E01 identity, static contracts, resource-free activation preparation, startup validation, and terminal-state slot</li>
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/generation_backend.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/generation_backend.py</code></a> — E01 semantic generation port, outcomes, and validation</li>
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py</code></a> — interpretation admission, E01 generation-outcome mapping, and result construction</li>
-            <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runtime_owner.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runtime_owner.py</code></a> — backend-neutral E01 processor composition, child-resource interruption, and ordered cleanup</li>
+            <li><a href="../magnet_provider/openai_chat_generation_runtime.py"><code>magnet_provider/openai_chat_generation_runtime.py</code></a> — opt-in OpenAI chat and generation resource acquisition, interruption, and ordered cleanup; each implementation binding still validates its backend and constructs its processor</li>
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/provider_input.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/provider_input.py</code></a> — E01-specific text admission</li>
             <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, async ownership, terminal outcomes, and uncertainty</li>
             <li><a href="../magnet_provider/owner_session_endpoint.py"><code>magnet_provider/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>

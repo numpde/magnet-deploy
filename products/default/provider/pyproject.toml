@@ -9,6 +9,7 @@ description = "Default reviewed Magnet provider product"
 requires-python = ">=3.11"
 dependencies = [
     "magnet-provider-binding-e01==0.1.0",
+    "magnet-provider-binding-e02==0.1.0",
     "magnet-provider-core==0.1.0",
 ]
 

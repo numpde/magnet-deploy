@@ -1,4 +1,4 @@
-"""Own the E01 peers and ephemeral trust for its provider composition proof.
+"""Own the default product peers and ephemeral trust for its runtime proof.
 
 The fixture reuses production request constructors and validates its authored
 Attempt lifecycle response through the production parser. It does not add a
@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from cryptography.x509.oid import NameOID
 
+from magnet_provider.analysis_implementation import AnalysisImplementation
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete,
@@ -47,8 +48,9 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_IMPLEMENTATION
-from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
+    ANALYSIS_KIND_REF as E01_ANALYSIS_KIND_REF,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     RESULT_SCHEMA_ID,
 )
@@ -62,6 +64,7 @@ from magnet_provider.provider_hello import (
     ProviderHelloAnalysisOffering,
     prepare_provider_hello,
 )
+from magnet_provider_products.default import PRODUCT
 
 
 _JOB_REF = "job:provider-e2e"
@@ -70,8 +73,24 @@ _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _HELLO_DISPLAY_NAME = "Fixture provider"
 _HELLO_SERVICE_DESCRIPTION = "Fixture service"
 _FIRST_PROGRESS_DEADLINE_SECONDS = 60.0
+_INTERPRETER_CONFIGURATIONS = {
+    "e01": {
+        "configuration_id": "provider-e2e-e01",
+        "api_key": "fixture-e01",
+        "model": "scripted-e01",
+    },
+    "e02": {
+        "configuration_id": "provider-e2e-e02",
+        "api_key": "fixture-e02-unused",
+        "model": "scripted-e02",
+    },
+}
+_PRODUCT_ANALYSIS_KIND_REFS = frozenset(
+    implementation.identity.analysis_kind_ref
+    for implementation in PRODUCT.implementations
+)
 _SOURCE_PATH = Path(
-    "/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/fixtures/"
+    "/reviewed-root/products/default/provider/proof/fixtures/"
     "mestrec_peak_table.txt"
 )
 _SEMANTIC_INPUT_PATH = Path(
@@ -131,21 +150,45 @@ def _initialize(output: Path) -> None:
         + b"\n",
         mode=0o600,
     )
-    interpreter = provider / "openai-chat-completions.d"
-    interpreter.mkdir(mode=0o700)
-    _write(
-        interpreter / "10-fixture.toml",
-        b'id = "provider-e2e"\n'
-        b'base_url = "http://fixture:8080/v1"\n'
-        b'api_key = "fixture-only"\n'
-        b'model = "scripted-e2e"\n',
-        mode=0o600,
-    )
+    secrets = provider / "secrets"
+    secrets.mkdir(mode=0o700)
+    for implementation in PRODUCT.implementations:
+        implementation_ref = implementation.identity.implementation_ref
+        configuration = _INTERPRETER_CONFIGURATIONS[implementation_ref]
+        _write_interpreter_config(
+            secrets / implementation_ref,
+            configuration_id=configuration["configuration_id"],
+            api_key=configuration["api_key"],
+            model=configuration["model"],
+        )
     _write_provider_config(provider)
     implementations = provider / "implementations"
     implementations.mkdir(mode=0o700)
     _write_e01_binding_config(implementations)
+    _write_e02_binding_config(implementations)
     _write_tls_material(peer=peer, provider=provider)
+
+
+def _write_interpreter_config(
+    secret_root: Path,
+    *,
+    configuration_id: str,
+    api_key: str,
+    model: str,
+) -> None:
+    secret_root.mkdir(mode=0o700)
+    interpreter = secret_root / "openai-chat-completions.d"
+    interpreter.mkdir(mode=0o700)
+    _write(
+        interpreter / "10-fixture.toml",
+        (
+            f'id = "{configuration_id}"\n'
+            'base_url = "http://fixture:8080/v1"\n'
+            f'api_key = "{api_key}"\n'
+            f'model = "{model}"\n'
+        ).encode("utf-8"),
+        mode=0o600,
+    )
 
 
 def _write_provider_config(provider: Path) -> None:
@@ -155,6 +198,10 @@ def _write_provider_config(provider: Path) -> None:
         "publication_interval_seconds = 60\n\n"
         "[attempt_reconciliation]\n"
         "poll_interval_seconds = 12\n\n"
+    ).encode("utf-8")
+    implementation_policies = "".join(
+        _implementation_policy(implementation)
+        for implementation in PRODUCT.implementations
     ).encode("utf-8")
     _write(
         provider / "provider.toml",
@@ -168,21 +215,31 @@ def _write_provider_config(provider: Path) -> None:
         b"[shutdown]\n"
         b"drain_timeout_seconds = 330\n\n"
         + hello
-        + b"[implementations.e01]\n"
-        b"operational_poll_interval_seconds = 1\n\n"
-        b"[implementations.e01.run_generation]\n"
-        b'id = "provider-e2e"\n'
-        b"not_before = 2026-07-17T00:00:00Z\n"
-        b"not_after = 2026-07-18T00:00:00Z\n\n"
-        b"[implementations.e01.feed]\n"
-        b"page_size = 10\n"
-        b"maximum_pages = 2\n\n"
-        b"[implementations.e01.attempt_observation]\n"
-        b"maximum_gap_seconds = 45\n\n"
-        b"[implementations.e01.analysis_unavailable]\n"
-        b"initial_poll_interval_seconds = 1\n"
-        b"maximum_poll_interval_seconds = 4\n",
+        + implementation_policies,
         mode=0o600,
+    )
+
+
+def _implementation_policy(implementation: AnalysisImplementation) -> str:
+    implementation_ref = implementation.identity.implementation_ref
+    configuration_id = _INTERPRETER_CONFIGURATIONS[implementation_ref][
+        "configuration_id"
+    ]
+    return (
+        f"[implementations.{implementation_ref}]\n"
+        "operational_poll_interval_seconds = 1\n\n"
+        f"[implementations.{implementation_ref}.run_generation]\n"
+        f'id = "{configuration_id}"\n'
+        "not_before = 2026-07-17T00:00:00Z\n"
+        "not_after = 2026-07-18T00:00:00Z\n\n"
+        f"[implementations.{implementation_ref}.feed]\n"
+        "page_size = 10\n"
+        "maximum_pages = 2\n\n"
+        f"[implementations.{implementation_ref}.attempt_observation]\n"
+        "maximum_gap_seconds = 45\n\n"
+        f"[implementations.{implementation_ref}.analysis_unavailable]\n"
+        "initial_retry_interval_seconds = 1\n"
+        "maximum_retry_interval_seconds = 4\n\n"
     )
 
 
@@ -190,6 +247,21 @@ def _write_e01_binding_config(implementations: Path) -> None:
     _write(
         implementations / "e01.toml",
         b'schema_id = "magnet.provider.binding.e01.config.v1"\n\n'
+        b"[runner]\n"
+        b"startup_timeout_seconds = 45\n"
+        b"request_timeout_seconds = 300\n\n"
+        b"[interpreter]\n"
+        b"request_timeout_seconds = 10\n"
+        b"turn_timeout_seconds = 30\n"
+        b"interpretation_timeout_seconds = 90\n",
+        mode=0o600,
+    )
+
+
+def _write_e02_binding_config(implementations: Path) -> None:
+    _write(
+        implementations / "e02.toml",
+        b'schema_id = "magnet.provider.binding.e02.config.v1"\n\n'
         b"[runner]\n"
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"
@@ -393,13 +465,14 @@ class _ServerAHandler(_BaseHandler):
             provider_ref=_PROVIDER_REF,
             display_name=_HELLO_DISPLAY_NAME,
             description=_HELLO_SERVICE_DESCRIPTION,
-            analysis_offerings=(
+            analysis_offerings=tuple(
                 ProviderHelloAnalysisOffering(
-                    analysis_kind_ref=ANALYSIS_KIND_REF,
-                    description=E01_IMPLEMENTATION.hello_description_path.read_text(
+                    analysis_kind_ref=implementation.identity.analysis_kind_ref,
+                    description=implementation.hello_description_path.read_text(
                         encoding="utf-8"
                     ),
-                ),
+                )
+                for implementation in PRODUCT.implementations
             ),
         )
         if expected.canonical_body != body:
@@ -433,8 +506,9 @@ class _ServerAHandler(_BaseHandler):
         if len(fields) != 3 or len(dict(fields)) != 3:
             raise ValueError("invalid_feed_query_shape")
         query = dict(fields)
+        analysis_kind_ref = query.get("analysis_kind_ref")
         if (
-            query.get("analysis_kind_ref") != ANALYSIS_KIND_REF
+            analysis_kind_ref not in _PRODUCT_ANALYSIS_KIND_REFS
             or query.get("limit") != "10"
             or query.get("has_provider_execution_attempt") not in {"true", "false"}
         ):
@@ -442,6 +516,15 @@ class _ServerAHandler(_BaseHandler):
         has_provider_execution_attempt = (
             query["has_provider_execution_attempt"] == "true"
         )
+        if analysis_kind_ref != E01_ANALYSIS_KIND_REF:
+            return {
+                "analysis_kind_ref": analysis_kind_ref,
+                "has_provider_execution_attempt": has_provider_execution_attempt,
+                "jobs": [],
+                "next_cursor": None,
+                "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+            }
+
         state = self.server.state
         expected_initial_views = (True, False)
         if len(state.feed_views) < len(expected_initial_views):
@@ -453,11 +536,11 @@ class _ServerAHandler(_BaseHandler):
             state.provider_attempt_key is not None
         ) is has_provider_execution_attempt
         return {
-            "analysis_kind_ref": ANALYSIS_KIND_REF,
+            "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
             "has_provider_execution_attempt": has_provider_execution_attempt,
             "jobs": [
                 {
-                    "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
                     "created_at": "2026-07-17T01:00:00Z",
                     "input_byte_length": len(state.input),
                     "input_fingerprint": state.input_fingerprint,
@@ -505,7 +588,7 @@ class _ServerAHandler(_BaseHandler):
         self.server.state.provider_attempt_key = prepared.provider_attempt_key
         self._send_json(
             {
-                "analysis_kind_ref": ANALYSIS_KIND_REF,
+                "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "job_ref": _JOB_REF,
                 "provider_ref": _PROVIDER_REF,
@@ -623,7 +706,8 @@ class _OpenAIHandler(_BaseHandler):
         try:
             if urlsplit(self.path).path != "/v1/chat/completions":
                 raise ValueError("unexpected_openai_target")
-            if self.headers.get("Authorization") != "Bearer fixture-only":
+            expected_authorization = self.server.expected_authorization
+            if self.headers.get("Authorization") != expected_authorization:
                 raise ValueError("invalid_fixture_authorization")
             json.loads(self._read_body())
             # Validate the target, credential, and JSON before honoring the
@@ -746,10 +830,12 @@ class _OpenAIServer(ThreadingHTTPServer):
         address: tuple[str, int],
         server_a: _ServerAServer,
         unavailability_marker: Path,
+        expected_authorization: str,
     ) -> None:
         super().__init__(address, _OpenAIHandler)
         self.server_a = server_a
         self.unavailability_marker = unavailability_marker
+        self.expected_authorization = expected_authorization
 
     def fail(self, reason: str) -> None:
         self.server_a.fail(reason)
@@ -766,6 +852,7 @@ def _serve(*, directory: Path, unavailability_marker: Path) -> int:
         ("0.0.0.0", 8080),
         server,
         unavailability_marker,
+        "Bearer " + _INTERPRETER_CONFIGURATIONS["e01"]["api_key"],
     )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")

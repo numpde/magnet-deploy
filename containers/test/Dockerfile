@@ -23,7 +23,7 @@ RUN python -B -P scripts/toml-to-bash.py strings \
     && test -s .runnerless-implementation-manifests \
     && test "$(wc -l < .runnerless-implementation-manifests)" -eq 1 \
     && grep -Eq '[^[:space:]]' .runnerless-implementation-manifests \
-    && set -- /build /build/models/e_02_ch_nmrexp \
+    && set -- /build \
     && while IFS= read -r manifest; do \
         project="${manifest%/provider/deployment.toml}"; \
         model="${project#models/}"; \
@@ -141,6 +141,7 @@ COPY --chown=65532:65532 scripts/provider-implementation-manifest.py /reviewed-r
 COPY --chown=65532:65532 scripts/toml-to-bash.py /reviewed-root/scripts/toml-to-bash.py
 COPY --chown=65532:65532 products/default/provider-deployment.toml /reviewed-root/products/default/provider-deployment.toml
 COPY --chown=65532:65532 products/default/provider/pyproject.toml /reviewed-root/products/default/provider/pyproject.toml
+COPY --chown=65532:65532 products/default/provider/proof /reviewed-root/products/default/provider/proof
 COPY --chown=65532:65532 products/default/deployment.toml.example /reviewed-root/products/default/deployment.toml.example
 COPY --chown=65532:65532 models /reviewed-root/models
 

@@ -173,10 +173,11 @@ help:
 		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/test/runtime TARGET=<target>' \
-		'                                Complete one Job through the production images in an isolated temporary project.' \
+		'  make provider/test/runtime' \
+		'                                Start every default-product lane, then complete one E01 Job in an isolated project.' \
+		'                                Uses every default-product runner target from products/default/deployment.toml.example.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
-		'  make provider/test/resilience TARGET=<target>' \
+		'  make provider/test/resilience' \
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
@@ -303,7 +304,8 @@ provider/image/build runner/image/build provider/deployment/config/localhost pro
 
 # Runtime proofs share the reviewed probe image prerequisite, then each action
 # selects its campaign. The runner proof freezes one prebuilt runner identity;
-# provider proofs exercise HTTPS to a run-local peer and UDS to that runner.
+# provider proofs exercise HTTPS to a run-local peer and UDS to every runner
+# selected by the default product's reviewed deployment targets.
 runner/test/runtime provider/test/runtime provider/test/resilience: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
