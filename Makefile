@@ -71,7 +71,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e02-closure/write e02-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 
 help:
 	@printf '%s\n' \
@@ -216,6 +216,10 @@ help:
 		'                                Check copied E01 source and its source/artifact identities (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
 		'                                Replace copied E01 source and its source identity (default: ~/repos/magnet).' \
+		'  make e02-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
+		'                                Check copied E02 inference source and its committed source manifest.' \
+		'  make e02-closure/write [MAGNET_DIR=/abs/path]' \
+		'                                Replace copied E02 inference source from its pinned Git revision.' \
 		'' \
 		'Focused checks (included by make test):' \
 		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
@@ -383,6 +387,9 @@ provider-contract-migration/accept: upstream-contracts/check
 # deploy checkout does not imply that the research checkout is present.
 e01-closure/check e01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_01_jvae_nmrexp/render_magnet_closure.sh "--$(@F)"
+
+e02-closure/check e02-closure/write:
+	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_02_ch_nmrexp/render_magnet_closure.sh "--$(@F)"
 
 check/container-posture: override TEST_SUITE := repository
 test/unit test/contract test/integration: override TEST_SUITE = $(@F)

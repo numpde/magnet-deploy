@@ -10,9 +10,7 @@ import unittest
 _ROOT = Path("/reviewed-root")
 _OPERATOR_GIT = _ROOT / "scripts" / "operator-git.sh"
 _MAKEFILE = _ROOT / "Makefile"
-_E01_CLOSURE = (
-    _ROOT / "models" / "e_01_jvae_nmrexp" / "render_magnet_closure.sh"
-)
+_MAGNET_CLOSURE = _ROOT / "scripts" / "render-magnet-closure.sh"
 
 
 class OperatorGitPostureTests(unittest.TestCase):
@@ -44,7 +42,7 @@ class OperatorGitPostureTests(unittest.TestCase):
 
     def test_external_revision_consumers_delegate_to_shared_preflight(self) -> None:
         makefile = _read(_MAKEFILE)
-        closure = _read(_E01_CLOSURE)
+        closure = _read(_MAGNET_CLOSURE)
 
         self.assertIn(". scripts/operator-git.sh;", makefile)
         self.assertIn(
