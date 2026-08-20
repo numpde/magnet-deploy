@@ -213,6 +213,105 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
             )
             self.assertEqual(verified.returncode, 0, verified.stderr)
 
+    def test_precommit_failures_restore_the_predecessor(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary) / "repository"
+            model_root = repository / "models/fixture"
+            runner_root = model_root / "runner"
+            release = runner_root / "release"
+            scripts = repository / "scripts"
+            for directory in (release, scripts, model_root / "magnet"):
+                directory.mkdir(parents=True, exist_ok=True)
+
+            renderer = scripts / "render-checkpoint-release.sh"
+            shutil.copyfile(RENDER_RELEASE, renderer)
+            renderer.chmod(0o755)
+            (runner_root / "release-resource.paths").write_text(
+                "magnet/resource.txt\n", encoding="ascii"
+            )
+            (model_root / "magnet/resource.txt").write_bytes(b"resource\n")
+            checkpoint = repository / "checkpoint.pt"
+            config = repository / "config.yaml"
+            shell_environment = repository / "shell-environment"
+            shell_environment.write_text(
+                "sha256sum() {\n"
+                "    if [ \"${FAIL_RELEASE_VERIFY:-}\" = 1 ] && "
+                "[ \"${1:-}\" = --check ]; then\n"
+                "        return 1\n"
+                "    fi\n"
+                "    command /usr/bin/sha256sum \"$@\"\n"
+                "}\n"
+                "mv() {\n"
+                "    if [ \"$1\" = --no-copy ]; then shift; fi\n"
+                "    case ${1:-} in\n"
+                "        */.release.render.*/release)\n"
+                "            if [ \"${FAIL_RELEASE_INSTALL:-}\" = 1 ] && "
+                "[ \"${2:-}\" = \"$RELEASE_PATH\" ]; then\n"
+                "                return 92\n"
+                "            fi\n"
+                "            ;;\n"
+                "    esac\n"
+                "    command /bin/mv \"$@\"\n"
+                "}\n",
+                encoding="ascii",
+            )
+            environment = os.environ.copy()
+            environment.update(
+                {
+                    "CHECKPOINT_RELEASE_MODEL_LABEL": "fixture",
+                    "CHECKPOINT_RELEASE_MODEL_ROOT": str(model_root),
+                    "CHECKPOINT_RELEASE_SOURCE_CHECKPOINT": str(checkpoint),
+                    "CHECKPOINT_RELEASE_SOURCE_CONFIG": str(config),
+                    "BASH_ENV": str(shell_environment),
+                    "RELEASE_PATH": str(release),
+                }
+            )
+            checkpoint.write_bytes(b"old checkpoint\n")
+            config.write_bytes(b"old config\n")
+            first = subprocess.run(
+                ["/bin/bash", str(renderer), "--write"],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+
+            checkpoint.write_bytes(b"uninstalled checkpoint\n")
+            config.write_bytes(b"uninstalled config\n")
+            environment["FAIL_RELEASE_INSTALL"] = "1"
+            failed_install = subprocess.run(
+                ["/bin/bash", str(renderer), "--write"],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+            self.assertEqual(failed_install.returncode, 92, failed_install.stderr)
+            self.assertEqual(
+                (release / "checkpoint.pt").read_bytes(), b"old checkpoint\n"
+            )
+            self.assertEqual((release / "config.yaml").read_bytes(), b"old config\n")
+
+            checkpoint.write_bytes(b"unverified checkpoint\n")
+            config.write_bytes(b"unverified config\n")
+            del environment["FAIL_RELEASE_INSTALL"]
+            environment["FAIL_RELEASE_VERIFY"] = "1"
+            failed = subprocess.run(
+                ["/bin/bash", str(renderer), "--write"],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+            self.assertEqual(failed.returncode, 2, failed.stderr)
+            self.assertEqual(
+                (release / "checkpoint.pt").read_bytes(), b"old checkpoint\n"
+            )
+            self.assertEqual((release / "config.yaml").read_bytes(), b"old config\n")
+
 
 if __name__ == "__main__":
     unittest.main()

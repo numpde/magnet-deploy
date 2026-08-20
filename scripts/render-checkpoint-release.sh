@@ -110,18 +110,27 @@ require_regular_file "$SOURCE_CONFIG"
 
 work=$(mktemp -d "$RUNNER_ROOT/.release.render.XXXXXX")
 candidate="$work/release"
-old_saved=0
-installed=0
+release_transaction=staging
 
 cleanup() {
     local status=$?
     trap - EXIT
-    if (( status != 0 && installed == 1 )); then
-        rm -rf --one-file-system "$RELEASE"
-    fi
-    if (( status != 0 && old_saved == 1 )); then
-        mv --no-copy "$OLD" "$RELEASE"
-        printf 'restored previous %s release: %s\n' "$MODEL_LABEL" "$RELEASE" >&2
+    if (( status != 0 )); then
+        case "$release_transaction" in
+            staging) ;;
+            predecessor_saved)
+                mv --no-copy "$OLD" "$RELEASE"
+                printf 'restored previous %s release: %s\n' "$MODEL_LABEL" "$RELEASE" >&2
+                ;;
+            release_installed)
+                rm -rf --one-file-system "$RELEASE"
+                if [[ -d "$OLD" ]]; then
+                    mv --no-copy "$OLD" "$RELEASE"
+                    printf 'restored previous %s release: %s\n' "$MODEL_LABEL" "$RELEASE" >&2
+                fi
+                ;;
+            committed) ;;
+        esac
     fi
     rm -rf "$work"
     exit "$status"
@@ -170,15 +179,14 @@ fi
 # not live-reader availability.
 if [[ -d "$RELEASE" ]]; then
     mv --no-copy "$RELEASE" "$OLD"
-    old_saved=1
+    release_transaction=predecessor_saved
 fi
 mv --no-copy "$candidate" "$RELEASE"
-installed=1
+release_transaction=release_installed
 check_release_content
 # Verification commits the new release. Cleanup may leave OLD for operator
 # review, but it must never roll back to predecessor data that cleanup touched.
-old_saved=0
-installed=0
+release_transaction=committed
 trap - EXIT
 rm -rf "$work"
 rm -rf --one-file-system "$OLD" ||
