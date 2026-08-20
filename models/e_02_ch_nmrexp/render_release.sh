@@ -6,11 +6,7 @@ set -euo pipefail
 readonly MODEL_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly REPO_ROOT="$(realpath -e -- "$MODEL_ROOT/../..")"
 
-[[ $# -eq 1 && ( "$1" == --check || "$1" == --write ) ]] || {
-    printf 'usage: %s --check|--write\n' "$0" >&2
-    exit 2
-}
-if [[ "$1" == --write ]]; then
+if [[ "${1:-}" == --write ]]; then
     [[ "${E02_CHECKPOINT_INPUT_ORIGIN:-}" == 'command line' ]] || {
         printf '%s\n' 'E02_CHECKPOINT must be set on the make command line' >&2
         exit 2

@@ -141,6 +141,14 @@ if [[ "$ACTION" == --check-installed ]]; then
     source_manifest_digest=$(sha256sum "$SOURCE_MANIFEST")
     [[ ${source_manifest_digest%% *} == "$EXPECTED_SOURCE_MANIFEST_SHA256" ]] ||
         die "source manifest differs from its reviewed identity"
+    (cd "$MODEL_ROOT" && sha256sum --check --strict --quiet "$SOURCE_MANIFEST") ||
+        die "installed source bytes differ from their reviewed identities"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    printf 'magnet/%s\n' "${paths[@]}" > "$work/expected-paths"
+    sed -E 's/^[0-9a-f]{64}  //' "$SOURCE_MANIFEST" > "$work/manifest-paths"
+    cmp "$work/expected-paths" "$work/manifest-paths" ||
+        die "source manifest has the wrong path inventory"
     exit 0
 fi
 

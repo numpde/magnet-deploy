@@ -113,16 +113,8 @@ done
 "$model_root/render_magnet_closure.sh" --check-installed
 "$model_root/render_release.sh" --check
 
-cd "$model_root"
-sha256sum --check --strict --quiet "$source_manifest"
-
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-sed 's#^#magnet/#' magnet_closure.paths > "$tmp/expected-source-paths"
-sed -E 's/^[0-9a-f]{64}  //' "$source_manifest" > "$tmp/source-paths"
-cmp "$tmp/expected-source-paths" "$tmp/source-paths"
-
-[[ -z "$(comm -23 "$release_resources" "$tmp/source-paths")" ]] ||
+[[ -z "$(comm -23 "$release_resources" \
+    <(sed -nE 's/^[0-9a-f]{64}  (.+)$/\1/p' "$source_manifest"))" ]] ||
     fail 'release resource is outside the source closure'
 
 while IFS= read -r line; do
