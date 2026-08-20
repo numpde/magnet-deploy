@@ -721,6 +721,23 @@ require_running_service_image() {
         "$effect_state" "$inspection_hint"
 }
 
+reject_host_package_build_output() {
+    local blocked_operation=$1 unchanged_effect=$2 model_root candidate
+    local -a residue=()
+    for model_root in "$repo_root"/models/*; do
+        [[ -d "$model_root" || -L "$model_root" ]] || continue
+        for candidate in "$model_root"/build "$model_root"/dist; do
+            if [[ -e "$candidate" || -L "$candidate" ]]; then
+                residue+=("${candidate#"$repo_root"/}")
+            fi
+        done
+    done
+    ((${#residue[@]} == 0)) || fail \
+        "Cannot $blocked_operation: host-side Python package output exists. $unchanged_effect" \
+        "${residue[@]/#/  residue: }" \
+        'Remove the listed paths; model packages are built inside the reviewed container image build.'
+}
+
 capture_clean_checkout_revision() {
     local -n captured_revision=$1
     local purpose=$2
@@ -744,6 +761,7 @@ capture_clean_checkout_revision() {
             ;;
         *) fail "unknown clean-checkout capture purpose: $purpose" ;;
     esac
+    reject_host_package_build_output "$blocked_operation" "$unchanged_effect"
     local revision_before revision_after checkout_status status=0
     revision_before="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
     if (( status == 130 || status == 143 )); then

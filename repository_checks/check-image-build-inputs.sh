@@ -172,7 +172,7 @@ mkdir -p \
 write_fixture localhost-ca.crt $'fixture CA\n'
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
-write_fixture .gitignore $'/config/deployments/\n/secrets/\n'
+write_fixture .gitignore $'/config/deployments/\n/secrets/\nbuild/\ndist/\n'
 
 git -C "$fixture" init --quiet --object-format=sha1 --template="$git_template"
 git -C "$fixture" config user.name 'Image Input Check'
@@ -326,6 +326,19 @@ run_provider_build
     "$(<"$build_stderr")" == *'uncommitted or untracked changes'* ]] ||
     fail 'provider build admitted a dirty checkout to Docker'
 git -C "$fixture" restore -- unrelated.txt
+
+mkdir -p \
+    "$fixture/models/e_01_jvae_nmrexp/build/lib" \
+    "$fixture/models/e_01_jvae_nmrexp/dist"
+run_provider_build
+[[ "$build_status" == 2 && ! -s "$build_stdout" && ! -s "$docker_log" && \
+    "$(<"$build_stderr")" == *'host-side Python package output exists'* && \
+    "$(<"$build_stderr")" == *'residue: models/e_01_jvae_nmrexp/build'* && \
+    "$(<"$build_stderr")" == *'residue: models/e_01_jvae_nmrexp/dist'* ]] ||
+    fail 'provider build admitted ignored host-side Python package output'
+rm -rf -- \
+    "$fixture/models/e_01_jvae_nmrexp/build" \
+    "$fixture/models/e_01_jvae_nmrexp/dist"
 
 run_provider_build RUNNER_INPUT_ORIGIN='command line'
 [[ "$build_status" == 2 && ! -s "$build_stdout" && ! -s "$docker_log" && \
