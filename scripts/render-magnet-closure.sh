@@ -217,16 +217,19 @@ fi
 
 work=$(mktemp -d "$MODEL_ROOT/.magnet.render.XXXXXX")
 candidate="$work/magnet"
-old_saved=0
+closure_transaction=staging
 
 cleanup() {
     local status=$?
     trap - EXIT
     if (( status != 0 )); then
-        if (( old_saved == 1 )) && [[ ! -e "$DESTINATION" ]]; then
+        case "$closure_transaction" in
+            predecessor_saved)
             mv --no-copy "$OLD" "$DESTINATION"
             printf 'restored previous closure: %s\n' "$DESTINATION" >&2
-        fi
+                ;;
+            staging|closure_installed|committed) ;;
+        esac
     fi
     rm -rf "$work"
     exit "$status"
@@ -254,13 +257,18 @@ fi
 
 if [[ -d "$DESTINATION" ]]; then
     mv --no-copy "$DESTINATION" "$OLD"
-    old_saved=1
+    closure_transaction=predecessor_saved
 fi
 mv --no-copy "$candidate" "$DESTINATION"
+# Installing the candidate revokes rollback authority before manifest
+# publication: a failed manifest rename may still have taken effect. A rerun
+# compares the exact installed tree before completing the same publication.
+closure_transaction=closure_installed
 mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-# Installation is the commit point. Cleanup may leave OLD behind and fail, but
-# must never replace the complete new tree with an OLD tree deletion has begun.
-old_saved=0
+# Manifest publication commits the coherent closure. Cleanup may leave OLD
+# behind and fail, but must never replace the committed tree with a predecessor
+# whose deletion has begun.
+closure_transaction=committed
 rm -rf --one-file-system "$OLD"
 trap - EXIT
 rm -rf "$work"
