@@ -75,6 +75,37 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         )
         await backend.aclose()
 
+    async def test_generation_rejection_retains_exact_diagnostic(self) -> None:
+        backend = E01UnixRunnerBackend(
+            socket_path="/tmp/runner.sock",
+            startup_timeout=1,
+            request_timeout=1,
+        )
+        diagnostic = "Cannot prepare model input: loaded admission changed."
+        with patch.object(
+            backend._owner,
+            "use",
+            new=AsyncMock(return_value=(
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": 1,
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+            )),
+        ):
+            result = await backend.generate(
+                client_input=_client_input(),
+                generation_intent=GenerationIntent(),
+                provider_attempt_key="e01-test-attempt",
+            )
+
+        self.assertEqual(
+            result,
+            E01ModelInputRejected(ProviderDiagnosticText(diagnostic)),
+        )
+        await backend.aclose()
+
     async def test_readiness_translates_only_bounded_boot_absence(self) -> None:
         backend = E01UnixRunnerBackend(
             socket_path="/tmp/runner.sock",
@@ -315,19 +346,6 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(outcome=outcome):
                 self.assertIs(_generation_result(outcome, response), expected)
-
-        diagnostic = "Cannot prepare model input: loaded admission changed."
-        self.assertEqual(
-            _generation_result(
-                RunnerTerminalOutcome.REQUEST_REJECTED,
-                response
-                | {
-                    "diagnostic": diagnostic,
-                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
-                },
-            ),
-            E01ModelInputRejected(ProviderDiagnosticText(diagnostic)),
-        )
 
     def test_projects_each_selected_evidence_shape_without_invention(self) -> None:
         cases = (

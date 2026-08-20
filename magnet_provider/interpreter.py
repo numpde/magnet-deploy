@@ -295,7 +295,7 @@ async def interpret(
         ) from None
 
     attempted: list[str] = []
-    all_attempted_endpoints_exhausted_input_repair = True
+    all_endpoints_exhausted_admission_repair = True
     last_rejection: ProviderDiagnosticText | None = None
     deadline = asyncio.timeout(timeout)
     try:
@@ -314,7 +314,7 @@ async def interpret(
                         # adapter cannot contaminate repair or fallback.
                         assistant = await endpoint.call(deepcopy(prompt))
                     except InterpreterTransportError as error:
-                        all_attempted_endpoints_exhausted_input_repair = False
+                        all_endpoints_exhausted_admission_repair = False
                         _report_endpoint_failure(
                             report_endpoint_failure,
                             endpoint.configuration_id,
@@ -323,7 +323,7 @@ async def interpret(
                         )
                         break
                     if type(assistant) is not InterpreterTurn:
-                        all_attempted_endpoints_exhausted_input_repair = False
+                        all_endpoints_exhausted_admission_repair = False
                         _report_endpoint_failure(
                             report_endpoint_failure,
                             endpoint.configuration_id,
@@ -344,15 +344,13 @@ async def interpret(
                         ) from None
                     except InterpretationCandidateRejected as rejection:
                         last_rejection = rejection.diagnostic
-                        if (
+                        repair_exhausted = (
                             turn >= MAX_TURNS_PER_ENDPOINT
-                            or assistant.tool_call_ids is None
-                        ):
-                            if not (
-                                turn >= MAX_TURNS_PER_ENDPOINT
-                                and assistant.tool_call_ids is not None
-                            ):
-                                all_attempted_endpoints_exhausted_input_repair = False
+                            and assistant.tool_call_ids is not None
+                        )
+                        if repair_exhausted or assistant.tool_call_ids is None:
+                            if not repair_exhausted:
+                                all_endpoints_exhausted_admission_repair = False
                             _report_endpoint_failure(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
@@ -360,7 +358,7 @@ async def interpret(
                                 failure_reason="rejected",
                                 failure_state=(
                                     "repair_exhausted"
-                                    if turn >= MAX_TURNS_PER_ENDPOINT
+                                    if repair_exhausted
                                     else "repair_unavailable"
                                 ),
                             )
@@ -373,11 +371,12 @@ async def interpret(
                         )
                         continue
                     except InterpreterProtocolError as error:
-                        if (
+                        repair_exhausted = (
                             turn >= MAX_TURNS_PER_ENDPOINT
-                            or assistant.tool_call_ids is None
-                        ):
-                            all_attempted_endpoints_exhausted_input_repair = False
+                            and assistant.tool_call_ids is not None
+                        )
+                        if repair_exhausted or assistant.tool_call_ids is None:
+                            all_endpoints_exhausted_admission_repair = False
                             _report_endpoint_failure(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
@@ -385,7 +384,7 @@ async def interpret(
                                 failure_reason=error.reason,
                                 failure_state=(
                                     "repair_exhausted"
-                                    if turn >= MAX_TURNS_PER_ENDPOINT
+                                    if repair_exhausted
                                     else "repair_unavailable"
                                 ),
                             )
@@ -430,7 +429,7 @@ async def interpret(
 
     if (
         last_rejection is not None
-        and all_attempted_endpoints_exhausted_input_repair
+        and all_endpoints_exhausted_admission_repair
     ):
         raise InterpretationRejected(
             last_rejection,
@@ -470,7 +469,7 @@ def _append_repair(
     tool_result: str,
     correction: str,
 ) -> None:
-    """Continue one rejected tool call in its original conversation."""
+    """Continue one rejected assistant turn in its original conversation."""
 
     if assistant.tool_call_ids is None:
         raise AssertionError("repair requires retained tool-call identities")

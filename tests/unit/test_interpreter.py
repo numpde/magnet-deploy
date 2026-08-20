@@ -65,6 +65,7 @@ from magnet_provider.interpreter import (
     require_interpreter_endpoint_identity,
 )
 from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider.provider_events import InterpreterEndpointFailed
 from magnet_provider.text_provenance import ProviderDiagnosticText
 
 
@@ -625,6 +626,83 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             ("primary", "fallback"),
         )
         self.assertEqual(raised.exception.configuration_id, "fallback")
+
+    async def test_unrepairable_admission_rejection_remains_unavailable(
+        self,
+    ) -> None:
+        diagnostic = ProviderDiagnosticText(
+            "Cannot prepare model input: deterministic rejection."
+        )
+
+        async def reject(_value: Client1HNmrInput) -> None:
+            raise InterpretationCandidateRejected(diagnostic)
+
+        turns = [
+            _submitted_turn(_semantic_input(), call_id=f"call-{index}")
+            for index in range(1, MAX_TURNS_PER_ENDPOINT + 1)
+        ]
+        last = turns[-1]
+        turns[-1] = InterpreterTurn(
+            last.assistant_message,
+            last.invocation,
+            None,
+        )
+        events: list[InterpreterEndpointFailed] = []
+
+        with self.assertRaises(InterpreterUnavailable) as raised:
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(_endpoint("only", _ScriptedEndpointCall(*turns)),),
+                interpretation_timeout_seconds=1,
+                report_endpoint_failure=events.append,
+                admit_interpretation=reject,
+            )
+
+        self.assertIs(
+            raised.exception.reason,
+            InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+        )
+        self.assertEqual(
+            raised.exception.attempted_configuration_ids,
+            ("only",),
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].failure_kind, "admission")
+        self.assertEqual(events[0].failure_state, "repair_unavailable")
+
+    async def test_final_protocol_turn_without_repair_context_is_unavailable(
+        self,
+    ) -> None:
+        unrepairable = InterpreterTurn(
+            {"role": "assistant", "content": None},
+            None,
+            None,
+        )
+        call = _ScriptedEndpointCall(
+            _unknown_turn("call-1"),
+            _unknown_turn("call-2"),
+            unrepairable,
+        )
+        events: list[InterpreterEndpointFailed] = []
+
+        with self.assertRaises(InterpreterUnavailable) as raised:
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(_endpoint("only", call),),
+                interpretation_timeout_seconds=1,
+                report_endpoint_failure=events.append,
+            )
+
+        self.assertIs(
+            raised.exception.reason,
+            InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].failure_kind, "protocol")
+        self.assertEqual(events[0].failure_reason, "missing_tool_invocation")
+        self.assertEqual(events[0].failure_state, "repair_unavailable")
 
     async def test_fallback_can_accept_after_primary_exhausts_model_input_repair(
         self,

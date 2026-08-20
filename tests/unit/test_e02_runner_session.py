@@ -125,6 +125,23 @@ class RunnerSessionTests(unittest.TestCase):
                     request,
                 )
 
+    def test_generation_accepts_model_input_rejection_response(self) -> None:
+        request = _request()
+
+        self.assertIs(
+            validate_generate_response(
+                {
+                    "diagnostic": (
+                        "Cannot prepare model input: solvent='unknown' has no mapping."
+                    ),
+                    "request_id": request["request_id"],
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+                request,
+            ),
+            RunnerTerminalOutcome.REQUEST_REJECTED,
+        )
+
 
 def _request() -> dict[str, object]:
     model_input = ClientNmrInput.from_json_dict(

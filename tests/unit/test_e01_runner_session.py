@@ -3,7 +3,6 @@ from __future__ import annotations
 import socket
 import threading
 import unittest
-from unittest.mock import AsyncMock, patch
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
@@ -337,38 +336,57 @@ class E01RunnerWireTests(unittest.TestCase):
 
 
 class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_model_input_validation_uses_the_runner_exchange(self) -> None:
-        owner, peer = socket.socketpair()
+    async def test_model_input_validation_exchanges_the_typed_request(self) -> None:
+        owner, runner = socket.socketpair()
         diagnostic = "Cannot prepare model input: solvent 'other' is unsupported."
-        e01_runner = E01Runner(owner, request_timeout=1)
+        observed_requests: list[dict[str, JsonValue]] = []
+        runner_errors: list[BaseException] = []
+
+        def serve() -> None:
+            try:
+                with runner:
+                    request = validate_model_input_request(
+                        receive_document(runner)
+                    )
+                    observed_requests.append(request)
+                    send_document(
+                        runner,
+                        {
+                            "diagnostic": diagnostic,
+                            "request_id": request["request_id"],
+                            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                        },
+                    )
+            except BaseException as error:
+                runner_errors.append(error)
+
+        runner_thread = threading.Thread(target=serve, daemon=True)
+        runner_thread.start()
         client_input = _client_input()
-        response = {
-            "diagnostic": diagnostic,
-            "request_id": 1,
-            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
-        }
-        exchange = AsyncMock(
-            return_value=(RunnerTerminalOutcome.REQUEST_REJECTED, response)
-        )
+        e01_runner = E01Runner(owner, request_timeout=1)
         try:
-            with patch.object(e01_runner._session, "exchange", exchange):
-                outcome, observed = await e01_runner.validate_model_input(
-                    client_input=client_input
-                )
+            outcome, response = await e01_runner.validate_model_input(
+                client_input=client_input
+            )
         finally:
             await e01_runner.aclose()
-            peer.close()
+            runner_thread.join(timeout=1)
+            runner.close()
 
         self.assertIs(outcome, RunnerTerminalOutcome.REQUEST_REJECTED)
-        self.assertIs(observed, response)
+        self.assertEqual(response["diagnostic"], diagnostic)
         self.assertEqual(
-            exchange.await_args.args[0],
-            {
-                "model_input": encode_model_input(client_input),
-                "request_id": 1,
-                "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
-            },
+            observed_requests,
+            [
+                {
+                    "model_input": encode_model_input(client_input),
+                    "request_id": 1,
+                    "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+                }
+            ],
         )
+        self.assertFalse(runner_thread.is_alive())
+        self.assertEqual(runner_errors, [])
 
     async def test_request_id_exhaustion_ends_boot_reuse(self) -> None:
         owner, peer = socket.socketpair()
