@@ -49,7 +49,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationUnavailable,
 )
 from magnet_provider.interpreter import (
+    InterpretationCandidateRejected,
+    InterpretationRejected,
     InterpreterEndpoint,
+    MAX_TURNS_PER_ENDPOINT,
     MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
     MAX_INTERPRETER_MODEL_BYTES,
     InterpreterToolInvocation,
@@ -61,6 +64,7 @@ from magnet_provider.interpreter import (
     require_interpreter_endpoint_identity,
 )
 from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider.text_provenance import ProviderDiagnosticText
 
 
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
@@ -495,6 +499,156 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             "failure_state='repair_exhausted'",
         ):
             self.assertIn(fact, message)
+
+    async def test_model_admission_rejection_repairs_in_the_same_conversation(
+        self,
+    ) -> None:
+        diagnostic = ProviderDiagnosticText(
+            "Cannot prepare model input: solvent='chloroform' has no loaded mapping."
+        )
+        first = _submitted_turn(_semantic_input(), call_id="call-1")
+        call = _ScriptedEndpointCall(
+            first,
+            _submitted_turn(_semantic_input(), call_id="call-2"),
+        )
+        admission_calls = 0
+
+        async def admit(_value: Client1HNmrInput) -> None:
+            nonlocal admission_calls
+            admission_calls += 1
+            if admission_calls == 1:
+                raise InterpretationCandidateRejected(diagnostic)
+
+        result = await interpret(
+            source_text=_source_text(),
+            capability=E01InterpretationCapability(),
+            endpoints=(_endpoint("only", call),),
+            interpretation_timeout_seconds=1,
+            report_endpoint_failure=_ignore_event,
+            admit_interpretation=admit,
+        )
+
+        self.assertEqual(result.configuration_id, "only")
+        self.assertEqual(admission_calls, 2)
+        repair_messages = call.prompts[1][3:]
+        self.assertEqual(
+            [message["role"] for message in repair_messages],
+            ["assistant", "tool", "user"],
+        )
+        self.assertEqual(repair_messages[0], first.assistant_message)
+        self.assertEqual(repair_messages[1]["content"], diagnostic)
+        self.assertEqual(repair_messages[2]["content"], "correction-v1\n")
+
+    async def test_only_complete_model_input_repair_exhaustion_is_terminal(
+        self,
+    ) -> None:
+        diagnostics = iter(
+            ProviderDiagnosticText(f"Cannot prepare model input: rejection {index}.")
+            for index in range(1, 7)
+        )
+
+        async def reject(_value: Client1HNmrInput) -> None:
+            raise InterpretationCandidateRejected(next(diagnostics))
+
+        primary = _ScriptedEndpointCall(
+            *(_submitted_turn(_semantic_input(), call_id=f"p-{i}") for i in range(3))
+        )
+        fallback = _ScriptedEndpointCall(
+            *(_submitted_turn(_semantic_input(), call_id=f"f-{i}") for i in range(3))
+        )
+        with self.assertRaises(InterpretationRejected) as raised:
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(
+                    _endpoint("primary", primary),
+                    _endpoint("fallback", fallback),
+                ),
+                interpretation_timeout_seconds=1,
+                report_endpoint_failure=_ignore_event,
+                admit_interpretation=reject,
+            )
+
+        self.assertEqual(
+            raised.exception.diagnostic,
+            "Cannot prepare model input: rejection 6.",
+        )
+        self.assertEqual(
+            raised.exception.attempted_configuration_ids,
+            ("primary", "fallback"),
+        )
+        self.assertEqual(raised.exception.configuration_id, "fallback")
+
+    async def test_fallback_can_accept_after_primary_exhausts_model_input_repair(
+        self,
+    ) -> None:
+        diagnostic = ProviderDiagnosticText(
+            "Cannot prepare model input: deterministic rejection."
+        )
+        admission_calls = 0
+
+        async def admit(_value: Client1HNmrInput) -> None:
+            nonlocal admission_calls
+            admission_calls += 1
+            if admission_calls <= MAX_TURNS_PER_ENDPOINT:
+                raise InterpretationCandidateRejected(diagnostic)
+
+        primary = _ScriptedEndpointCall(
+            *(
+                _submitted_turn(_semantic_input(), call_id=f"p-{index}")
+                for index in range(MAX_TURNS_PER_ENDPOINT)
+            )
+        )
+        fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
+
+        result = await interpret(
+            source_text=_source_text(),
+            capability=E01InterpretationCapability(),
+            endpoints=(
+                _endpoint("primary", primary),
+                _endpoint("fallback", fallback),
+            ),
+            interpretation_timeout_seconds=1,
+            report_endpoint_failure=_ignore_event,
+            admit_interpretation=admit,
+        )
+
+        self.assertEqual(result.configuration_id, "fallback")
+        self.assertEqual(result.attempted_configuration_ids, ("primary", "fallback"))
+        self.assertEqual(admission_calls, MAX_TURNS_PER_ENDPOINT + 1)
+
+    async def test_operational_fallback_failure_prevents_input_rejection_claim(
+        self,
+    ) -> None:
+        diagnostic = ProviderDiagnosticText(
+            "Cannot prepare model input: deterministic rejection."
+        )
+
+        async def reject(_value: Client1HNmrInput) -> None:
+            raise InterpretationCandidateRejected(diagnostic)
+
+        primary = _ScriptedEndpointCall(
+            *(_submitted_turn(_semantic_input(), call_id=f"p-{i}") for i in range(3))
+        )
+        fallback = _ScriptedEndpointCall(InterpreterTransportError("connection"))
+
+        with self.assertRaises(InterpreterUnavailable) as raised:
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(
+                    _endpoint("primary", primary),
+                    _endpoint("fallback", fallback),
+                ),
+                interpretation_timeout_seconds=1,
+                report_endpoint_failure=_ignore_event,
+                admit_interpretation=reject,
+            )
+
+        self.assertIs(
+            raised.exception.reason,
+            InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+        )
 
     async def test_fallback_starts_fresh_and_reports_selected_configuration(
         self,

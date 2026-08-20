@@ -3,14 +3,18 @@ from __future__ import annotations
 import unittest
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
-from magnet_provider.runner_session import RunnerTerminalOutcome
+from magnet_provider.runner_session import RunnerSessionError, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
     decode_model_input,
     encode_model_input,
     validate_generate_request,
     validate_generate_response,
+    validate_model_input_request,
+    validate_model_input_response,
 )
 
 
@@ -74,6 +78,35 @@ class RunnerSessionTests(unittest.TestCase):
             validate_generate_response(response, request),
             RunnerTerminalOutcome.SUCCEEDED,
         )
+
+    def test_model_input_rejection_retains_one_bounded_diagnostic(self) -> None:
+        request = {
+            "model_input": _request()["model_input"],
+            "request_id": 7,
+            "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+        }
+        diagnostic = "Cannot prepare model input: solvent='unknown' has no mapping."
+        response = {
+            "diagnostic": diagnostic,
+            "request_id": 7,
+            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+        }
+
+        self.assertIs(validate_model_input_request(request), request)
+        self.assertIs(
+            validate_model_input_response(response, request),
+            RunnerTerminalOutcome.REQUEST_REJECTED,
+        )
+
+        for invalid in ("", "x" * 1_025, "private\0value"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                RunnerSessionError,
+                "invalid_model_input_rejection_diagnostic",
+            ):
+                validate_model_input_response(
+                    response | {"diagnostic": invalid},
+                    request,
+                )
 
 
 def _request() -> dict[str, object]:

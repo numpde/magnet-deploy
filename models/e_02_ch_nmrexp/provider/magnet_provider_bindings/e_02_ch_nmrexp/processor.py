@@ -31,6 +31,8 @@ from magnet_provider.attempt_progress import (
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.interpreter import (
     InterpretationResult,
+    InterpretationCandidateRejected,
+    InterpretationRejected,
     InterpreterEndpoint,
     InterpreterProtocolError,
     InterpreterUnavailable,
@@ -47,6 +49,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
     GenerationBackend,
     GenerationFailure,
+    GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
     GenerationUnavailable,
@@ -157,6 +160,7 @@ class AnalysisProcessor:
                     self._interpretation_timeout_seconds
                 ),
                 report_endpoint_failure=event_logging.emit,
+                admit_interpretation=self._admit_model_input,
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(
@@ -170,6 +174,22 @@ class AnalysisProcessor:
                 FailureKind.REPORTED_INPUT_PROBLEM.value,
                 problem.message,
             )
+        except InterpretationRejected as rejection:
+            _report_interpreter_route(
+                event_logging=event_logging,
+                provider_attempt_key=request.provider_attempt_key,
+                disposition="model_input_rejected",
+                configuration_id=rejection.configuration_id,
+                attempted_configuration_ids=(
+                    rejection.attempted_configuration_ids
+                ),
+            )
+            return ClassifiedAnalysisFailure(
+                FailureKind.MODEL_INPUT_REJECTED.value,
+                rejection.diagnostic,
+            )
+        except GenerationUnavailable:
+            return AnalysisUnavailable("runner_validation_unavailable")
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
                 event_logging=event_logging,
@@ -202,6 +222,12 @@ class AnalysisProcessor:
             return AnalysisIndeterminate()
 
         match generation:
+            case GenerationInputRejected(diagnostic=diagnostic):
+                # Admission already succeeded inside the interpretation
+                # deadline. A replacement runner disagreeing at generation is
+                # operational drift; retrying the analysis gives the model a
+                # fresh repair conversation instead of blaming caller input.
+                return AnalysisUnavailable("runner_admission_changed")
             case GenerationFailure.REQUEST_REJECTED:
                 return ClassifiedAnalysisFailure(
                     FailureKind.RUNNER_REQUEST_REJECTED.value
@@ -218,6 +244,18 @@ class AnalysisProcessor:
                 )
             case _:
                 raise RuntimeError("unexpected generation result")
+
+    async def _admit_model_input(self, model_input: ClientNmrInput) -> None:
+        admission = await self._generation_backend.validate_model_input(
+            client_input=model_input,
+        )
+        match admission:
+            case None:
+                return
+            case GenerationInputRejected(diagnostic=diagnostic):
+                raise InterpretationCandidateRejected(diagnostic)
+            case _:
+                raise RuntimeError("unexpected model-input validation result")
 
 
 def _generation_result(

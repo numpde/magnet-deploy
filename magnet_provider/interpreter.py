@@ -19,11 +19,12 @@ import re
 from typing import Generic, Protocol, TypeVar
 
 import magnet_provider.provider_events as _events
-from magnet_provider.attempt_outcome import (
-    AttemptOutcomeError,
-    require_failure_message,
+from magnet_provider.failure_message import is_failure_message
+from magnet_provider.text_provenance import (
+    ModelGeneratedText,
+    ProviderDiagnosticText,
+    UserProvidedText,
 )
-from magnet_provider.text_provenance import ModelGeneratedText, UserProvidedText
 
 
 T = TypeVar("T")
@@ -108,6 +109,31 @@ class ReportedInputProblem(ValueError):
         super().__init__("reported_input_problem")
 
 
+class InterpretationCandidateRejected(ValueError):
+    """An analysis-specific admission boundary supplied correction evidence."""
+
+    def __init__(self, diagnostic: ProviderDiagnosticText) -> None:
+        _require_publishable_diagnostic(diagnostic)
+        self.diagnostic = diagnostic
+        super().__init__("interpretation_candidate_rejected")
+
+
+class InterpretationRejected(ValueError):
+    """Every configured endpoint exhausted deterministic input repair."""
+
+    def __init__(
+        self,
+        diagnostic: ProviderDiagnosticText,
+        *,
+        configuration_id: str,
+        attempted_configuration_ids: tuple[str, ...],
+    ) -> None:
+        self.diagnostic = diagnostic
+        self.configuration_id = configuration_id
+        self.attempted_configuration_ids = attempted_configuration_ids
+        super().__init__("interpretation_rejected")
+
+
 class InterpreterTool(StrEnum):
     """The complete generic tool-name vocabulary exposed to every endpoint."""
 
@@ -156,6 +182,7 @@ class InterpreterTurn:
 
 
 InterpreterCall = Callable[[InterpreterPrompt], Awaitable[InterpreterTurn]]
+InterpretationAdmission = Callable[[T], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +259,7 @@ async def interpret(
     endpoints: tuple[InterpreterEndpoint, ...],
     interpretation_timeout_seconds: float,
     report_endpoint_failure: Callable[[_events.InterpreterEndpointFailed], None],
+    admit_interpretation: InterpretationAdmission[T] | None = None,
 ) -> InterpretationResult[T]:
     """Return one typed interpretation using bounded repair and fallback.
 
@@ -246,6 +274,8 @@ async def interpret(
     if type(source_text) is not str or not source_text:
         raise TypeError("source_text must be non-empty text")
     _require_endpoints(endpoints)
+    if admit_interpretation is not None and not callable(admit_interpretation):
+        raise TypeError("admit_interpretation must be callable")
     timeout = _require_timeout(interpretation_timeout_seconds)
     try:
         base_prompt = [
@@ -265,6 +295,8 @@ async def interpret(
         ) from None
 
     attempted: list[str] = []
+    input_repair_exhausted: list[str] = []
+    last_rejection: ProviderDiagnosticText | None = None
     deadline = asyncio.timeout(timeout)
     try:
         # This is the caller-visible operation bound. Endpoint adapters retain
@@ -300,12 +332,46 @@ async def interpret(
 
                     try:
                         value = _dispatch_turn(assistant, capability=capability)
+                        if admit_interpretation is not None:
+                            await admit_interpretation(value)
                     except _ReportedInputProblem as problem:
                         raise ReportedInputProblem(
                             problem.message,
                             configuration_id=endpoint.configuration_id,
                             attempted_configuration_ids=tuple(attempted),
                         ) from None
+                    except InterpretationCandidateRejected as rejection:
+                        last_rejection = rejection.diagnostic
+                        if (
+                            turn >= MAX_TURNS_PER_ENDPOINT
+                            or assistant.tool_call_ids is None
+                        ):
+                            if (
+                                turn >= MAX_TURNS_PER_ENDPOINT
+                                and assistant.tool_call_ids is not None
+                            ):
+                                input_repair_exhausted.append(
+                                    endpoint.configuration_id
+                                )
+                            _report_endpoint_failure(
+                                report_endpoint_failure,
+                                endpoint.configuration_id,
+                                failure_kind="admission",
+                                failure_reason="rejected",
+                                failure_state=(
+                                    "repair_exhausted"
+                                    if turn >= MAX_TURNS_PER_ENDPOINT
+                                    else "repair_unavailable"
+                                ),
+                            )
+                            break
+                        _append_repair(
+                            prompt,
+                            assistant=assistant,
+                            tool_result=rejection.diagnostic,
+                            correction=correction,
+                        )
+                        continue
                     except InterpreterProtocolError as error:
                         if (
                             turn >= MAX_TURNS_PER_ENDPOINT
@@ -326,16 +392,12 @@ async def interpret(
                         # Keep the rejected assistant response in the same
                         # bounded conversation. OpenAI tool calls must each
                         # receive a matching result before the correction.
-                        prompt.append(assistant.assistant_message)
-                        prompt.extend(
-                            {
-                                "role": "tool",
-                                "tool_call_id": call_id,
-                                "content": correction,
-                            }
-                            for call_id in assistant.tool_call_ids
+                        _append_repair(
+                            prompt,
+                            assistant=assistant,
+                            tool_result=correction,
+                            correction=correction,
                         )
-                        prompt.append({"role": "user", "content": correction})
                         continue
 
                     return InterpretationResult(
@@ -365,6 +427,15 @@ async def interpret(
             attempted_configuration_ids=tuple(attempted),
         ) from None
 
+    if (
+        last_rejection is not None
+        and input_repair_exhausted == attempted
+    ):
+        raise InterpretationRejected(
+            last_rejection,
+            configuration_id=attempted[-1],
+            attempted_configuration_ids=tuple(attempted),
+        )
     raise InterpreterUnavailable(
         InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
         attempted_configuration_ids=tuple(attempted),
@@ -389,6 +460,37 @@ def _report_endpoint_failure(
             failure_state=failure_state,
         )
     )
+
+
+def _append_repair(
+    prompt: InterpreterPrompt,
+    *,
+    assistant: InterpreterTurn,
+    tool_result: str,
+    correction: str,
+) -> None:
+    """Continue one rejected tool call in its original conversation."""
+
+    if assistant.tool_call_ids is None:
+        raise AssertionError("repair requires retained tool-call identities")
+    prompt.append(assistant.assistant_message)
+    prompt.extend(
+        {
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": tool_result,
+        }
+        for call_id in assistant.tool_call_ids
+    )
+    prompt.append({"role": "user", "content": correction})
+
+
+def _require_publishable_diagnostic(value: object, /) -> str:
+    """Apply the existing Attempt-message contract to provider evidence."""
+
+    if not is_failure_message(value):
+        raise TypeError("diagnostic must satisfy the Attempt failure contract") from None
+    return value
 
 
 def _require_failure_reason(reason: object, /) -> str:
@@ -484,7 +586,5 @@ def _dispatch(
 def _validate_reported_problem(message: str) -> None:
     """Apply the public failure contract before accepting a model report."""
 
-    try:
-        require_failure_message(message)
-    except AttemptOutcomeError:
+    if not is_failure_message(message):
         raise InterpreterProtocolError("invalid_reported_input_problem") from None

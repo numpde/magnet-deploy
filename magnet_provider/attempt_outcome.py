@@ -14,6 +14,10 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.failure_message import (
+    MAX_FAILURE_MESSAGE_CHARS,
+    is_failure_message,
+)
 from magnet_provider.protocol_values import (
     is_sha256_fingerprint,
     parse_api_utc_timestamp,
@@ -33,7 +37,6 @@ ATTEMPT_FAIL_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_fail_response.
 MAX_CANONICAL_RESULT_BYTES = 786_432
 MAX_RESULT_SCHEMA_ID_CHARS = 1_024
 MAX_FAILURE_CODE_CHARS = 128
-MAX_FAILURE_MESSAGE_CHARS = 1_024
 MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 65_536
 MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 65_536
 
@@ -261,20 +264,8 @@ def require_failure_code(value: object) -> str:
 def require_failure_message(value: object) -> str:
     """Return one Server A failure message or reject its exact bounds."""
 
-    # Server A preserves provider diagnostics verbatim, including whitespace
-    # and controls. Only its explicit NUL, surrogate, and character bounds are
-    # enforced here; display sanitization belongs to authorized readers.
-    if (
-        type(value) is not str
-        or not value
-        or len(value) > MAX_FAILURE_MESSAGE_CHARS
-        or "\0" in value
-    ):
+    if not is_failure_message(value):
         raise AttemptOutcomeError("invalid_failure_message")
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        raise AttemptOutcomeError("invalid_failure_message") from None
     return value
 
 

@@ -15,8 +15,9 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID,
     MAX_SEED,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
     encode_model_input,
-    validate_generate_response,
+    validate_runner_response,
 )
 
 
@@ -32,7 +33,7 @@ class Runner:
         self._session = RunnerSession(
             connection,
             maximum_frame_bytes=MAX_FRAME_BYTES,
-            validate_response=validate_generate_response,
+            validate_response=validate_runner_response,
             request_timeout=request_timeout,
         )
         self._next_request_id = 1
@@ -56,22 +57,41 @@ class Runner:
         client_input: ClientNmrInput,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        if self._next_request_id > MAX_REQUEST_ID:
-            raise RuntimeError("runner request ids are exhausted")
         request: dict[str, JsonValue] = {
             "decode": _decode_policy(),
             "model_input": encode_model_input(client_input),
-            "request_id": self._next_request_id,
+            "request_id": self._take_request_id(),
             "return_token_ids": False,
             "return_tokens": False,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
             "seed": _seed_for(provider_attempt_key),
         }
-        self._next_request_id += 1
         outcome, response = await self._session.exchange(request)
         if outcome is RunnerTerminalOutcome.EXECUTION_FAILED:
             self._session.retire()
         return outcome, cast(dict[str, JsonValue], response)
+
+    async def validate_model_input(
+        self,
+        *,
+        client_input: ClientNmrInput,
+    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
+        """Ask the loaded model contract to admit one interpreted input."""
+
+        request = {
+            "model_input": encode_model_input(client_input),
+            "request_id": self._take_request_id(),
+            "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+        }
+        outcome, response = await self._session.exchange(request)
+        return outcome, cast(dict[str, JsonValue], response)
+
+    def _take_request_id(self) -> int:
+        if self._next_request_id > MAX_REQUEST_ID:
+            raise RuntimeError("runner request ids are exhausted")
+        request_id = self._next_request_id
+        self._next_request_id += 1
+        return request_id
 
 
 def _seed_for(provider_attempt_key: str) -> int:

@@ -22,6 +22,7 @@ class FailureKind(StrEnum):
 
     PROVIDER_INPUT_REJECTED = "provider_input_rejected"
     REPORTED_INPUT_PROBLEM = "reported_input_problem"
+    MODEL_INPUT_REJECTED = "model_input_rejected"
     RUNNER_REQUEST_REJECTED = "runner_request_rejected"
     RUNNER_EXECUTION_FAILED = "runner_execution_failed"
 

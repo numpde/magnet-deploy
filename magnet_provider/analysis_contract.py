@@ -20,10 +20,14 @@ from magnet_provider.attempt_progress import (
 )
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.run_generation import RunGenerationIdentity
-from magnet_provider.text_provenance import ModelGeneratedText
+from magnet_provider.text_provenance import (
+    ModelGeneratedText,
+    ProviderDiagnosticText,
+)
 
 
 _SAFE_CODED_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+FailureDiagnosticText: TypeAlias = ModelGeneratedText | ProviderDiagnosticText
 
 
 class AnalysisContractError(ValueError):
@@ -38,13 +42,13 @@ class AnalysisContractError(ValueError):
 class ClassifiedAnalysisFailure:
     """A determinate processor failure before API publication policy.
 
-    Reported prose retains its model provenance so publication remains an
-    explicit policy decision rather than an accidental conversion to trusted
-    product copy.
+    Diagnostic prose retains its producer provenance so publication remains
+    an explicit policy decision rather than an accidental conversion to
+    reviewed product copy.
     """
 
     kind: str
-    reported_message: ModelGeneratedText | None = None
+    reported_message: FailureDiagnosticText | None = None
 
     def __post_init__(self) -> None:
         _validate_classified_failure(self)

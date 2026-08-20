@@ -32,19 +32,27 @@ from magnet.stairway.e_02_ch_nmrexp.generation.candidates import (
 from magnet.stairway.e_02_ch_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
+from magnet_provider.failure_message import (
+    MAX_FAILURE_MESSAGE_CHARS,
+    is_failure_message,
+)
+from magnet_provider.runner_session import RunnerSessionClosed
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_FRAME_BYTES,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
     READY_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
     decode_model_input,
     generation_candidate_fields,
     receive_document,
     send_document,
     validate_generate_request,
+    validate_model_input_request,
 )
-from magnet_provider.runner_session import RunnerSessionClosed
 
 
 EXECUTION_FAILURE_STATUS = 70
@@ -65,6 +73,10 @@ class ServingExecutionError(RuntimeError):
 
 class GenerationRejected(ValueError):
     """The loaded component cannot safely execute this generation request."""
+
+
+class ModelInputRejectedByRunner(GenerationRejected):
+    """The interpreted input failed loaded-model admission with safe evidence."""
 
 
 def serve(connection: socket.socket, *, device: str) -> int:
@@ -130,8 +142,20 @@ def _serve_loaded(
     )
 
     while True:
-        request_started_at = time.monotonic()
         request_json = receive_document(connection)
+        request_started_at = time.monotonic()
+        if (
+            type(request_json) is dict
+            and request_json.get("schema_id")
+            == VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID
+        ):
+            _serve_model_input_validation(
+                connection,
+                request_json=request_json,
+                inference=inference,
+                request_started_at=request_started_at,
+            )
+            continue
         request_json, request_id, seed, decode_config = _parse_generate_command(
             request_json
         )
@@ -163,6 +187,20 @@ def _serve_loaded(
                 raise GenerationRejected(
                     "the response could exceed the runner frame limit"
                 )
+        except ModelInputRejectedByRunner as error:
+            _send_model_input_rejection(
+                connection,
+                request_id=request_id,
+                diagnostic=str(error),
+            )
+            _LOGGER.info(
+                "event=model_input_rejected request_id=%d reason=%r "
+                "duration_seconds=%.3f",
+                request_id,
+                str(error),
+                time.monotonic() - request_started_at,
+            )
+            continue
         except GenerationRejected as error:
             send_document(
                 connection,
@@ -221,6 +259,65 @@ def _serve_loaded(
             decode_config.num_return_sequences,
             time.monotonic() - request_started_at,
         )
+
+
+def _serve_model_input_validation(
+    connection: socket.socket,
+    *,
+    request_json: JsonValue,
+    inference: NmrInference,
+    request_started_at: float,
+) -> None:
+    """Return the loaded model's input-admission decision without generation."""
+
+    request = validate_model_input_request(request_json)
+    request_id = cast(int, request["request_id"])
+    try:
+        _accepted_model_input(request["model_input"], inference=inference)
+    except ModelInputRejectedByRunner as error:
+        _send_model_input_rejection(
+            connection,
+            request_id=request_id,
+            diagnostic=str(error),
+        )
+        _LOGGER.info(
+            "event=model_input_rejected request_id=%d reason=%r "
+            "duration_seconds=%.3f",
+            request_id,
+            str(error),
+            time.monotonic() - request_started_at,
+        )
+        return
+    send_document(
+        connection,
+        {
+            "request_id": request_id,
+            "schema_id": VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+        },
+    )
+    _LOGGER.info(
+        "event=model_input_accepted request_id=%d duration_seconds=%.3f",
+        request_id,
+        time.monotonic() - request_started_at,
+    )
+
+
+def _send_model_input_rejection(
+    connection: socket.socket,
+    *,
+    request_id: int,
+    diagnostic: str,
+) -> None:
+    """Publish the diagnostic admitted when model input conversion failed."""
+
+    send_document(
+        connection,
+        {
+            "diagnostic": diagnostic,
+            "request_id": request_id,
+            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+        },
+    )
 
 
 def _load_inference(*, device: str) -> NmrInference:
@@ -299,7 +396,14 @@ def _accepted_model_input(
         # short-lived tensor input only after the request is admitted.
         inference.codec.to_model(nmr_input)
     except ModelInputRejected as error:
-        raise GenerationRejected(str(error)) from None
+        diagnostic = str(error)
+        if len(diagnostic) > MAX_FAILURE_MESSAGE_CHARS:
+            diagnostic = diagnostic[: MAX_FAILURE_MESSAGE_CHARS - 1] + "…"
+        if not is_failure_message(diagnostic):
+            raise GenerationRejected(
+                "model input rejection did not contain a publishable diagnostic"
+            ) from None
+        raise ModelInputRejectedByRunner(diagnostic) from None
     return nmr_input
 
 
@@ -307,7 +411,11 @@ def _require_peak_capacity(nmr_input: ClientNmrInput) -> None:
     """Fence the runner's operational peak allocation before model preparation."""
 
     if sum(len(spectrum.peaks) for spectrum in nmr_input.spectra) > _MAX_PEAKS:
-        raise GenerationRejected("the peak count exceeds runner capacity")
+        raise ModelInputRejectedByRunner(
+            "Cannot prepare model input: the submitted spectra contain more than "
+            f"{_MAX_PEAKS} peaks, which is the loaded runner capacity. No lossless "
+            "projection of the complete peak list exists for this model."
+        )
 
 
 def _execute_generation(

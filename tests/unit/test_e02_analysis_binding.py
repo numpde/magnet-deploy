@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from hashlib import sha256
 from importlib.resources import files
 from pathlib import Path
@@ -10,17 +11,22 @@ from unittest.mock import AsyncMock, Mock, patch, sentinel
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
 from magnet_provider.analysis_contract import (
+    AnalysisFailed,
     AnalysisIndeterminate,
     AnalysisRequest,
     AnalysisSucceeded,
+    AnalysisUnavailable,
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.interpreter import (
     InterpretationResult,
+    InterpreterToolInvocation,
+    InterpreterTurn,
     InterpreterProtocolError,
 )
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
@@ -47,6 +53,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
     GenerationFailure,
+    GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
     require_generation_backend,
@@ -73,12 +80,26 @@ _RUNTIME_MODULE = "magnet_provider.openai_chat_generation_runtime"
 
 
 class _Backend:
-    def __init__(self, result: object) -> None:
+    def __init__(self, result: object, *, validation: object = None) -> None:
         self.result = result
+        self.validation = validation
         self.calls: list[tuple[ClientNmrInput, str]] = []
+        self.validated: list[ClientNmrInput] = []
 
     async def ensure_ready(self) -> None:
         return None
+
+    async def validate_model_input(
+        self,
+        *,
+        client_input: ClientNmrInput,
+    ) -> object:
+        self.validated.append(client_input)
+        if type(self.validation) is list:
+            return self.validation.pop(0)
+        if isinstance(self.validation, BaseException):
+            raise self.validation
+        return self.validation
 
     async def generate(
         self,
@@ -145,10 +166,11 @@ class GenerationPortTests(unittest.TestCase):
         self.assertEqual(backend.calls, [])
 
     def test_validator_requires_each_callable_port(self) -> None:
-        for port in ("ensure_ready", "generate", "aclose"):
+        for port in ("ensure_ready", "validate_model_input", "generate", "aclose"):
             for defect in ("missing", "noncallable"):
                 backend = SimpleNamespace(
                     ensure_ready=lambda: None,
+                    validate_model_input=lambda: None,
                     generate=lambda: None,
                     aclose=lambda: None,
                 )
@@ -290,6 +312,12 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         cases = (
             (
+                GenerationInputRejected(
+                    ProviderDiagnosticText("Cannot prepare model input: rejected.")
+                ),
+                AnalysisUnavailable("runner_admission_changed"),
+            ),
+            (
                 GenerationFailure.REQUEST_REJECTED,
                 ClassifiedAnalysisFailure("runner_request_rejected"),
             ),
@@ -315,6 +343,71 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                     progress=_Progress(),
                 )
             self.assertEqual(outcome, expected)
+
+    async def test_exhausted_model_input_repair_never_starts_generation(
+        self,
+    ) -> None:
+        diagnostics = [
+            ProviderDiagnosticText(
+                f"Cannot prepare model input: correction {index} was rejected."
+            )
+            for index in range(1, 4)
+        ]
+        backend = _Backend(
+            GenerationFailure.EXECUTION_FAILED,
+            validation=[GenerationInputRejected(value) for value in diagnostics],
+        )
+        prompts: list[list[dict[str, object]]] = []
+
+        async def endpoint(prompt: list[dict[str, object]]) -> InterpreterTurn:
+            prompts.append(prompt)
+            call_id = f"call-{len(prompts)}"
+            return InterpreterTurn(
+                assistant_message={
+                    "role": "assistant",
+                    "tool_calls": [{"id": call_id}],
+                },
+                invocation=InterpreterToolInvocation(
+                    "submit_interpretation",
+                    {"value": _semantic_input()},
+                ),
+                tool_call_ids=(call_id,),
+            )
+
+        progress = _Progress()
+        outcome = await _processor(backend, endpoint=endpoint).process(
+            _request(),
+            progress=progress,
+        )
+
+        self.assertEqual(
+            outcome,
+            ClassifiedAnalysisFailure("model_input_rejected", diagnostics[-1]),
+        )
+        self.assertEqual(len(prompts), 3)
+        self.assertEqual(backend.validated, [_client_input()] * 3)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
+        repair_messages = prompts[-1][3:]
+        self.assertEqual(
+            [message["role"] for message in repair_messages],
+            ["assistant", "tool", "user", "assistant", "tool", "user"],
+        )
+        self.assertEqual(
+            [
+                message["content"]
+                for message in repair_messages
+                if message["role"] == "tool"
+            ],
+            diagnostics[:2],
+        )
+        policy = parse_analysis_failure_policy(
+            IMPLEMENTATION.failure_policy_path.read_bytes()
+        )
+        self.assertEqual(
+            policy.resolve(outcome),
+            AnalysisFailed("input_rejected", diagnostics[-1]),
+        )
 
 
 class BindingContractTests(unittest.TestCase):
@@ -506,15 +599,29 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(private, str(raised.exception))
 
 
-def _processor(backend: _Backend) -> AnalysisProcessor:
-    async def endpoint(_prompt: list[dict[str, object]]) -> object:
+def _processor(
+    backend: _Backend,
+    *,
+    endpoint: Callable[
+        [list[dict[str, object]]],
+        Awaitable[InterpreterTurn],
+    ]
+    | None = None,
+) -> AnalysisProcessor:
+    async def patched_endpoint(
+        _prompt: list[dict[str, object]],
+    ) -> InterpreterTurn:
         raise AssertionError("patched interpretation should bypass endpoint")
 
     from magnet_provider.interpreter import InterpreterEndpoint
 
     return AnalysisProcessor(
         interpreter_endpoints=(
-            InterpreterEndpoint("primary", "interpreter-model", endpoint),
+            InterpreterEndpoint(
+                "primary",
+                "interpreter-model",
+                patched_endpoint if endpoint is None else endpoint,
+            ),
         ),
         interpretation_timeout_seconds=1,
         generation_backend=backend,

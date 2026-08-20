@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
@@ -16,6 +17,7 @@ from magnet_provider.runner_session import (
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
     GenerationFailure,
+    GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
     GenerationUnavailable,
@@ -27,6 +29,9 @@ from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
+    GENERATE_FAILED_SCHEMA_ID,
+    GENERATE_REJECTED_SCHEMA_ID,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
     MAX_SEED,
     encode_model_input,
     validate_generate_request,
@@ -97,6 +102,22 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
         self.assertFalse(self.runner.is_reusable)
 
+    async def test_model_input_validation_uses_the_same_serial_session(self) -> None:
+        response = {"request_id": 1, "schema_id": "ignored-by-mock"}
+        exchange = AsyncMock(
+            return_value=(RunnerTerminalOutcome.SUCCEEDED, response)
+        )
+        with patch.object(self.runner._session, "exchange", exchange):
+            outcome, observed = await self.runner.validate_model_input(
+                client_input=_client_input(),
+            )
+
+        self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
+        self.assertIs(observed, response)
+        request = exchange.await_args.args[0]
+        self.assertEqual(request["request_id"], 1)
+        self.assertEqual(set(request), {"model_input", "request_id", "schema_id"})
+
 
 class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_success_retains_smiles_and_detached_execution_evidence(
@@ -123,20 +144,25 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         response["decode"]["num_return_sequences"] = 9
         self.assertEqual(result.decode, {"num_return_sequences": 1})
 
-    async def test_failure_outcomes_discard_untrusted_payloads(self) -> None:
-        for outcome, expected in (
+    async def test_validated_failure_outcomes_keep_their_classification(self) -> None:
+        for outcome, schema_id, expected in (
             (
                 RunnerTerminalOutcome.REQUEST_REJECTED,
+                GENERATE_REJECTED_SCHEMA_ID,
                 GenerationFailure.REQUEST_REJECTED,
             ),
             (
                 RunnerTerminalOutcome.EXECUTION_FAILED,
+                GENERATE_FAILED_SCHEMA_ID,
                 GenerationFailure.EXECUTION_FAILED,
             ),
         ):
             with self.subTest(outcome=outcome):
                 backend, owner = _backend()
-                owner.use.return_value = (outcome, {})
+                owner.use.return_value = (
+                    outcome,
+                    {"request_id": 1, "schema_id": schema_id},
+                )
 
                 result = await backend.generate(
                     client_input=_client_input(),
@@ -144,6 +170,25 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 self.assertIs(result, expected)
+
+    async def test_model_input_rejection_retains_the_validated_diagnostic(self) -> None:
+        backend, owner = _backend()
+        diagnostic = "Cannot prepare model input: solvent='unknown' has no mapping."
+        owner.use.return_value = (
+            RunnerTerminalOutcome.REQUEST_REJECTED,
+            {
+                "diagnostic": diagnostic,
+                "request_id": 1,
+                "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+            },
+        )
+
+        result = await backend.validate_model_input(client_input=_client_input())
+
+        self.assertEqual(
+            result,
+            GenerationInputRejected(ProviderDiagnosticText(diagnostic)),
+        )
 
     async def test_startup_timeout_is_generation_unavailability(self) -> None:
         backend, owner = _backend()

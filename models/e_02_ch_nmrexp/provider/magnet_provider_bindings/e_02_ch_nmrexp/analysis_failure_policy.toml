@@ -10,6 +10,13 @@ failure_code = "input_rejected"
 # caller input and is published only through this explicitly selected rule.
 forward_failure_message = true
 
+[failures.model_input_rejected]
+submit_failure_to_api = true
+failure_code = "input_rejected"
+# The loaded model owns this bounded diagnostic. It is published only after
+# every configured interpreter endpoint exhausts its correction turns.
+forward_failure_message = true
+
 [failures.runner_request_rejected]
 submit_failure_to_api = false
 

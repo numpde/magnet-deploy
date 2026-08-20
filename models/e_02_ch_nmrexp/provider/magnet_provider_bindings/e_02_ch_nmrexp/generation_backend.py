@@ -9,11 +9,19 @@ from typing import Protocol, TypeAlias, cast
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider.text_provenance import ProviderDiagnosticText
 
 
 class GenerationFailure(Enum):
     REQUEST_REJECTED = "request_rejected"
     EXECUTION_FAILED = "execution_failed"
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationInputRejected:
+    """The loaded model rejected an input with safe correction evidence."""
+
+    diagnostic: ProviderDiagnosticText
 
 
 class GenerationUnavailable(RuntimeError):
@@ -66,11 +74,20 @@ class GenerationSucceeded:
             raise ValueError("generation seed must be non-negative")
 
 
-GenerationResult: TypeAlias = GenerationSucceeded | GenerationFailure
+GenerationResult: TypeAlias = (
+    GenerationSucceeded | GenerationInputRejected | GenerationFailure
+)
+GenerationInputValidation: TypeAlias = GenerationInputRejected | None
 
 
 class GenerationBackend(Protocol):
     async def ensure_ready(self) -> None: ...
+
+    async def validate_model_input(
+        self,
+        *,
+        client_input: ClientNmrInput,
+    ) -> GenerationInputValidation: ...
 
     async def generate(
         self,
@@ -83,7 +100,7 @@ class GenerationBackend(Protocol):
 
 
 def require_generation_backend(value: object, /) -> GenerationBackend:
-    for name in ("ensure_ready", "generate", "aclose"):
+    for name in ("ensure_ready", "validate_model_input", "generate", "aclose"):
         if not callable(getattr(value, name, None)):
             raise TypeError(f"generation backend {name} must be callable")
     return cast(GenerationBackend, value)
