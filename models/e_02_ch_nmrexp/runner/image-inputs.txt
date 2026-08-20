@@ -13,3 +13,4 @@ models/e_02_ch_nmrexp/runner/release/
 models/e_02_ch_nmrexp/runner/runner-entrypoint.sh
 models/e_02_ch_nmrexp/runner/serve.sh
 models/e_02_ch_nmrexp/runner/serving_worker.py
+models/e_02_ch_nmrexp/runner/test_serving_worker.py

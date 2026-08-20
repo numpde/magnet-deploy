@@ -60,7 +60,10 @@ COPY --chown=0:0 \
     models/e_02_ch_nmrexp/runner/runner-entrypoint.sh \
     models/e_02_ch_nmrexp/runner/serve.sh \
     models/e_02_ch_nmrexp/runner/serving_worker.py \
+    models/e_02_ch_nmrexp/runner/test_serving_worker.py \
     runner/
+RUN python -B -m unittest runner.test_serving_worker \
+    && rm runner/test_serving_worker.py
 RUN test -z "$(find /opt/e02 -xdev ! -type d ! -type f -print -quit)" \
     && find /opt/e02 -xdev -type d -exec chmod 0555 {} + \
     && find /opt/e02 -xdev -type f -exec chmod 0444 {} + \

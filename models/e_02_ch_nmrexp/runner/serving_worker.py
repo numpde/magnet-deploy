@@ -21,7 +21,10 @@ from magnet.stairway.e_02_ch_nmrexp.client_input import (
     ClientNmrInput,
     ClientInputError,
 )
-from magnet.stairway.e_02_ch_nmrexp.inference import NmrInference
+from magnet.stairway.e_02_ch_nmrexp.inference import (
+    ModelInputRejected,
+    NmrInference,
+)
 from magnet.stairway.e_02_ch_nmrexp.generation.candidates import (
     DecodeConfig,
     GeneratedCandidate,
@@ -287,7 +290,7 @@ def _accepted_model_input(
         nmr_input = decode_model_input(model_input_value)
     except ClientInputError:
         raise GenerationRejected(
-            "the model input does not satisfy the E02 runner contract"
+            "the model input does not satisfy the runner request contract"
         ) from None
     _require_peak_capacity(nmr_input)
     try:
@@ -295,10 +298,8 @@ def _accepted_model_input(
         # measurement, and vocabulary admission. Generation reconstructs this
         # short-lived tensor input only after the request is admitted.
         inference.codec.to_model(nmr_input)
-    except (KeyError, TypeError, ValueError):
-        raise GenerationRejected(
-            "the model input is outside the loaded E02 input contract"
-        ) from None
+    except ModelInputRejected as error:
+        raise GenerationRejected(str(error)) from None
     return nmr_input
 
 

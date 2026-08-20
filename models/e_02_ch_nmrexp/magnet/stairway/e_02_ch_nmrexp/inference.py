@@ -18,7 +18,7 @@ import torch
 from omegaconf import DictConfig
 
 from magnet import PATHS
-from magnet.datasets_read.cat_vocab import CategoricalVocabulary
+from magnet.datasets_read.cat_vocab import CategoryValue, CategoricalVocabulary
 from magnet.engine.device_batches import move_to_device
 from magnet.mol.pyg_tools import CHARGES
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
@@ -45,6 +45,40 @@ from magnet.tokenizers.from_inventory import (
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
 from magnet.utils.misc import Require
+
+
+class ModelInputRejected(ValueError):
+    """Caller input cannot be represented by the loaded inference contract."""
+
+
+def _shown_category_value(value: CategoryValue) -> str:
+    if type(value) is str and len(value) > 80:
+        value = value[:77] + "..."
+    return repr(value)
+
+
+def _model_category_id(
+        vocabulary: CategoricalVocabulary,
+        value: CategoryValue,
+        *,
+        field: str,
+) -> int:
+    try:
+        return vocabulary.id_for(value)
+    except KeyError:
+        shown_values = ", ".join(
+            _shown_category_value(candidate)
+            for candidate in vocabulary.id_to_value[:32]
+        )
+        remaining = len(vocabulary.id_to_value) - 32
+        if remaining > 0:
+            shown_values += f", ... ({remaining} more)"
+        raise ModelInputRejected(
+            f"Cannot prepare model input: {field}={_shown_category_value(value)} "
+            f"has no loaded mapping. Loaded {field} values are ({shown_values}). "
+            f"A source-backed translation is required; do not guess or replace a "
+            f"known value with a missing value.",
+        ) from None
 
 
 def _require_matching_nmr_normalizer(
@@ -108,9 +142,13 @@ class E02NmrCodec:
         peak_count = len(spectrum.peaks)
         j_vals = []
         for peak in spectrum.peaks:
-            Require(len(peak.j_vals) <= NMR_J_SLOTS) | ValueError(
-                f"J-coupling list exceeds the source width of {NMR_J_SLOTS}",
-            )
+            if len(peak.j_vals) > NMR_J_SLOTS:
+                raise ModelInputRejected(
+                    f"Cannot prepare model input: a peak has {len(peak.j_vals)} "
+                    f"J couplings, but the loaded representation has "
+                    f"{NMR_J_SLOTS} slots. The source-to-input policy must resolve "
+                    f"the excess; this converter will not discard couplings.",
+                )
             j_vals.append([
                 np.nan if value is None else value
                 for value in peak.j_vals
@@ -118,8 +156,10 @@ class E02NmrCodec:
 
         return NmrEntry.of({
             "nmr_frequency_mhz": np.nan if spectrum.mhz is None else spectrum.mhz,
-            "nmr_solvent_id": self.solvent_vocabulary.id_for(
+            "nmr_solvent_id": _model_category_id(
+                self.solvent_vocabulary,
                 "not_known" if spectrum.solvent is None else spectrum.solvent,
+                field="solvent",
             ),
             "peak_count": peak_count,
             "shift_lo": [np.nan if peak.shift_lo is None else peak.shift_lo for peak in spectrum.peaks],
@@ -127,7 +167,11 @@ class E02NmrCodec:
             "integ": [np.nan if peak.integral is None else peak.integral for peak in spectrum.peaks],
             "j_vals": j_vals,
             "mult_ids": [
-                self.multiplicity_vocabulary.id_for(peak.multiplicity)
+                _model_category_id(
+                    self.multiplicity_vocabulary,
+                    peak.multiplicity,
+                    field="multiplicity",
+                )
                 for peak in spectrum.peaks
             ],
             "nuc_ids": [source_nucleus_id] * peak_count,
@@ -135,24 +179,49 @@ class E02NmrCodec:
 
     def _atom_inventory(self, client_input: ClientNmrInput) -> dict[str, torch.Tensor]:
         atom_count = sum(entry.count for entry in client_input.atom_inventory)
-        Require(atom_count <= self.node_slots) | ValueError(
-            f"atom inventory exceeds the loaded model's {self.node_slots} slots",
-        )
+        if atom_count > self.node_slots:
+            raise ModelInputRejected(
+                f"Cannot prepare model input: the atom inventory describes "
+                f"{atom_count} atoms, but the loaded model has {self.node_slots} "
+                f"slots. The molecule cannot be represented without dropping atoms, "
+                f"so this converter leaves the inventory unchanged and rejects it.",
+            )
         rows = [
             (entry.atomic_number, entry.isotope, entry.formal_charge)
             for entry in client_input.atom_inventory
             for _ in range(entry.count)
         ]
         for atomic_number, isotope, formal_charge in rows:
-            Require(1 <= atomic_number <= E02_ATOM_Z_MAX) | ValueError
-            Require(0 <= isotope <= E02_ISOTOPE_MAX) | ValueError
-            Require(formal_charge in CHARGES) | ValueError
-            Require(
-                self.allow_ordinary_hydrogen
-                or not (atomic_number == 1 and isotope == 0 and formal_charge == 0)
-            ) | ValueError(
-                "ordinary neutral hydrogen is not part of the compact E02 atom inventory",
-            )
+            if not 1 <= atomic_number <= E02_ATOM_Z_MAX:
+                raise ModelInputRejected(
+                    f"Cannot prepare model input: {atomic_number=} is outside the "
+                    f"loaded range 1..{E02_ATOM_Z_MAX}. Correct the element parsing; "
+                    f"do not clamp or substitute the atomic number.",
+                )
+            if not 0 <= isotope <= E02_ISOTOPE_MAX:
+                raise ModelInputRejected(
+                    f"Cannot prepare model input: {isotope=} is outside the loaded "
+                    f"range 0..{E02_ISOTOPE_MAX}. Correct the isotope parsing; do not "
+                    f"clamp or substitute the mass number.",
+                )
+            if formal_charge not in CHARGES:
+                raise ModelInputRejected(
+                    f"Cannot prepare model input: {formal_charge=} is outside the "
+                    f"loaded values {CHARGES!r}. Correct the charge parsing; do not "
+                    f"clamp or substitute the formal charge.",
+                )
+            if (
+                not self.allow_ordinary_hydrogen
+                and atomic_number == 1
+                and isotope == 0
+                and formal_charge == 0
+            ):
+                raise ModelInputRejected(
+                    "Cannot prepare model input: ordinary neutral hydrogen is "
+                    "represented implicitly by the loaded model. Omit entries with "
+                    "atomic_number=1, isotope=0, and formal_charge=0 from the atom "
+                    "inventory.",
+                )
 
         return {
             "atom_z": torch.tensor([row[0] for row in rows], dtype=torch.long),
