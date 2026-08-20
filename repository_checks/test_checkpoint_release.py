@@ -252,6 +252,16 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                 "            ;;\n"
                 "    esac\n"
                 "    command /bin/mv \"$@\"\n"
+                "    local fixture_mv_status=$?\n"
+                "    case ${1:-} in\n"
+                "        */.release.render.*/release)\n"
+                "            if [ \"${FAIL_AFTER_RELEASE_INSTALL:-}\" = 1 ] && "
+                "[ \"${2:-}\" = \"$RELEASE_PATH\" ]; then\n"
+                "                return 94\n"
+                "            fi\n"
+                "            ;;\n"
+                "    esac\n"
+                "    return \"$fixture_mv_status\"\n"
                 "}\n",
                 encoding="ascii",
             )
@@ -294,9 +304,29 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
             )
             self.assertEqual((release / "config.yaml").read_bytes(), b"old config\n")
 
+            checkpoint.write_bytes(b"uncertain checkpoint\n")
+            config.write_bytes(b"uncertain config\n")
+            del environment["FAIL_RELEASE_INSTALL"]
+            environment["FAIL_AFTER_RELEASE_INSTALL"] = "1"
+            failed_after_install = subprocess.run(
+                ["/bin/bash", str(renderer), "--write"],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+            self.assertEqual(
+                failed_after_install.returncode, 94, failed_after_install.stderr
+            )
+            self.assertEqual(
+                (release / "checkpoint.pt").read_bytes(), b"old checkpoint\n"
+            )
+            self.assertEqual((release / "config.yaml").read_bytes(), b"old config\n")
+
             checkpoint.write_bytes(b"unverified checkpoint\n")
             config.write_bytes(b"unverified config\n")
-            del environment["FAIL_RELEASE_INSTALL"]
+            del environment["FAIL_AFTER_RELEASE_INSTALL"]
             environment["FAIL_RELEASE_VERIFY"] = "1"
             failed = subprocess.run(
                 ["/bin/bash", str(renderer), "--write"],

@@ -122,8 +122,10 @@ cleanup() {
                 mv --no-copy "$OLD" "$RELEASE"
                 printf 'restored previous %s release: %s\n' "$MODEL_LABEL" "$RELEASE" >&2
                 ;;
-            release_installed)
-                rm -rf --one-file-system "$RELEASE"
+            release_installation_started)
+                if [[ -e "$RELEASE" || -L "$RELEASE" ]]; then
+                    rm -rf --one-file-system "$RELEASE"
+                fi
                 if [[ -d "$OLD" ]]; then
                     mv --no-copy "$OLD" "$RELEASE"
                     printf 'restored previous %s release: %s\n' "$MODEL_LABEL" "$RELEASE" >&2
@@ -181,8 +183,10 @@ if [[ -d "$RELEASE" ]]; then
     mv --no-copy "$RELEASE" "$OLD"
     release_transaction=predecessor_saved
 fi
+# Record rollback ownership before the rename because mv may install the
+# candidate and still report failure.
+release_transaction=release_installation_started
 mv --no-copy "$candidate" "$RELEASE"
-release_transaction=release_installed
 check_release_content
 # Verification commits the new release. Cleanup may leave OLD for operator
 # review, but it must never roll back to predecessor data that cleanup touched.

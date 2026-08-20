@@ -14,6 +14,18 @@ RENDER_CLOSURE = Path("/reviewed-root/scripts/render-magnet-closure.sh")
 
 
 class MagnetClosurePublicationTests(unittest.TestCase):
+    def test_failed_first_install_leaves_no_partial_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = _ClosureFixture(Path(temporary))
+            environment = fixture.environment_for(b"uninstalled source\n")
+            environment["FAIL_CLOSURE_INSTALL"] = "1"
+
+            failed = fixture.run(environment)
+
+            self.assertEqual(failed.returncode, 92, failed.stderr)
+            self.assertFalse(fixture.destination.exists())
+            self.assertFalse(fixture.source_manifest.exists())
+
     def test_preinstall_failure_restores_the_predecessor(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = _ClosureFixture(Path(temporary))
@@ -52,17 +64,17 @@ class MagnetClosurePublicationTests(unittest.TestCase):
             fixture.publish(b"old source\n")
 
             environment = fixture.environment_for(b"new source\n")
-            environment["FAIL_MANIFEST_PUBLISH"] = "1"
+            environment["FAIL_AFTER_CLOSURE_INSTALL"] = "1"
             failed = fixture.run(environment)
 
-            self.assertEqual(failed.returncode, 93, failed.stderr)
+            self.assertEqual(failed.returncode, 94, failed.stderr)
             self.assertEqual(fixture.installed_source.read_bytes(), b"new source\n")
             self.assertEqual(
                 fixture.source_manifest.read_bytes(),
                 _source_manifest(b"old source\n"),
             )
 
-            del environment["FAIL_MANIFEST_PUBLISH"]
+            del environment["FAIL_AFTER_CLOSURE_INSTALL"]
             recovered = fixture.run(environment)
 
             self.assertEqual(recovered.returncode, 0, recovered.stderr)
@@ -110,14 +122,18 @@ class _ClosureFixture:
             "                return 92\n"
             "            fi\n"
             "            ;;\n"
-            "        */magnet-closure.sha256)\n"
-            "            if [ \"${FAIL_MANIFEST_PUBLISH:-}\" = 1 ] && "
-            "[ \"${2:-}\" = \"$SOURCE_MANIFEST_PATH\" ]; then\n"
-            "                return 93\n"
+            "    esac\n"
+            "    command /bin/mv \"$@\"\n"
+            "    local fixture_mv_status=$?\n"
+            "    case ${1:-} in\n"
+            "        */.magnet.render.*/magnet)\n"
+            "            if [ \"${FAIL_AFTER_CLOSURE_INSTALL:-}\" = 1 ] && "
+            "[ \"${2:-}\" = \"$CLOSURE_DESTINATION\" ]; then\n"
+            "                return 94\n"
             "            fi\n"
             "            ;;\n"
             "    esac\n"
-            "    command /bin/mv \"$@\"\n"
+            "    return \"$fixture_mv_status\"\n"
             "}\n"
             "rm() {\n"
             "    for argument do\n"
@@ -147,7 +163,6 @@ class _ClosureFixture:
                 "BASH_ENV": str(self.shell_environment),
                 "CLOSURE_DESTINATION": str(self.destination),
                 "FAKE_GIT_SOURCE": str(self._git_source),
-                "SOURCE_MANIFEST_PATH": str(self.source_manifest),
                 "MAGNET_CLOSURE_MODEL_LABEL": "fixture",
                 "MAGNET_CLOSURE_MODEL_ROOT": str(self.model_root),
                 "MAGNET_CLOSURE_REVISION": revision,

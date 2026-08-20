@@ -224,11 +224,13 @@ cleanup() {
     trap - EXIT
     if (( status != 0 )); then
         case "$closure_transaction" in
-            predecessor_saved)
-            mv --no-copy "$OLD" "$DESTINATION"
-            printf 'restored previous closure: %s\n' "$DESTINATION" >&2
+            predecessor_saved|closure_installation_started)
+                if [[ -d "$OLD" && ! -e "$DESTINATION" && ! -L "$DESTINATION" ]]; then
+                    mv --no-copy "$OLD" "$DESTINATION"
+                    printf 'restored previous closure: %s\n' "$DESTINATION" >&2
+                fi
                 ;;
-            staging|closure_installed|committed) ;;
+            staging|committed) ;;
         esac
     fi
     rm -rf "$work"
@@ -259,11 +261,14 @@ if [[ -d "$DESTINATION" ]]; then
     mv --no-copy "$DESTINATION" "$OLD"
     closure_transaction=predecessor_saved
 fi
+# Record the uncertain effect before the rename: mv may install the candidate
+# and still report failure. Destination existence then decides whether cleanup
+# restores the predecessor or leaves the installed candidate for an exact rerun.
+closure_transaction=closure_installation_started
 mv --no-copy "$candidate" "$DESTINATION"
 # Installing the candidate revokes rollback authority before manifest
 # publication: a failed manifest rename may still have taken effect. A rerun
 # compares the exact installed tree before completing the same publication.
-closure_transaction=closure_installed
 mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
 # Manifest publication commits the coherent closure. Cleanup may leave OLD
 # behind and fail, but must never replace the committed tree with a predecessor
