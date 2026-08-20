@@ -18,6 +18,7 @@ from magnet_provider.canonical_json import (
     JsonValue,
     canonical_json_bytes,
 )
+from magnet_provider.failure_message import is_failure_message
 from magnet_provider.runner_session import (
     RunnerSessionError,
     RunnerTerminalOutcome,
@@ -29,6 +30,13 @@ GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v2"
 GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v2"
 GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v1"
 GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v1"
+VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID = (
+    "magnet.e01.runner.validate-model-input.request.v1"
+)
+VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID = (
+    "magnet.e01.runner.validate-model-input.response.v1"
+)
+MODEL_INPUT_REJECTED_SCHEMA_ID = "magnet.e01.runner.model-input.rejected.v1"
 
 # These are E01 wire limits shared by its dependency-light owner and heavy
 # runner. They are not generic runner defaults or scientific acceptance policy.
@@ -163,6 +171,66 @@ def validate_generate_response(
         _validate_failure_response(response, request=request_json)
         return RunnerTerminalOutcome.EXECUTION_FAILED
     raise RunnerSessionError("unsupported_generate_response_schema")
+
+
+def validate_runner_response(
+    response: JsonValue,
+    request: JsonValue,
+    /,
+) -> RunnerTerminalOutcome:
+    """Dispatch validation through the exact retained request schema."""
+
+    if type(request) is not dict:
+        raise RunnerSessionError("invalid_runner_request_shape")
+    if request.get("schema_id") == VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID:
+        return validate_model_input_response(response, request)
+    if request.get("schema_id") == GENERATE_REQUEST_SCHEMA_ID:
+        return validate_generate_response(response, request)
+    raise RunnerSessionError("unsupported_runner_request_schema")
+
+
+def validate_model_input_request(value: JsonValue) -> dict[str, JsonValue]:
+    if type(value) is not dict or set(value) != {
+        "model_input",
+        "request_id",
+        "schema_id",
+    }:
+        raise RunnerSessionError("invalid_validate_model_input_request_shape")
+    if value["schema_id"] != VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID:
+        raise RunnerSessionError("unsupported_validate_model_input_request_schema")
+    _require_bounded_int(
+        value["request_id"],
+        lower=0,
+        upper=MAX_REQUEST_ID,
+        reason="invalid_validate_model_input_request_id",
+    )
+    return value
+
+
+def validate_model_input_response(
+    response: JsonValue,
+    request: JsonValue,
+    /,
+) -> RunnerTerminalOutcome:
+    request_json = cast(dict[str, JsonValue], request)
+    if type(response) is not dict:
+        raise RunnerSessionError("invalid_validate_model_input_response_shape")
+    schema_id = response.get("schema_id")
+    if schema_id == VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID:
+        _validate_empty_correlated_response(
+            response,
+            request=request_json,
+            reason="invalid_validate_model_input_response_shape",
+        )
+        return RunnerTerminalOutcome.SUCCEEDED
+    if schema_id == MODEL_INPUT_REJECTED_SCHEMA_ID:
+        if set(response) != {"diagnostic", "request_id", "schema_id"}:
+            raise RunnerSessionError("invalid_model_input_rejection_shape")
+        _require_matching_field(response, request=request_json, field_name="request_id")
+        if not is_failure_message(response["diagnostic"]):
+            raise RunnerSessionError("invalid_model_input_rejection_diagnostic")
+        return RunnerTerminalOutcome.REQUEST_REJECTED
+    raise RunnerSessionError("unsupported_validate_model_input_response_schema")
 
 
 def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
@@ -376,6 +444,17 @@ def _validate_failure_response(
 ) -> None:
     if set(response) != {"request_id", "schema_id"}:
         raise RunnerSessionError("invalid_generate_failure_shape")
+    _require_matching_field(response, request=request, field_name="request_id")
+
+
+def _validate_empty_correlated_response(
+    response: dict[str, JsonValue],
+    *,
+    request: dict[str, JsonValue],
+    reason: str,
+) -> None:
+    if set(response) != {"request_id", "schema_id"}:
+        raise RunnerSessionError(reason)
     _require_matching_field(response, request=request, field_name="request_id")
 
 

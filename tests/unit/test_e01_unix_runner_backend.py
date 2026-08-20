@@ -21,7 +21,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
+    E01ModelInputRejected,
 )
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
     E01UnixRunnerBackend,
     _generation_result,
@@ -32,6 +34,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_FRAME_BYTES,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
     READY_SCHEMA_ID,
     receive_document,
     send_document,
@@ -45,6 +48,33 @@ from magnet_provider.runner_session import (
 
 
 class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_validation_rejection_retains_exact_diagnostic(self) -> None:
+        backend = E01UnixRunnerBackend(
+            socket_path="/tmp/runner.sock",
+            startup_timeout=1,
+            request_timeout=1,
+        )
+        diagnostic = "Cannot prepare model input: solvent 'other' is unsupported."
+        with patch.object(
+            backend._owner,
+            "use",
+            new=AsyncMock(return_value=(
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": 1,
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+            )),
+        ):
+            result = await backend.validate_model_input(client_input=_client_input())
+
+        self.assertEqual(
+            result,
+            E01ModelInputRejected(ProviderDiagnosticText(diagnostic)),
+        )
+        await backend.aclose()
+
     async def test_readiness_translates_only_bounded_boot_absence(self) -> None:
         backend = E01UnixRunnerBackend(
             socket_path="/tmp/runner.sock",

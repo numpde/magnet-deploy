@@ -17,6 +17,9 @@ class _Backend:
     async def ensure_ready(self) -> None:
         pass
 
+    async def validate_model_input(self, **_arguments: object) -> None:
+        pass
+
     async def generate(self, **_arguments: object) -> object:
         raise AssertionError("generation was not expected")
 
@@ -39,10 +42,11 @@ class E01GenerationBackendTests(unittest.TestCase):
         self.assertIs(require_e01_generation_backend(backend), backend)
 
     def test_validator_rejects_each_missing_or_noncallable_port(self) -> None:
-        for port in ("ensure_ready", "generate", "aclose"):
+        for port in ("ensure_ready", "validate_model_input", "generate", "aclose"):
             for defect in ("missing", "noncallable"):
                 backend = SimpleNamespace(
                     ensure_ready=lambda: None,
+                    validate_model_input=lambda: None,
                     generate=lambda: None,
                     aclose=lambda: None,
                 )

@@ -17,8 +17,9 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID,
     MAX_SEED,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
     encode_model_input,
-    validate_generate_response,
+    validate_runner_response,
 )
 from magnet_provider.runner_session import RunnerSession, RunnerTerminalOutcome
 
@@ -35,7 +36,7 @@ class E01Runner:
         self._session = RunnerSession(
             connection,
             maximum_frame_bytes=MAX_FRAME_BYTES,
-            validate_response=validate_generate_response,
+            validate_response=validate_runner_response,
             request_timeout=request_timeout,
         )
         self._next_request_id = 1
@@ -66,13 +67,12 @@ class E01Runner:
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        if self._next_request_id > MAX_REQUEST_ID:
-            raise RuntimeError("E01 runner request ids are exhausted")
+        request_id = self._take_request_id()
 
         request: dict[str, JsonValue] = {
             "decode": _decode_policy(generation_intent),
             "model_input": encode_model_input(client_input),
-            "request_id": self._next_request_id,
+            "request_id": request_id,
             "return_token_ids": False,
             "return_tokens": False,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
@@ -80,13 +80,32 @@ class E01Runner:
         }
         # IDs only correlate requests within one boot; a later local framing
         # rejection may leave a harmless gap.
-        self._next_request_id += 1
         outcome, response = await self._session.exchange(request)
 
         if outcome is RunnerTerminalOutcome.EXECUTION_FAILED:
             # The worker exits after this classified failure; never reuse it.
             self._session.retire()
         return outcome, cast(dict[str, JsonValue], response)
+
+    async def validate_model_input(
+        self,
+        *,
+        client_input: Client1HNmrInput,
+    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
+        request: dict[str, JsonValue] = {
+            "model_input": encode_model_input(client_input),
+            "request_id": self._take_request_id(),
+            "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+        }
+        outcome, response = await self._session.exchange(request)
+        return outcome, cast(dict[str, JsonValue], response)
+
+    def _take_request_id(self) -> int:
+        if self._next_request_id > MAX_REQUEST_ID:
+            raise RuntimeError("E01 runner request ids are exhausted")
+        request_id = self._next_request_id
+        self._next_request_id += 1
+        return request_id
 
 
 def _seed_for(provider_attempt_key: str) -> int:

@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import socket
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from magnet.datasets_read.cat_vocab import CategoricalVocabulary
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
+    READY_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+    encode_model_input,
+    receive_document,
+)
+from magnet_provider.runner_session import RunnerSessionClosed
+from runner.serving_worker import _serve_loaded, _serve_model_input_validation
+
+
+class ServingWorkerTests(unittest.TestCase):
+    def test_loaded_session_dispatches_validation_without_generation(self) -> None:
+        request = _request(5, _client_input())
+        sent: list[object] = []
+        inference = _inference()
+        inference.resources.cfg = SimpleNamespace(
+            model=SimpleNamespace(
+                atom_prototypes=SimpleNamespace(slot_count=80),
+            ),
+        )
+        inference.resources.device = "cpu"
+
+        with (
+            patch(
+                "runner.serving_worker.receive_document",
+                side_effect=(request, RunnerSessionClosed()),
+            ),
+            patch(
+                "runner.serving_worker.send_document",
+                side_effect=lambda _, value: sent.append(value),
+            ),
+            patch(
+                "runner.serving_worker._loaded_response_token_bounds",
+                return_value=(1, 1),
+            ),
+            patch("runner.serving_worker._execute_generation") as generate,
+            self.assertRaises(RunnerSessionClosed),
+        ):
+            _serve_loaded(object(), inference=inference, load_seconds=0.1)
+
+        generate.assert_not_called()
+        self.assertEqual(
+            sent,
+            [
+                {"schema_id": READY_SCHEMA_ID},
+                {
+                    "request_id": 5,
+                    "schema_id": VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+                },
+            ],
+        )
+
+    def test_validation_accepts_without_generation(self) -> None:
+        client, worker = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(worker.close)
+
+        _serve_model_input_validation(
+            worker,
+            request_json=_request(7, _client_input()),
+            inference=_inference(),
+            atom_slots=80,
+        )
+
+        self.assertEqual(
+            receive_document(client),
+            {
+                "request_id": 7,
+                "schema_id": VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+            },
+        )
+
+    def test_validation_rejection_retains_correction_evidence(self) -> None:
+        client, worker = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(worker.close)
+        rejected = Client1HNmrInput.from_json_dict(
+            _client_input().as_json_dict()
+            | {"nmr": _client_input().as_json_dict()["nmr"] | {"solvent": "other"}}
+        )
+
+        _serve_model_input_validation(
+            worker,
+            request_json=_request(9, rejected),
+            inference=_inference(),
+            atom_slots=80,
+        )
+
+        response = receive_document(client)
+        self.assertEqual(response["request_id"], 9)
+        self.assertEqual(response["schema_id"], MODEL_INPUT_REJECTED_SCHEMA_ID)
+        self.assertIn("solvent 'other' is unsupported", response["diagnostic"])
+        self.assertIn("'CDCl3'", response["diagnostic"])
+
+
+def _inference() -> SimpleNamespace:
+    return SimpleNamespace(resources=SimpleNamespace(client_nmr_codec=SimpleNamespace(
+        solvent_vocabulary=CategoricalVocabulary(("CDCl3", None)),
+        multiplicity_vocabulary=CategoricalVocabulary(("d", None)),
+    )))
+
+
+def _request(request_id: int, value: Client1HNmrInput) -> dict[str, object]:
+    return {
+        "model_input": encode_model_input(value),
+        "request_id": request_id,
+        "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+    }
+
+
+def _client_input() -> Client1HNmrInput:
+    return Client1HNmrInput.from_json_dict({
+        "atom_counts": {"C": 2, "H": 6, "O": 1},
+        "nmr": {
+            "mhz": 400.0,
+            "peaks": [{
+                "integral": 3.0,
+                "j_vals": [7.0],
+                "multiplicity": "d",
+                "shift_hi": 1.1,
+                "shift_lo": 1.0,
+            }],
+            "solvent": "CDCl3",
+        },
+    })
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,6 @@
 magnet_provider/__init__.py
 magnet_provider/canonical_json.py
+magnet_provider/failure_message.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/owner_session_supervisor.py
 magnet_provider/runner_session.py
@@ -14,3 +15,4 @@ models/e_01_jvae_nmrexp/runner/release/
 models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh
 models/e_01_jvae_nmrexp/runner/serve.sh
 models/e_01_jvae_nmrexp/runner/serving_worker.py
+models/e_01_jvae_nmrexp/runner/test_serving_worker.py

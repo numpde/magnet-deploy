@@ -9,6 +9,7 @@ from typing import Protocol, TypeAlias, cast
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
@@ -17,6 +18,11 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 class E01GenerationFailure(Enum):
     REQUEST_REJECTED = "request_rejected"
     EXECUTION_FAILED = "execution_failed"
+
+
+@dataclass(frozen=True, slots=True)
+class E01ModelInputRejected:
+    diagnostic: ProviderDiagnosticText
 
 
 class E01GenerationUnavailable(RuntimeError):
@@ -91,11 +97,20 @@ class E01GenerationSucceeded:
             raise ValueError("generation seed must be a non-negative integer")
 
 
-E01GenerationResult: TypeAlias = E01GenerationSucceeded | E01GenerationFailure
+E01GenerationResult: TypeAlias = (
+    E01GenerationSucceeded | E01ModelInputRejected | E01GenerationFailure
+)
+E01ModelInputValidation: TypeAlias = E01ModelInputRejected | None
 
 
 class E01GenerationBackend(Protocol):
     async def ensure_ready(self) -> None: ...
+
+    async def validate_model_input(
+        self,
+        *,
+        client_input: Client1HNmrInput,
+    ) -> E01ModelInputValidation: ...
 
     async def generate(
         self,
@@ -113,7 +128,7 @@ def require_e01_generation_backend(
 ) -> E01GenerationBackend:
     """Return the exact backend after validating its semantic ports."""
 
-    for port in ("ensure_ready", "generate", "aclose"):
+    for port in ("ensure_ready", "validate_model_input", "generate", "aclose"):
         if not callable(getattr(value, port, None)):
             raise TypeError(f"E01 generation backend {port} must be callable")
     return cast(E01GenerationBackend, value)

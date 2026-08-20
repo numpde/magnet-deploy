@@ -20,13 +20,18 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_CANDIDATES,
     MAX_REQUEST_ID,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
     READY_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
     decode_model_input,
     encode_model_input,
     receive_document,
     send_document,
     validate_generate_request,
     validate_generate_response,
+    validate_model_input_request,
+    validate_model_input_response,
     validate_ready_document,
 )
 from magnet_provider.runner_session import (
@@ -36,6 +41,33 @@ from magnet_provider.runner_session import (
 
 
 class E01RunnerWireTests(unittest.TestCase):
+    def test_model_input_validation_retains_exact_diagnostic(self) -> None:
+        request = {
+            "model_input": encode_model_input(_client_input()),
+            "request_id": 4,
+            "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+        }
+        diagnostic = "Cannot prepare model input: solvent 'other' is unsupported."
+        response = {
+            "diagnostic": diagnostic,
+            "request_id": 4,
+            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+        }
+
+        self.assertIs(validate_model_input_request(request), request)
+        self.assertIs(
+            validate_model_input_response(response, request),
+            RunnerTerminalOutcome.REQUEST_REJECTED,
+        )
+        accepted = {
+            "request_id": 4,
+            "schema_id": VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+        }
+        self.assertIs(
+            validate_model_input_response(accepted, request),
+            RunnerTerminalOutcome.SUCCEEDED,
+        )
+
     def test_model_input_wire_round_trip_uses_the_typed_constructor(self) -> None:
         client_input = _client_input()
         encoded = encode_model_input(client_input)

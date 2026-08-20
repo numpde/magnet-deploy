@@ -12,6 +12,13 @@ failure_code = "input_rejected"
 # explanation, which may quote caller input, as the API-visible failure message.
 forward_failure_message = true
 
+[failures.model_input_rejected]
+submit_failure_to_api = true
+failure_code = "input_rejected"
+# Publish the loaded model's latest diagnostic only after every interpreter
+# endpoint has exhausted its same-conversation correction turns.
+forward_failure_message = true
+
 [failures.runner_request_rejected]
 # This coarse runner result currently mixes caller and provider/model causes.
 submit_failure_to_api = false

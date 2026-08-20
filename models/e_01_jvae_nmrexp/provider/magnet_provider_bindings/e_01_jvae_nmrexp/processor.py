@@ -44,6 +44,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
+    E01ModelInputRejected,
     require_e01_generation_backend,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
@@ -52,6 +53,8 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
     admit_provider_input,
 )
 from magnet_provider.interpreter import (
+    InterpretationCandidateRejected,
+    InterpretationRejected,
     InterpretationResult,
     InterpreterEndpoint,
     InterpreterProtocolError,
@@ -200,6 +203,7 @@ class E01AnalysisProcessor:
                     self._interpretation_timeout_seconds
                 ),
                 report_endpoint_failure=event_logging.emit,
+                admit_interpretation=self._admit_model_input,
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(
@@ -213,6 +217,20 @@ class E01AnalysisProcessor:
                 E01FailureKind.REPORTED_INPUT_PROBLEM.value,
                 problem.message,
             )
+        except InterpretationRejected as rejection:
+            _report_interpreter_route(
+                event_logging=event_logging,
+                provider_attempt_key=request.provider_attempt_key,
+                disposition="model_input_rejected",
+                configuration_id=rejection.configuration_id,
+                attempted_configuration_ids=rejection.attempted_configuration_ids,
+            )
+            return ClassifiedAnalysisFailure(
+                E01FailureKind.MODEL_INPUT_REJECTED.value,
+                rejection.diagnostic,
+            )
+        except E01GenerationUnavailable:
+            return AnalysisUnavailable("runner_validation_unavailable")
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
                 event_logging=event_logging,
@@ -247,6 +265,8 @@ class E01AnalysisProcessor:
             return AnalysisIndeterminate()
 
         match generation:
+            case E01ModelInputRejected():
+                return AnalysisUnavailable("runner_admission_changed")
             case E01GenerationFailure.REQUEST_REJECTED:
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_REQUEST_REJECTED.value,
@@ -263,6 +283,13 @@ class E01AnalysisProcessor:
                 )
             case _:
                 raise RuntimeError("unexpected E01 generation result")
+
+    async def _admit_model_input(self, interpreted: _E01InterpretedInput) -> None:
+        rejection = await self._generation_backend.validate_model_input(
+            client_input=interpreted.model_input,
+        )
+        if rejection is not None:
+            raise InterpretationCandidateRejected(rejection.diagnostic)
 
 
 def _generation_result(

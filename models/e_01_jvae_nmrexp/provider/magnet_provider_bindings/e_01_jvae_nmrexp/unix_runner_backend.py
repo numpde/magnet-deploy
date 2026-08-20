@@ -21,6 +21,7 @@ from magnet_provider.runner_session import (
     open_ready_runner_session as _open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
@@ -31,10 +32,13 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationResult,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
+    E01ModelInputRejected,
+    E01ModelInputValidation,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     MAX_FRAME_BYTES,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
     validate_ready_document,
 )
 
@@ -90,6 +94,28 @@ class E01UnixRunnerBackend:
             raise E01GenerationIndeterminate() from None
         return _generation_result(outcome, response)
 
+    async def validate_model_input(
+        self,
+        *,
+        client_input: Client1HNmrInput,
+    ) -> E01ModelInputValidation:
+        try:
+            outcome, response = await self._owner.use(
+                lambda runner: runner.validate_model_input(client_input=client_input)
+            )
+        except RunnerRequestIndeterminate:
+            raise E01GenerationUnavailable() from None
+        if outcome is RunnerTerminalOutcome.SUCCEEDED:
+            return None
+        if (
+            outcome is RunnerTerminalOutcome.REQUEST_REJECTED
+            and response["schema_id"] == MODEL_INPUT_REJECTED_SCHEMA_ID
+        ):
+            return E01ModelInputRejected(
+                ProviderDiagnosticText(cast(str, response["diagnostic"]))
+            )
+        raise AssertionError("E01 model-input validation outcome was not closed")
+
     async def aclose(self) -> None:
         await self._owner.aclose()
 
@@ -126,6 +152,10 @@ def _generation_result(
                 seed=cast(int, response["seed"]),
             )
         case RunnerTerminalOutcome.REQUEST_REJECTED:
+            if response["schema_id"] == MODEL_INPUT_REJECTED_SCHEMA_ID:
+                return E01ModelInputRejected(
+                    ProviderDiagnosticText(cast(str, response["diagnostic"]))
+                )
             return E01GenerationFailure.REQUEST_REJECTED
         case RunnerTerminalOutcome.EXECUTION_FAILED:
             return E01GenerationFailure.EXECUTION_FAILED

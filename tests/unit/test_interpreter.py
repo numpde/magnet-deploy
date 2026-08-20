@@ -47,6 +47,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationResult,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
+    E01ModelInputRejected,
 )
 from magnet_provider.interpreter import (
     InterpretationCandidateRejected,
@@ -155,16 +156,29 @@ class _RecordingGenerationBackend:
         result: object | E01GenerationIndeterminate = None,
         *,
         readiness_error: Exception | None = None,
+        validation: list[E01ModelInputRejected] | None = None,
     ) -> None:
         self.result = _scripted_generation() if result is None else result
         self.readiness_error = readiness_error
         self.readiness_calls = 0
+        self.validation = [] if validation is None else validation
+        self.validated: list[Client1HNmrInput] = []
         self.calls: list[tuple[Client1HNmrInput, GenerationIntent, str]] = []
 
     async def ensure_ready(self) -> None:
         self.readiness_calls += 1
         if self.readiness_error is not None:
             raise self.readiness_error
+
+    async def validate_model_input(
+        self,
+        *,
+        client_input: Client1HNmrInput,
+    ) -> E01ModelInputRejected | None:
+        self.validated.append(client_input)
+        if self.validation:
+            return self.validation.pop(0)
+        return None
 
     async def generate(
         self,
@@ -538,6 +552,39 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repair_messages[0], first.assistant_message)
         self.assertEqual(repair_messages[1]["content"], diagnostic)
         self.assertEqual(repair_messages[2]["content"], "correction-v1\n")
+
+    async def test_e01_exhausted_model_admission_publishes_latest_diagnostic(
+        self,
+    ) -> None:
+        diagnostics = [
+            ProviderDiagnosticText(
+                f"Cannot prepare model input: correction {index} was rejected."
+            )
+            for index in range(1, MAX_TURNS_PER_ENDPOINT + 1)
+        ]
+        backend = _RecordingGenerationBackend(
+            validation=[E01ModelInputRejected(value) for value in diagnostics]
+        )
+        call = _ScriptedEndpointCall(
+            *(
+                _submitted_turn(_semantic_input(), call_id=f"call-{index}")
+                for index in range(MAX_TURNS_PER_ENDPOINT)
+            )
+        )
+        progress = _RecordingProgress()
+
+        outcome = await _processor(_endpoint("only", call), backend).process(
+            _request(),
+            progress=progress,
+        )
+
+        self.assertEqual(
+            outcome,
+            ClassifiedAnalysisFailure("model_input_rejected", diagnostics[-1]),
+        )
+        self.assertEqual(len(backend.validated), MAX_TURNS_PER_ENDPOINT)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_only_complete_model_input_repair_exhaustion_is_terminal(
         self,

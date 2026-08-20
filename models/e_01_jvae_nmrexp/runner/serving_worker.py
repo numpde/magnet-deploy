@@ -31,17 +31,25 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
+from magnet_provider.failure_message import (
+    MAX_FAILURE_MESSAGE_CHARS,
+    is_failure_message,
+)
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_FRAME_BYTES,
+    MODEL_INPUT_REJECTED_SCHEMA_ID,
     READY_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
     decode_model_input,
     generation_candidate_fields,
     receive_document,
     send_document,
     validate_generate_request,
+    validate_model_input_request,
 )
 from magnet_provider.runner_session import RunnerSessionClosed
 
@@ -66,6 +74,13 @@ class ServingExecutionError(RuntimeError):
 
 class GenerationRejected(ValueError):
     """The loaded component cannot safely execute this generation request."""
+
+
+class ModelInputRejectedByRunner(GenerationRejected):
+    """The loaded model rejected input with correction evidence."""
+
+    def __init__(self, diagnostic: str) -> None:
+        super().__init__(_bounded_diagnostic(diagnostic))
 
 
 def serve(connection: socket.socket, *, device: str) -> int:
@@ -132,8 +147,20 @@ def _serve_loaded(
     )
 
     while True:
-        request_started_at = time.monotonic()
         request_json = receive_document(connection)
+        request_started_at = time.monotonic()
+        if (
+            type(request_json) is dict
+            and request_json.get("schema_id")
+            == VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID
+        ):
+            _serve_model_input_validation(
+                connection,
+                request_json=request_json,
+                inference=inference,
+                atom_slots=atom_slots,
+            )
+            continue
         request_json, request_id, seed, decode_config = _parse_generate_command(
             request_json
         )
@@ -167,6 +194,13 @@ def _serve_loaded(
                 raise GenerationRejected(
                     "the response could exceed the runner frame limit"
                 )
+        except ModelInputRejectedByRunner as error:
+            _send_model_input_rejection(
+                connection,
+                request_id=request_id,
+                diagnostic=str(error),
+            )
+            continue
         except GenerationRejected as error:
             send_document(
                 connection,
@@ -300,8 +334,9 @@ def _accepted_model_input(
     try:
         nmr_input = decode_model_input(model_input_value)
     except ClientInputError:
-        raise GenerationRejected(
-            "the model input does not satisfy the E01 runner contract"
+        raise ModelInputRejectedByRunner(
+            "Cannot prepare model input: the interpreted value does not satisfy "
+            "the runner input contract. Reconstruct every required field."
         ) from None
     _require_model_capacity(nmr_input, atom_slots=atom_slots)
     _require_loaded_labels(nmr_input, inference=inference)
@@ -319,15 +354,19 @@ def _require_loaded_labels(
     try:
         codec.solvent_vocabulary.id_for(nmr_input.solvent)
     except KeyError:
-        raise GenerationRejected(
-            "the solvent is absent from the loaded model vocabulary"
+        raise ModelInputRejectedByRunner(
+            "Cannot prepare model input: solvent "
+            f"{nmr_input.solvent!r} is unsupported. Choose one of "
+            f"{codec.solvent_vocabulary.id_to_value!r}."
         ) from None
-    for peak in nmr_input.peaks:
+    for peak_index, peak in enumerate(nmr_input.peaks):
         try:
             codec.multiplicity_vocabulary.id_for(peak.multiplicity)
         except KeyError:
-            raise GenerationRejected(
-                "a peak multiplicity is absent from the loaded model vocabulary"
+            raise ModelInputRejectedByRunner(
+                f"Cannot prepare model input: peak {peak_index} multiplicity "
+                f"{peak.multiplicity!r} is unsupported. Choose one of "
+                f"{codec.multiplicity_vocabulary.id_to_value!r}."
             ) from None
 
 
@@ -339,17 +378,71 @@ def _require_model_capacity(
     """Fence loaded execution capacity without inventing scientific policy."""
 
     if len(nmr_input.atom_counts) > _MAX_ELEMENTS:
-        raise GenerationRejected(
-            "the number of element kinds exceeds runner capacity"
+        raise ModelInputRejectedByRunner(
+            f"Cannot prepare model input: {len(nmr_input.atom_counts)} element "
+            f"kinds exceed the runner limit of {_MAX_ELEMENTS}."
         )
     if sum(nmr_input.atom_counts.values()) > atom_slots:
-        raise GenerationRejected("the atom count exceeds loaded model capacity")
-    if len(nmr_input.peaks) > _MAX_PEAKS:
-        raise GenerationRejected("the peak count exceeds runner capacity")
-    if any(len(peak.j_vals) > _MAX_J_VALUES for peak in nmr_input.peaks):
-        raise GenerationRejected(
-            "a peak coupling count exceeds runner capacity"
+        raise ModelInputRejectedByRunner(
+            "Cannot prepare model input: total atom count "
+            f"{sum(nmr_input.atom_counts.values())} exceeds the loaded model "
+            f"limit of {atom_slots}."
         )
+    if len(nmr_input.peaks) > _MAX_PEAKS:
+        raise ModelInputRejectedByRunner(
+            f"Cannot prepare model input: {len(nmr_input.peaks)} peaks exceed "
+            f"the runner limit of {_MAX_PEAKS}."
+        )
+    if any(len(peak.j_vals) > _MAX_J_VALUES for peak in nmr_input.peaks):
+        raise ModelInputRejectedByRunner(
+            "Cannot prepare model input: a peak has more than "
+            f"{_MAX_J_VALUES} J couplings. Split or correct that peak."
+        )
+
+
+def _bounded_diagnostic(value: str) -> str:
+    if len(value) > MAX_FAILURE_MESSAGE_CHARS:
+        value = value[: MAX_FAILURE_MESSAGE_CHARS - 1] + "…"
+    if not is_failure_message(value):
+        raise GenerationRejected("model input diagnostic is not publishable")
+    return value
+
+
+def _send_model_input_rejection(
+    connection: socket.socket,
+    *,
+    request_id: int,
+    diagnostic: str,
+) -> None:
+    send_document(connection, {
+        "diagnostic": diagnostic,
+        "request_id": request_id,
+        "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+    })
+
+
+def _serve_model_input_validation(
+    connection: socket.socket,
+    *,
+    request_json: JsonValue,
+    inference: MoleculeInference,
+    atom_slots: int,
+) -> None:
+    request = validate_model_input_request(request_json)
+    request_id = cast(int, request["request_id"])
+    try:
+        _accepted_model_input(
+            request["model_input"], atom_slots=atom_slots, inference=inference
+        )
+    except ModelInputRejectedByRunner as error:
+        _send_model_input_rejection(
+            connection, request_id=request_id, diagnostic=str(error)
+        )
+        return
+    send_document(connection, {
+        "request_id": request_id,
+        "schema_id": VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+    })
 
 
 def _execute_generation(
