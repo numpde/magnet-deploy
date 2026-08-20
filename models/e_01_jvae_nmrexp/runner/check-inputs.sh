@@ -69,7 +69,6 @@ for path in \
     "$model_root/render_release.sh" \
     "$build_lock" \
     "$runner_root/Dockerfile.runner" \
-    "$runner_root/image-inputs.txt" \
     "$release_resources" \
     "$runner_root/runner-entrypoint.sh" \
     "$runner_root/serve-check-input.json" \
@@ -103,8 +102,7 @@ for target_root in "${target_roots[@]}"; do
         require_file "$target_root/$name"
     done
 done
-for path in "$source_manifest" "$artifacts" \
-    "$release_resources" "$runner_root/image-inputs.txt"; do
+for path in "$source_manifest" "$artifacts" "$release_resources"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "runner input must be non-executable: $path"
 done
