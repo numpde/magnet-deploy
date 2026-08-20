@@ -107,10 +107,7 @@ class E01UnixRunnerBackend:
             raise E01GenerationUnavailable() from None
         if outcome is RunnerTerminalOutcome.SUCCEEDED:
             return None
-        if (
-            outcome is RunnerTerminalOutcome.REQUEST_REJECTED
-            and response["schema_id"] == MODEL_INPUT_REJECTED_SCHEMA_ID
-        ):
+        if outcome is RunnerTerminalOutcome.REQUEST_REJECTED:
             return E01ModelInputRejected(
                 ProviderDiagnosticText(cast(str, response["diagnostic"]))
             )

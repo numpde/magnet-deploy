@@ -316,6 +316,19 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(outcome=outcome):
                 self.assertIs(_generation_result(outcome, response), expected)
 
+        diagnostic = "Cannot prepare model input: loaded admission changed."
+        self.assertEqual(
+            _generation_result(
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                response
+                | {
+                    "diagnostic": diagnostic,
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+            ),
+            E01ModelInputRejected(ProviderDiagnosticText(diagnostic)),
+        )
+
     def test_projects_each_selected_evidence_shape_without_invention(self) -> None:
         cases = (
             ({"text": "CN"}, E01GeneratedCandidate("CN", None, None)),

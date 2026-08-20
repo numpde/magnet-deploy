@@ -245,7 +245,7 @@ class ProviderEndpointProblemDiagnostic(ProviderEvent):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InterpreterEndpointFailed(ProviderEvent):
-    """Closed reason one interpreter endpoint did not complete."""
+    """Closed reason one endpoint attempt yielded no usable interpretation."""
 
     EVENT_FIELD = "interpreter_event"
     EVENT_CODE = "endpoint_failed"

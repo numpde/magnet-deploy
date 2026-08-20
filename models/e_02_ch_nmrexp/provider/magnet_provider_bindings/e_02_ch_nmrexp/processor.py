@@ -222,7 +222,7 @@ class AnalysisProcessor:
             return AnalysisIndeterminate()
 
         match generation:
-            case GenerationInputRejected(diagnostic=diagnostic):
+            case GenerationInputRejected():
                 # Admission already succeeded inside the interpretation
                 # deadline. A replacement runner disagreeing at generation is
                 # operational drift; retrying the analysis gives the model a

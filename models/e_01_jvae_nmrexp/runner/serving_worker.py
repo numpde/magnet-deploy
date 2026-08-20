@@ -22,6 +22,7 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
     ClientInputError,
 )
+from magnet.stairway.e_01_jvae_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
     DecodeConfig,
     GeneratedCandidate,
@@ -62,7 +63,6 @@ _CHECKPOINT_PATH = _COMPONENT_ROOT / "runner/release/checkpoint.pt"
 _RUN_CONFIG_PATH = _COMPONENT_ROOT / "runner/release/config.yaml"
 _MAX_ELEMENTS = 32
 _MAX_PEAKS = 256
-_MAX_J_VALUES = 8
 _LOGGER = logging.getLogger("magnet_runner.worker")
 _LOGGER.addHandler(logging.NullHandler())
 _LOG_FORMAT = "%(levelname)s %(name)s %(message)s"
@@ -73,11 +73,11 @@ class ServingExecutionError(RuntimeError):
 
 
 class GenerationRejected(ValueError):
-    """The loaded component cannot safely execute this generation request."""
+    """The loaded component cannot safely admit or execute this request."""
 
 
 class ModelInputRejectedByRunner(GenerationRejected):
-    """The loaded model rejected input with correction evidence."""
+    """The runner rejected model input with correction evidence."""
 
     def __init__(self, diagnostic: str) -> None:
         super().__init__(_bounded_diagnostic(diagnostic))
@@ -329,7 +329,7 @@ def _accepted_model_input(
     atom_slots: int,
     inference: MoleculeInference,
 ) -> Client1HNmrInput:
-    """Classify only expected facade and loaded-vocabulary rejections."""
+    """Decode input and admit it against runner limits and loaded vocabulary."""
 
     try:
         nmr_input = decode_model_input(model_input_value)
@@ -393,10 +393,10 @@ def _require_model_capacity(
             f"Cannot prepare model input: {len(nmr_input.peaks)} peaks exceed "
             f"the runner limit of {_MAX_PEAKS}."
         )
-    if any(len(peak.j_vals) > _MAX_J_VALUES for peak in nmr_input.peaks):
+    if any(len(peak.j_vals) > NMR_J_SLOTS for peak in nmr_input.peaks):
         raise ModelInputRejectedByRunner(
             "Cannot prepare model input: a peak has more than "
-            f"{_MAX_J_VALUES} J couplings. Split or correct that peak."
+            f"{NMR_J_SLOTS} J couplings. Split or correct that peak."
         )
 
 

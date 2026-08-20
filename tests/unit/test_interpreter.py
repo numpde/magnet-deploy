@@ -553,7 +553,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repair_messages[1]["content"], diagnostic)
         self.assertEqual(repair_messages[2]["content"], "correction-v1\n")
 
-    async def test_e01_exhausted_model_admission_publishes_latest_diagnostic(
+    async def test_e01_exhausted_model_admission_classifies_latest_diagnostic(
         self,
     ) -> None:
         diagnostics = [
@@ -982,6 +982,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 ClassifiedAnalysisFailure,
                 "runner_execution_failed",
             ),
+            (
+                E01ModelInputRejected(
+                    ProviderDiagnosticText("Cannot prepare model input: drift.")
+                ),
+                AnalysisUnavailable,
+                "runner_admission_changed",
+            ),
             (E01GenerationIndeterminate(), AnalysisIndeterminate, None),
         )
         for generation_result, expected_type, expected_code in cases:
@@ -1071,6 +1078,12 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
                 REPORTED_MESSAGE,
             )
         )
+        model_rejected = policy.resolve(
+            ClassifiedAnalysisFailure(
+                E01FailureKind.MODEL_INPUT_REJECTED.value,
+                REPORTED_MESSAGE,
+            )
+        )
 
         self.assertIs(type(fixed), AnalysisFailed)
         assert fixed is not None
@@ -1083,6 +1096,10 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         assert forwarded is not None
         self.assertEqual(forwarded.failure_code, "input_rejected")
         self.assertEqual(forwarded.failure_message, REPORTED_MESSAGE)
+        self.assertIs(type(model_rejected), AnalysisFailed)
+        assert model_rejected is not None
+        self.assertEqual(model_rejected.failure_code, "input_rejected")
+        self.assertEqual(model_rejected.failure_message, REPORTED_MESSAGE)
 
     def test_policy_requires_every_e01_failure(self) -> None:
         raw = files("magnet_provider_bindings.e_01_jvae_nmrexp").joinpath(

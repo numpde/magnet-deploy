@@ -72,11 +72,11 @@ class ServingExecutionError(RuntimeError):
 
 
 class GenerationRejected(ValueError):
-    """The loaded component cannot safely execute this generation request."""
+    """The loaded component cannot safely admit or execute this request."""
 
 
 class ModelInputRejectedByRunner(GenerationRejected):
-    """The interpreted input failed loaded-model admission with safe evidence."""
+    """The runner rejected model input with correction evidence."""
 
 
 def serve(connection: socket.socket, *, device: str) -> int:

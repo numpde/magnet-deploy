@@ -3,12 +3,14 @@ from __future__ import annotations
 import socket
 import threading
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
     ClientInputError,
 )
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
@@ -67,6 +69,35 @@ class E01RunnerWireTests(unittest.TestCase):
             validate_model_input_response(accepted, request),
             RunnerTerminalOutcome.SUCCEEDED,
         )
+        with self.assertRaisesRegex(
+            RunnerSessionError,
+            "validate_model_input_request_id_mismatch",
+        ):
+            validate_model_input_response(
+                accepted | {"request_id": 5},
+                request,
+            )
+
+    def test_model_input_validation_rejects_unpublishable_diagnostics(self) -> None:
+        request = {
+            "model_input": encode_model_input(_client_input()),
+            "request_id": 4,
+            "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+        }
+        for diagnostic in ("", "unsafe\0diagnostic", "x" * (MAX_FAILURE_MESSAGE_CHARS + 1)):
+            with self.subTest(diagnostic=diagnostic):
+                with self.assertRaisesRegex(
+                    RunnerSessionError,
+                    "invalid_model_input_rejection_diagnostic",
+                ):
+                    validate_model_input_response(
+                        {
+                            "diagnostic": diagnostic,
+                            "request_id": 4,
+                            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                        },
+                        request,
+                    )
 
     def test_model_input_wire_round_trip_uses_the_typed_constructor(self) -> None:
         client_input = _client_input()
@@ -260,6 +291,22 @@ class E01RunnerWireTests(unittest.TestCase):
                         request,
                     )
 
+    def test_generation_accepts_model_input_rejection_response(self) -> None:
+        request = _generate_request()
+        diagnostic = "Cannot prepare model input: solvent 'other' is unsupported."
+
+        self.assertIs(
+            validate_generate_response(
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": request["request_id"],
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+                request,
+            ),
+            RunnerTerminalOutcome.REQUEST_REJECTED,
+        )
+
     def test_rejects_boolean_alias_for_failure_request_id(self) -> None:
         request = _generate_request() | {"request_id": 1}
 
@@ -290,6 +337,39 @@ class E01RunnerWireTests(unittest.TestCase):
 
 
 class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_input_validation_uses_the_runner_exchange(self) -> None:
+        owner, peer = socket.socketpair()
+        diagnostic = "Cannot prepare model input: solvent 'other' is unsupported."
+        e01_runner = E01Runner(owner, request_timeout=1)
+        client_input = _client_input()
+        response = {
+            "diagnostic": diagnostic,
+            "request_id": 1,
+            "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+        }
+        exchange = AsyncMock(
+            return_value=(RunnerTerminalOutcome.REQUEST_REJECTED, response)
+        )
+        try:
+            with patch.object(e01_runner._session, "exchange", exchange):
+                outcome, observed = await e01_runner.validate_model_input(
+                    client_input=client_input
+                )
+        finally:
+            await e01_runner.aclose()
+            peer.close()
+
+        self.assertIs(outcome, RunnerTerminalOutcome.REQUEST_REJECTED)
+        self.assertIs(observed, response)
+        self.assertEqual(
+            exchange.await_args.args[0],
+            {
+                "model_input": encode_model_input(client_input),
+                "request_id": 1,
+                "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+            },
+        )
+
     async def test_request_id_exhaustion_ends_boot_reuse(self) -> None:
         owner, peer = socket.socketpair()
         e01_runner = E01Runner(owner, request_timeout=1)

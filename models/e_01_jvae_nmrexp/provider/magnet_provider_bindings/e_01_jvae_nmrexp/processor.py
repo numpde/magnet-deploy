@@ -285,11 +285,16 @@ class E01AnalysisProcessor:
                 raise RuntimeError("unexpected E01 generation result")
 
     async def _admit_model_input(self, interpreted: _E01InterpretedInput) -> None:
-        rejection = await self._generation_backend.validate_model_input(
+        admission = await self._generation_backend.validate_model_input(
             client_input=interpreted.model_input,
         )
-        if rejection is not None:
-            raise InterpretationCandidateRejected(rejection.diagnostic)
+        match admission:
+            case None:
+                return
+            case E01ModelInputRejected(diagnostic=diagnostic):
+                raise InterpretationCandidateRejected(diagnostic)
+            case _:
+                raise RuntimeError("unexpected E01 model-input validation result")
 
 
 def _generation_result(

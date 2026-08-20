@@ -165,10 +165,27 @@ def validate_generate_response(
         _validate_generation_success(response, request=request_json)
         return RunnerTerminalOutcome.SUCCEEDED
     if schema_id == GENERATE_REJECTED_SCHEMA_ID:
-        _validate_failure_response(response, request=request_json)
+        _validate_empty_correlated_response(
+            response,
+            request=request_json,
+            operation="generate",
+            reason="invalid_generate_failure_shape",
+        )
+        return RunnerTerminalOutcome.REQUEST_REJECTED
+    if schema_id == MODEL_INPUT_REJECTED_SCHEMA_ID:
+        _validate_model_input_rejection(
+            response,
+            request=request_json,
+            operation="generate",
+        )
         return RunnerTerminalOutcome.REQUEST_REJECTED
     if schema_id == GENERATE_FAILED_SCHEMA_ID:
-        _validate_failure_response(response, request=request_json)
+        _validate_empty_correlated_response(
+            response,
+            request=request_json,
+            operation="generate",
+            reason="invalid_generate_failure_shape",
+        )
         return RunnerTerminalOutcome.EXECUTION_FAILED
     raise RunnerSessionError("unsupported_generate_response_schema")
 
@@ -220,15 +237,16 @@ def validate_model_input_response(
         _validate_empty_correlated_response(
             response,
             request=request_json,
+            operation="validate_model_input",
             reason="invalid_validate_model_input_response_shape",
         )
         return RunnerTerminalOutcome.SUCCEEDED
     if schema_id == MODEL_INPUT_REJECTED_SCHEMA_ID:
-        if set(response) != {"diagnostic", "request_id", "schema_id"}:
-            raise RunnerSessionError("invalid_model_input_rejection_shape")
-        _require_matching_field(response, request=request_json, field_name="request_id")
-        if not is_failure_message(response["diagnostic"]):
-            raise RunnerSessionError("invalid_model_input_rejection_diagnostic")
+        _validate_model_input_rejection(
+            response,
+            request=request_json,
+            operation="validate_model_input",
+        )
         return RunnerTerminalOutcome.REQUEST_REJECTED
     raise RunnerSessionError("unsupported_validate_model_input_response_schema")
 
@@ -437,25 +455,39 @@ def _validate_generation_success(
                 raise RunnerSessionError("invalid_generate_tokens")
 
 
-def _validate_failure_response(
-    response: dict[str, JsonValue],
-    *,
-    request: dict[str, JsonValue],
-) -> None:
-    if set(response) != {"request_id", "schema_id"}:
-        raise RunnerSessionError("invalid_generate_failure_shape")
-    _require_matching_field(response, request=request, field_name="request_id")
-
-
 def _validate_empty_correlated_response(
     response: dict[str, JsonValue],
     *,
     request: dict[str, JsonValue],
+    operation: str,
     reason: str,
 ) -> None:
     if set(response) != {"request_id", "schema_id"}:
         raise RunnerSessionError(reason)
-    _require_matching_field(response, request=request, field_name="request_id")
+    _require_matching_field(
+        response,
+        request=request,
+        operation=operation,
+        field_name="request_id",
+    )
+
+
+def _validate_model_input_rejection(
+    response: dict[str, JsonValue],
+    *,
+    request: dict[str, JsonValue],
+    operation: str,
+) -> None:
+    if set(response) != {"diagnostic", "request_id", "schema_id"}:
+        raise RunnerSessionError("invalid_model_input_rejection_shape")
+    _require_matching_field(
+        response,
+        request=request,
+        operation=operation,
+        field_name="request_id",
+    )
+    if not is_failure_message(response["diagnostic"]):
+        raise RunnerSessionError("invalid_model_input_rejection_diagnostic")
 
 
 def _require_execution_facts(
@@ -464,16 +496,22 @@ def _require_execution_facts(
     request: dict[str, JsonValue],
 ) -> None:
     for field_name in ("request_id", "decode", "model_input", "seed"):
-        _require_matching_field(response, request=request, field_name=field_name)
+        _require_matching_field(
+            response,
+            request=request,
+            operation="generate",
+            field_name=field_name,
+        )
 
 
 def _require_matching_field(
     response: dict[str, JsonValue],
     *,
     request: dict[str, JsonValue],
+    operation: str,
     field_name: str,
 ) -> None:
-    reason = f"generate_{field_name}_mismatch"
+    reason = f"{operation}_{field_name}_mismatch"
     try:
         matches = canonical_json_bytes(response[field_name]) == canonical_json_bytes(
             request[field_name]

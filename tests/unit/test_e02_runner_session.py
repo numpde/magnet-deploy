@@ -9,6 +9,7 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_RESPONSE_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
+    VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
     decode_model_input,
     encode_model_input,
     validate_generate_request,
@@ -97,6 +98,22 @@ class RunnerSessionTests(unittest.TestCase):
             validate_model_input_response(response, request),
             RunnerTerminalOutcome.REQUEST_REJECTED,
         )
+        accepted = {
+            "request_id": 7,
+            "schema_id": VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+        }
+        self.assertIs(
+            validate_model_input_response(accepted, request),
+            RunnerTerminalOutcome.SUCCEEDED,
+        )
+        with self.assertRaisesRegex(
+            RunnerSessionError,
+            "validate_model_input_request_id_mismatch",
+        ):
+            validate_model_input_response(
+                accepted | {"request_id": 8},
+                request,
+            )
 
         for invalid in ("", "x" * 1_025, "private\0value"):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(

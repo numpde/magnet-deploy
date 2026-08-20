@@ -295,7 +295,7 @@ async def interpret(
         ) from None
 
     attempted: list[str] = []
-    input_repair_exhausted: list[str] = []
+    all_attempted_endpoints_exhausted_input_repair = True
     last_rejection: ProviderDiagnosticText | None = None
     deadline = asyncio.timeout(timeout)
     try:
@@ -314,6 +314,7 @@ async def interpret(
                         # adapter cannot contaminate repair or fallback.
                         assistant = await endpoint.call(deepcopy(prompt))
                     except InterpreterTransportError as error:
+                        all_attempted_endpoints_exhausted_input_repair = False
                         _report_endpoint_failure(
                             report_endpoint_failure,
                             endpoint.configuration_id,
@@ -322,6 +323,7 @@ async def interpret(
                         )
                         break
                     if type(assistant) is not InterpreterTurn:
+                        all_attempted_endpoints_exhausted_input_repair = False
                         _report_endpoint_failure(
                             report_endpoint_failure,
                             endpoint.configuration_id,
@@ -346,13 +348,11 @@ async def interpret(
                             turn >= MAX_TURNS_PER_ENDPOINT
                             or assistant.tool_call_ids is None
                         ):
-                            if (
+                            if not (
                                 turn >= MAX_TURNS_PER_ENDPOINT
                                 and assistant.tool_call_ids is not None
                             ):
-                                input_repair_exhausted.append(
-                                    endpoint.configuration_id
-                                )
+                                all_attempted_endpoints_exhausted_input_repair = False
                             _report_endpoint_failure(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
@@ -377,6 +377,7 @@ async def interpret(
                             turn >= MAX_TURNS_PER_ENDPOINT
                             or assistant.tool_call_ids is None
                         ):
+                            all_attempted_endpoints_exhausted_input_repair = False
                             _report_endpoint_failure(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
@@ -429,7 +430,7 @@ async def interpret(
 
     if (
         last_rejection is not None
-        and input_repair_exhausted == attempted
+        and all_attempted_endpoints_exhausted_input_repair
     ):
         raise InterpretationRejected(
             last_rejection,

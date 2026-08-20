@@ -102,7 +102,9 @@ class UnixRunnerBackend:
         if outcome is RunnerTerminalOutcome.SUCCEEDED:
             return None
         if outcome is RunnerTerminalOutcome.REQUEST_REJECTED:
-            return _model_input_rejection(response)
+            return GenerationInputRejected(
+                ProviderDiagnosticText(cast(str, response["diagnostic"]))
+            )
         raise AssertionError("model-input validation outcome was not closed")
 
     async def aclose(self) -> None:
@@ -140,16 +142,6 @@ def _request_rejection(
             ProviderDiagnosticText(cast(str, response["diagnostic"]))
         )
     return GenerationFailure.REQUEST_REJECTED
-
-
-def _model_input_rejection(
-    response: dict[str, JsonValue],
-) -> GenerationInputRejected:
-    if response["schema_id"] != MODEL_INPUT_REJECTED_SCHEMA_ID:
-        raise AssertionError("model-input validation rejection was not closed")
-    return GenerationInputRejected(
-        ProviderDiagnosticText(cast(str, response["diagnostic"]))
-    )
 
 
 def _detached_json_object(value: JsonValue) -> dict[str, JsonValue]:
