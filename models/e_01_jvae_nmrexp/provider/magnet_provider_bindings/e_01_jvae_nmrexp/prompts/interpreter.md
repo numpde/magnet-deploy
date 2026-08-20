@@ -70,8 +70,9 @@ of the machine-learning model backend.
  - `j_vals` is a list and may be empty.
  - `multiplicity` is text or null.
 
-Do not include the `smiles` or other information.
-The analysis accepts NMR evidence and a molecular formula (w/o H).
+Use only the molecular formula and reported proton-NMR annotations as input
+evidence. Ignore reference or candidate structures and any source-row identity,
+provenance, evaluation, or decode metadata present in the source.
 
 Preserve stated values rather than normalizing or imputing them.
 

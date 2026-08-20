@@ -83,8 +83,10 @@ Preserve a reported string exactly when it is a reasonable NMR multiplicity
 label; do not normalize it to one of these examples.
 
 Preserve the source values without rounding, normalization, imputation, or
-repair. Do not include reference structures, candidate structures, source-row
-identity, provenance, decode settings, or other evaluation information.
+repair. Use only the molecular formula and reported proton and carbon-13 NMR
+annotations as input evidence. Ignore reference or candidate structures and any
+source-row identity, provenance, evaluation, or decode metadata present in the
+source.
 
 If the molecular formula or either required spectrum cannot be determined
 reliably, call `report_input_problem` with a helpful explanation of what the
