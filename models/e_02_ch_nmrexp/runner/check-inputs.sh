@@ -66,6 +66,7 @@ normalized_git_file_mode() {
 for path in \
     "$model_root/magnet_closure.paths" \
     "$model_root/render_magnet_closure.sh" \
+    "$model_root/render_release.sh" \
     "$build_lock" \
     "$runner_root/Dockerfile.runner" \
     "$release_resources" \
