@@ -51,13 +51,17 @@ override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT := $(value NMR_API_V1_CANDIDATE_REVISION)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN := $(origin NMR_API_V1_CANDIDATE_REVISION)
 override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
+override E01_CHECKPOINT_INPUT := $(value E01_CHECKPOINT)
+override E01_CHECKPOINT_INPUT_ORIGIN := $(origin E01_CHECKPOINT)
+override E01_CONFIG_INPUT := $(value E01_CONFIG)
+override E01_CONFIG_INPUT_ORIGIN := $(origin E01_CONFIG)
 override E02_CHECKPOINT_INPUT := $(value E02_CHECKPOINT)
 override E02_CHECKPOINT_INPUT_ORIGIN := $(origin E02_CHECKPOINT)
 override E02_CONFIG_INPUT := $(value E02_CONFIG)
 override E02_CONFIG_INPUT_ORIGIN := $(origin E02_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E02_CHECKPOINT E02_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export PROFILE_INPUT PROFILE_INPUT_ORIGIN PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
@@ -70,6 +74,8 @@ export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRE
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
+export E01_CHECKPOINT_INPUT E01_CHECKPOINT_INPUT_ORIGIN
+export E01_CONFIG_INPUT E01_CONFIG_INPUT_ORIGIN
 export E02_CHECKPOINT_INPUT E02_CHECKPOINT_INPUT_ORIGIN
 export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
 
@@ -77,7 +83,7 @@ export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 
 help:
 	@printf '%s\n' \
@@ -220,9 +226,12 @@ help:
 		'  make provider-contract-migration/accept NMR_API_V1_DIR=/abs/path' \
 		'                                Check the accepted projection, then run the complete local proof lane.' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
-		'                                Check copied E01 source and its source/artifact identities (default: ~/repos/magnet).' \
+		'                                Check copied E01 inference source and its committed source manifest.' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
 		'                                Replace copied E01 source and its source identity (default: ~/repos/magnet).' \
+		'  make e01-release/check        Verify the committed E01 checkpoint, config, and inference resources.' \
+		'  make e01-release/write E01_CHECKPOINT=/abs/checkpoint.pt E01_CONFIG=/abs/config.yaml' \
+		'                                Replace the E01 release at stable runtime paths and regenerate its manifest.' \
 		'  make e02-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'                                Check copied E02 inference source and its committed source manifest.' \
 		'  make e02-closure/write [MAGNET_DIR=/abs/path]' \
@@ -398,6 +407,12 @@ provider-contract-migration/accept: upstream-contracts/check
 # deploy checkout does not imply that the research checkout is present.
 e01-closure/check e01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_01_jvae_nmrexp/render_magnet_closure.sh "--$(@F)"
+
+e01-release/check:
+	@models/e_01_jvae_nmrexp/render_release.sh --check
+
+e01-release/write:
+	@models/e_01_jvae_nmrexp/render_release.sh --write
 
 e02-closure/check e02-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_02_ch_nmrexp/render_magnet_closure.sh "--$(@F)"

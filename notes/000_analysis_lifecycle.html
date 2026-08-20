@@ -557,6 +557,13 @@
           artifacts. Shared process mechanics do not make their scientific
           behavior interchangeable.
         </p>
+        <p>
+          Each runner image combines a pinned inference-source closure with an
+          implementation-owned checkpoint release at stable runtime paths. E01
+          and E02 separately select the resources that make their checkpoint and
+          config meaningful; one shared transaction only publishes and verifies
+          those already selected bytes.
+        </p>
       </div>
       <div class="callout current">
         <h3>Source-of-truth rule</h3>
@@ -683,7 +690,7 @@
             <li><strong>Construct typed input.</strong> The probe routes its local vector through the existing <a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> constructor.</li>
             <li><strong>Start the fence.</strong> Compose starts the <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">E01 launcher</a>, which supplies its identity-owned socket path to the <a href="../magnet_provider/owner_session_supervisor.py">shared supervisor</a>; the separate provider probe attaches through <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py"><code>E01UnixRunnerBackend</code></a>.</li>
             <li><strong>Start and load worker.</strong> After accepting that one owner, the supervisor spawns the heavy worker on the inherited connected descriptor.</li>
-            <li><strong>Require readiness.</strong> The worker loads the verified model and sends one bounded ready frame before requests are admitted.</li>
+            <li><strong>Require readiness.</strong> The worker loads its verified stable-path release and sends one bounded ready frame before requests are admitted.</li>
             <li><strong>Exchange serial requests.</strong> The <a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">proof</a> covers loaded-vocabulary rejection, boot reuse, deterministic interpretation, and processor success; focused unit tests own synthetic execution-failure and capacity cases.</li>
             <li><strong>Close the lifetime fence.</strong> Owner-session loss makes the supervisor terminate and reap the worker.</li>
           </ol>
@@ -985,7 +992,7 @@
             success, rejection, or execution-failure response.
           </p>
           <div class="inside">
-            <div>Implementation-owned checkpoint or release, Torch, tokenizer, and vocabulary</div>
+            <div>Implementation-owned release, Torch, tokenizer, and vocabulary</div>
             <div>One request at a time; no durable queue</div>
           </div>
         </article>

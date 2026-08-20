@@ -29,8 +29,6 @@ stairway/e_01_jvae_nmrexp/model/node_posterior/gaussian.py
 stairway/e_01_jvae_nmrexp/model/nodeset.py
 stairway/e_01_jvae_nmrexp/model/transformer.py
 stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json
-stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt
-stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/config.yaml
 tokenizers/from_inventory.py
 tokenizers/output_token_contract.py
 tokenizers/special_token_ids.py

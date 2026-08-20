@@ -39,18 +39,9 @@ def canon_or_none(s: str) -> str | None:
 
 def load_inference(device: str = "cpu") -> MoleculeInference:
     """Load the bundled checkpoint + config + tokenizer + NMR vocab."""
-    # The run directory that ships with the repo
-    RUN_ROOT = (
-            PATHS.PACKAGE_ROOT
-            / "stairway"
-            / "e_01_jvae_nmrexp"
-            / "runs"
-            / "proart"
-            / "e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240"
-    )
-
-    ckpt_path = RUN_ROOT / "checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
-    cfg_path = RUN_ROOT / "config.yaml"
+    release = Path(__file__).resolve().parent / "release"
+    ckpt_path = release / "checkpoint.pt"
+    cfg_path = release / "config.yaml"
 
     cfg = OmegaConf.load(cfg_path)
 

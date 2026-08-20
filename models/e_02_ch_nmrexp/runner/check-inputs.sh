@@ -11,6 +11,7 @@ readonly runner_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")"
 readonly model_root="$(realpath -e -- "$runner_root/..")"
 readonly source_manifest="$model_root/magnet-closure.sha256"
 readonly artifacts="$runner_root/release/artifacts.sha256"
+readonly release_resources="$runner_root/release-resource.paths"
 readonly build_lock="$runner_root/build-requirements.lock"
 readonly targets_root="$runner_root/targets"
 readonly identity="$model_root/magnet_runner_contracts/runner_e_02_ch_nmrexp/identity.py"
@@ -68,6 +69,7 @@ for path in \
     "$build_lock" \
     "$runner_root/Dockerfile.runner" \
     "$runner_root/image-inputs.txt" \
+    "$release_resources" \
     "$runner_root/runner-entrypoint.sh" \
     "$runner_root/serve-check.compose.yml" \
     "$runner_root/serve.compose.yml" \
@@ -100,12 +102,12 @@ for target_root in "${target_roots[@]}"; do
     done
 done
 for path in "$source_manifest" "$artifacts" \
-    "$runner_root/image-inputs.txt"; do
+    "$release_resources" "$runner_root/image-inputs.txt"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "runner input must be non-executable: $path"
 done
-# The closure checker binds the copied source and reviewed artifact manifests.
-# Check those identities before consuming either file list below.
+# The source and release checkers bind independently selected inputs. Check
+# both identities before consuming either file list below.
 "$model_root/render_magnet_closure.sh" --check-installed
 "$model_root/render_release.sh" --check
 
@@ -117,6 +119,9 @@ trap 'rm -rf "$tmp"' EXIT
 sed 's#^#magnet/#' magnet_closure.paths > "$tmp/expected-source-paths"
 sed -E 's/^[0-9a-f]{64}  //' "$source_manifest" > "$tmp/source-paths"
 cmp "$tmp/expected-source-paths" "$tmp/source-paths"
+
+[[ -z "$(comm -23 "$release_resources" "$tmp/source-paths")" ]] ||
+    fail 'release resource is outside the source closure'
 
 while IFS= read -r line; do
     for target_root in "${target_roots[@]}"; do

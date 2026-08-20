@@ -59,6 +59,7 @@ scripts/*
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
 !scripts/operator-git.sh
+!scripts/render-checkpoint-release.sh
 !scripts/render-magnet-closure.sh
 !scripts/provider-secret-access.sh
 !scripts/local-image-reference.sh
@@ -84,6 +85,8 @@ products/default/*
 models/*
 !models/*/
 models/*/*
+!models/e_01_jvae_nmrexp/render_release.sh
+!models/e_02_ch_nmrexp/render_release.sh
 !models/*/runner/
 models/*/runner/*
 !models/*/provider/
@@ -127,7 +130,6 @@ models/*/runner/targets/*/*
 # The operator-Git posture test reads the pinned-closure owner itself.
 !models/e_01_jvae_nmrexp/render_magnet_closure.sh
 !models/e_02_ch_nmrexp/render_magnet_closure.sh
-!models/e_02_ch_nmrexp/render_release.sh
 # E01's binding consumes this dependency-light typed-input projection from the
 # pinned Magnet closure. Admit that reviewed leaf without admitting the heavy
 # model source around it; product membership separately selects its package.

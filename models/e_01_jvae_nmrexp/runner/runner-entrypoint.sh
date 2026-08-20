@@ -2,8 +2,8 @@
 set -eu
 
 readonly component_root=/opt/e01
-readonly artifact_manifest="$component_root/runner/checkpoint-artifacts.sha256"
-readonly source_manifest="$component_root/runner/magnet-closure.sha256"
+readonly artifact_manifest="$component_root/runner/release/artifacts.sha256"
+readonly source_manifest="$component_root/magnet-closure.sha256"
 
 fail() {
     printf '%s\n' "$*" >&2

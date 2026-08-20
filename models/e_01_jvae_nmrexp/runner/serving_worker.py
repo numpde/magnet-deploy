@@ -50,14 +50,8 @@ EXECUTION_FAILURE_STATUS = 70
 EXECUTION_DEVICES = ("cpu", "cuda:0")
 
 _COMPONENT_ROOT = Path("/opt/e01")
-_RUN_ROOT = _COMPONENT_ROOT / (
-    "magnet/stairway/e_01_jvae_nmrexp/runs/proart/"
-    "e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240"
-)
-_CHECKPOINT_PATH = _RUN_ROOT / (
-    "checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
-)
-_RUN_CONFIG_PATH = _RUN_ROOT / "config.yaml"
+_CHECKPOINT_PATH = _COMPONENT_ROOT / "runner/release/checkpoint.pt"
+_RUN_CONFIG_PATH = _COMPONENT_ROOT / "runner/release/config.yaml"
 _MAX_ELEMENTS = 32
 _MAX_PEAKS = 256
 _MAX_J_VALUES = 8

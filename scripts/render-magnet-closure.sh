@@ -14,7 +14,6 @@ readonly MODEL_ROOT="${MAGNET_CLOSURE_MODEL_ROOT:?set MAGNET_CLOSURE_MODEL_ROOT}
 readonly REVISION="${MAGNET_CLOSURE_REVISION:?set MAGNET_CLOSURE_REVISION}"
 readonly EXPECTED_CLOSURE_SHA256="${MAGNET_CLOSURE_EXPECTED_SHA256:?set MAGNET_CLOSURE_EXPECTED_SHA256}"
 readonly EXPECTED_SOURCE_MANIFEST_SHA256="${MAGNET_CLOSURE_EXPECTED_MANIFEST_SHA256:?set MAGNET_CLOSURE_EXPECTED_MANIFEST_SHA256}"
-readonly EXPECTED_ARTIFACTS_SHA256="${MAGNET_CLOSURE_EXPECTED_ARTIFACTS_SHA256:-}"
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -22,8 +21,7 @@ readonly REPO_ROOT="$(realpath -e -- "$SCRIPT_DIR/..")"
 readonly PATHS_FILE="$MODEL_ROOT/magnet_closure.paths"
 readonly DESTINATION="$MODEL_ROOT/magnet"
 readonly OLD="$DESTINATION.old"
-readonly SOURCE_MANIFEST="${MAGNET_CLOSURE_SOURCE_MANIFEST_PATH:-$MODEL_ROOT/runner/magnet-closure.sha256}"
-readonly ARTIFACTS="${MAGNET_CLOSURE_ARTIFACTS_PATH:-}"
+readonly SOURCE_MANIFEST="${MAGNET_CLOSURE_SOURCE_MANIFEST_PATH:?set MAGNET_CLOSURE_SOURCE_MANIFEST_PATH}"
 
 die() {
     printf '%s\n' "$*" >&2
@@ -35,17 +33,6 @@ readonly OPERATOR_GIT="$REPO_ROOT/scripts/operator-git.sh"
     die "expected a regular non-symlink operator Git library: $OPERATOR_GIT"
 # shellcheck source=scripts/operator-git.sh
 source "$OPERATOR_GIT"
-
-check_artifact_manifest_identity() {
-    local digest
-
-    [[ -n "$ARTIFACTS" ]] || return 0
-    [[ -f "$ARTIFACTS" && ! -L "$ARTIFACTS" ]] ||
-        die "not a regular checkpoint artifact manifest: $ARTIFACTS"
-    digest=$(sha256sum "$ARTIFACTS")
-    [[ ${digest%% *} == "$EXPECTED_ARTIFACTS_SHA256" ]] ||
-        die "checkpoint artifact manifest differs from its reviewed identity"
-}
 
 [[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-installed"
 readonly ACTION=$1
@@ -154,7 +141,6 @@ if [[ "$ACTION" == --check-installed ]]; then
     source_manifest_digest=$(sha256sum "$SOURCE_MANIFEST")
     [[ ${source_manifest_digest%% *} == "$EXPECTED_SOURCE_MANIFEST_SHA256" ]] ||
         die "source manifest differs from its reviewed identity"
-    check_artifact_manifest_identity
     exit 0
 fi
 
@@ -165,8 +151,6 @@ fi
 readonly MAGNET_DIR
 [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
 require_pinned_git_revision magnet "$MAGNET_DIR" "$REVISION" origin main || exit $?
-check_artifact_manifest_identity
-
 render_source_manifest() {
     local closure=$1 output=$2 mode sha path
 
