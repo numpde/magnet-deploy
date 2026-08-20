@@ -11,6 +11,7 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     MODEL_INPUT_REJECTED_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
+    decode_model_input,
     encode_model_input,
     receive_document,
 )
