@@ -49,8 +49,38 @@ reported isotope and formal-charge facts; do not infer either.
 
 Both `1H` and `13C` spectra are required, and each must contain at least one
 peak. Every spectrum owns its solvent and spectrometer frequency. Every peak
-contains all five fields shown above. Use `null` for a missing reported value.
-Omit absent trailing J couplings from `j_vals`; do not insert zero placeholders.
+contains all five fields shown above.
+
+Use `null` when a solvent, spectrometer frequency, shift bound, integral,
+coupling, or multiplicity was not reported. Non-null frequencies, shifts,
+integrals, and couplings must be finite JSON numbers. `j_vals` is always a list
+and may be empty. Omit absent trailing J couplings from `j_vals`; do not insert
+zero placeholders.
+
+A non-null solvent must be one of:
+
+ - CDCl3
+ - D2O
+ - DMSO-d6
+ - C6D6
+ - CD3COCD3
+ - CD3CN
+ - PhMe-d8
+ - CD2Cl2
+ - not_known
+ - CD3OD
+ - THF-d8
+ - CF3CO2D
+ - mixed
+ - C2D2Cl4
+ - DMF-d7
+ - pyridine-d5
+ - CD3CO2D
+
+Multiplicity is text or `null`. Common labels include `m`, `d`, `s`, `t`,
+`dd`, `q`, `ddd`, `dt`, `brs`, `td`, and `br`, but this list is not exhaustive.
+Preserve a reported string exactly when it is a reasonable NMR multiplicity
+label; do not normalize it to one of these examples.
 
 Preserve the source values without rounding, normalization, imputation, or
 repair. Do not include reference structures, candidate structures, source-row
