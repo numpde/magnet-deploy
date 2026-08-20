@@ -17,7 +17,7 @@ drain_timeout_seconds = 330
 
 [hello]
 display_name = "Magnet provider"
-description = "Runs reviewed Magnet analysis implementations."
+description = "Proposes candidate molecular structures from a molecular formula and NMR peak lists, using either proton (1H) data alone or proton and carbon-13 (1H/13C) data together. The models were trained on experimental NMR peak annotations."
 publication_interval_seconds = 3600
 
 [attempt_reconciliation]
