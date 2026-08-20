@@ -23,7 +23,7 @@ from magnet.engine.device_batches import move_to_device
 from magnet.mol.pyg_tools import CHARGES
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.e_02_ch_nmrexp.data.dataset import NmrEntry
-from magnet.stairway.e_02_ch_nmrexp.data.molecule_graph import E02_ATOM_Z_MAX, E02_ISOTOPE_MAX
+from magnet.stairway.e_02_ch_nmrexp.data.molecule_graph import E02_ISOTOPE_MAX
 from magnet.stairway.e_02_ch_nmrexp.data.nmr_selection import load_nucleus_label_to_id
 from magnet.stairway.e_02_ch_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from magnet.stairway.e_02_ch_nmrexp.data.grimace_tokenizer import require_tokenizer_matches_config
@@ -192,12 +192,6 @@ class E02NmrCodec:
             for _ in range(entry.count)
         ]
         for atomic_number, isotope, formal_charge in rows:
-            if not 1 <= atomic_number <= E02_ATOM_Z_MAX:
-                raise ModelInputRejected(
-                    f"Cannot prepare model input: the loaded model cannot represent "
-                    f"{atomic_number=}; supported atomic numbers are "
-                    f"1..{E02_ATOM_Z_MAX}. Do not clamp or substitute the value.",
-                )
             if not 0 <= isotope <= E02_ISOTOPE_MAX:
                 raise ModelInputRejected(
                     f"Cannot prepare model input: the loaded model cannot represent "
