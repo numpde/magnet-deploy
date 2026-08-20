@@ -194,21 +194,21 @@ class E02NmrCodec:
         for atomic_number, isotope, formal_charge in rows:
             if not 1 <= atomic_number <= E02_ATOM_Z_MAX:
                 raise ModelInputRejected(
-                    f"Cannot prepare model input: {atomic_number=} is outside the "
-                    f"loaded range 1..{E02_ATOM_Z_MAX}. Correct the element parsing; "
-                    f"do not clamp or substitute the atomic number.",
+                    f"Cannot prepare model input: the loaded model cannot represent "
+                    f"{atomic_number=}; supported atomic numbers are "
+                    f"1..{E02_ATOM_Z_MAX}. Do not clamp or substitute the value.",
                 )
             if not 0 <= isotope <= E02_ISOTOPE_MAX:
                 raise ModelInputRejected(
-                    f"Cannot prepare model input: {isotope=} is outside the loaded "
-                    f"range 0..{E02_ISOTOPE_MAX}. Correct the isotope parsing; do not "
-                    f"clamp or substitute the mass number.",
+                    f"Cannot prepare model input: the loaded model cannot represent "
+                    f"{isotope=}; supported isotope values are "
+                    f"0..{E02_ISOTOPE_MAX}. Do not clamp or substitute the value.",
                 )
             if formal_charge not in CHARGES:
                 raise ModelInputRejected(
-                    f"Cannot prepare model input: {formal_charge=} is outside the "
-                    f"loaded values {CHARGES!r}. Correct the charge parsing; do not "
-                    f"clamp or substitute the formal charge.",
+                    f"Cannot prepare model input: the loaded model cannot represent "
+                    f"{formal_charge=}; supported formal charges are {CHARGES!r}. "
+                    f"Do not clamp or substitute the value.",
                 )
             if (
                 not self.allow_ordinary_hydrogen

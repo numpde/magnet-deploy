@@ -381,7 +381,7 @@ def _accepted_model_input(
     *,
     inference: NmrInference,
 ) -> ClientNmrInput:
-    """Classify only expected facade and loaded-vocabulary rejections."""
+    """Decode and admit model input against runner capacity and the loaded codec."""
 
     try:
         nmr_input = decode_model_input(model_input_value)
