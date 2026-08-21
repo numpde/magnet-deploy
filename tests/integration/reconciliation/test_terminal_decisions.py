@@ -1,4 +1,4 @@
-"""Prove when terminal uncertainty is replay-safe and when it holds the lane."""
+"""Show what the lane does when completion cannot be confirmed."""
 
 from __future__ import annotations
 
@@ -36,10 +36,12 @@ def _completion_reconciliation(
 
 
 class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
-    """Lane decisions after an exact completion command has been prepared."""
-
     async def test_uncertain_completion_holds_lane_for_reconciliation(self) -> None:
-        """Possible completion commit blocks further lane work during normal service."""
+        """During normal service, hold if completion may have reached Server A.
+
+        The provider cannot safely treat the Attempt as either finished or
+        still pending.
+        """
 
         lane_status = ObservedLaneStatus()
 
@@ -56,10 +58,10 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_does_not_hold_replay_safe_uncertainty(
         self,
     ) -> None:
-        """Forced shutdown exits directly for pure terminal-delivery uncertainty.
+        """During forced shutdown, unknown completion delivery creates no hold.
 
-        This exception is limited to exact terminal evidence without a
-        contradictory protocol failure; normal service still enters a hold.
+        The lane stops with failure instead. A protocol error from Server A is
+        not covered by this exception.
         """
 
         forced_shutdown = asyncio.Event()
@@ -81,7 +83,12 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_still_holds_mismatched_terminal_evidence(
         self,
     ) -> None:
-        """A missing Attempt is contradictory evidence, not delivery uncertainty."""
+        """Even during shutdown, publish a hold if the Attempt does not exist.
+
+        Server A's definite answer contradicts the completion command and must
+        not be treated as unknown network delivery. The lane then stops with
+        failure.
+        """
 
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()
@@ -102,7 +109,12 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_still_holds_protocol_failure_evidence(
         self,
     ) -> None:
-        """A protocol failure prevents terminal evidence from being replay-safe."""
+        """Even during shutdown, publish a hold after authentication failure.
+
+        The provider preserves the definite protocol error for reconciliation
+        instead of treating it as unknown network delivery. The lane then stops
+        with failure.
+        """
 
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()

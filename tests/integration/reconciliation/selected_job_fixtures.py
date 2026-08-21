@@ -1,8 +1,7 @@
-"""Exercise selected-Job lane policy without repeating lifecycle campaigns.
+"""Run selected-Job decision code with a supplied result from ``run_one``.
 
-The real controller receives a selected Job and a running lane. Only ``run_one``
-is scripted, so these tests begin with established lifecycle evidence and prove
-the resulting lane decision and status effects.
+These tests do not repeat HTTP, model, or terminal-delivery campaigns. They
+check what the lane does after one of those campaigns returns or fails.
 """
 
 from __future__ import annotations
@@ -65,9 +64,10 @@ TERMINAL_COMMAND_SHA256 = "sha256:" + "3" * 64
 
 
 class ObservedLaneStatus:
-    """Expose lane facts and release ordinary test holds immediately.
+    """Record status changes made while deciding one selected Job.
 
-    Ordering tests may keep a hold blocked until they set ``stop_event``.
+    By default, publishing a hold also signals shutdown so a test can finish.
+    An ordering test can require an explicit shutdown instead.
     """
 
     def __init__(
@@ -153,7 +153,7 @@ class _ReadyProcessor:
 
 
 def selected_job() -> SelectedJob:
-    """Return one admitted feed selection bound to the fixture generation."""
+    """Create the fixed Job used by these lane-decision scenarios."""
 
     return SelectedJob(
         input_facts=AdmittedFeedInputFacts(
@@ -168,7 +168,7 @@ def selected_job() -> SelectedJob:
 
 
 def running_lane() -> RunningAnalysisLane:
-    """Return a ready lane whose lifecycle work is replaced by each scenario."""
+    """Create a ready lane whose processor must remain unused in these scenarios."""
 
     identity = AnalysisImplementationIdentity(
         IMPLEMENTATION_REF,
@@ -217,7 +217,7 @@ async def run_selected_job_with_lifecycle_outcome(
     pace: Callable[[asyncio.Event | None, float], Awaitable[bool]] | None = None,
     event_logging_snapshot: ProviderEventLogging | None = None,
 ) -> SelectedJobDisposition:
-    """Apply real lane policy to ``outcome`` and publish into ``status_board``."""
+    """Run the real lane decision after ``run_one`` returns ``outcome``."""
 
     return await _run_selected_job_script(
         AsyncMock(return_value=outcome),
@@ -237,7 +237,7 @@ async def run_selected_job_with_lifecycle_error(
     pace: Callable[[asyncio.Event | None, float], Awaitable[bool]] | None = None,
     event_logging_snapshot: ProviderEventLogging | None = None,
 ) -> SelectedJobDisposition:
-    """Apply real lane policy to ``error`` and publish into ``status_board``."""
+    """Run the real lane decision after ``run_one`` raises ``error``."""
 
     return await _run_selected_job_script(
         AsyncMock(side_effect=error),
@@ -256,7 +256,7 @@ async def _run_selected_job_script(
     pace: Callable[[asyncio.Event | None, float], Awaitable[bool]] | None,
     event_logging_snapshot: ProviderEventLogging | None,
 ) -> SelectedJobDisposition:
-    """Replace only ``run_one`` while retaining real selected-Job lane policy."""
+    """Replace only ``run_one``; keep status, pacing, holds, and shutdown real."""
 
     scripted_pace = _unexpected_pace if pace is None else pace
     logging_context: ContextManager[object] = (
@@ -286,7 +286,7 @@ def event_logging_that_records_reconciliation(
     effect_order: list[str],
     /,
 ) -> ProviderEventLogging:
-    """Observe reconciliation delivery without replacing event construction."""
+    """Record when the reconciliation event is emitted without changing its fields."""
 
     loaded = ProviderEventLogging.load()
     return ProviderEventLogging(

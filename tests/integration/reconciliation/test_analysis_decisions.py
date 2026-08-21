@@ -1,4 +1,4 @@
-"""Prove that unresolved analysis evidence stops the lane in a hold."""
+"""Show what the lane does when analysis cannot produce a reportable result."""
 
 from __future__ import annotations
 
@@ -32,10 +32,12 @@ def _analysis_reconciliation(
 
 
 class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
-    """Lane decisions made after analysis has begun for an admitted Attempt."""
-
     async def test_indeterminate_analysis_holds_lane_for_reconciliation(self) -> None:
-        """An admitted Attempt without an authoritative result cannot continue."""
+        """If analysis reports an indeterminate result, hold the lane.
+
+        Server A already has an in-progress Attempt. The lane must not abandon
+        it and process another Job.
+        """
 
         lane_status = ObservedLaneStatus()
 
@@ -48,7 +50,11 @@ class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_processor_failure_holds_lane_for_reconciliation(self) -> None:
-        """A fatal processor path still preserves its scrubbed Attempt evidence."""
+        """If the processor raises after start, preserve Attempt identity and hold.
+
+        The provider retains the Attempt details for reconciliation instead of
+        retrying as though no Attempt had started.
+        """
 
         evidence = _analysis_reconciliation(
             AnalysisReconciliationReason.PROCESSOR_EXCEPTION

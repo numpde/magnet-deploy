@@ -1,4 +1,4 @@
-"""Prove whether established start outcomes hold the lane or resume traversal."""
+"""Show what the lane does after trying to start an Attempt."""
 
 from __future__ import annotations
 
@@ -29,15 +29,13 @@ from reconciliation.selected_job_fixtures import (
 
 
 class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
-    """Lane decisions made after Attempt-start handling has concluded."""
-
     async def test_uncertain_start_reports_hold_before_waiting_for_shutdown(
         self,
     ) -> None:
-        """A start that may have committed must stop admission visibly.
+        """If Server A may have created the Attempt, hold the lane.
 
-        The operator event establishes the reason before the status board
-        announces the hold, and the lane then remains blocked until shutdown.
+        The provider records a reconciliation event before changing the lane
+        status to held. It then waits for the lane's stop signal.
         """
 
         effect_order: list[str] = []
@@ -76,7 +74,11 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_start_response_holds_lane_for_reconciliation(
         self,
     ) -> None:
-        """An untrusted start response cannot establish authoritative Attempt state."""
+        """If Server A returns a malformed start response, hold the lane.
+
+        The response cannot establish which Attempt state Server A accepted.
+        The lane enters reconciliation hold instead of processing another Job.
+        """
 
         evidence = InvalidStartResponseEvidence(
             reason="schema_id",
@@ -93,7 +95,11 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_start_conflict_holds_lane_for_attempt_conflict(self) -> None:
-        """A confirmed competing Attempt receives its distinct conflict hold."""
+        """If Server A confirms a conflicting Attempt, publish a conflict hold.
+
+        Use the Attempt-conflict status, not the reconciliation status used for
+        an unanswered start request.
+        """
 
         lane_status = ObservedLaneStatus()
 
@@ -108,10 +114,10 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_proven_undelivered_start_marks_feed_unavailable_and_retries(
         self,
     ) -> None:
-        """Proven non-commit leaves no Attempt requiring reconciliation.
+        """If Server A proves it created no Attempt, return to the feed.
 
-        The lane instead withdraws feed readiness and paces with its stop
-        authority before asking feed traversal to recover Server A.
+        There is nothing to reconcile and no hold. Mark this lane's feed
+        unavailable, wait one poll interval, then continue feed traversal.
         """
 
         pacing_calls: list[tuple[asyncio.Event | None, float]] = []
@@ -137,7 +143,10 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pacing_calls, [(lane_status.stop_event, 5.0)])
 
     async def test_stale_selection_leaves_lane_free_to_continue(self) -> None:
-        """A Job lost before Attempt admission leaves no mutation to reconcile."""
+        """If the Job disappears before start, continue with another Job.
+
+        No Attempt was created, so there is nothing to reconcile.
+        """
 
         lane_status = ObservedLaneStatus()
 
@@ -155,10 +164,10 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_existing_attempt_leaves_lane_free_to_continue(
         self,
     ) -> None:
-        """A replayed active Attempt is yielded to continual reconciliation.
+        """If Server A returns a previously created Attempt, leave it to cleanup.
 
-        The selected-Job lane releases this candidate and continues traversal
-        rather than claiming the earlier Attempt as its own work.
+        The continual cleanup scan owns that Attempt. This lane neither adopts
+        it nor runs analysis for it; feed traversal continues.
         """
 
         outcome = ExistingInProgress(
