@@ -1,1 +1,1 @@
-"""Normative selected-Job decisions for uncertain and definitive effects."""
+"""Normative lane decisions after a selected Job's lifecycle result is known."""

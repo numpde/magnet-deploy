@@ -1,4 +1,4 @@
-"""Prove how selected-Job analysis uncertainty affects its lane."""
+"""Prove that unresolved analysis evidence stops the lane in a hold."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from magnet_provider.run_outcome import (
 
 from reconciliation.selected_job_fixtures import (
     EXECUTION_ATTEMPT_REF,
-    IMPLEMENTATION_REF,
     PROVIDER_ATTEMPT_KEY,
-    run_selected_job_with_error,
-    run_selected_job_with_outcome,
+    ObservedLaneStatus,
+    run_selected_job_with_lifecycle_error,
+    run_selected_job_with_lifecycle_outcome,
 )
 
 
-def _analysis_evidence(
+def _analysis_reconciliation(
     reason: AnalysisReconciliationReason,
 ) -> AnalysisReconciliationNeeded:
     return AnalysisReconciliationNeeded(
@@ -32,31 +32,30 @@ def _analysis_evidence(
 
 
 class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_indeterminate_analysis_selects_reconciliation_hold(self) -> None:
-        disposition, status = await run_selected_job_with_outcome(
-            _analysis_evidence(AnalysisReconciliationReason.INDETERMINATE)
+    async def test_indeterminate_analysis_holds_lane_for_reconciliation(self) -> None:
+        lane_status = ObservedLaneStatus()
+
+        decision = await run_selected_job_with_lifecycle_outcome(
+            _analysis_reconciliation(AnalysisReconciliationReason.INDETERMINATE),
+            status_board=lane_status,
         )
 
-        self.assertIs(disposition, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertEqual(
-            status.calls,
-            [("hold", IMPLEMENTATION_REF, ProviderHoldStatus.RECONCILIATION)],
-        )
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
-    async def test_fatal_processor_evidence_selects_reconciliation_hold(self) -> None:
-        evidence = _analysis_evidence(
+    async def test_processor_failure_holds_lane_for_reconciliation(self) -> None:
+        evidence = _analysis_reconciliation(
             AnalysisReconciliationReason.PROCESSOR_EXCEPTION
         )
+        lane_status = ObservedLaneStatus()
 
-        disposition, status = await run_selected_job_with_error(
-            FatalRunError("analysis_processor_exception", reconciliation=evidence)
+        decision = await run_selected_job_with_lifecycle_error(
+            FatalRunError("analysis_processor_exception", reconciliation=evidence),
+            status_board=lane_status,
         )
 
-        self.assertIs(disposition, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertEqual(
-            status.calls,
-            [("hold", IMPLEMENTATION_REF, ProviderHoldStatus.RECONCILIATION)],
-        )
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
 
 if __name__ == "__main__":

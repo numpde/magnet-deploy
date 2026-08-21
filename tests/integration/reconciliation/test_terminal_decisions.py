@@ -1,4 +1,4 @@
-"""Prove how selected-Job terminal uncertainty affects its lane."""
+"""Prove when terminal uncertainty is replay-safe and when it holds the lane."""
 
 from __future__ import annotations
 
@@ -16,15 +16,15 @@ from magnet_provider.run_outcome import (
 
 from reconciliation.selected_job_fixtures import (
     EXECUTION_ATTEMPT_REF,
-    IMPLEMENTATION_REF,
     PROVIDER_ATTEMPT_KEY,
     TERMINAL_COMMAND_SHA256,
-    run_selected_job_with_error,
-    run_selected_job_with_outcome,
+    ObservedLaneStatus,
+    run_selected_job_with_lifecycle_error,
+    run_selected_job_with_lifecycle_outcome,
 )
 
 
-def _complete_evidence(
+def _completion_reconciliation(
     reason: TerminalReconciliationReason,
 ) -> CompleteReconciliationNeeded:
     return CompleteReconciliationNeeded(
@@ -36,53 +36,56 @@ def _complete_evidence(
 
 
 class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_uncertain_completion_selects_reconciliation_hold(self) -> None:
-        disposition, status = await run_selected_job_with_outcome(
-            _complete_evidence(TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE)
+    async def test_uncertain_completion_holds_lane_for_reconciliation(self) -> None:
+        lane_status = ObservedLaneStatus()
+
+        decision = await run_selected_job_with_lifecycle_outcome(
+            _completion_reconciliation(
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            ),
+            status_board=lane_status,
         )
 
-        self.assertIs(disposition, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertEqual(
-            status.calls,
-            [("hold", IMPLEMENTATION_REF, ProviderHoldStatus.RECONCILIATION)],
-        )
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_forced_shutdown_does_not_hold_replay_safe_uncertainty(
         self,
     ) -> None:
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()
-        evidence = _complete_evidence(
+        evidence = _completion_reconciliation(
             TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
         )
+        lane_status = ObservedLaneStatus()
 
-        disposition, status = await run_selected_job_with_error(
+        decision = await run_selected_job_with_lifecycle_error(
             FatalRunError("terminal_delivery_exception", reconciliation=evidence),
+            status_board=lane_status,
             forced_shutdown=forced_shutdown,
         )
 
-        self.assertIs(disposition, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertEqual(status.calls, [])
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIsNone(lane_status.hold_status)
 
     async def test_forced_shutdown_still_holds_mismatched_terminal_evidence(
         self,
     ) -> None:
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()
-        evidence = _complete_evidence(
+        evidence = _completion_reconciliation(
             TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
         )
+        lane_status = ObservedLaneStatus()
 
-        disposition, status = await run_selected_job_with_error(
+        decision = await run_selected_job_with_lifecycle_error(
             FatalRunError("terminal_delivery_exception", reconciliation=evidence),
+            status_board=lane_status,
             forced_shutdown=forced_shutdown,
         )
 
-        self.assertIs(disposition, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertEqual(
-            status.calls,
-            [("hold", IMPLEMENTATION_REF, ProviderHoldStatus.RECONCILIATION)],
-        )
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_forced_shutdown_still_holds_protocol_failure_evidence(
         self,
@@ -98,17 +101,16 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
                 ProviderProtocolFailureReason.AUTHENTICATION_FAILED
             ),
         )
+        lane_status = ObservedLaneStatus()
 
-        disposition, status = await run_selected_job_with_error(
+        decision = await run_selected_job_with_lifecycle_error(
             FatalRunError("terminal_delivery_exception", reconciliation=evidence),
+            status_board=lane_status,
             forced_shutdown=forced_shutdown,
         )
 
-        self.assertIs(disposition, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertEqual(
-            status.calls,
-            [("hold", IMPLEMENTATION_REF, ProviderHoldStatus.RECONCILIATION)],
-        )
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
 
 if __name__ == "__main__":
