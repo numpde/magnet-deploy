@@ -1,4 +1,13 @@
-"""Show what the lane does when completion cannot be confirmed."""
+"""Test decisions made when reporting a completed Attempt is uncertain.
+
+The provider may have a valid analysis result yet still be unable to establish
+whether the API accepted the final completion request. These tests supply that
+delivery evidence directly. They check when the analysis lane must remain held
+for reconciliation and when forced shutdown may return ``EXIT_FAILURE`` without
+recording a hold. Forced shutdown is allowed to interrupt request delivery;
+pure delivery uncertainty is therefore treated differently from an API
+contradiction or protocol failure. No terminal request is sent here.
+"""
 
 from __future__ import annotations
 
@@ -37,10 +46,16 @@ def _completion_reconciliation(
 
 class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_uncertain_completion_holds_lane_for_reconciliation(self) -> None:
-        """During normal service, hold if completion may have reached Server A.
+        """Stop when the API may or may not have accepted completion.
 
-        The provider cannot safely treat the Attempt as either finished or
-        still pending.
+        Scenario: The provider sent a completion request but has no trustworthy
+        answer proving whether the API committed it. The process is still
+        running normally, so the uncertainty must remain visible.
+
+        Expected behavior: The analysis lane enters the reconciliation hold
+        and returns ``EXIT_FAILURE`` when the fixture releases it. This test
+        supplies the delivery result directly instead of sending the completion
+        request.
         """
 
         lane_status = ObservedLaneStatus()
@@ -55,13 +70,19 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
         self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
-    async def test_forced_shutdown_does_not_hold_replay_safe_uncertainty(
+    async def test_forced_shutdown_exits_without_hold_for_commit_uncertainty(
         self,
     ) -> None:
-        """During forced shutdown, unknown completion delivery creates no hold.
+        """Exit without adding a hold for pure delivery uncertainty at shutdown.
 
-        The lane stops with failure instead. A protocol error from Server A is
-        not covered by this exception.
+        Scenario: Forced shutdown is already in progress when terminal delivery
+        fails. The provider knows only that the completion request may have
+        committed; it has no separate API protocol failure to report.
+
+        Expected behavior: The analysis lane returns ``EXIT_FAILURE`` without
+        recording a reconciliation hold. This test establishes only that
+        forced-shutdown decision; it does not test a later retry or recovery
+        mechanism.
         """
 
         forced_shutdown = asyncio.Event()
@@ -80,14 +101,20 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
         self.assertIsNone(lane_status.hold_status)
 
-    async def test_forced_shutdown_still_holds_mismatched_terminal_evidence(
+    async def test_forced_shutdown_still_holds_not_found_terminal_evidence(
         self,
     ) -> None:
-        """Even during shutdown, publish a hold if the Attempt does not exist.
+        """Keep the hold when the API reports that the Attempt is missing.
 
-        Server A's definite answer contradicts the completion command and must
-        not be treated as unknown network delivery. The lane then stops with
-        failure.
+        Scenario: Forced shutdown is already in progress when ``run_one``
+        raises a fatal error carrying evidence that the API could not find the
+        Attempt expected by the completion command. That disagreement is not
+        pure request-delivery uncertainty.
+
+        Expected behavior: The analysis lane records the reconciliation hold
+        and returns ``EXIT_FAILURE`` when the fixture releases it. The test
+        supplies the already-classified evidence object; it does not call or
+        parse the API.
         """
 
         forced_shutdown = asyncio.Event()
@@ -109,11 +136,16 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_still_holds_protocol_failure_evidence(
         self,
     ) -> None:
-        """Even during shutdown, publish a hold after authentication failure.
+        """Keep the hold when terminal delivery also failed authentication.
 
-        The provider preserves the definite protocol error for reconciliation
-        instead of treating it as unknown network delivery. The lane then stops
-        with failure.
+        Scenario: Forced shutdown is already in progress when ``run_one``
+        raises a fatal error carrying both possible-commit evidence and an
+        authentication-failure classification. That is more than pure
+        request-delivery uncertainty.
+
+        Expected behavior: The analysis lane records the reconciliation hold
+        and returns ``EXIT_FAILURE`` when the fixture releases it. This test
+        supplies the classified failure; it does not perform authentication.
         """
 
         forced_shutdown = asyncio.Event()

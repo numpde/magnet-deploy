@@ -1,4 +1,11 @@
-"""Show what the lane does when analysis cannot produce a reportable result."""
+"""Test decisions made after the API has recorded an Attempt.
+
+At this point the API has an in-progress Attempt. These tests supply either an
+indeterminate analysis outcome or a classified analysis failure. Neither tells
+the provider the Attempt's authoritative final state. The tests check that the
+lane records reconciliation status and returns ``EXIT_FAILURE``. No model is
+run here.
+"""
 
 from __future__ import annotations
 
@@ -33,10 +40,15 @@ def _analysis_reconciliation(
 
 class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_indeterminate_analysis_holds_lane_for_reconciliation(self) -> None:
-        """If analysis reports an indeterminate result, hold the lane.
+        """Stop when analysis ends without a trustworthy result.
 
-        Server A already has an in-progress Attempt. The lane must not abandon
-        it and process another Job.
+        Scenario: The API already has an in-progress Attempt, but analysis did
+        not establish whether that Attempt should succeed or fail. Continuing
+        to another Job would leave the existing Attempt unresolved.
+
+        Expected behavior: The analysis lane enters the reconciliation hold
+        and returns ``EXIT_FAILURE`` when the fixture releases it. The analysis
+        itself is not run by this test.
         """
 
         lane_status = ObservedLaneStatus()
@@ -50,10 +62,15 @@ class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_processor_failure_holds_lane_for_reconciliation(self) -> None:
-        """If the processor raises after start, preserve Attempt identity and hold.
+        """Hold a processor-exception classification after Attempt start.
 
-        The provider retains the Attempt details for reconciliation instead of
-        retrying as though no Attempt had started.
+        Scenario: The supplied result classifies the unresolved analysis as a
+        processor exception after the API has recorded the Attempt. It carries
+        no trustworthy scientific outcome for the provider to send.
+
+        Expected behavior: The analysis lane enters the reconciliation hold
+        and returns ``EXIT_FAILURE`` when the fixture releases it. The test
+        supplies the classification directly; no processor runs here.
         """
 
         evidence = _analysis_reconciliation(
