@@ -32,10 +32,29 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_uncertain_start_reports_hold_before_waiting_for_shutdown(
         self,
     ) -> None:
-        """If Server A may have created the Attempt, hold the lane.
+        """Scenario supplied by this test: The provider process is handling
+        one selected Job. An Attempt is the API's record that a provider has
+        started work on a Job, and the API is the remote service that owns
+        those records. The Attempt-start step has ended without establishing
+        whether the API recorded this Attempt. The test supplies that
+        unresolved start directly; it does not simulate the earlier events
+        that caused it.
 
-        The provider records a reconciliation event before changing the lane
-        status to held. It then waits for the lane's stop signal.
+        Why the hold is necessary: The provider's Job-processing loop traverses
+        the API feed and passes each selected Job to a handler. The loop receives
+        only a decision to continue or exit; it does not receive Attempt details.
+        Returning only that decision would discard the unresolved Attempt
+        state, so the handler reports it through an event and held status.
+        Remaining in the hold prevents the handler from returning control to
+        feed traversal before the shared stop signal is set. Reconciliation
+        means resolving the API-owned Attempt state outside this handler.
+
+        Behavior under test: The handler records an event for operators before
+        publishing status that the Job-processing loop is held. The event comes
+        first so the reason has already been emitted if status publication
+        fails; this test verifies the ordering, not that separate failure path.
+        The handler is still waiting after the hold is published. When the test
+        sets the stop signal, the handler stops waiting and returns failure.
         """
 
         effect_order: list[str] = []
