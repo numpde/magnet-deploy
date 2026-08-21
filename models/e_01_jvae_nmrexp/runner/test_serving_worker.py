@@ -39,18 +39,6 @@ class _FailingCodec:
 
 
 class ServingWorkerTests(unittest.TestCase):
-    def test_expected_model_rejection_keeps_its_diagnostic(self) -> None:
-        rejection = ModelInputRejected("source-backed correction")
-
-        with self.assertRaises(ModelInputRejectedByRunner) as raised:
-            _accepted_model_input(
-                encode_model_input(_client_input()),
-                atom_slots=80,
-                inference=_inference(codec=_FailingCodec(rejection)),
-            )
-
-        self.assertEqual(str(raised.exception), str(rejection))
-
     def test_unexpected_converter_failure_propagates_unchanged(self) -> None:
         failure = ValueError("unexpected converter fault")
 
@@ -187,24 +175,31 @@ class ServingWorkerTests(unittest.TestCase):
         client, worker = socket.socketpair()
         self.addCleanup(client.close)
         self.addCleanup(worker.close)
+        inference = _inference()
+        codec = inference.resources.client_nmr_codec
         rejected = Client1HNmrInput.from_json_dict(
             _client_input().as_json_dict()
             | {"nmr": _client_input().as_json_dict()["nmr"] | {"solvent": "other"}}
         )
+        with self.assertRaises(ModelInputRejected) as raised:
+            codec.to_model(rejected)
+        diagnostic = str(raised.exception)
 
         _serve_model_input_validation(
             worker,
             request_json=_request(9, rejected),
-            inference=_inference(),
+            inference=inference,
             atom_slots=80,
         )
 
-        response = receive_document(client)
-        self.assertEqual(response["request_id"], 9)
-        self.assertEqual(response["schema_id"], MODEL_INPUT_REJECTED_SCHEMA_ID)
-        self.assertIn("solvent='other'", response["diagnostic"])
-        self.assertIn("CDCl3", response["diagnostic"])
-        self.assertIn("source-backed translation", response["diagnostic"])
+        self.assertEqual(
+            receive_document(client),
+            {
+                "diagnostic": diagnostic,
+                "request_id": 9,
+                "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+            },
+        )
 
 
 def _inference(*, codec: object | None = None) -> SimpleNamespace:

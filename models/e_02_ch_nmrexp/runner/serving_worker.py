@@ -391,9 +391,10 @@ def _accepted_model_input(
         ) from None
     _require_peak_capacity(nmr_input)
     try:
-        # The loaded codec is the authority for model-specific atom, nucleus,
-        # measurement, and vocabulary admission. Generation reconstructs this
-        # short-lived tensor input only after the request is admitted.
+        # The loaded codec owns atom, nucleus, measurement, and vocabulary
+        # admission. Probe it independently for every request so
+        # representability failure stays on the reusable rejection channel;
+        # generation converts again inside the separately classified model call.
         inference.codec.to_model(nmr_input)
     except ModelInputRejected as error:
         diagnostic = str(error)
