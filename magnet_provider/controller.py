@@ -137,6 +137,7 @@ async def run_selected_job(
             pace=pace,
         )
         while not stop_event.is_set():
+            cutoff_control_error: Exception | None = None
             try:
                 outcome = await run_one(
                     selection,
@@ -164,17 +165,19 @@ async def run_selected_job(
                     ),
                 )
             except _lane_control.TerminalRetryCutoff:
-                return SelectedJobDisposition.EXIT_FAILURE
+                cutoff_control_error = control.terminal_retry_error
+                if cutoff_control_error is None:
+                    cutoff_control_error = control.operation_control_error
+                if cutoff_control_error is None:
+                    return SelectedJobDisposition.EXIT_FAILURE
             except _run_outcome.FatalRunError as error:
-                if (
-                    forced_shutdown.is_set()
-                    and _terminal_delivery.is_terminal_delivery_uncertainty(
+                delivery_uncertain = (
+                    _terminal_delivery.is_terminal_delivery_uncertainty(
                         error.reconciliation
                     )
-                ):
-                    return SelectedJobDisposition.EXIT_FAILURE
+                )
                 if control.terminal_retry_error is not None:
-                    if error.reconciliation is not None:
+                    if error.reconciliation is not None and not delivery_uncertain:
                         _lane_hold.report_analysis_lane_hold(
                             error.reconciliation,
                             identity=identity,
@@ -182,14 +185,18 @@ async def run_selected_job(
                         )
                     raise control.terminal_retry_error
                 if control.operation_control_error is not None:
-                    if error.reconciliation is not None:
+                    if error.reconciliation is not None and not delivery_uncertain:
                         _lane_hold.report_analysis_lane_hold(
                             error.reconciliation,
                             identity=identity,
                             event_logging=event_logging,
                         )
                     raise control.operation_control_error
+                if forced_shutdown.is_set() and delivery_uncertain:
+                    return SelectedJobDisposition.EXIT_FAILURE
                 if error.reconciliation is None:
+                    raise
+                if delivery_uncertain:
                     raise
                 # Reconciliation evidence is already scrubbed of input and command
                 # bytes.  Hold here, where the mutation history is still known,
@@ -202,11 +209,15 @@ async def run_selected_job(
                 )
                 return SelectedJobDisposition.EXIT_FAILURE
 
-            if type(outcome) is _run_outcome.AttemptObservationGapExpired:
-                stop_event.set()
-                return SelectedJobDisposition.EXIT_SUCCESS
+            if cutoff_control_error is not None:
+                raise cutoff_control_error
 
+            delivery_uncertain = (
+                _terminal_delivery.is_terminal_delivery_uncertainty(outcome)
+            )
             if control.terminal_retry_error is not None:
+                if delivery_uncertain:
+                    raise control.terminal_retry_error
                 if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
                     raise _run_outcome.FatalRunError("terminal_retry_outcome")
                 _lane_hold.report_analysis_lane_hold(
@@ -218,8 +229,11 @@ async def run_selected_job(
 
             if control.operation_control_error is not None:
                 if (
-                    type(outcome) is _run_outcome.AttemptStateContradiction
-                    or _run_outcome.is_terminal_reconciliation_evidence(outcome)
+                    not delivery_uncertain
+                    and (
+                        type(outcome) is _run_outcome.AttemptStateContradiction
+                        or _run_outcome.is_terminal_reconciliation_evidence(outcome)
+                    )
                 ):
                     _lane_hold.report_analysis_lane_hold(
                         outcome,
@@ -227,6 +241,19 @@ async def run_selected_job(
                         event_logging=event_logging,
                     )
                 raise control.operation_control_error
+
+            if type(outcome) is _run_outcome.AttemptObservationGapExpired:
+                stop_event.set()
+                return SelectedJobDisposition.EXIT_SUCCESS
+
+            if delivery_uncertain:
+                if forced_shutdown.is_set():
+                    return SelectedJobDisposition.EXIT_FAILURE
+                status_board.set_terminal_redelivery(
+                    identity.implementation_ref,
+                    False,
+                )
+                return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
             if _run_outcome.is_authoritative_terminal_outcome(outcome):
                 if type(outcome) is _run_outcome.JobCancelled:

@@ -824,6 +824,37 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         hold.assert_not_awaited()
         report_hold.assert_not_called()
 
+    async def test_observation_gap_does_not_discard_a_control_failure(self) -> None:
+        failure = StatusPublishError()
+
+        async def gap_after_status_failure(
+            *_args: object,
+            **arguments: object,
+        ) -> AttemptObservationGapExpired:
+            report = arguments["report_analysis_availability"]
+            self.assertFalse(await report(False))
+            return AttemptObservationGapExpired()
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            side_effect=gap_after_status_failure,
+        ), patch(
+            "magnet_provider.provider_status._replace_status",
+            side_effect=failure,
+        ):
+            with self.assertRaises(StatusPublishError) as raised:
+                await _controller.run_selected_job(
+                    _selection("job:first"),
+                    lane=_running_lane_for_processor(),
+                    provider_client=object(),
+                    status_board=_ready_status_board(),
+                    forced_shutdown=asyncio.Event(),
+                    pace=AsyncMock(),
+                    attempt_ownership=ProviderAttemptOwnership(),
+                )
+
+        self.assertIs(raised.exception, failure)
+
     async def test_selected_job_composes_one_control_owner(self) -> None:
         lane = _running_lane_for_processor()
         status_board = _ready_status_board()
@@ -1817,10 +1848,13 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 attempt_ownership=ProviderAttemptOwnership(),
             )
 
-        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
         pace.assert_awaited_once_with(None, 5)
 
-    async def test_redelivery_status_failure_reports_released_evidence(
+    async def test_redelivery_status_failure_does_not_report_a_false_hold(
         self,
     ) -> None:
         controller_released = False
@@ -1852,7 +1886,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(StatusPublishError):
                 await _controller.run_selected_job(
                     _selection("job:first"),
-                lane=_running_lane_for_processor(),
+                    lane=_running_lane_for_processor(),
                     provider_client=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
@@ -1868,30 +1902,96 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {"provider_event": "terminal_delivery_unavailable"},
                 ),
-                (
-                    "INFO",
-                    {
-                        "provider_event": "reconciliation_required",
-                        "outcome.provider_attempt_key": "attempt",
-                        "reconciliation_stage": "complete",
-                        "reconciliation_evidence": "required",
-                        "outcome.execution_attempt_ref": (
-                            "execution_attempt:sha256:" + "0" * 64
-                        ),
-                        "outcome.terminal_command_sha256": (
-                            "sha256:" + "1" * 64
-                        ),
-                        "reconciliation_reason": "delivery_commit_possible",
-                        "identity.implementation_ref": (
-                            _ADMISSION_IDENTITY.implementation_ref
-                        ),
-                        "identity.analysis_kind_ref": (
-                            _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                    },
-                ),
             ],
         )
+
+    async def test_forced_shutdown_does_not_discard_redelivery_failure(
+        self,
+    ) -> None:
+        failure = StatusPublishError()
+        forced_shutdown = asyncio.Event()
+        forced_shutdown.set()
+        report_hold = Mock()
+
+        async def fail_after_redelivery_status(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> None:
+            wait = arguments["wait_before_terminal_redelivery"]
+            if not callable(wait):
+                raise AssertionError("redelivery wait is not callable")
+            self.assertFalse(await wait())
+            raise FatalRunError(
+                "terminal_delivery_exception",
+                reconciliation=CompleteReconciliationNeeded(
+                    reason=(
+                        TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                    ),
+                    provider_attempt_key="attempt",
+                    execution_attempt_ref=(
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    terminal_command_sha256="sha256:" + "1" * 64,
+                ),
+            )
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            side_effect=fail_after_redelivery_status,
+        ), patch(
+            "magnet_provider.provider_status._replace_status",
+            side_effect=failure,
+        ), patch(
+            "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
+            report_hold,
+        ):
+            with self.assertRaises(StatusPublishError) as raised:
+                await _controller.run_selected_job(
+                    _selection("job:first"),
+                    lane=_running_lane_for_processor(),
+                    provider_client=object(),
+                    status_board=_ready_status_board(),
+                    forced_shutdown=forced_shutdown,
+                    pace=AsyncMock(),
+                    attempt_ownership=ProviderAttemptOwnership(),
+                )
+
+        self.assertIs(raised.exception, failure)
+        report_hold.assert_not_called()
+
+    async def test_terminal_cutoff_does_not_discard_control_failure(self) -> None:
+        failure = StatusPublishError()
+
+        async def cutoff_after_control_failure(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> None:
+            report = arguments["report_analysis_availability"]
+            wait = arguments["wait_before_terminal_redelivery"]
+            self.assertFalse(await report(False))
+            await wait()
+            self.fail("terminal redelivery did not observe forced cutoff")
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            side_effect=cutoff_after_control_failure,
+        ), patch(
+            "magnet_provider.provider_status._replace_status",
+            side_effect=(failure, None),
+        ):
+            with self.assertRaises(StatusPublishError) as raised:
+                await _controller.run_selected_job(
+                    _selection("job:first"),
+                    lane=_running_lane_for_processor(),
+                    provider_client=object(),
+                    status_board=_ready_status_board(),
+                    forced_shutdown=asyncio.Event(),
+                    pace=AsyncMock(return_value=True),
+                    attempt_ownership=ProviderAttemptOwnership(),
+                )
+
+        self.assertIs(raised.exception, failure)
+        self.assertIsNone(raised.exception.__context__)
 
     async def test_feed_protocol_failure_is_fatal_before_ready(self) -> None:
         failure = ProviderProtocolFailure(
@@ -2533,7 +2633,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], first_processor)
             return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
                 provider_attempt_key="magnet-provider.v1:" + "a" * 64,
                 execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
                 terminal_command_sha256="sha256:" + "c" * 64,

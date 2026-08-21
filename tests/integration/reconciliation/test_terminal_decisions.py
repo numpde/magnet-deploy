@@ -45,17 +45,18 @@ def _completion_reconciliation(
 
 
 class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_uncertain_completion_holds_lane_for_reconciliation(self) -> None:
-        """Stop when the API may or may not have accepted completion.
+    async def test_uncertain_completion_returns_to_continual_recovery(self) -> None:
+        """Release an unresolved Attempt instead of holding its worker.
 
         Scenario: The provider sent a completion request but has no trustworthy
-        answer proving whether the API committed it. The process is still
-        running normally, so the uncertainty must remain visible.
+        answer proving whether the API committed it. The API can later show
+        either a terminal Attempt or an in-progress Attempt.
 
-        Expected behavior: The analysis lane enters the reconciliation hold
-        and returns ``EXIT_FAILURE`` when the fixture releases it. This test
-        supplies the delivery result directly instead of sending the completion
-        request.
+        Expected behavior: The selected-Job operation releases its claim and
+        continues feed traversal. Continual recovery can then inspect the API's
+        durable state and fail the Attempt only if it is still in progress.
+        This test supplies the delivery result directly instead of sending the
+        completion request.
         """
 
         lane_status = ObservedLaneStatus()
@@ -67,8 +68,35 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
             status_board=lane_status,
         )
 
-        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
-        self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
+        self.assertIs(
+            decision,
+            SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
+        self.assertIsNone(lane_status.hold_status)
+
+    async def test_terminal_transport_fault_propagates_without_a_hold(self) -> None:
+        """Keep a local delivery fault distinct from an API contradiction."""
+
+        evidence = _completion_reconciliation(
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+        )
+        lane_status = ObservedLaneStatus()
+
+        with self.assertRaises(FatalRunError) as raised:
+            await run_selected_job_with_lifecycle_error(
+                FatalRunError(
+                    "provider_complete_delivery_exception",
+                    reconciliation=evidence,
+                ),
+                status_board=lane_status,
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "provider_complete_delivery_exception",
+        )
+        self.assertEqual(raised.exception.reconciliation, evidence)
+        self.assertIsNone(lane_status.hold_status)
 
     async def test_forced_shutdown_exits_without_hold_for_commit_uncertainty(
         self,
@@ -94,6 +122,26 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
 
         decision = await run_selected_job_with_lifecycle_error(
             FatalRunError("terminal_delivery_exception", reconciliation=evidence),
+            status_board=lane_status,
+            forced_shutdown=forced_shutdown,
+        )
+
+        self.assertIs(decision, SelectedJobDisposition.EXIT_FAILURE)
+        self.assertIsNone(lane_status.hold_status)
+
+    async def test_forced_shutdown_does_not_hold_returned_commit_uncertainty(
+        self,
+    ) -> None:
+        """Do not begin a hold after forced shutdown has selected process exit."""
+
+        forced_shutdown = asyncio.Event()
+        forced_shutdown.set()
+        lane_status = ObservedLaneStatus()
+
+        decision = await run_selected_job_with_lifecycle_outcome(
+            _completion_reconciliation(
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            ),
             status_board=lane_status,
             forced_shutdown=forced_shutdown,
         )

@@ -34,7 +34,12 @@ from magnet_provider.provider_process import _run_provider_lifecycle
 from magnet_provider.provider_pacing import ProviderPace
 from magnet_provider.provider_product import ConfiguredProvider
 from magnet_provider.provider_status import ProviderStatusBoard
-from magnet_provider.run_outcome import AttemptRecoveryPending, StartCommitUnresolved
+from magnet_provider.run_outcome import (
+    AttemptRecoveryPending,
+    CompleteReconciliationNeeded,
+    StartCommitUnresolved,
+    TerminalReconciliationReason,
+)
 
 import test_provider_process as _process_fixture
 
@@ -366,10 +371,41 @@ class DisposableProviderRecoveryScenarios(
             AttemptRecoveryPending()
         )
 
+    async def test_uncertain_terminal_delivery_is_closed_by_continual_recovery(
+        self,
+    ) -> None:
+        configured = _process_fixture._process_plan(drain_timeout=330)
+        lane = _running_lane(configured)
+        selection = _selected_job(lane.identity.analysis_kind_ref)
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection,
+            lane.authority,
+        )
+        delivery_uncertainty = CompleteReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref="execution_attempt:sha256:" + "d" * 64,
+            terminal_command_sha256="sha256:" + "e" * 64,
+        )
+        status_projections = (
+            await self._assert_selected_job_releases_attempt_to_recovery(
+                delivery_uncertainty
+            )
+        )
+
+        self.assertEqual(
+            status_projections,
+            ["unready:terminal_redelivery", "ready"],
+        )
+
     async def _assert_selected_job_releases_attempt_to_recovery(
         self,
-        outcome: StartCommitUnresolved | AttemptRecoveryPending,
-    ) -> None:
+        outcome: (
+            StartCommitUnresolved
+            | AttemptRecoveryPending
+            | CompleteReconciliationNeeded
+        ),
+    ) -> list[str]:
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
         lane = _running_lane(configured)
@@ -385,8 +421,12 @@ class DisposableProviderRecoveryScenarios(
             analysis_kind_ref=identity.analysis_kind_ref,
         )
         events: list[str] = []
+        status_projections: list[str] = []
         client = _MutableAttemptAPI(events)
         stop_event = asyncio.Event()
+
+        def record_status_projection(_path: Path, status: str) -> None:
+            status_projections.append(status)
 
         async def run_lane(
             pace: ProviderPace,
@@ -398,10 +438,23 @@ class DisposableProviderRecoveryScenarios(
             attempt_ownership: object,
         ) -> int:
             del credential
+
+            status_board.set_processor_ready(
+                identity.implementation_ref,
+                True,
+            )
+            status_board.set_feed_available(
+                identity.implementation_ref,
+                True,
+            )
+
             async def selected_job_outcome(
                 *_args: object,
-                **_kwargs: object,
+                **arguments: object,
             ) -> object:
+                if type(outcome) is CompleteReconciliationNeeded:
+                    wait = arguments["wait_before_terminal_redelivery"]
+                    self.assertTrue(await wait())
                 client.attempts[provider_attempt_key] = current
                 await _wait_until(
                     lambda: f"inventory:{provider_attempt_key}" in events,
@@ -418,6 +471,9 @@ class DisposableProviderRecoveryScenarios(
             with patch(
                 "magnet_provider.controller.run_one",
                 side_effect=selected_job_outcome,
+            ), patch(
+                "magnet_provider.provider_status._replace_status",
+                side_effect=record_status_projection,
             ):
                 disposition = await _controller.run_selected_job(
                     selection,
@@ -453,6 +509,7 @@ class DisposableProviderRecoveryScenarios(
 
         self.assertEqual(result, 0)
         self.assertEqual(client.failed_keys, [provider_attempt_key])
+        return status_projections
 
 
 async def _run_lifecycle(
