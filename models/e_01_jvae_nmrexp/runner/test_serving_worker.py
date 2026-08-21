@@ -7,6 +7,11 @@ from unittest.mock import patch
 
 from magnet.datasets_read.cat_vocab import CategoricalVocabulary
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet.stairway.e_01_jvae_nmrexp.inference import (
+    Client1HNmrCodec,
+    ModelInputRejected,
+)
+from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
@@ -19,12 +24,58 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
 from magnet_provider.runner_session import RunnerSessionClosed
 from runner.serving_worker import (
     ModelInputRejectedByRunner,
+    _accepted_model_input,
     _serve_loaded,
     _serve_model_input_validation,
 )
 
 
+class _FailingCodec:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def to_model(self, _value: Client1HNmrInput) -> None:
+        raise self.error
+
+
 class ServingWorkerTests(unittest.TestCase):
+    def test_expected_model_rejection_keeps_its_diagnostic(self) -> None:
+        rejection = ModelInputRejected("source-backed correction")
+
+        with self.assertRaises(ModelInputRejectedByRunner) as raised:
+            _accepted_model_input(
+                encode_model_input(_client_input()),
+                atom_slots=80,
+                inference=_inference(codec=_FailingCodec(rejection)),
+            )
+
+        self.assertEqual(str(raised.exception), str(rejection))
+
+    def test_unexpected_converter_failure_propagates_unchanged(self) -> None:
+        failure = ValueError("unexpected converter fault")
+
+        with self.assertRaises(ValueError) as raised:
+            _accepted_model_input(
+                encode_model_input(_client_input()),
+                atom_slots=80,
+                inference=_inference(codec=_FailingCodec(failure)),
+            )
+
+        self.assertIs(raised.exception, failure)
+
+    def test_model_diagnostic_is_bounded_for_attempt_failure(self) -> None:
+        with self.assertRaises(ModelInputRejectedByRunner) as raised:
+            _accepted_model_input(
+                encode_model_input(_client_input()),
+                atom_slots=80,
+                inference=_inference(
+                    codec=_FailingCodec(ModelInputRejected("x" * 2_000))
+                ),
+            )
+
+        self.assertEqual(len(str(raised.exception)), MAX_FAILURE_MESSAGE_CHARS)
+        self.assertTrue(str(raised.exception).endswith("…"))
+
     def test_loaded_session_dispatches_validation_without_generation(self) -> None:
         request = _request(5, _client_input())
         sent: list[object] = []
@@ -151,15 +202,19 @@ class ServingWorkerTests(unittest.TestCase):
         response = receive_document(client)
         self.assertEqual(response["request_id"], 9)
         self.assertEqual(response["schema_id"], MODEL_INPUT_REJECTED_SCHEMA_ID)
-        self.assertIn("solvent 'other' is unsupported", response["diagnostic"])
-        self.assertIn("'CDCl3'", response["diagnostic"])
+        self.assertIn("solvent='other'", response["diagnostic"])
+        self.assertIn("CDCl3", response["diagnostic"])
+        self.assertIn("source-backed translation", response["diagnostic"])
 
 
-def _inference() -> SimpleNamespace:
-    return SimpleNamespace(resources=SimpleNamespace(client_nmr_codec=SimpleNamespace(
-        solvent_vocabulary=CategoricalVocabulary(("CDCl3", None)),
-        multiplicity_vocabulary=CategoricalVocabulary(("d", None)),
-    )))
+def _inference(*, codec: object | None = None) -> SimpleNamespace:
+    if codec is None:
+        codec = Client1HNmrCodec(
+            solvent_vocabulary=CategoricalVocabulary(("CDCl3", None)),
+            multiplicity_vocabulary=CategoricalVocabulary(("d", None)),
+            proton_nucleus_id=0,
+        )
+    return SimpleNamespace(resources=SimpleNamespace(client_nmr_codec=codec))
 
 
 def _request(request_id: int, value: Client1HNmrInput) -> dict[str, object]:

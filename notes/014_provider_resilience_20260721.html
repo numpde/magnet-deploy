@@ -717,14 +717,14 @@
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/interpreter.py">Generic interpreter</a></strong></td>
-              <td>Bounded protocol repair on the same endpoint, then an ordered endpoint fallback with fresh base history.</td>
-              <td>One aggregate interpretation deadline bounds repairs and fallback. A trustworthy tool result or reported input problem is terminal.</td>
-              <td>E01 policy, runner execution, or an operational outage relabelled as bad caller input.</td>
+              <td>Bounded protocol or model-input repair on the same endpoint, then an ordered endpoint fallback with fresh base history.</td>
+              <td>One aggregate interpretation deadline bounds repairs and fallback. When an implementation rejects a candidate with a bounded diagnostic, a replayable assistant turn receives that diagnostic as correction evidence in the same conversation.</td>
+              <td>Implementation policy, runner execution, or an operational outage relabelled as bad caller input.</td>
             </tr>
             <tr>
-              <td><strong><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 processor</a></strong></td>
-              <td>Nothing by itself; it maps exhausted interpreter availability to generic <code>AnalysisUnavailable</code>.</td>
-              <td>The processor owns E01 interpretation and generation-result mapping, but the generic controller owns retry and API lifecycle policy.</td>
+              <td><strong>Implementation processor</strong> (<a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01</a>, <a href="../models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/processor.py">E02</a>)</td>
+              <td>Nothing by itself; it supplies model-input admission and maps implementation outcomes into the generic analysis vocabulary.</td>
+              <td>If every endpoint exhausts model-input repair, the processor returns <code>model_input_rejected</code> with the latest diagnostic. If loaded-runner admission changes only after interpretation succeeded, it returns <code>AnalysisUnavailable</code> so the same Attempt can retry with a fresh interpretation.</td>
               <td>A second Attempt, a Server A failure mutation, or generic endpoint policy.</td>
             </tr>
             <tr>
@@ -765,6 +765,46 @@
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div class="callout current top-gap">
+        <h3>Model-input rejection is corrective evidence, not immediately an Attempt failure</h3>
+        <p>
+          E01 and E02 validate the interpreted model input before generation.
+          A worker rejection carries one bounded, publication-safe diagnostic.
+          The response is repairable when the interpreter adapter retained the
+          exact assistant message and the complete inventory of its tool-call
+          identifiers. The generic interpreter then appends that response, any
+          required tool-result messages, the diagnostic, and the
+          implementation's correction instruction to the same conversation.
+          After its initial response, each endpoint gets at most two such
+          repair turns. A repairable endpoint uses those turns before fallback;
+          a successful correction continues normally. If the assistant context
+          cannot be replayed faithfully, that endpoint cannot repair the
+          response and fallback advances to the next configured endpoint. This
+          does not count as complete model-input repair exhaustion.
+        </p>
+        <p>
+          Only complete model-input repair exhaustion becomes a caller-visible
+          failure: every configured endpoint must end by consuming its final
+          allowed repair with another model-input rejection. An unavailable,
+          malformed, or unreplayable endpoint prevents that classification.
+          Because endpoints and turns are tried serially, the
+          diagnostic from the final rejected repair is retained as
+          <code>model_input_rejected</code>; the implementation's reviewed
+          failure policy publishes <code>input_rejected</code> with that exact
+          diagnostic in the Attempt failure command. The complete command,
+          including those exact message bytes, is retained before its first
+          delivery. By contrast, if the
+          loaded runner accepted validation but rejects the same input when
+          generation starts, the processor reports
+          <code>AnalysisUnavailable("runner_admission_changed")</code>. The
+          controller retries the immutable analysis request inside the same
+          Attempt with a fresh interpretation conversation under the ordinary
+          analysis-unavailability policy; there is no separate admission-drift
+          retry counter. It does not blame the submitted input or send an
+          Attempt failure for that operational disagreement.
+        </p>
       </div>
     </section>
 

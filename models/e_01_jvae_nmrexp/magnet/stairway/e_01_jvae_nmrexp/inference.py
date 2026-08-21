@@ -1,10 +1,13 @@
 """
-Inference boundary for trained molecule-generation checkpoints.
+Single-molecule inference boundary for the trained molecule-generation model.
 
-This module is intentionally library-shaped: callers provide a checkpoint,
-the resolved run config, and either a SMILES string or semantic 1H NMR input.
-It owns conversion into model tensors; dataset scans, audit sampling, and
-report writing live elsewhere.
+The public facade loads a checkpoint with its resolved run configuration and
+the tokenizer and NMR vocabularies needed to interpret it. It accepts either a
+SMILES string for the GNN branch or a semantic 1H NMR record with atom counts
+for the NMR branch, converts that input to model tensors, and returns decoded
+GRIMACE candidates. The caller must provide artifacts from the same trained
+run; this module checks local compatibility but cannot establish artifact
+provenance.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from typing import Any
 import torch
 from omegaconf import OmegaConf
 
-from magnet.datasets_read.cat_vocab import CategoricalVocabulary
+from magnet.datasets_read.cat_vocab import CategoryValue, CategoricalVocabulary
 from magnet.engine.device_batches import move_to_device
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
@@ -36,26 +39,30 @@ from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.misc import Require, is_positive_int
 
 
+class ModelInputRejected(ValueError):
+    """Caller input cannot be represented by the loaded inference contract."""
+
+
 def _describe_value(value: object) -> str:
-    """Return a short client-facing value/type description for boundary errors."""
+    """Format a concise value-and-type description for boundary errors."""
 
     return f"{reprlib.repr(value)} (type={type(value).__name__})"
 
 
 def _is_plain_int(value: object) -> bool:
-    """Accept ordinary integer scalars without treating booleans as 1/0."""
+    """Return whether a value is an integer, excluding booleans."""
 
     return type(value) is int
 
 
 def _atom_z_rows_from_counts(atom_counts: Mapping[str, int]) -> list[int]:
     """
-    Expand client atom counts into deterministic model-facing atom-Z rows.
+    Expand element counts into deterministic model-facing atomic-number rows.
 
-    Clients send `{ "C": 2, "O": 1 }`. The NMR branch consumes repeated atom
-    rows `[6, 6, 8]`, with ordering controlled here rather than by JSON key
-    order. Downstream `AtomPrototypes.formula_order` may still shuffle rows
-    during training/inference if configured to do so.
+    A client record such as `{ "C": 2, "O": 1 }` becomes `[6, 6, 8]`.
+    This function owns the ordering instead of relying on JSON key order.
+    `AtomPrototypes.formula_order` may still reorder the rows later when the
+    resolved configuration enables that behavior.
     """
 
     rows: list[int] = []
@@ -68,33 +75,68 @@ def _atom_z_rows_from_counts(atom_counts: Mapping[str, int]) -> list[int]:
 
 
 def _atom_counts_from_z_rows(atom_z_rows: list[int]) -> dict[str, int]:
-    """Compress model-facing atom-Z rows into client-facing element counts."""
+    """Convert model atomic-number rows back into client element counts."""
 
     atom_counts: dict[str, int] = { }
 
     for atom_z in sorted(atom_z_rows):
         symbol = _atom_symbol_from_z(atom_z)
+        # TODO: Express element counting without an empty `.get()` default.
         atom_counts[symbol] = atom_counts.get(symbol, 0) + 1
 
     return atom_counts
 
 
-def _model_j_vals(values: tuple[float, ...]) -> list[float]:
-    """Restore the fixed NMRExp J-slot width for model-facing tensors."""
+def _shown_category_value(value: CategoryValue) -> str:
+    if type(value) is str and len(value) > 80:
+        value = value[:77] + "..."
+    return repr(value)
 
-    Require(len(values) <= NMR_J_SLOTS) | ValueError(
-        f"client J list exceeds source width, but {len(values) = }, {NMR_J_SLOTS = }",
-    )
+
+def _model_category_id(
+    vocabulary: CategoricalVocabulary,
+    value: CategoryValue,
+    *,
+    field: str,
+) -> int:
+    try:
+        return vocabulary.id_for(value)
+    except KeyError:
+        shown_values = ", ".join(
+            _shown_category_value(candidate)
+            for candidate in vocabulary.id_to_value[:32]
+        )
+        remaining = len(vocabulary.id_to_value) - 32
+        if remaining > 0:
+            shown_values += f", ... ({remaining} more)"
+        raise ModelInputRejected(
+            f"Cannot prepare model input: {field}={_shown_category_value(value)} "
+            f"has no loaded mapping. Loaded {field} values are ({shown_values}). "
+            "A source-backed translation is required; do not guess or replace a "
+            "known value with a missing value."
+        ) from None
+
+
+def _model_j_vals(values: tuple[float, ...]) -> list[float]:
+    """Pad one client J-coupling list to the fixed NMRExp model width."""
+
+    if len(values) > NMR_J_SLOTS:
+        raise ModelInputRejected(
+            f"Cannot prepare model input: a peak has {len(values)} J couplings, "
+            f"but the loaded representation has {NMR_J_SLOTS} slots. The "
+            "source-to-input policy must resolve the excess; this converter "
+            "will not discard couplings."
+        )
 
     return list(values) + ([0.0] * (NMR_J_SLOTS - len(values)))
 
 
 @dataclass(frozen=True, slots=True)
 class DecodeConfig:
-    """Generation settings passed directly to the GRIMACE decoder head."""
+    """Generation settings passed to the GRIMACE decoder head."""
 
     max_new_tokens: int = 96
-    # Avoid empty candidates from an immediate EOS after the BOS prompt.
+    # Require at least one generated token after the BOS prompt.
     min_new_tokens: int = 1
     num_return_sequences: int = 10
     num_beams: int = 1
@@ -114,6 +156,7 @@ class DecodeConfig:
                 "num_beams",
         ):
             value = getattr(self, name)
+
             Require(type(value) is int) | TypeError(
                 f"{class_name}: generation count fields must be plain ints, "
                 f"but {name = }, {_describe_value(value) = }",
@@ -134,6 +177,7 @@ class DecodeConfig:
         )
 
         if not self.do_sample:
+
             Require(self.num_return_sequences <= self.num_beams) | ValueError(
                 f"{class_name}: deterministic generation expects "
                 f"num_return_sequences <= num_beams, but "
@@ -171,7 +215,7 @@ class DecodeConfig:
 
 @dataclass(frozen=True, slots=True)
 class SmilesInput:
-    """One molecule input for the graph encoder branch."""
+    """One molecule input for the GNN branch."""
 
     smiles: str
     preprocess_view: str
@@ -199,7 +243,7 @@ class SmilesInput:
 
 @dataclass(frozen=True, slots=True)
 class NmrPeakTensors:
-    """Model-facing rectangular NMR peak tensors for one inference batch."""
+    """Rectangular model tensors for the NMR peaks in one batch."""
 
     shift_lo: torch.Tensor
     shift_hi: torch.Tensor
@@ -221,7 +265,7 @@ class NmrPeakTensors:
             )
 
     def as_model_mapping(self) -> dict[str, torch.Tensor]:
-        """Return the training-batch shape consumed by `SkyTowerModel.encode_nmr(...)`."""
+        """Return the mapping expected by `SkyTowerModel.encode_nmr(...)`."""
 
         return {
             field_info.name: getattr(self, field_info.name)
@@ -231,7 +275,7 @@ class NmrPeakTensors:
 
 @dataclass(frozen=True, slots=True)
 class AtomFormulaTensors:
-    """Formula atom rows used to seed the fixed-capacity atom prototype table."""
+    """Formula atom rows used to initialize the atom-prototype table."""
 
     atom_z: torch.Tensor
     batch: torch.Tensor
@@ -247,7 +291,7 @@ class AtomFormulaTensors:
             )
 
     def as_model_mapping(self) -> dict[str, torch.Tensor]:
-        """Return the training-batch shape consumed by `SkyTowerModel.encode_nmr(...)`."""
+        """Return the mapping expected by `SkyTowerModel.encode_nmr(...)`."""
 
         return {
             field_info.name: getattr(self, field_info.name)
@@ -258,11 +302,11 @@ class AtomFormulaTensors:
 @dataclass(frozen=True, slots=True)
 class NmrInput:
     """
-    One model-facing NMR input for the NMR encoder branch.
+    One model-ready NMR input for the NMR encoder.
 
-    `peaks` and `peak_mask` are the same rectangular peak table consumed by
-    the model. `atom_formula` supplies the formula atom rows used to seed
-    candidate atom slots before peak-to-atom translation.
+    `peaks` and `peak_mask` form the rectangular peak table consumed by the
+    model. `atom_formula` supplies the formula atoms used to initialize atom
+    slots before peaks are assigned to atoms.
     """
 
     peaks: NmrPeakTensors
@@ -285,8 +329,8 @@ class NmrInput:
             f"but {_describe_value(self.atom_formula) = }",
         )
 
-        # This is the model-facing contract after client parsing or collation.
-        # Client-facing records are normalized by `Client1HNmrCodec`.
+        # Client parsing and collation must produce this model-facing shape.
+        # `Client1HNmrCodec` performs the client-to-model normalization.
         Require(self.peak_mask.dtype == torch.bool) | TypeError(
             f"{class_name}: expected bool peak mask tensor [B, P], but "
             f"{self.peak_mask.dtype = }, {tuple(self.peak_mask.shape) = }",
@@ -341,6 +385,7 @@ class NmrInput:
             f"{class_name}: expected formula atom_z tensor [N], but "
             f"{tuple(self.atom_formula.atom_z.shape) = }",
         )
+
         Require(self.atom_formula.batch.ndim == 1) | ValueError(
             f"{class_name}: expected formula batch tensor [N], but "
             f"{tuple(self.atom_formula.batch.shape) = }",
@@ -357,7 +402,7 @@ class NmrInput:
 
 @dataclass(frozen=True, slots=True)
 class Client1HNmrCodec:
-    """Own the exact semantic-label to model-tensor boundary for 1H NMR."""
+    """Convert semantic 1H NMR labels into the model's tensor representation."""
 
     multiplicity_vocabulary: CategoricalVocabulary
     solvent_vocabulary: CategoricalVocabulary
@@ -370,14 +415,17 @@ class Client1HNmrCodec:
             f"{class_name}: expected CategoricalVocabulary, "
             f"but {_describe_value(self.multiplicity_vocabulary) = }",
         )
+
         Require(isinstance(self.solvent_vocabulary, CategoricalVocabulary)) | TypeError(
             f"{class_name}: expected CategoricalVocabulary, "
             f"but {_describe_value(self.solvent_vocabulary) = }",
         )
+
         Require(type(self.proton_nucleus_id) is int) | TypeError(
             f"{class_name}: expected model-local proton nucleus id, "
             f"but {_describe_value(self.proton_nucleus_id) = }",
         )
+
         Require(self.proton_nucleus_id >= 0) | ValueError(
             f"{class_name}: expected non-negative model-local proton nucleus id, "
             f"but {self.proton_nucleus_id = }",
@@ -390,7 +438,7 @@ class Client1HNmrCodec:
             *,
             proton_nucleus_id: int,
     ) -> Client1HNmrCodec:
-        """Load the two categorical vocabularies that define the client/model mapping."""
+        """Load the vocabularies that map client labels to model IDs."""
 
         path = Path(path)
 
@@ -409,7 +457,7 @@ class Client1HNmrCodec:
         )
 
     def to_model(self, client_input: Client1HNmrInput) -> NmrInput:
-        """Build the model's rectangular tensors from one semantic spectrum."""
+        """Convert one semantic spectrum into rectangular model tensors."""
 
         Require(isinstance(client_input, Client1HNmrInput)) | TypeError(
             f"{self.__class__.__name__}: expected Client1HNmrInput, "
@@ -418,7 +466,11 @@ class Client1HNmrCodec:
 
         atom_z_rows = _atom_z_rows_from_counts(client_input.atom_counts)
         peak_count = len(client_input.peaks)
-        solvent_id = self.solvent_vocabulary.id_for(client_input.solvent)
+        solvent_id = _model_category_id(
+            self.solvent_vocabulary,
+            client_input.solvent,
+            field="solvent",
+        )
 
         return NmrInput(
             peaks=NmrPeakTensors(
@@ -444,10 +496,16 @@ class Client1HNmrCodec:
                     dtype=torch.float32,
                 ),
                 mult_ids=torch.tensor(
-                    [[
-                        self.multiplicity_vocabulary.id_for(peak.multiplicity)
-                        for peak in client_input.peaks
-                    ]],
+                    [
+                        [
+                            _model_category_id(
+                                self.multiplicity_vocabulary,
+                                peak.multiplicity,
+                                field="multiplicity",
+                            )
+                            for peak in client_input.peaks
+                        ],
+                    ],
                     dtype=torch.long,
                 ),
                 nuc_ids=torch.full(
@@ -474,7 +532,7 @@ class Client1HNmrCodec:
             *,
             smiles: str | None = None,
     ) -> Client1HNmrInput:
-        """Recover one semantic spectrum from a one-row model tensor batch."""
+        """Convert a one-row model tensor batch back into semantic NMR data."""
 
         Require(isinstance(nmr_input, NmrInput)) | TypeError(
             f"{self.__class__.__name__}: expected NmrInput, "
@@ -482,14 +540,16 @@ class Client1HNmrCodec:
         )
 
         peak_mask = nmr_input.peak_mask.detach().cpu()
+
         Require(tuple(peak_mask.shape)[0] == 1) | ValueError(
             f"{self.__class__.__name__}: expected one input row, "
             f"but {tuple(peak_mask.shape) = }",
         )
 
-        # Client records contain represented peaks only; padding rows do not
-        # participate in spectrum-wide consistency checks.
+        # Client records contain represented peaks only. Padding rows do not
+        # participate in checks that apply to the whole spectrum.
         peak_ids = peak_mask[0].nonzero(as_tuple=False).flatten()
+
         Require(bool(peak_ids.numel())) | ValueError(
             f"{self.__class__.__name__}: expected at least one represented peak",
         )
@@ -507,26 +567,32 @@ class Client1HNmrCodec:
         Require(bool((mhz == mhz[0]).all().item())) | ValueError(
             f"{self.__class__.__name__}: expected one spectrum-wide mhz",
         )
+
         Require(bool((nuc_ids == self.proton_nucleus_id).all().item())) | ValueError(
             f"{self.__class__.__name__}: expected model-local 1H id, "
             f"but {nuc_ids = }, {self.proton_nucleus_id = }",
         )
+
         Require(bool((solvent_ids == solvent_ids[0]).all().item())) | ValueError(
             f"{self.__class__.__name__}: expected one spectrum-wide {solvent_ids = }",
         )
 
         formula = nmr_input.atom_formula
         formula_batch = formula.batch.detach().cpu()
+
         Require(bool((formula_batch == 0).all().item())) | ValueError(
             f"{self.__class__.__name__}: expected formula atoms rebased to one client row",
         )
 
-        atom_counts = _atom_counts_from_z_rows([
-            int(atom_z)
-            for atom_z in formula.atom_z.detach().cpu().tolist()
-        ])
+        atom_counts = _atom_counts_from_z_rows(
+            [
+                int(atom_z)
+                for atom_z in formula.atom_z.detach().cpu().tolist()
+            ],
+        )
 
         solvent = self.solvent_vocabulary.value_for(int(solvent_ids[0].item()))
+
         Require(type(solvent) is str) | ValueError(
             f"{self.__class__.__name__}: solvent id resolved to null, "
             f"but solvent is required for client inference",
@@ -558,11 +624,12 @@ class Client1HNmrCodec:
 @dataclass(frozen=True, slots=True)
 class GeneratedCandidate:
     """
-    One decoded candidate returned by Hugging Face generation.
+    One candidate returned by Hugging Face generation.
 
-    `token_ids` are the raw generated ids after BOS. `tokens` are the visible
-    GRIMACE tokens after EOS/tail stripping by `OutputTokenContract`.
-    `text` is the direct token concatenation; it may be invalid chemistry.
+    `token_ids` are the generated IDs after BOS. `tokens` are the visible
+    GRIMACE tokens after `OutputTokenContract` removes control tokens and the
+    tail after EOS. `text` is their direct concatenation and may be invalid
+    chemistry.
     """
 
     token_ids: list[int]
@@ -572,7 +639,7 @@ class GeneratedCandidate:
 
 @dataclass(frozen=True, slots=True)
 class GenerationOutput:
-    """Generated candidates plus the branch and decode policy that produced them."""
+    """Candidates together with the branch and decoding settings used."""
 
     branch: str
     decode: DecodeConfig
@@ -581,15 +648,15 @@ class GenerationOutput:
 
 def gnn_batch_from_smiles(*, smiles_input: SmilesInput, cfg) -> dict[str, Any]:
     """
-    Build the one-row GNN inference batch from a SMILES string.
+    Build a one-row GNN batch from a SMILES input.
 
-    `preprocess_view` names the dataset view whose molecule preprocessing
-    policy is used. The graph hydrogen view, GRIMACE flags, and atom caps are
-    training-config choices, so this function reads them from the resolved
-    config rather than inventing an inference policy.
+    `preprocess_view` selects the configured molecule-preprocessing policy.
+    Hydrogen handling, GRIMACE flags, and atom limits are configuration-owned,
+    so this function reads them from the resolved config.
     """
 
     available_views = tuple(cfg.dataset.views.keys())
+
     Require(smiles_input.preprocess_view in cfg.dataset.views) | KeyError(
         f"gnn_batch_from_smiles: SmilesInput.preprocess_view must name a "
         f"configured dataset view, but {smiles_input.preprocess_view = }, "
@@ -616,13 +683,13 @@ def gnn_batch_from_smiles(*, smiles_input: SmilesInput, cfg) -> dict[str, Any]:
 
 
 def token_contract_from_run_config(cfg) -> OutputTokenContract:
-    """Return the decoder token law used by training for this run config."""
+    """Build the decoder token contract selected by the run config."""
 
     return OutputTokenContract.of(**cfg.objective.token_contract)
 
 
 def _cuda_devices_for_fork(device: torch.device) -> list[int]:
-    """Tell `fork_rng` which CUDA generator state seeded inference may touch."""
+    """Return the CUDA devices whose RNG state seeded inference may change."""
 
     if device.type != "cuda":
         return []
@@ -636,10 +703,10 @@ def _cuda_devices_for_fork(device: torch.device) -> list[int]:
 @contextmanager
 def _seeded_torch_rng(*, seed: int | None, device: torch.device) -> Iterator[None]:
     """
-    Scope all Torch randomness owned by one public inference call.
+    Isolate Torch randomness used by one public inference call.
 
-    Torch generators are process-global, so callers must serialize seeded
-    inference with every other Torch RNG consumer in the process.
+    Torch generators are process-global. Seeded inference must therefore be
+    serialized with other Torch RNG users in the same process.
     """
 
     Require((seed is None) or (type(seed) is int)) | TypeError(
@@ -651,13 +718,13 @@ def _seeded_torch_rng(*, seed: int | None, device: torch.device) -> Iterator[Non
         yield
         return
 
-    Require(device.type in {"cpu", "cuda"}) | ValueError(
+    Require(device.type in { "cpu", "cuda" }) | ValueError(
         f"_seeded_torch_rng: cannot scope RNG for {device = }",
     )
 
     with torch.random.fork_rng(devices=_cuda_devices_for_fork(device)):
-        # Seed only generators whose state this scope restores. `torch.manual_seed`
-        # would also perturb CUDA devices outside the selected runner slot.
+        # Seed only generators whose state this scope restores. Calling
+        # `torch.manual_seed` would also affect CUDA devices outside this slot.
         torch.random.default_generator.manual_seed(seed)
 
         if device.type == "cuda":
@@ -673,9 +740,10 @@ def _load_model_state(
         model_state: Mapping[str, Any],
         ckpt_path: Path,
 ) -> None:
-    """Validate config-owned normalization before checkpoint state can replace it."""
+    """Validate config-owned normalization before loading checkpoint weights."""
 
     normalizer_prefix = "nmr_encoder.nmr_numeric_normalizer."
+
     model.nmr_encoder.nmr_numeric_normalizer.require_matching_checkpoint_buffers(
         {
             key.removeprefix(normalizer_prefix): value
@@ -684,19 +752,19 @@ def _load_model_state(
         },
         source=ckpt_path,
     )
+
     model.load_state_dict(model_state, strict=True)
 
 
 @dataclass(frozen=True, slots=True)
 class InferenceResources:
     """
-    Loaded model and immutable artifacts shared by both inference branches.
+    Model and immutable artifacts shared by both inference branches.
 
-    This object loads checkpoint, config, tokenizer, and NMR vocabulary
-    resources and checks available local compatibility bounds. Exact
-    release-wide artifact pairing is a release identity concern: equal shapes
-    cannot prove equal token or category meanings. `GnnInference` and
-    `NmrInference` own branch-specific input assembly over these shared
+    This class loads the checkpoint, config, tokenizer, and NMR vocabularies,
+    then checks their local capacity constraints. Matching tensor shapes do not
+    prove that token and category meanings come from the same release. The GNN
+    and NMR frontends assemble their branch-specific inputs over these shared
     resources.
     """
 
@@ -718,14 +786,12 @@ class InferenceResources:
             device: str | torch.device,
     ) -> InferenceResources:
         """
-        Load a checkpoint using its resolved run config.
+        Load a checkpoint with its resolved run config and artifacts.
 
-        `config_path` is required. A checkpoint alone does not define the model
-        architecture or molecule preprocessing policy.
-        `tokenizer_inventory_path` is required because visible GRIMACE token
-        text lives in the inventory artifact, not in the checkpoint state dict.
-        `nmr_vocab_dir` is required because category labels and their model ids
-        are dataset artifacts, not checkpoint parameters.
+        The config is required because the checkpoint does not define the model
+        architecture or molecule-preprocessing policy. The tokenizer inventory
+        supplies visible GRIMACE text, and the NMR vocabulary directory supplies
+        category labels and model IDs; neither is stored in checkpoint weights.
         """
 
         ckpt_path = Path(ckpt_path)
@@ -737,27 +803,31 @@ class InferenceResources:
         Require(ckpt_path.is_file()) | FileNotFoundError(
             f"{class_name}: expected checkpoint file, but {ckpt_path = }",
         )
+
         Require(config_path.is_file()) | FileNotFoundError(
             f"{class_name}: expected resolved run config file, but {config_path = }",
         )
+
         Require(tokenizer_inventory_path.is_file()) | FileNotFoundError(
             f"{class_name}: expected GRIMACE tokenizer inventory file, "
             f"but {tokenizer_inventory_path = }",
         )
 
         cfg = OmegaConf.load(config_path)
+
         client_nmr_codec = Client1HNmrCodec.from_dir(
             nmr_vocab_dir,
             proton_nucleus_id=cfg.nmr_selection.model_nuc_id_by_label["1H"],
         )
+
         device = torch.device(device)
         model = SkyTowerModel(cfg.model)
 
         payload = torch.load(
             ckpt_path,
             map_location="cpu",
-            # This boundary consumes only the model state dict. Restrict
-            # unpickling to PyTorch's allowlist instead of arbitrary globals.
+            # This boundary needs only the model state dict. Restrict unpickling
+            # to PyTorch's allowlist instead of permitting arbitrary globals.
             weights_only=True,
         )
 
@@ -765,11 +835,14 @@ class InferenceResources:
             f"{class_name}: expected training-engine checkpoint dict, "
             f"but {_describe_value(payload) = }, {ckpt_path = }",
         )
+
         Require("model" in payload) | KeyError(
             f"{class_name}: expected checkpoint key 'model', but "
             f"{list(payload.keys()) = }, {ckpt_path = }",
         )
+
         model_state = payload["model"]
+
         Require(isinstance(model_state, Mapping)) | TypeError(
             f"{class_name}: expected checkpoint['model'] to be a state-dict "
             f"mapping, but {_describe_value(model_state) = }, {ckpt_path = }",
@@ -780,9 +853,9 @@ class InferenceResources:
 
         tokenizer = tokenizer_from_inventory_json(tokenizer_inventory_path)
 
-        # Capacity checks prevent out-of-range embedding access. The caller
-        # still owns pairing the checkpoint with the exact ordered vocabulary
-        # artifacts used to train it; tensor shapes cannot prove that pairing.
+        # These checks prevent out-of-range embedding access. The caller still
+        # owns pairing the checkpoint with the exact ordered vocabularies used
+        # for training; tensor shapes cannot prove that pairing.
         Require(
             len(client_nmr_codec.multiplicity_vocabulary) <=
             model.nmr_encoder.multiplicity_embedding.num_embeddings,
@@ -791,6 +864,7 @@ class InferenceResources:
             f"but {len(client_nmr_codec.multiplicity_vocabulary) = }, "
             f"capacity = {model.nmr_encoder.multiplicity_embedding.num_embeddings}",
         )
+
         Require(
             len(client_nmr_codec.solvent_vocabulary) <=
             model.nmr_encoder.solvent_embedding.num_embeddings,
@@ -799,6 +873,7 @@ class InferenceResources:
             f"but {len(client_nmr_codec.solvent_vocabulary) = }, "
             f"capacity = {model.nmr_encoder.solvent_embedding.num_embeddings}",
         )
+
         Require(
             client_nmr_codec.proton_nucleus_id <
             model.nmr_encoder.nucleus_embedding.num_embeddings,
@@ -819,7 +894,7 @@ class InferenceResources:
 
 
 class _MoleculeGenerator:
-    """Decoder-side generation over an already encoded branch."""
+    """Generate molecules from an already encoded branch."""
 
     def __init__(self, resources: InferenceResources) -> None:
         self.resources = resources
@@ -831,7 +906,7 @@ class _MoleculeGenerator:
             branch: str,
             decode: DecodeConfig,
     ) -> GenerationOutput:
-        """Generate and decode visible GRIMACE tokens from one encoded branch."""
+        """Generate candidates and decode their visible GRIMACE tokens."""
 
         input_ids = torch.tensor(
             [[self.resources.token_contract.special.bos_token_id]],
@@ -842,10 +917,12 @@ class _MoleculeGenerator:
         attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
 
         encoder_hidden_states = self.resources.model.decoder_sources(encoding)
+
         source_shapes = {
             name: tuple(source.shape)
             for (name, source) in encoder_hidden_states.items()
         }
+
         batch_sizes = { shape[0] for shape in source_shapes.values() }
 
         Require(batch_sizes == { 1 }) | ValueError(
@@ -853,9 +930,8 @@ class _MoleculeGenerator:
             f"one encoded input, but {source_shapes = }",
         )
 
-        # Hugging Face generation uses `top_k=0` for no top-k filter. The
-        # public inference config uses `None` because that is the clearer
-        # client-facing representation of "not enabled".
+        # Hugging Face uses `top_k=0` to disable top-k filtering. The public
+        # config uses `None`, which makes the disabled state clearer to callers.
         top_k = 0 if decode.top_k is None else decode.top_k
 
         def generate_sequences() -> torch.Tensor:
@@ -889,7 +965,7 @@ class _MoleculeGenerator:
         )
 
     def _decode_candidate(self, sequence: torch.Tensor) -> GeneratedCandidate:
-        """Drop control tokens and return the visible GRIMACE token stream."""
+        """Remove control tokens and return the visible GRIMACE token stream."""
 
         token_contract = self.resources.token_contract
         generated = sequence.detach().cpu()[1:]
@@ -905,7 +981,7 @@ class _MoleculeGenerator:
 
 
 class GnnInference:
-    """GNN-branch inference from molecule graph inputs."""
+    """Run inference from molecule graphs through the GNN branch."""
 
     def __init__(self, *, resources: InferenceResources, generator: _MoleculeGenerator) -> None:
         self.resources = resources
@@ -918,7 +994,7 @@ class GnnInference:
             decode: DecodeConfig = DecodeConfig(),
             seed: int | None = None,
     ) -> GenerationOutput:
-        """Generate candidates from the GNN branch for one SMILES input."""
+        """Generate candidates from one SMILES input through the GNN branch."""
 
         with _seeded_torch_rng(seed=seed, device=self.resources.device):
             batch = gnn_batch_from_smiles(
@@ -943,11 +1019,31 @@ class GnnInference:
 
 
 class NmrInference:
-    """NMR-branch inference from model-facing NMR plus formula inputs."""
+    """Run inference from model-ready NMR and formula tensors."""
 
     def __init__(self, *, resources: InferenceResources, generator: _MoleculeGenerator) -> None:
         self.resources = resources
         self.generator = generator
+
+    @torch.inference_mode()
+    def encode(self, nmr_input: NmrInput) -> EncodedBranch:
+        """Encode one model-ready NMR input for decoder-side consumers."""
+
+        batch = move_to_device(
+            data={
+                "nmr": nmr_input.peaks.as_model_mapping(),
+                "nmr_mask": nmr_input.peak_mask,
+                "atom_formula": nmr_input.atom_formula.as_model_mapping(),
+            },
+            device=self.resources.device,
+            non_blocking=False,
+        )
+
+        return self.resources.model.encode_nmr(
+            nmr=batch["nmr"],
+            nmr_mask=batch["nmr_mask"],
+            atom_formula=batch["atom_formula"],
+        )
 
     def generate_from_nmr(
             self,
@@ -957,30 +1053,16 @@ class NmrInference:
             seed: int | None = None,
     ) -> GenerationOutput:
         """
-        Generate candidates from a model-facing NMR plus formula batch.
+        Generate candidates from model-ready NMR and formula tensors.
 
-        `atom_formula` is required because the NMR branch builds fixed-capacity
-        atom prototypes before peak-to-atom translation. The model cannot infer
-        those prototypes from peaks alone.
+        `atom_formula` is required because the NMR branch initializes atom
+        prototypes before assigning peaks to atoms. Peaks alone do not define
+        those prototypes.
         """
 
         with _seeded_torch_rng(seed=seed, device=self.resources.device):
-            batch = move_to_device(
-                data={
-                    "nmr": nmr_input.peaks.as_model_mapping(),
-                    "nmr_mask": nmr_input.peak_mask,
-                    "atom_formula": nmr_input.atom_formula.as_model_mapping(),
-                },
-                device=self.resources.device,
-                non_blocking=False,
-            )
-
             with torch.inference_mode():
-                encoding = self.resources.model.encode_nmr(
-                    nmr=batch["nmr"],
-                    nmr_mask=batch["nmr_mask"],
-                    atom_formula=batch["atom_formula"],
-                )
+                encoding = self.encode(nmr_input)
 
                 return self.generator.generate(
                     encoding,
@@ -992,9 +1074,9 @@ class NmrInference:
 @dataclass(frozen=True, slots=True)
 class MoleculeInference:
     """
-    Composed inference facade with named branch frontends.
+    Inference facade exposing named GNN and NMR frontends.
 
-    Seeded calls must not overlap other Torch RNG consumers in one process.
+    Seeded calls must not overlap other Torch RNG users in the same process.
     """
 
     resources: InferenceResources
@@ -1011,7 +1093,7 @@ class MoleculeInference:
             nmr_vocab_dir: str | Path,
             device: str | torch.device,
     ) -> MoleculeInference:
-        """Load resources from checkpoint and compose branch frontends."""
+        """Load checkpoint resources and compose the branch frontends."""
 
         return compose_molecule_inference(
             InferenceResources.from_checkpoint(
@@ -1030,7 +1112,7 @@ class MoleculeInference:
             decode: DecodeConfig = DecodeConfig(),
             seed: int | None = None,
     ) -> GenerationOutput:
-        """Generate through the GNN branch."""
+        """Generate candidates through the GNN branch."""
 
         return self.gnn.generate_from_smiles(
             smiles_input=smiles_input,
@@ -1045,7 +1127,7 @@ class MoleculeInference:
             decode: DecodeConfig = DecodeConfig(),
             seed: int | None = None,
     ) -> GenerationOutput:
-        """Translate one semantic 1H NMR record and generate through the NMR branch."""
+        """Convert one semantic 1H NMR record and use the NMR branch."""
 
         return self.nmr.generate_from_nmr(
             nmr_input=self.resources.client_nmr_codec.to_model(nmr_input),
@@ -1055,7 +1137,7 @@ class MoleculeInference:
 
 
 def compose_molecule_inference(resources: InferenceResources) -> MoleculeInference:
-    """Wire shared resources into branch frontends and one decoder generator."""
+    """Connect shared resources to both branch frontends and the decoder."""
 
     generator = _MoleculeGenerator(resources)
 

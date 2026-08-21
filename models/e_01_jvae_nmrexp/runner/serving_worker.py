@@ -27,6 +27,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     DecodeConfig,
     GeneratedCandidate,
     GenerationOutput,
+    ModelInputRejected,
     MoleculeInference,
 )
 from magnet.tokenizers.output_token_contract import OutputTokenContract
@@ -329,45 +330,23 @@ def _accepted_model_input(
     atom_slots: int,
     inference: MoleculeInference,
 ) -> Client1HNmrInput:
-    """Decode input and admit it against runner limits and loaded vocabulary."""
+    """Decode and admit model input against runner capacity and the loaded codec."""
 
     try:
         nmr_input = decode_model_input(model_input_value)
     except ClientInputError:
-        raise ModelInputRejectedByRunner(
-            "Cannot prepare model input: the interpreted value does not satisfy "
-            "the runner input contract. Reconstruct every required field."
+        raise GenerationRejected(
+            "the model input does not satisfy the runner request contract"
         ) from None
     _require_model_capacity(nmr_input, atom_slots=atom_slots)
-    _require_loaded_labels(nmr_input, inference=inference)
-    return nmr_input
-
-
-def _require_loaded_labels(
-    nmr_input: Client1HNmrInput,
-    *,
-    inference: MoleculeInference,
-) -> None:
-    """Reject labels absent from the loaded model vocabulary before execution."""
-
-    codec = inference.resources.client_nmr_codec
     try:
-        codec.solvent_vocabulary.id_for(nmr_input.solvent)
-    except KeyError:
-        raise ModelInputRejectedByRunner(
-            "Cannot prepare model input: solvent "
-            f"{nmr_input.solvent!r} is unsupported. Choose one of "
-            f"{codec.solvent_vocabulary.id_to_value!r}."
-        ) from None
-    for peak_index, peak in enumerate(nmr_input.peaks):
-        try:
-            codec.multiplicity_vocabulary.id_for(peak.multiplicity)
-        except KeyError:
-            raise ModelInputRejectedByRunner(
-                f"Cannot prepare model input: peak {peak_index} multiplicity "
-                f"{peak.multiplicity!r} is unsupported. Choose one of "
-                f"{codec.multiplicity_vocabulary.id_to_value!r}."
-            ) from None
+        # The loaded codec is the authority for model-specific vocabulary and
+        # representation admission. Generation reconstructs this short-lived
+        # tensor input only after the request is admitted.
+        inference.resources.client_nmr_codec.to_model(nmr_input)
+    except ModelInputRejected as error:
+        raise ModelInputRejectedByRunner(str(error)) from None
+    return nmr_input
 
 
 def _require_model_capacity(
@@ -392,11 +371,6 @@ def _require_model_capacity(
         raise ModelInputRejectedByRunner(
             f"Cannot prepare model input: {len(nmr_input.peaks)} peaks exceed "
             f"the runner limit of {_MAX_PEAKS}."
-        )
-    if any(len(peak.j_vals) > NMR_J_SLOTS for peak in nmr_input.peaks):
-        raise ModelInputRejectedByRunner(
-            "Cannot prepare model input: a peak has more than "
-            f"{NMR_J_SLOTS} J couplings. Split or correct that peak."
         )
 
 

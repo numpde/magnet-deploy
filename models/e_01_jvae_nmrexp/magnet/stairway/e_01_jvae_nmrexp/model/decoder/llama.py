@@ -187,6 +187,7 @@ class MoleculeDecoderConfig(PretrainedConfig):
             # `encoder_hidden_states` carries latent K/V conditioning, not an
             # encoder stack output.
             is_decoder=kwargs.pop("is_decoder", True),
+            # TODO: Require the decoder-only flag instead of defaulting an absent value.
             is_encoder_decoder=kwargs.pop("is_encoder_decoder", False),
             **kwargs,
         )
@@ -996,7 +997,9 @@ class MoleculeLlamaForCausalLM(PreTrainedModel, GenerationMixin):
         Require(inputs_embeds is None) | NotImplementedError
 
         out = dict(kwargs)
+        # TODO: Make ownership of the optional labels key explicit at this boundary.
         out.pop("labels", None)
+        # TODO: Make ownership of the optional sequence-length key explicit here.
         out.pop("next_sequence_length", None)
 
         encoder_hidden_states = out.get("encoder_hidden_states")

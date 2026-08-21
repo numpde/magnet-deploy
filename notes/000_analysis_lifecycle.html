@@ -1026,6 +1026,31 @@
     <section>
       <div class="section-head">
         <div>
+          <h2>Shared model-input correction and failure path</h2>
+          <p class="section-copy">
+            E01 and E02 have separate inputs, prompts, converters, workers, and
+            scientific outputs. They share only the generic lifecycle that
+            carries one implementation-owned rejection diagnostic to the
+            interpreter and, after bounded repair, to the Attempt.
+          </p>
+        </div>
+        <span class="tag current">implemented E01 and E02 behavior</span>
+      </div>
+
+      <ol class="flow target">
+        <li><strong>Implementation → loaded worker.</strong> The implementation converts the interpreter's typed candidate into its own model input. The loaded worker either admits it or returns one bounded diagnostic that satisfies the Server A Attempt-failure-message contract. Only the implementation-owned model-input rejection path is admitted here; other converter exceptions remain operational defects rather than being relabelled as caller input rejection.</li>
+        <li><strong>Worker → implementation backend.</strong> The runner wire contract preserves the exact admitted diagnostic. The implementation backend translates the typed rejection without interpreting or rewriting its text.</li>
+        <li><strong>Implementation → generic interpreter.</strong> Before generation, the implementation raises <code>InterpretationCandidateRejected</code> with that diagnostic. The response is repairable when the interpreter adapter retained the exact assistant message and the complete inventory of its tool-call identifiers. The interpreter then appends the original assistant response, any required tool-result messages, the diagnostic, and the implementation's correction instruction to the same endpoint conversation.</li>
+        <li><strong>Interpreter repair.</strong> After its initial response, each endpoint receives at most two conversational repair turns. A repairable endpoint uses those turns before fallback, and each corrected candidate returns to the same implementation admission check. If the assistant context is incomplete, fallback advances to the next configured endpoint with fresh base history rather than inheriting the failed conversation.</li>
+        <li><strong>Exhaustion → implementation failure policy.</strong> Complete model-input repair exhaustion means every configured endpoint ended by consuming its final allowed repair with another model-input rejection. An unavailable, malformed, or unreplayable endpoint prevents that caller-input classification. Endpoints and turns run serially, so the diagnostic from the final rejected repair becomes a <code>ClassifiedAnalysisFailure("model_input_rejected", diagnostic)</code>. The implementation's reviewed policy resolves it to <code>AnalysisFailed("input_rejected", diagnostic)</code>.</li>
+        <li><strong>Controller → Server A.</strong> The generic controller copies the authorized failure code and exact diagnostic into the Attempt-fail command. The complete command, including those exact message bytes, is retained before its first delivery. Terminal delivery then owns durable submission and replay; it does not reinterpret or regenerate the diagnostic.</li>
+        <li><strong>Admission drift after validation.</strong> If validation succeeded but the loaded runner rejects the same input when generation starts, the implementation reports <code>AnalysisUnavailable("runner_admission_changed")</code>. Analysis execution retries the immutable request inside the same started Attempt under the ordinary analysis-unavailability policy, producing a fresh interpretation conversation; admission drift has no separate retry counter. No caller-input failure is published for this operational disagreement.</li>
+      </ol>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
           <h2>E01 worked lifecycle for one Job</h2>
           <p class="section-copy">
             The ordering is intentional. A later boundary never gets authority
