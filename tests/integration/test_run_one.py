@@ -59,19 +59,17 @@ from magnet_provider.run_outcome import (
     AnalysisReconciliationReason,
     AttemptExpired,
     AttemptObservationGapExpired,
+    StartCommitUnresolved,
     CompleteReconciliationNeeded,
-    DriftingStartResponseEvidence,
     FatalRunError,
     FailReconciliationNeeded,
     ExistingInProgress,
     ExistingTerminal,
-    InvalidStartResponseEvidence,
     InputReadUnavailable,
     JobCancelled,
     SelectionNotAdmitted,
     StartConflict,
     StartNotDelivered,
-    StartReconciliationNeeded,
     StaleSelection,
     TerminalReconciliationReason,
 )
@@ -794,39 +792,44 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             wait_before_start_retry=AsyncMock(return_value=True),
         )
 
-        self.assertIs(type(result), StartReconciliationNeeded)
+        self.assertIs(type(result), StartCommitUnresolved)
         self.assertIs(client.start_commands[0], client.start_commands[1])
 
-    async def test_uncertain_start_keeps_replaying_after_proven_noncommit(
+    async def test_uncertain_start_stops_after_one_exact_replay(
         self,
     ) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(
-            calls,
-            start_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                ),
-                _start_response(replayed=True),
-            ),
-        )
-        wait_before_start_retry = AsyncMock(return_value=True)
+        for second_certainty in (
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+        ):
+            with self.subTest(second_certainty=second_certainty):
+                calls: list[str] = []
+                client = _ProtocolScript(
+                    calls,
+                    start_outcomes=(
+                        ExecutionAttemptUnavailable(
+                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                        ),
+                        ExecutionAttemptUnavailable(second_certainty),
+                    ),
+                )
+                wait_before_start_retry = AsyncMock(return_value=True)
 
-        await _run_one(
-            _selection(),
-            authority=_authority(),
-            provider_client=client,
-            analysis_processor=_AnalysisScript(calls, AnalysisIndeterminate()),
-            wait_before_start_retry=wait_before_start_retry,
-        )
+                result = await _run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=_AnalysisScript(
+                        calls,
+                        AnalysisIndeterminate(),
+                    ),
+                    wait_before_start_retry=wait_before_start_retry,
+                )
 
-        self.assertEqual(len(client.start_commands), 3)
-        self.assertTrue(
-            all(command is client.start_commands[0] for command in client.start_commands)
-        )
+                self.assertIs(type(result), StartCommitUnresolved)
+                self.assertEqual(len(client.start_commands), 2)
+                self.assertIs(client.start_commands[0], client.start_commands[1])
+                wait_before_start_retry.assert_awaited_once_with()
 
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
@@ -986,30 +989,26 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.fail_command)
 
-    async def test_start_response_errors_retain_only_safe_reconciliation(self) -> None:
+    async def test_start_response_errors_are_data_free_fatal_faults(self) -> None:
         cases = (
             (
                 b"private malformed response",
                 "invalid_start_response:invalid_response_json",
-                InvalidStartResponseEvidence,
             ),
             (
                 _start_response(job_ref="job:other"),
                 "drifting_start_response:job_ref_mismatch",
-                DriftingStartResponseEvidence,
             ),
             (
                 _start_response(state="succeeded"),
                 "drifting_start_response:fresh_terminal_state",
-                DriftingStartResponseEvidence,
             ),
             (
                 _start_response(state="failed"),
                 "drifting_start_response:fresh_terminal_state",
-                DriftingStartResponseEvidence,
             ),
         )
-        for start_response, reason, evidence_type in cases:
+        for start_response, reason in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
                 client = _ProtocolScript(
@@ -1034,14 +1033,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     self.fail("start response error did not stop run_one")
 
                 self.assertEqual(caught.reason, reason)
-                evidence = caught.reconciliation
-                self.assertIs(type(evidence), evidence_type)
-                self.assertEqual(evidence.reason, reason.split(":", 1)[1])
-                self.assertEqual(
-                    evidence.provider_attempt_key,
-                    client.start_command.provider_attempt_key,
-                )
-                self.assertFalse(hasattr(evidence, "response"))
+                self.assertIsNone(caught.reconciliation)
                 self.assertNotIn("private", str(caught))
                 self.assertNotIn("private", repr(caught))
                 self.assertIsNone(caught.__cause__)
@@ -2326,7 +2318,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_start_exception_retains_only_reconciliation(self) -> None:
+    async def test_start_exception_is_a_data_free_fatal_fault(self) -> None:
         calls: list[str] = []
 
         class FailingStartClient(_ProtocolScript):
@@ -2354,14 +2346,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
             self.fail("start exception did not stop run_one")
 
         self.assertEqual(caught.reason, "provider_start_delivery_exception")
-        self.assertEqual(
-            caught.reconciliation,
-            StartReconciliationNeeded(
-                provider_attempt_key=(
-                    client.start_command.provider_attempt_key
-                ),
-            ),
-        )
+        self.assertIsNone(caught.reconciliation)
         self.assertIsNone(caught.__cause__)
         self.assertIsNone(caught.__context__)
         self.assertNotIn("private", str(caught))
@@ -2396,7 +2381,9 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_start_retry_control_failure_retains_reconciliation(self) -> None:
+    async def test_start_retry_control_failure_is_fatal_without_reconciliation(
+        self,
+    ) -> None:
         for callback, reason in (
             (AsyncMock(return_value=object()), "start_retry_callback_result"),
             (
@@ -2426,10 +2413,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                     )
 
                 self.assertEqual(raised.exception.reason, reason)
-                self.assertIs(
-                    type(raised.exception.reconciliation),
-                    StartReconciliationNeeded,
-                )
+                self.assertIsNone(raised.exception.reconciliation)
                 self.assertNotIn("private", str(raised.exception))
 
         cancelled = AsyncMock(side_effect=asyncio.CancelledError())
@@ -2449,19 +2433,17 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 wait_before_start_retry=cancelled,
             )
 
-    async def test_protocol_failure_preserves_mutation_evidence(
+    async def test_start_protocol_failure_is_fatal_without_reconciliation(
         self,
     ) -> None:
-        for failure_reason, certainty, evidence_type in (
+        for failure_reason, certainty in (
             (
                 ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                type(None),
             ),
             (
                 ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
-                StartReconciliationNeeded,
             ),
         ):
             with self.subTest(
@@ -2490,12 +2472,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                     caught.reason,
                     f"provider_start_delivery:{failure_reason.value}",
                 )
-                self.assertIs(type(caught.reconciliation), evidence_type)
-                if type(caught.reconciliation) is StartReconciliationNeeded:
-                    self.assertIs(
-                        caught.reconciliation.protocol_failure_reason,
-                        failure_reason,
-                    )
+                self.assertIsNone(caught.reconciliation)
                 self.assertIsNone(caught.__cause__)
                 self.assertIsNone(caught.__context__)
                 self.assertEqual(calls, ["input.read", "attempt.start"])

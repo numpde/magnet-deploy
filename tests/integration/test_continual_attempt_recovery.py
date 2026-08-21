@@ -1,4 +1,4 @@
-"""Specify continual reconciliation beside disposable-provider work.
+"""Specify continual Attempt recovery beside disposable-provider work.
 
 Inventory outages and an initially empty inventory do not gate lane admission.
 The live process protects its own Attempt only for the duration of its claim.
@@ -12,8 +12,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import magnet_provider.controller as _controller
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.analysis_lane import RunningAnalysisLane
 from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     PreparedAttemptFail,
@@ -25,10 +28,13 @@ from magnet_provider.execution_attempt_inventory import (
     ExecutionAttemptInventoryUnavailable,
     InProgressExecutionAttempt,
 )
+from magnet_provider.job_feed import SelectedJob
+from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import _run_provider_lifecycle
 from magnet_provider.provider_pacing import ProviderPace
 from magnet_provider.provider_product import ConfiguredProvider
 from magnet_provider.provider_status import ProviderStatusBoard
+from magnet_provider.run_outcome import StartCommitUnresolved
 
 import test_provider_process as _process_fixture
 
@@ -37,6 +43,50 @@ _PREDECESSOR_KEY = "magnet-provider.v1:" + "a" * 64
 _CURRENT_KEY = "magnet-provider.v1:" + "c" * 64
 _OBSERVATION_TIMEOUT_SECONDS = 0.5
 _SCENARIO_TIMEOUT_SECONDS = 1.0
+
+
+class _RuntimeOwner:
+    async def interrupt(self) -> None:
+        pass
+
+    async def aclose(self) -> None:
+        pass
+
+
+class _ReadyProcessor:
+    def __init__(self, analysis_kind_ref: str) -> None:
+        self.analysis_kind_ref = analysis_kind_ref
+
+    async def ensure_ready(self) -> bool:
+        return True
+
+    async def process(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("analysis was not expected")
+
+
+def _running_lane(configured: ConfiguredProvider) -> RunningAnalysisLane:
+    lane = configured.lanes[0]
+    return RunningAnalysisLane(
+        configured=lane,
+        authority=_process_fixture._fixture_authority(lane.implementation),
+        runtime_owner=_RuntimeOwner(),
+        processor=_ReadyProcessor(
+            lane.implementation.identity.analysis_kind_ref
+        ),
+    )
+
+
+def _selected_job(analysis_kind_ref: str) -> SelectedJob:
+    return SelectedJob(
+        input_facts=AdmittedFeedInputFacts(
+            job_ref="job:current",
+            input_schema_id="nmr.job.specification.text.v1",
+            input_fingerprint="sha256:" + "9" * 64,
+            input_byte_length=10,
+        ),
+        analysis_kind_ref=analysis_kind_ref,
+        created_at=datetime(2026, 8, 10, tzinfo=UTC),
+    )
 
 
 def _attempt(
@@ -56,7 +106,7 @@ def _attempt(
 
 
 class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
-    """Expose mutable Server A facts to lane and reconciliation work."""
+    """Expose mutable API facts to lane and Attempt-recovery work."""
 
     def __init__(self, events: list[str]) -> None:
         super().__init__(events)
@@ -144,7 +194,7 @@ class _MutableAttemptAPI(_process_fixture._TrackedProviderClient):
 
 
 class _LaneService:
-    """Represent one lane running beside continual reconciliation."""
+    """Represent one lane running beside continual Attempt recovery."""
 
     def __init__(
         self,
@@ -155,10 +205,10 @@ class _LaneService:
         self.run = run
 
 
-class DisposableProviderReconciliationScenarios(
+class DisposableProviderRecoveryScenarios(
     unittest.IsolatedAsyncioTestCase
 ):
-    async def test_reconciliation_claim_excludes_lane_until_failure_finishes(
+    async def test_recovery_claim_excludes_lane_until_failure_finishes(
         self,
     ) -> None:
         configured = _process_fixture._process_plan(drain_timeout=330)
@@ -166,7 +216,7 @@ class DisposableProviderReconciliationScenarios(
         candidate = _attempt(
             _CURRENT_KEY,
             execution_attempt_ref="execution_attempt:sha256:" + "e" * 64,
-            job_ref="job:claimed-by-reconciliation",
+            job_ref="job:claimed-by-recovery",
             analysis_kind_ref=identity.analysis_kind_ref,
         )
         events: list[str] = []
@@ -190,12 +240,12 @@ class DisposableProviderReconciliationScenarios(
 
             claimed = False
 
-            def claim_after_reconciliation() -> bool:
+            def claim_after_recovery() -> bool:
                 nonlocal claimed
                 claimed = attempt_ownership.claim(_CURRENT_KEY)
                 return claimed
 
-            await _wait_until(claim_after_reconciliation)
+            await _wait_until(claim_after_recovery)
             attempt_ownership.release(_CURRENT_KEY)
             stop_event.set()
             return 0
@@ -302,13 +352,19 @@ class DisposableProviderReconciliationScenarios(
         self.assertLess(events.index("lane:admitted"), events.index("inventory", 1))
         self.assertEqual(client.failed_keys, [])
 
-    async def test_current_process_attempt_is_cleaned_only_after_release(
+    async def test_recovery_takes_over_an_attempt_after_start_commit_is_unresolved(
         self,
     ) -> None:
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
+        lane = _running_lane(configured)
+        selection = _selected_job(identity.analysis_kind_ref)
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection,
+            lane.authority,
+        )
         current = _attempt(
-            _CURRENT_KEY,
+            provider_attempt_key,
             execution_attempt_ref="execution_attempt:sha256:" + "d" * 64,
             job_ref="job:current",
             analysis_kind_ref=identity.analysis_kind_ref,
@@ -318,18 +374,50 @@ class DisposableProviderReconciliationScenarios(
         stop_event = asyncio.Event()
 
         async def run_lane(
-            *_args: object,
+            pace: ProviderPace,
+            *,
+            credential: object,
+            provider_client: object,
+            status_board: ProviderStatusBoard,
+            forced_shutdown: asyncio.Event,
             attempt_ownership: object,
-            **_kwargs: object,
         ) -> int:
-            self.assertTrue(attempt_ownership.claim(_CURRENT_KEY))
-            client.attempts[_CURRENT_KEY] = current
-            await _wait_until(
-                lambda: f"inventory:{_CURRENT_KEY}" in events,
+            del credential
+            async def unresolved_start(*_args: object, **_kwargs: object) -> object:
+                client.attempts[provider_attempt_key] = current
+                await _wait_until(
+                    lambda: f"inventory:{provider_attempt_key}" in events,
+                )
+                first_candidate_inventory = client.inventory_reads
+                await _wait_until(
+                    lambda: client.inventory_reads
+                    > first_candidate_inventory,
+                )
+                self.assertNotIn(f"read:{provider_attempt_key}", events)
+                self.assertEqual(client.failed_keys, [])
+                return StartCommitUnresolved()
+
+            with patch(
+                "magnet_provider.controller.run_one",
+                side_effect=unresolved_start,
+            ):
+                disposition = await _controller.run_selected_job(
+                    selection,
+                    lane=lane,
+                    provider_client=provider_client,
+                    status_board=status_board,
+                    forced_shutdown=forced_shutdown,
+                    pace=pace,
+                    attempt_ownership=attempt_ownership,
+                )
+
+            self.assertIs(
+                disposition,
+                _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
             )
-            self.assertEqual(client.failed_keys, [])
-            attempt_ownership.release(_CURRENT_KEY)
-            await _wait_until(lambda: _CURRENT_KEY in client.failed_keys)
+            await _wait_until(
+                lambda: provider_attempt_key in client.failed_keys
+            )
             stop_event.set()
             return 0
 
@@ -346,7 +434,7 @@ class DisposableProviderReconciliationScenarios(
         )
 
         self.assertEqual(result, 0)
-        self.assertEqual(client.failed_keys, [_CURRENT_KEY])
+        self.assertEqual(client.failed_keys, [provider_attempt_key])
 
 
 async def _run_lifecycle(

@@ -18,7 +18,7 @@ Decision in one paragraph
 Add one provider process beside the runner owner/worker processes. The selected
 product supplies a closed tuple of analysis implementations. For each one, the
 process root constructs one lane service that prepares its runtime and enters
-serial admission. A continual reconciler runs beside those lanes, using Server
+serial admission. Continual Attempt recovery runs beside those lanes, using Server
 A as the durable inventory and sharing one process-local Attempt ownership
 authority with live work. Each runtime binds its interpreter, processor, and
 injected generation backend behind one child lifetime. The process root shares
@@ -110,11 +110,11 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 implementation.
 - `~/repos/magnet-deploy/magnet_provider/provider_attempt_recovery.py` owns the
-  continual reconciliation of in-progress Attempts reported by Server A. Its
+  continual recovery of in-progress Attempts reported by Server A. Its
   inventory is discovery only: a point read must still prove that an unclaimed
   Attempt remains in progress before the provider submits the interruption
   failure. The same in-memory ownership authority excludes live selected-Job
-  work and reconciliation from acting on one Attempt concurrently.
+  work and recovery from acting on one Attempt concurrently.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
@@ -176,7 +176,7 @@ Current, implemented boundaries:
   file loading, consumption of the product-selected implementations, shared
   clients, lane-service composition, hello publication, signal installation,
   and invocation of process supervision and cleanup. It composes continual
-  Attempt reconciliation beside the lanes using their shared process-local
+  Attempt recovery beside the lanes using their shared process-local
   ownership authority. It contains no E01 implementation import, one-lane
   lifecycle, supervision, or cleanup implementation.
 
@@ -461,15 +461,15 @@ prepares one exact complete/fail command and terminal delivery retries that same
 command through graceful drain. It does not write a local command journal.
 If a process exits while Server A may have committed a terminal mutation, the
 replacement process does not gate lane startup on local recovery state. Server
-A remains the durable lifecycle authority, and the continual Attempt
-reconciler later observes any still-in-progress predecessor Attempt, confirms
+A remains the durable lifecycle authority, and continual Attempt recovery
+later observes any still-in-progress predecessor Attempt, confirms
 its current state with a point read, and submits the provider-defined
 interruption failure. Authoritative terminal state is left unchanged.
 
-The reconciler runs beside all lanes under process supervision. An inventory
-outage therefore reports reconciliation health but does not prevent unrelated
-Jobs from being admitted. Inventory, point-read, and fail retries share the
-configured reconciliation interval; only Attempts not claimed by current live
+The recovery campaign runs beside all lanes under process supervision. An
+inventory outage therefore reports Attempt-recovery health without preventing
+unrelated Jobs from being admitted. Inventory, point-read, and fail retries share the
+configured Attempt-recovery interval; only Attempts not claimed by current live
 work are eligible. This is deliberately process-local concurrency control, not
 a persisted provider-runtime identity or a second lifecycle journal.
 Every HTTP delivery and wait is bounded; the command is size-bounded, so an
@@ -477,8 +477,8 @@ arbitrary aggregate timeout would only turn a recoverable outage into a manual
 hold. Commit ambiguity is cumulative while one live command is retried: a later
 failure cannot downgrade earlier uncertainty, and only command-bound response
 evidence resolves it. If forced cutoff interrupts that retry, the process exits
-without inventing a successful outcome; subsequent API state is handled by the
-continual reconciler rather than a local replay file.
+without inventing a successful outcome; subsequent API state is handled by
+continual Attempt recovery rather than a local replay file.
 
 
 Closed decision table
@@ -560,15 +560,20 @@ The existing typed facts decide the outer action once:
                                               stop admission until shutdown;
                                               do not restart at the first page
 
-    ExistingInProgress                       release this selection to the
-                                              continual Attempt reconciler and
-                                              continue feed traversal
+    ExistingInProgress                       release this selection to continual
+                                              Attempt recovery and continue feed
+                                              traversal
+
+    StartCommitUnresolved                    release the local Attempt claim and
+                                              continue feed traversal; continual
+                                              Attempt recovery inspects any late
+                                              API commit
 
     StartConflict                            publish held:attempt_conflict,
                                               emit safe evidence once, and stop
                                               admission until shutdown
 
-    start/complete/fail/analysis             publish held:reconciliation,
+    complete/fail/analysis                   publish held:reconciliation,
     reconciliation outcomes                 emit safe evidence once, and stop
                                               admission until shutdown
 
@@ -583,9 +588,11 @@ The existing typed facts decide the outer action once:
 `AnalysisProcessorUnavailable` retries the same candidate because no attempt
 has started and the selected input facts remain the current traversal fact.
 Input-read or start non-delivery instead continues traversal after pacing: the
-controller already made its bounded attempt and Server A remains the authority
-on a later traversal. A commit-possible start never enters that transient path;
-it is reconciliation and therefore held.
+controller already made its bounded attempt and the API remains the authority
+on a later traversal. A commit-possible start replays the exact immutable start
+command. If replay still cannot establish whether an Attempt exists, the
+selected-Job operation releases its local claim and continues; continual
+Attempt recovery discovers and retires any late in-progress API record.
 
 Admission may first publish or restore `ready` only after a protocol-valid feed
 result and while no stop is observable. A recovery
@@ -697,7 +704,7 @@ The operator-supplied provider TOML owns shared process and generic lane policy:
 - Server A origin, HTTP-I/O timeout, and an optional explicit TLS CA path;
 - run generation id and creation window;
 - feed page size, page budget, and polling pace;
-- continual Attempt-reconciliation polling pace;
+- continual Attempt-recovery polling pace;
 - initial and maximum nominal retry intervals for `AnalysisUnavailable`; each
   actual wait applies the process root's normal jitter;
 - provider hello display name, description, and publication interval;
@@ -962,12 +969,12 @@ Prove:
 - page-budget exhaustion stops admission without restarting at page one;
 - every hold publishes the right closed state and emits bounded evidence once;
 - protocol drift and `FatalRunError` publish fatal and exit nonzero;
-- stop interrupts admission and reconciliation pacing and prevents new admission;
+- stop interrupts admission and Attempt-recovery pacing and prevents new admission;
   delay-only active-operation pacing drains until completion or forced cutoff,
   which then interrupts through resource owners before joining;
 - status replacement is atomic, bounded, exact, and fatal on write failure;
 - malformed config and credential input fail before clients or runner start;
-- continual reconciliation never gates lane startup, revalidates each inventory
+- continual Attempt recovery never gates lane startup, revalidates each inventory
   candidate, and excludes Attempts currently claimed by live selected-Job work;
 - shared shutdown proof distinguishes operation timeouts from drain expiry,
   preserves a late stopping transition, and keeps forced cutoff evidence
@@ -1010,12 +1017,12 @@ Implemented recovery decisions
   in-progress Attempts as provider interruptions. It runs beside lane admission
   rather than gating startup.
 - One in-memory Attempt owner is shared by every lane and the continual
-  reconciliation campaign. A selected-Job claim lasts through controller
-  outcome interpretation and any hold; the reconciler claims before current
+  recovery campaign. A selected-Job claim lasts through controller outcome
+  interpretation and any hold; recovery claims before current
   point-read revalidation and retains that claim through cleanup resolution.
   This prevents either campaign from acting on the other's live Attempt without
   persisting runtime identity.
-- Attempt reconciliation has one process-wide polling interval in process
+- Attempt recovery has one process-wide polling interval in process
   configuration. Inventory, point-read, or interruption-failure delivery
   outages withdraw Server A readiness and retry without blocking unrelated lane
   work. No startup cleanup command file or Attempt journal is created.

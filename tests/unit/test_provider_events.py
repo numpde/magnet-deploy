@@ -830,6 +830,27 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 with self.assertRaises(events.ProviderEventError):
                     construct()
 
+    def test_reconciliation_event_rejects_removed_start_shapes(self) -> None:
+        cases = (
+            ("required", None),
+            ("invalid_response", "invalid_response_json"),
+            ("drifting_response", "job_ref_mismatch"),
+        )
+        for evidence, reason in cases:
+            with self.subTest(evidence=evidence), self.assertRaises(
+                events.ProviderEventError
+            ) as raised:
+                events.ReconciliationRequired(
+                    provider_attempt_key="attempt-key",
+                    reconciliation_stage="start",
+                    reconciliation_evidence=evidence,
+                    reconciliation_reason=reason,
+                    implementation_ref="e01",
+                    analysis_kind_ref="kind",
+                )
+
+            self.assertEqual(raised.exception.reason, "reconciliation_shape")
+
     def test_scalar_shape_failure_frame_retains_only_scalar_evidence(self) -> None:
         try:
             events.CleanupFailed(
@@ -898,8 +919,10 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             ),
             events.ReconciliationRequired(
                 provider_attempt_key="attempt-key",
-                reconciliation_stage="start",
+                reconciliation_stage="analysis",
                 reconciliation_evidence="required",
+                execution_attempt_ref="execution:one",
+                reconciliation_reason="analysis_indeterminate",
                 implementation_ref="e01",
                 analysis_kind_ref="kind",
             ),

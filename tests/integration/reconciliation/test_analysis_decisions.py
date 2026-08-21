@@ -19,7 +19,7 @@ from magnet_provider.run_outcome import (
     FatalRunError,
 )
 
-from reconciliation.selected_job_fixtures import (
+from selected_job_fixtures import (
     EXECUTION_ATTEMPT_REF,
     PROVIDER_ATTEMPT_KEY,
     ObservedLaneStatus,

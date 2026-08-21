@@ -23,7 +23,7 @@ from magnet_provider.run_outcome import (
     TerminalReconciliationReason,
 )
 
-from reconciliation.selected_job_fixtures import (
+from selected_job_fixtures import (
     EXECUTION_ATTEMPT_REF,
     PROVIDER_ATTEMPT_KEY,
     TERMINAL_COMMAND_SHA256,

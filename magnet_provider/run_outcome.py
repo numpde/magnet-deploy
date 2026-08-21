@@ -34,7 +34,7 @@ class RunOutcomeError(ValueError):
 class ExistingInProgress:
     """A replayed active Attempt represented by its bound API receipt.
 
-    The selected-Job campaign yields this Attempt to continual reconciliation;
+    The selected-Job campaign yields this Attempt to continual Attempt recovery;
     ``started_at`` remains API evidence rather than local freshness policy.
     """
 
@@ -128,15 +128,8 @@ class StartNotDelivered:
 
 
 @dataclass(frozen=True, slots=True)
-class StartReconciliationNeeded:
-    provider_attempt_key: str
-    protocol_failure_reason: (
-        _provider_protocol.ProviderProtocolFailureReason | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
-        _validate_protocol_failure_reason(self.protocol_failure_reason)
+class StartCommitUnresolved:
+    """Start may have committed, but no usable Attempt receipt was established."""
 
 
 class TerminalReconciliationReason(Enum):
@@ -233,26 +226,6 @@ class AnalysisReconciliationNeeded:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class InvalidStartResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _require_attempt_key(self.provider_attempt_key)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DriftingStartResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _require_attempt_key(self.provider_attempt_key)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class InvalidFailResponseEvidence:
     reason: str
     provider_attempt_key: str
@@ -301,11 +274,8 @@ class DriftingFailResponseEvidence:
 
 
 ReconciliationEvidence: TypeAlias = (
-    StartReconciliationNeeded
-    | AnalysisReconciliationNeeded
+    AnalysisReconciliationNeeded
     | TerminalReconciliationEvidence
-    | InvalidStartResponseEvidence
-    | DriftingStartResponseEvidence
     | InvalidCompleteResponseEvidence
     | DriftingCompleteResponseEvidence
     | InvalidFailResponseEvidence
@@ -354,7 +324,7 @@ RunOneOutcome: TypeAlias = (
     | AttemptObservationGapExpired
     | StartConflict
     | StartNotDelivered
-    | StartReconciliationNeeded
+    | StartCommitUnresolved
     | TerminalReconciliationEvidence
     | AnalysisReconciliationNeeded
 )

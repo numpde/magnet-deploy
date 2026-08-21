@@ -18,15 +18,12 @@ from magnet_provider.run_outcome import (
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
-    DriftingStartResponseEvidence,
     FailReconciliationNeeded,
     FatalRunError,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
-    InvalidStartResponseEvidence,
     ReconciliationEvidence,
     StartConflict,
-    StartReconciliationNeeded,
     TerminalReconciliationReason,
     is_reconciliation_evidence,
 )
@@ -120,7 +117,11 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         class Derived(AnalysisReconciliationNeeded):
             pass
 
-        valid = self._reconciliation_cases()[1][0]
+        valid = AnalysisReconciliationNeeded(
+            reason=AnalysisReconciliationReason.INDETERMINATE,
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+        )
         self.assertFalse(is_reconciliation_evidence(Lookalike()))
         self.assertFalse(
             is_reconciliation_evidence(
@@ -243,23 +244,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
     def _reconciliation_cases() -> tuple[tuple[ReconciliationEvidence, dict[str, object]], ...]:
         return (
             (
-                StartReconciliationNeeded(
-                    _ATTEMPT_KEY,
-                    protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                ),
-                {
-                    "provider_attempt_key": _ATTEMPT_KEY,
-                    "reconciliation_stage": "start",
-                    "reconciliation_evidence": "required",
-                    "execution_attempt_ref": None,
-                    "terminal_command_sha256": None,
-                    "reconciliation_reason": None,
-                    "protocol_failure_reason": ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                    "implementation_ref": _IDENTITY.implementation_ref,
-                    "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
-                },
-            ),
-            (
                 AnalysisReconciliationNeeded(
                     reason=AnalysisReconciliationReason.INDETERMINATE,
                     provider_attempt_key=_ATTEMPT_KEY,
@@ -279,40 +263,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             ),
             *AnalysisLaneHoldTests._terminal_reconciliation_cases("complete"),
             *AnalysisLaneHoldTests._terminal_reconciliation_cases("fail"),
-            (
-                InvalidStartResponseEvidence(
-                    reason="invalid_response_json",
-                    provider_attempt_key=_ATTEMPT_KEY,
-                ),
-                {
-                    "provider_attempt_key": _ATTEMPT_KEY,
-                    "reconciliation_stage": "start",
-                    "reconciliation_evidence": "invalid_response",
-                    "execution_attempt_ref": None,
-                    "terminal_command_sha256": None,
-                    "reconciliation_reason": "invalid_response_json",
-                    "protocol_failure_reason": None,
-                    "implementation_ref": _IDENTITY.implementation_ref,
-                    "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
-                },
-            ),
-            (
-                DriftingStartResponseEvidence(
-                    reason="job_ref_mismatch",
-                    provider_attempt_key=_ATTEMPT_KEY,
-                ),
-                {
-                    "provider_attempt_key": _ATTEMPT_KEY,
-                    "reconciliation_stage": "start",
-                    "reconciliation_evidence": "drifting_response",
-                    "execution_attempt_ref": None,
-                    "terminal_command_sha256": None,
-                    "reconciliation_reason": "job_ref_mismatch",
-                    "protocol_failure_reason": None,
-                    "implementation_ref": _IDENTITY.implementation_ref,
-                    "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
-                },
-            ),
         )
 
     @staticmethod

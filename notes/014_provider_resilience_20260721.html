@@ -742,8 +742,8 @@
             <tr>
               <td><strong><a href="../magnet_provider/provider_http.py">Server A mutation adapter</a></strong></td>
               <td>None by itself; the adapter classifies whether delivery was proven not committed or may have committed.</td>
-              <td>A proven-not-committed unavailable start delivery returns to feed-driven admission; a commit-possible start requires reconciliation. Protocol failures remain fatal. An exact retained terminal command may be redelivered despite delivery uncertainty.</td>
-              <td>A possibly committed start treated as a fresh start.</td>
+              <td>A proven-not-committed unavailable start delivery returns to feed-driven admission. Commit-possible delivery replays the exact start command; if replay remains unresolved, the selected-Job operation releases its local claim and continual recovery inspects any late API commit. Protocol failures remain fatal. An exact retained terminal command may be redelivered despite delivery uncertainty.</td>
+              <td>A possibly committed start rerun as scientific work without an authoritative start receipt.</td>
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/terminal_delivery.py">Terminal delivery</a></strong></td>
@@ -927,8 +927,8 @@
           <ul class="plain-list">
             <li>Only one Job is admitted at a time; interpreter recovery blocks later Jobs.</li>
             <li>Analysis input, retry count, feed cursor, running Attempt state, and health status are not durable.</li>
-            <li>A replayed in-progress Attempt is held; there is no lease, expiry, or automatic takeover.</li>
-            <li>A runner request timeout is indeterminate; other session loss during that request is a processor exception. Both preserve the started Attempt for reconciliation and are not replayed on another boot.</li>
+            <li>A replayed in-progress Attempt is released to continual Attempt recovery; there is no lease, expiry, or automatic takeover.</li>
+            <li>A runner request timeout is indeterminate; other session loss during that request is a processor exception. Both preserve the started Attempt for continual recovery and are not replayed on another boot.</li>
             <li>Progress is best-effort observation, not durable workflow authority.</li>
             <li>The terminal store is one slot, not a queue or general execution journal.</li>
           </ul>

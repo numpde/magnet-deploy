@@ -127,6 +127,9 @@ from magnet_provider.analysis_lane_service import (
 
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
+    AnalysisReconciliationNeeded,
+    AnalysisReconciliationReason,
+    StartCommitUnresolved,
     AttemptExpired,
     AttemptObservationGapExpired,
     CompleteReconciliationNeeded,
@@ -138,7 +141,6 @@ from magnet_provider.run_outcome import (
     JobCancelled,
     SelectionNotAdmitted,
     StartConflict,
-    StartReconciliationNeeded,
     StaleSelection,
     TerminalReconciliationReason,
 )
@@ -680,7 +682,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
 
-    async def test_replayed_in_progress_attempt_is_released_to_reconciliation(
+    async def test_replayed_in_progress_attempt_is_released_to_recovery(
         self,
     ) -> None:
         lane = _running_lane_for_processor()
@@ -720,6 +722,75 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
+
+    async def test_unresolved_start_releases_attempt_ownership(self) -> None:
+        lane = _running_lane_for_processor()
+        selection = _selection("job:first")
+        ownership = ProviderAttemptOwnership()
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection, lane.authority
+        )
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            AsyncMock(return_value=StartCommitUnresolved()),
+        ):
+            result = await _controller.run_selected_job(
+                selection,
+                lane=lane,
+                provider_client=object(),
+                status_board=_ready_status_board(),
+                forced_shutdown=asyncio.Event(),
+                pace=AsyncMock(),
+                attempt_ownership=ownership,
+            )
+
+        self.assertIs(
+            result,
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
+        self.assertTrue(ownership.claim(provider_attempt_key))
+        ownership.release(provider_attempt_key)
+
+    async def test_unresolved_start_keeps_later_jobs_from_the_same_page(
+        self,
+    ) -> None:
+        first = _selection("job:first")
+        second = _selection("job:second")
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(first, second),
+                    next_cursor=None,
+                ),
+            )
+        )
+        run_one = AsyncMock(
+            side_effect=(
+                StartCommitUnresolved(),
+                AttemptObservationGapExpired(),
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.controller.run_one",
+            run_one,
+        ), patch("magnet_provider.provider_status._replace_status"):
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    provider,
+                    asyncio.Event(),
+                    Path(directory) / "status",
+                    AsyncMock(),
+                )
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            [call.args[0] for call in run_one.await_args_list],
+            [first, second],
+        )
 
     async def test_observation_gap_stops_without_reconciliation_hold(self) -> None:
         stop_event = asyncio.Event()
@@ -1637,6 +1708,11 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         failure = RuntimeError("start pacing failed")
         report_hold = Mock()
+        ownership = ProviderAttemptOwnership()
+        provider_attempt_key = _controller._provider_attempt_key_for(
+            selection,
+            lane.authority,
+        )
 
         with patch(
             "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
@@ -1650,14 +1726,11 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(side_effect=failure),
-                    attempt_ownership=ProviderAttemptOwnership(),
+                    attempt_ownership=ownership,
                 )
 
         self.assertIs(raised.exception, failure)
-        self.assertIs(
-            type(report_hold.call_args.args[0]),
-            StartReconciliationNeeded,
-        )
+        report_hold.assert_not_called()
         traceback = raised.exception.__traceback__
         while traceback is not None:
             self.assertNotIn(
@@ -1665,6 +1738,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 {"run_one", "_run_one_lifecycle"},
             )
             traceback = traceback.tb_next
+        self.assertTrue(ownership.claim(provider_attempt_key))
+        ownership.release(provider_attempt_key)
 
     async def test_graceful_stop_does_not_abort_terminal_redelivery(self) -> None:
         stop_event = asyncio.Event()
@@ -2411,11 +2486,15 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async def reconcile(
             selected: SelectedJob, **arguments: object
-        ) -> StartReconciliationNeeded:
+        ) -> AnalysisReconciliationNeeded:
             self.assertIs(selected, first_selection)
             self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], first_processor)
-            return StartReconciliationNeeded("attempt")
+            return AnalysisReconciliationNeeded(
+                reason=AnalysisReconciliationReason.INDETERMINATE,
+                provider_attempt_key="magnet-provider.v1:" + "a" * 64,
+                execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            )
 
         async def poll_after_hold(**arguments: object) -> JobFeedPage:
             await hold_published.wait()

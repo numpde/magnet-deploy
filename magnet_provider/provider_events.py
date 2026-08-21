@@ -708,9 +708,7 @@ class ReconciliationRequired(ProviderEvent):
         has_reason = self.reconciliation_reason is not None
         has_protocol = self.protocol_failure_reason is not None
         valid = False
-        if evidence == "required" and stage == "start":
-            valid = not has_execution and not has_command and not has_reason
-        elif evidence == "required" and stage == "analysis":
+        if evidence == "required" and stage == "analysis":
             valid = has_execution and not has_command and has_reason and not has_protocol
         elif evidence == "required" and stage in {"complete", "fail"}:
             valid = (
@@ -726,8 +724,6 @@ class ReconciliationRequired(ProviderEvent):
                     }
                 )
             )
-        elif evidence in {"invalid_response", "drifting_response"} and stage == "start":
-            valid = not has_execution and not has_command and has_reason and not has_protocol
         elif evidence in {"invalid_response", "drifting_response"} and stage in {"complete", "fail"}:
             valid = has_execution and has_command and has_reason and not has_protocol
         if not valid:

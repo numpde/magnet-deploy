@@ -225,11 +225,7 @@ async def run_selected_job(
 
             if control.operation_control_error is not None:
                 if (
-                    type(outcome)
-                    in {
-                        _run_outcome.StartReconciliationNeeded,
-                        _run_outcome.AnalysisReconciliationNeeded,
-                    }
+                    type(outcome) is _run_outcome.AnalysisReconciliationNeeded
                     or _run_outcome.is_terminal_reconciliation_evidence(outcome)
                 ):
                     _lane_hold.report_analysis_lane_hold(
@@ -327,6 +323,8 @@ async def run_selected_job(
                     )
                 case _run_outcome.ExistingInProgress():
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
+                case _run_outcome.StartCommitUnresolved():
+                    return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartConflict():
                     await _lane_hold.hold_analysis_lane(
                         status_board,
@@ -335,10 +333,7 @@ async def run_selected_job(
                         event_logging=event_logging,
                     )
                     return SelectedJobDisposition.EXIT_FAILURE
-                case (
-                    _run_outcome.StartReconciliationNeeded()
-                    | _run_outcome.AnalysisReconciliationNeeded()
-                ):
+                case _run_outcome.AnalysisReconciliationNeeded():
                     await _lane_hold.hold_analysis_lane(
                         status_board,
                         outcome,
@@ -522,62 +517,39 @@ async def _run_one_lifecycle(
         provider_ref=provider_ref,
         provider_attempt_key=provider_attempt_key,
     )
-    start_delivery_uncertain = False
+    start_replay_performed = False
     while True:
         try:
             start_outcome = await provider_client.start_attempt(start_command)
         except Exception:
             raise _run_outcome.FatalRunError(
-                "provider_start_delivery_exception",
-                reconciliation=_run_outcome.StartReconciliationNeeded(
-                    provider_attempt_key
-                ),
+                "provider_start_delivery_exception"
             ) from None
         if type(start_outcome) is _provider_protocol.ProviderProtocolFailure:
-            start_reconciliation = None
-            if (
-                start_delivery_uncertain
-                or start_outcome.commit_certainty
-                is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ):
-                start_reconciliation = _run_outcome.StartReconciliationNeeded(
-                    provider_attempt_key,
-                    protocol_failure_reason=start_outcome.reason,
-                )
             raise _run_outcome.FatalRunError(
-                f"provider_start_delivery:{start_outcome.reason.value}",
-                reconciliation=start_reconciliation,
+                f"provider_start_delivery:{start_outcome.reason.value}"
             ) from None
         if type(start_outcome) is not _provider_protocol.ExecutionAttemptUnavailable:
             break
+        if start_replay_performed:
+            return _run_outcome.StartCommitUnresolved()
         if (
-            not start_delivery_uncertain
-            and start_outcome.commit_certainty
+            start_outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
         ):
             return _run_outcome.StartNotDelivered()
-        start_delivery_uncertain = True
         try:
             retry = await wait_before_start_retry()
         except Exception:
-            raise _run_outcome.FatalRunError(
-                "start_retry_callback_exception",
-                reconciliation=_run_outcome.StartReconciliationNeeded(
-                    provider_attempt_key
-                ),
-            ) from None
+            raise _run_outcome.FatalRunError("start_retry_callback_exception") from None
         if type(retry) is not bool:
-            raise _run_outcome.FatalRunError(
-                "start_retry_callback_result",
-                reconciliation=_run_outcome.StartReconciliationNeeded(
-                    provider_attempt_key
-                ),
-            )
+            raise _run_outcome.FatalRunError("start_retry_callback_result")
         if not retry:
-            return _run_outcome.StartReconciliationNeeded(provider_attempt_key)
+            return _run_outcome.StartCommitUnresolved()
+        start_replay_performed = True
     if type(start_outcome) is _provider_protocol.ProviderJobNotFound:
-        if start_delivery_uncertain:
-            return _run_outcome.StartReconciliationNeeded(provider_attempt_key)
+        if start_replay_performed:
+            return _run_outcome.StartCommitUnresolved()
         return _run_outcome.StaleSelection()
     if type(start_outcome) is _provider_protocol.ExecutionAttemptConflict:
         return _run_outcome.StartConflict(provider_attempt_key)
@@ -589,22 +561,14 @@ async def _run_one_lifecycle(
         )
     except InvalidStartResponse as exc:
         raise _run_outcome.FatalRunError(
-            f"invalid_start_response:{exc.reason}",
-            reconciliation=_run_outcome.InvalidStartResponseEvidence(
-                reason=exc.reason,
-                provider_attempt_key=provider_attempt_key,
-            ),
+            f"invalid_start_response:{exc.reason}"
         ) from None
     except StartResponseDrift as exc:
         raise _run_outcome.FatalRunError(
-            f"drifting_start_response:{exc.reason}",
-            reconciliation=_run_outcome.DriftingStartResponseEvidence(
-                reason=exc.reason,
-                provider_attempt_key=provider_attempt_key,
-            ),
+            f"drifting_start_response:{exc.reason}"
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
-        if not start_delivery_uncertain:
+        if not start_replay_performed:
             return _run_outcome.ExistingInProgress(start_receipt)
     elif start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return _run_outcome.ExistingTerminal(start_receipt)

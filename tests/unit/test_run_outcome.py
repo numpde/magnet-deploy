@@ -13,6 +13,7 @@ from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.run_outcome import (
     _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
     AnalysisProcessorUnavailable,
+    StartCommitUnresolved,
     AttemptExpired,
     AttemptObservationGapExpired,
     AnalysisReconciliationNeeded,
@@ -21,7 +22,6 @@ from magnet_provider.run_outcome import (
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
-    DriftingStartResponseEvidence,
     ExistingInProgress,
     ExistingTerminal,
     FailReconciliationNeeded,
@@ -29,7 +29,6 @@ from magnet_provider.run_outcome import (
     InputReadUnavailable,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
-    InvalidStartResponseEvidence,
     JobCancelled,
     ReconciliationEvidence,
     RunOneOutcome,
@@ -38,7 +37,6 @@ from magnet_provider.run_outcome import (
     StaleSelection,
     StartConflict,
     StartNotDelivered,
-    StartReconciliationNeeded,
     TerminalCommandOutcome,
     TerminalReconciliationEvidence,
     TerminalReconciliationReason,
@@ -103,10 +101,7 @@ class RunOutcomeTests(unittest.TestCase):
             JobCancelled: ("provider_attempt_key", "execution_attempt_ref"),
             StartConflict: ("provider_attempt_key",),
             StartNotDelivered: (),
-            StartReconciliationNeeded: (
-                "provider_attempt_key",
-                "protocol_failure_reason",
-            ),
+            StartCommitUnresolved: (),
             CompleteReconciliationNeeded: (
                 "reason",
                 "provider_attempt_key",
@@ -126,8 +121,6 @@ class RunOutcomeTests(unittest.TestCase):
                 "provider_attempt_key",
                 "execution_attempt_ref",
             ),
-            InvalidStartResponseEvidence: ("reason", "provider_attempt_key"),
-            DriftingStartResponseEvidence: ("reason", "provider_attempt_key"),
             InvalidCompleteResponseEvidence: (
                 "reason",
                 "provider_attempt_key",
@@ -197,10 +190,7 @@ class RunOutcomeTests(unittest.TestCase):
             terminal_reconciliation
             | frozenset(
                 {
-                    StartReconciliationNeeded,
                     AnalysisReconciliationNeeded,
-                    InvalidStartResponseEvidence,
-                    DriftingStartResponseEvidence,
                     InvalidCompleteResponseEvidence,
                     DriftingCompleteResponseEvidence,
                     InvalidFailResponseEvidence,
@@ -224,7 +214,7 @@ class RunOutcomeTests(unittest.TestCase):
                     AttemptObservationGapExpired,
                     StartConflict,
                     StartNotDelivered,
-                    StartReconciliationNeeded,
+                    StartCommitUnresolved,
                     AnalysisReconciliationNeeded,
                 }
             ),
@@ -389,13 +379,6 @@ class RunOutcomeTests(unittest.TestCase):
             (
                 lambda: JobCancelled(_ATTEMPT_KEY, "bad"),
                 "execution_attempt_ref",
-            ),
-            (
-                lambda: InvalidStartResponseEvidence(
-                    reason="Not Bounded",
-                    provider_attempt_key=_ATTEMPT_KEY,
-                ),
-                "response_reconciliation_reason",
             ),
             (
                 lambda: InvalidCompleteResponseEvidence(

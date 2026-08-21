@@ -93,17 +93,6 @@ def _reconciliation_required_event(
     identity: AnalysisImplementationIdentity,
 ) -> _events.ReconciliationRequired:
     match outcome:
-        case _run_outcome.StartReconciliationNeeded() if (
-            type(outcome) is _run_outcome.StartReconciliationNeeded
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="start",
-                reconciliation_evidence="required",
-                protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
         case _run_outcome.AnalysisReconciliationNeeded() if (
             type(outcome) is _run_outcome.AnalysisReconciliationNeeded
         ):
@@ -141,28 +130,6 @@ def _reconciliation_required_event(
                 terminal_command_sha256=outcome.terminal_command_sha256,
                 reconciliation_reason=outcome.reason.value,
                 protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.InvalidStartResponseEvidence() if (
-            type(outcome) is _run_outcome.InvalidStartResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="start",
-                reconciliation_evidence="invalid_response",
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.DriftingStartResponseEvidence() if (
-            type(outcome) is _run_outcome.DriftingStartResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="start",
-                reconciliation_evidence="drifting_response",
-                reconciliation_reason=outcome.reason,
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
