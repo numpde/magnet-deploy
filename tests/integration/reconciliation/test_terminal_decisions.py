@@ -36,7 +36,11 @@ def _completion_reconciliation(
 
 
 class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
+    """Lane decisions after an exact completion command has been prepared."""
+
     async def test_uncertain_completion_holds_lane_for_reconciliation(self) -> None:
+        """Possible completion commit blocks further lane work during normal service."""
+
         lane_status = ObservedLaneStatus()
 
         decision = await run_selected_job_with_lifecycle_outcome(
@@ -52,6 +56,12 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_does_not_hold_replay_safe_uncertainty(
         self,
     ) -> None:
+        """Forced shutdown exits directly for pure terminal-delivery uncertainty.
+
+        This exception is limited to exact terminal evidence without a
+        contradictory protocol failure; normal service still enters a hold.
+        """
+
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()
         evidence = _completion_reconciliation(
@@ -71,6 +81,8 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_still_holds_mismatched_terminal_evidence(
         self,
     ) -> None:
+        """A missing Attempt is contradictory evidence, not delivery uncertainty."""
+
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()
         evidence = _completion_reconciliation(
@@ -90,6 +102,8 @@ class TerminalDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_shutdown_still_holds_protocol_failure_evidence(
         self,
     ) -> None:
+        """A protocol failure prevents terminal evidence from being replay-safe."""
+
         forced_shutdown = asyncio.Event()
         forced_shutdown.set()
         evidence = CompleteReconciliationNeeded(

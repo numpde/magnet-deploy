@@ -153,6 +153,8 @@ class _ReadyProcessor:
 
 
 def selected_job() -> SelectedJob:
+    """Return one admitted feed selection bound to the fixture generation."""
+
     return SelectedJob(
         input_facts=AdmittedFeedInputFacts(
             job_ref=JOB_REF,
@@ -166,6 +168,8 @@ def selected_job() -> SelectedJob:
 
 
 def running_lane() -> RunningAnalysisLane:
+    """Return a ready lane whose lifecycle work is replaced by each scenario."""
+
     identity = AnalysisImplementationIdentity(
         IMPLEMENTATION_REF,
         ANALYSIS_KIND_REF,
@@ -252,6 +256,8 @@ async def _run_selected_job_script(
     pace: Callable[[asyncio.Event | None, float], Awaitable[bool]] | None,
     event_logging_snapshot: ProviderEventLogging | None,
 ) -> SelectedJobDisposition:
+    """Replace only ``run_one`` while retaining real selected-Job lane policy."""
+
     scripted_pace = _unexpected_pace if pace is None else pace
     logging_context: ContextManager[object] = (
         nullcontext()

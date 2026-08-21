@@ -32,7 +32,11 @@ def _analysis_reconciliation(
 
 
 class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
+    """Lane decisions made after analysis has begun for an admitted Attempt."""
+
     async def test_indeterminate_analysis_holds_lane_for_reconciliation(self) -> None:
+        """An admitted Attempt without an authoritative result cannot continue."""
+
         lane_status = ObservedLaneStatus()
 
         decision = await run_selected_job_with_lifecycle_outcome(
@@ -44,6 +48,8 @@ class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_processor_failure_holds_lane_for_reconciliation(self) -> None:
+        """A fatal processor path still preserves its scrubbed Attempt evidence."""
+
         evidence = _analysis_reconciliation(
             AnalysisReconciliationReason.PROCESSOR_EXCEPTION
         )

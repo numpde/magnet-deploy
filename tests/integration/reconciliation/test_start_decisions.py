@@ -29,9 +29,17 @@ from reconciliation.selected_job_fixtures import (
 
 
 class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
+    """Lane decisions made after Attempt-start handling has concluded."""
+
     async def test_uncertain_start_reports_hold_before_waiting_for_shutdown(
         self,
     ) -> None:
+        """A start that may have committed must stop admission visibly.
+
+        The operator event establishes the reason before the status board
+        announces the hold, and the lane then remains blocked until shutdown.
+        """
+
         effect_order: list[str] = []
         lane_status = ObservedLaneStatus(
             wait_for_explicit_shutdown=True,
@@ -68,6 +76,8 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_start_response_holds_lane_for_reconciliation(
         self,
     ) -> None:
+        """An untrusted start response cannot establish authoritative Attempt state."""
+
         evidence = InvalidStartResponseEvidence(
             reason="schema_id",
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
@@ -83,6 +93,8 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(lane_status.hold_status, ProviderHoldStatus.RECONCILIATION)
 
     async def test_start_conflict_holds_lane_for_attempt_conflict(self) -> None:
+        """A confirmed competing Attempt receives its distinct conflict hold."""
+
         lane_status = ObservedLaneStatus()
 
         decision = await run_selected_job_with_lifecycle_outcome(
@@ -96,6 +108,12 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_proven_undelivered_start_marks_feed_unavailable_and_retries(
         self,
     ) -> None:
+        """Proven non-commit leaves no Attempt requiring reconciliation.
+
+        The lane instead withdraws feed readiness and paces with its stop
+        authority before asking feed traversal to recover Server A.
+        """
+
         pacing_calls: list[tuple[asyncio.Event | None, float]] = []
 
         async def pace(interrupt: asyncio.Event | None, interval: float) -> bool:
@@ -119,6 +137,8 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pacing_calls, [(lane_status.stop_event, 5.0)])
 
     async def test_stale_selection_leaves_lane_free_to_continue(self) -> None:
+        """A Job lost before Attempt admission leaves no mutation to reconcile."""
+
         lane_status = ObservedLaneStatus()
 
         decision = await run_selected_job_with_lifecycle_outcome(
@@ -135,6 +155,12 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_existing_attempt_leaves_lane_free_to_continue(
         self,
     ) -> None:
+        """A replayed active Attempt is yielded to continual reconciliation.
+
+        The selected-Job lane releases this candidate and continues traversal
+        rather than claiming the earlier Attempt as its own work.
+        """
+
         outcome = ExistingInProgress(
             AttemptStartReceipt(
                 provider_attempt_key=PROVIDER_ATTEMPT_KEY,
