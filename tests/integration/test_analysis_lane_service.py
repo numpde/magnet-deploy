@@ -127,8 +127,6 @@ from magnet_provider.analysis_lane_service import (
 
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
-    AnalysisReconciliationNeeded,
-    AnalysisReconciliationReason,
     StartCommitUnresolved,
     AttemptExpired,
     AttemptObservationGapExpired,
@@ -981,6 +979,50 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertTrue(terminal_outcome_reached)
+
+    async def test_retained_control_error_outranks_plain_process_fault(
+        self,
+    ) -> None:
+        async def fail_after_status_error(
+            *_args: object,
+            **kwargs: object,
+        ) -> object:
+            report = kwargs["report_analysis_availability"]
+            self.assertTrue(await report(False))
+            self.assertTrue(await report(True))
+            raise FatalRunError("analysis_processor_exception")
+
+        def publish(_path: Path, status: str) -> None:
+            if status == "ready":
+                raise StatusPublishError
+
+        hold = AsyncMock(side_effect=AssertionError("hold was not expected"))
+        with (
+            patch(
+                "magnet_provider.controller.run_one",
+                side_effect=fail_after_status_error,
+            ),
+            patch(
+                "magnet_provider.provider_status._replace_status",
+                side_effect=publish,
+            ),
+            patch(
+                "magnet_provider.controller._lane_hold.hold_analysis_lane",
+                hold,
+            ),
+        ):
+            with self.assertRaises(StatusPublishError):
+                await _controller.run_selected_job(
+                    _selection("job:first"),
+                    lane=_running_lane_for_processor(),
+                    provider_client=object(),
+                    status_board=_ready_status_board(),
+                    forced_shutdown=asyncio.Event(),
+                    pace=AsyncMock(return_value=False),
+                    attempt_ownership=ProviderAttemptOwnership(),
+                )
+
+        hold.assert_not_awaited()
 
     async def test_cancellation_after_read_loss_does_not_report_recovery(
         self,
@@ -2486,14 +2528,15 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async def reconcile(
             selected: SelectedJob, **arguments: object
-        ) -> AnalysisReconciliationNeeded:
+        ) -> CompleteReconciliationNeeded:
             self.assertIs(selected, first_selection)
             self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], first_processor)
-            return AnalysisReconciliationNeeded(
-                reason=AnalysisReconciliationReason.INDETERMINATE,
+            return CompleteReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key="magnet-provider.v1:" + "a" * 64,
                 execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+                terminal_command_sha256="sha256:" + "c" * 64,
             )
 
         async def poll_after_hold(**arguments: object) -> JobFeedPage:

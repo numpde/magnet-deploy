@@ -93,15 +93,15 @@ def _reconciliation_required_event(
     identity: AnalysisImplementationIdentity,
 ) -> _events.ReconciliationRequired:
     match outcome:
-        case _run_outcome.AnalysisReconciliationNeeded() if (
-            type(outcome) is _run_outcome.AnalysisReconciliationNeeded
+        case _run_outcome.AttemptStateContradiction() if (
+            type(outcome) is _run_outcome.AttemptStateContradiction
         ):
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="analysis",
+                reconciliation_stage="attempt_observation",
                 reconciliation_evidence="required",
                 execution_attempt_ref=outcome.execution_attempt_ref,
-                reconciliation_reason=outcome.reason.value,
+                reconciliation_reason=outcome.reason,
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )

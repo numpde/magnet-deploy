@@ -24,7 +24,7 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.CleanupFailed: logging.WARNING,
         _events.AttemptObservationFailed: logging.WARNING,
         _events.AnalysisFailurePolicyDrift: logging.WARNING,
-        _events.AnalysisFailureHeld: logging.WARNING,
+        _events.AnalysisFailureRecoveryPending: logging.WARNING,
         _events.AnalysisRetryStarted: logging.WARNING,
         _events.AnalysisRetryKindChanged: logging.WARNING,
         _events.AnalysisRetryStoppedByControl: logging.WARNING,

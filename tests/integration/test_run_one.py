@@ -1,4 +1,4 @@
-"""Prove one selected Job's ordered Attempt effects and reconciliation races."""
+"""Prove one selected Job's ordered Attempt effects and lifecycle races."""
 
 from __future__ import annotations
 
@@ -55,11 +55,10 @@ from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import run_one
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
-    AnalysisReconciliationNeeded,
-    AnalysisReconciliationReason,
+    AttemptStateContradiction,
     AttemptExpired,
     AttemptObservationGapExpired,
-    StartCommitUnresolved,
+    AttemptRecoveryPending,
     CompleteReconciliationNeeded,
     FatalRunError,
     FailReconciliationNeeded,
@@ -69,6 +68,7 @@ from magnet_provider.run_outcome import (
     JobCancelled,
     SelectionNotAdmitted,
     StartConflict,
+    StartCommitUnresolved,
     StartNotDelivered,
     StaleSelection,
     TerminalReconciliationReason,
@@ -1235,7 +1235,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_attempt_observation_failure_holds_the_started_attempt(
+    async def test_authoritative_terminal_observation_is_a_state_contradiction(
         self,
     ) -> None:
         calls: list[str] = []
@@ -1262,11 +1262,16 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             raised.exception.reason,
-            "attempt_observation_failed:attempt_succeeded_job_open",
+            "attempt_state_contradiction:attempt_succeeded_job_open",
         )
-        self.assertIs(
-            raised.exception.reconciliation.reason,
-            AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED,
+        self.assertEqual(
+            raised.exception.reconciliation,
+            AttemptStateContradiction(
+                provider_attempt_key=client.start_commands[0].provider_attempt_key,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                attempt_state="succeeded",
+                job_state="open",
+            ),
         )
         self.assertEqual(logs.records[0].levelname, "WARNING")
         self.assertEqual(
@@ -1278,6 +1283,89 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 ].provider_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "exc.reason": "attempt_succeeded_job_open",
+            },
+        )
+
+    async def test_missing_fresh_attempt_is_a_state_contradiction(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(ExecutionAttemptNotFound(),),
+        )
+
+        with self.assertRaises(FatalRunError) as raised:
+            await _run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                ),
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "attempt_state_contradiction:attempt_not_found",
+        )
+        self.assertEqual(
+            raised.exception.reconciliation,
+            AttemptStateContradiction(
+                provider_attempt_key=client.start_commands[0].provider_attempt_key,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            ),
+        )
+        self.assertNotIn("analysis.process", calls)
+
+    async def test_attempt_that_disappears_during_analysis_is_a_state_contradiction(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        processor = _BlockingAnalysisScript(calls)
+
+        async def observe_now() -> bool:
+            await processor.entered.wait()
+            return True
+
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                ExecutionAttemptNotFound(),
+            ),
+        )
+
+        with (
+            self.assertLogs("magnet_provider", level="WARNING") as logs,
+            self.assertRaises(FatalRunError) as raised,
+        ):
+            await _run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                wait_before_attempt_observation=observe_now,
+            )
+
+        contradiction = AttemptStateContradiction(
+            provider_attempt_key=client.start_commands[0].provider_attempt_key,
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+        )
+        self.assertEqual(
+            raised.exception.reason,
+            "attempt_state_contradiction:attempt_not_found",
+        )
+        self.assertEqual(raised.exception.reconciliation, contradiction)
+        self.assertTrue(processor.joined.is_set())
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+        self.assertEqual(
+            _structured_event_facts(logs.records[0].getMessage()),
+            {
+                "provider_event": "attempt_observation_failed",
+                "provider_attempt_key": contradiction.provider_attempt_key,
+                "execution_attempt_ref": contradiction.execution_attempt_ref,
+                "exc.reason": contradiction.reason,
             },
         )
 
@@ -1380,7 +1468,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.fail_commands, [])
         self.assertEqual(len(client.progress_commands), 3)
 
-    async def test_unavailability_before_preparing_requires_reconciliation(
+    async def test_unavailability_before_preparing_is_a_process_fault(
         self,
     ) -> None:
         calls: list[str] = []
@@ -1405,10 +1493,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(raised.exception.reason, "progress_reporting_failure")
-        self.assertIsInstance(
-            raised.exception.reconciliation,
-            AnalysisReconciliationNeeded,
-        )
+        self.assertIsNone(raised.exception.reconciliation)
         self.assertEqual(client.progress_commands, [])
         self.assertEqual(retries, 0)
 
@@ -1750,10 +1835,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             caught.exception.reason,
             "analysis_unavailability_escaped_retry_boundary",
         )
-        self.assertIs(
-            caught.exception.reconciliation.reason,
-            AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY,
-        )
+        self.assertIsNone(caught.exception.reconciliation)
         self.assertEqual(logs.records[-1].levelname, "ERROR")
         self.assertEqual(
             _structured_event_facts(logs.records[-1].getMessage()),
@@ -1861,7 +1943,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
     """Prove scientific outcome authorization and terminal-command choice."""
 
-    async def test_indeterminate_analysis_holds_without_terminal_submission(
+    async def test_indeterminate_analysis_defers_to_continual_recovery(
         self,
     ) -> None:
         calls: list[str] = []
@@ -1876,16 +1958,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             analysis_processor=processor,
         )
 
-        self.assertIs(type(result), AnalysisReconciliationNeeded)
-        self.assertIs(
-            result.reason,
-            AnalysisReconciliationReason.INDETERMINATE,
-        )
-        self.assertEqual(
-            result.provider_attempt_key,
-            client.start_command.provider_attempt_key,
-        )
-        self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+        self.assertIs(type(result), AttemptRecoveryPending)
         self.assertEqual(
             calls,
             ["input.read", "attempt.start", "analysis.process"],
@@ -1998,7 +2071,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
 
-    async def test_local_failure_policy_holds_without_terminal_submission(
+    async def test_unpublished_failure_defers_to_continual_recovery(
         self,
     ) -> None:
         policy = AnalysisFailurePolicy(
@@ -2021,16 +2094,13 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
-        self.assertEqual(
-            result.reason,
-            AnalysisReconciliationReason.FAILURE_HELD,
-        )
+        self.assertIs(type(result), AttemptRecoveryPending)
         self.assertIsNone(client.fail_command)
         self.assertEqual(logs.records[0].levelname, "WARNING")
         self.assertEqual(
             _structured_event_facts(logs.records[0].getMessage()),
             {
-                "provider_event": "analysis_failure_held",
+                "provider_event": "analysis_failure_recovery_pending",
                 "provider_attempt_key": client.start_commands[
                     0
                 ].provider_attempt_key,
@@ -2134,14 +2204,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                     )
 
                 self.assertEqual(caught.exception.reason, reason)
-                self.assertIs(
-                    type(caught.exception.reconciliation),
-                    AnalysisReconciliationNeeded,
-                )
-                self.assertIs(
-                    caught.exception.reconciliation.reason,
-                    AnalysisReconciliationReason(reason),
-                )
+                self.assertIsNone(caught.exception.reconciliation)
                 self.assertEqual(
                     calls,
                     ["input.read", "attempt.start", "analysis.process"],
@@ -2176,18 +2239,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             caught.reason,
             "analysis_failure_policy_drift",
         )
-        self.assertIs(
-            type(caught.reconciliation),
-            AnalysisReconciliationNeeded,
-        )
-        self.assertIs(
-            caught.reconciliation.reason,
-            AnalysisReconciliationReason.FAILURE_POLICY_DRIFT,
-        )
-        self.assertEqual(
-            caught.reconciliation.execution_attempt_ref,
-            EXECUTION_ATTEMPT_REF,
-        )
+        self.assertIsNone(caught.reconciliation)
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.fail_command)
         self.assertIsNone(caught.__cause__)
@@ -2208,7 +2260,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             traceback = traceback.tb_next
         self.assertTrue(found_run_one)
 
-    async def test_forwarding_rule_without_reported_message_holds_attempt(
+    async def test_forwarding_rule_without_reported_message_is_policy_drift(
         self,
     ) -> None:
         calls: list[str] = []
@@ -2228,7 +2280,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             raised.exception.reason,
-            AnalysisReconciliationReason.FAILURE_POLICY_DRIFT.value,
+            "analysis_failure_policy_drift",
         )
         self.assertIsNone(client.fail_command)
         self.assertIsNotNone(client.start_command)
@@ -2283,7 +2335,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(type(result), JobCancelled)
 
-    async def test_cancellation_cleanup_failure_holds_attempt(self) -> None:
+    async def test_cancellation_cleanup_failure_sends_no_terminal_mutation(self) -> None:
         calls: list[str] = []
         processor = _BlockingAnalysisScript(calls, cleanup_fails=True)
 
@@ -2314,6 +2366,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
             raised.exception.reason,
             "attempt_observation_failed:analysis_stop_failed",
         )
+        self.assertIsNone(raised.exception.reconciliation)
         self.assertNotIn("private", str(raised.exception))
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
@@ -2592,7 +2645,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
-    async def test_processor_exception_retains_only_reconciliation(self) -> None:
+    async def test_processor_exception_retains_no_private_diagnostic(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(calls)
 
@@ -2627,16 +2680,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
             self.fail("processor exception did not stop run_one")
 
         self.assertEqual(caught.reason, "analysis_processor_exception")
-        self.assertEqual(
-            caught.reconciliation,
-            AnalysisReconciliationNeeded(
-                reason=AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
-                provider_attempt_key=(
-                    client.start_command.provider_attempt_key
-                ),
-                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            ),
-        )
+        self.assertIsNone(caught.reconciliation)
         self.assertIsNone(caught.__cause__)
         self.assertIsNone(caught.__context__)
         self.assertNotIn("private", str(caught))
@@ -2809,14 +2853,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertEqual(caught.exception.reason, "analysis_outcome_type")
-        self.assertIs(
-            type(caught.exception.reconciliation),
-            AnalysisReconciliationNeeded,
-        )
-        self.assertIs(
-            caught.exception.reconciliation.reason,
-            AnalysisReconciliationReason.INVALID_OUTCOME_TYPE,
-        )
+        self.assertIsNone(caught.exception.reconciliation)
         assert client.start_command is not None
         self.assertEqual(
             _structured_event_facts(logs.records[-1].getMessage()),

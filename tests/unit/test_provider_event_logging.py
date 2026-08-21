@@ -18,7 +18,7 @@ _WARNING_EVENTS = {
     events.CleanupFailed,
     events.AttemptObservationFailed,
     events.AnalysisFailurePolicyDrift,
-    events.AnalysisFailureHeld,
+    events.AnalysisFailureRecoveryPending,
     events.AnalysisRetryStarted,
     events.AnalysisRetryKindChanged,
     events.AnalysisRetryStoppedByControl,

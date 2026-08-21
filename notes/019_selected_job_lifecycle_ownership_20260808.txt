@@ -1,7 +1,8 @@
 Selected-Job lifecycle ownership
 ================================
 
-Status: implementation design established on agent/selected-job-lifecycle
+Status: historical work package; superseded by the current lifecycle in
+notes/000_analysis_lifecycle.html and notes/011_provider_process_vertical_slice_20260717.txt
 Date: 2026-08-08
 
 Purpose

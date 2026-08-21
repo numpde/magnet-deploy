@@ -1,10 +1,8 @@
 Run-one controller work package
 ===============================
 
-Status: generic run-one lifecycle complete, including bounded delivery,
-ambiguity closure, and privacy-safe response evidence; the signed HTTP adapter
-is implemented separately; runtime composition and production scientific
-admission remain gated
+Status: historical work package; superseded by the current lifecycle in
+notes/000_analysis_lifecycle.html and notes/011_provider_process_vertical_slice_20260717.txt
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 

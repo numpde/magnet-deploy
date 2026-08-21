@@ -67,41 +67,33 @@ class SelectedJobDisposition(StrEnum):
     EXIT_FAILURE = "exit_failure"
 
 
-_ANALYSIS_EXECUTION_FAILURE_PROJECTION = {
+_ANALYSIS_EXECUTION_FATAL_REASONS = {
     _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE: (
-        "progress_reporting_failure",
-        _run_outcome.AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE,
+        "progress_reporting_failure"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.INVALID_OUTCOME_TYPE: (
-        "analysis_outcome_type",
-        _run_outcome.AnalysisReconciliationReason.INVALID_OUTCOME_TYPE,
+        "analysis_outcome_type"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.PROCESSOR_EXCEPTION: (
-        "analysis_processor_exception",
-        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+        "analysis_processor_exception"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_EXCEPTION: (
-        "analysis_processor_exception",
-        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+        "analysis_processor_exception"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_RESULT: (
-        "analysis_processor_exception",
-        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+        "analysis_processor_exception"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.RETRY_CALLBACK_EXCEPTION: (
-        "analysis_processor_exception",
-        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+        "analysis_processor_exception"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.RETRY_CALLBACK_RESULT: (
-        "analysis_processor_exception",
-        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+        "analysis_processor_exception"
     ),
     _analysis_execution.AnalysisExecutionFailureReason.UNEXPECTED_INTERNAL_EXCEPTION: (
-        "analysis_processor_exception",
-        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+        "analysis_processor_exception"
     ),
 }
-if set(_ANALYSIS_EXECUTION_FAILURE_PROJECTION) != set(
+if set(_ANALYSIS_EXECUTION_FATAL_REASONS) != set(
     _analysis_execution.AnalysisExecutionFailureReason
 ):
     raise RuntimeError("analysis execution failure projection is incomplete")
@@ -189,15 +181,16 @@ async def run_selected_job(
                             event_logging=event_logging,
                         )
                     raise control.terminal_retry_error
+                if control.operation_control_error is not None:
+                    if error.reconciliation is not None:
+                        _lane_hold.report_analysis_lane_hold(
+                            error.reconciliation,
+                            identity=identity,
+                            event_logging=event_logging,
+                        )
+                    raise control.operation_control_error
                 if error.reconciliation is None:
                     raise
-                if control.operation_control_error is not None:
-                    _lane_hold.report_analysis_lane_hold(
-                        error.reconciliation,
-                        identity=identity,
-                        event_logging=event_logging,
-                    )
-                    raise control.operation_control_error
                 # Reconciliation evidence is already scrubbed of input and command
                 # bytes.  Hold here, where the mutation history is still known,
                 # rather than asking the feed owner to reconstruct its meaning.
@@ -225,7 +218,7 @@ async def run_selected_job(
 
             if control.operation_control_error is not None:
                 if (
-                    type(outcome) is _run_outcome.AnalysisReconciliationNeeded
+                    type(outcome) is _run_outcome.AttemptStateContradiction
                     or _run_outcome.is_terminal_reconciliation_evidence(outcome)
                 ):
                     _lane_hold.report_analysis_lane_hold(
@@ -325,6 +318,8 @@ async def run_selected_job(
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartCommitUnresolved():
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
+                case _run_outcome.AttemptRecoveryPending():
+                    return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartConflict():
                     await _lane_hold.hold_analysis_lane(
                         status_board,
@@ -333,7 +328,7 @@ async def run_selected_job(
                         event_logging=event_logging,
                     )
                     return SelectedJobDisposition.EXIT_FAILURE
-                case _run_outcome.AnalysisReconciliationNeeded():
+                case _run_outcome.AttemptStateContradiction():
                     await _lane_hold.hold_analysis_lane(
                         status_board,
                         outcome,
@@ -588,14 +583,25 @@ async def _run_one_lifecycle(
         job_input=job_input,
     )
 
-    def analysis_reconciliation(
-        reason: _run_outcome.AnalysisReconciliationReason,
-    ) -> _run_outcome.AnalysisReconciliationNeeded:
-        return _run_outcome.AnalysisReconciliationNeeded(
-            reason=reason,
-            provider_attempt_key=provider_attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-        )
+    def attempt_state_contradiction(
+        observation: (
+            _attempt_observation.AttemptNotFoundObserved
+            | _attempt_observation.AttemptTerminalObserved
+        ),
+    ) -> _run_outcome.AttemptStateContradiction:
+        if type(observation) is _attempt_observation.AttemptNotFoundObserved:
+            return _run_outcome.AttemptStateContradiction(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+            )
+        if type(observation) is _attempt_observation.AttemptTerminalObserved:
+            return _run_outcome.AttemptStateContradiction(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                attempt_state=observation.attempt_state,
+                job_state=observation.job_state,
+            )
+        raise _run_outcome.FatalRunError("attempt_observation_result")
 
     try:
         # Attempt identity and its effects exist only after fresh admission.
@@ -630,19 +636,12 @@ async def _run_one_lifecycle(
         )
         if exc.reason == "unavailable_too_long":
             return _run_outcome.AttemptObservationGapExpired()
-        reason = (
-            _run_outcome.AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
-        )
         raise _run_outcome.FatalRunError(
-            f"{reason.value}:{exc.reason}",
-            reconciliation=analysis_reconciliation(reason),
+            f"attempt_observation_failed:{exc.reason}"
         ) from None
     except _analysis_execution.AnalysisExecutionError as error:
-        failure, reason = _ANALYSIS_EXECUTION_FAILURE_PROJECTION[error.reason]
-        raise _run_outcome.FatalRunError(
-            failure,
-            reconciliation=analysis_reconciliation(reason),
-        ) from None
+        failure = _ANALYSIS_EXECUTION_FATAL_REASONS[error.reason]
+        raise _run_outcome.FatalRunError(failure) from None
 
     if type(outcome) is _attempt_observation.JobCancellationObserved:
         return _run_outcome.JobCancelled(
@@ -654,11 +653,24 @@ async def _run_one_lifecycle(
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
         )
-    if type(outcome) is _analysis.AnalysisUnavailable:
-        reason = (
-            _run_outcome.AnalysisReconciliationReason
-            .UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
+    if type(outcome) in {
+        _attempt_observation.AttemptNotFoundObserved,
+        _attempt_observation.AttemptTerminalObserved,
+    }:
+        contradiction = attempt_state_contradiction(outcome)
+        event_logging.emit(
+            _events.AttemptObservationFailed(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                reason=contradiction.reason,
+            )
         )
+        raise _run_outcome.FatalRunError(
+            f"attempt_state_contradiction:{contradiction.reason}",
+            reconciliation=contradiction,
+        )
+    if type(outcome) is _analysis.AnalysisUnavailable:
+        reason = "analysis_unavailability_escaped_retry_boundary"
         event_logging.emit(
             _events.AnalysisRetryBoundaryViolation(
                 provider_attempt_key=provider_attempt_key,
@@ -668,27 +680,14 @@ async def _run_one_lifecycle(
                 analysis_kind_ref=analysis_kind_ref,
             )
         )
-        raise _run_outcome.FatalRunError(
-            reason.value,
-            reconciliation=analysis_reconciliation(reason),
-        )
+        raise _run_outcome.FatalRunError(reason)
     if type(outcome) is _analysis.AnalysisIndeterminate:
-        return analysis_reconciliation(
-            _run_outcome.AnalysisReconciliationReason.INDETERMINATE
-        )
+        return _run_outcome.AttemptRecoveryPending()
     if type(outcome) is _analysis.AnalysisSucceeded:
         if outcome.result_schema_id != result_schema_id:
-            reason = _run_outcome.AnalysisReconciliationReason.RESULT_SCHEMA_NOT_ALLOWED
-            raise _run_outcome.FatalRunError(
-                reason.value,
-                reconciliation=analysis_reconciliation(reason),
-            )
+            raise _run_outcome.FatalRunError("analysis_result_schema_not_allowed")
         if len(outcome.canonical_result) > maximum_result_bytes:
-            reason = _run_outcome.AnalysisReconciliationReason.RESULT_TOO_LARGE
-            raise _run_outcome.FatalRunError(
-                reason.value,
-                reconciliation=analysis_reconciliation(reason),
-            )
+            raise _run_outcome.FatalRunError("analysis_result_too_large")
 
         # Authority already proved this schema/size pair fits the exact
         # envelope. Rejection here is an internal invariant failure, not a
@@ -715,11 +714,7 @@ async def _run_one_lifecycle(
         )
 
     if type(outcome) is not _analysis.ClassifiedAnalysisFailure:
-        reason = _run_outcome.AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
-        raise _run_outcome.FatalRunError(
-            reason.value,
-            reconciliation=analysis_reconciliation(reason),
-        )
+        raise _run_outcome.FatalRunError("analysis_outcome_type")
     failure_kind = outcome.kind
     try:
         resolved_failure = failure_policy.resolve(outcome)
@@ -733,23 +728,17 @@ async def _run_one_lifecycle(
             )
         )
         del outcome
-        reason = _run_outcome.AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
-        raise _run_outcome.FatalRunError(
-            reason.value,
-            reconciliation=analysis_reconciliation(reason),
-        ) from None
+        raise _run_outcome.FatalRunError("analysis_failure_policy_drift") from None
     if resolved_failure is None:
         del outcome
         event_logging.emit(
-            _events.AnalysisFailureHeld(
+            _events.AnalysisFailureRecoveryPending(
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 failure_kind=failure_kind,
             )
         )
-        return analysis_reconciliation(
-            _run_outcome.AnalysisReconciliationReason.FAILURE_HELD
-        )
+        return _run_outcome.AttemptRecoveryPending()
 
     fail_command = prepare_attempt_fail(
         execution_attempt_ref=execution_attempt_ref,
@@ -869,9 +858,9 @@ async def _race_analysis_with_attempt_observation(
     if type(observation) is _attempt_observation.AttemptExpiredObserved:
         return observation
     if type(observation) is _attempt_observation.AttemptTerminalObserved:
-        raise _attempt_observation.AttemptObservationError(
-            observation.failure_reason
-        )
+        return observation
+    if type(observation) is _attempt_observation.AttemptNotFoundObserved:
+        return observation
     if type(observation) is not _attempt_observation.RunningAttemptObservation:
         raise _attempt_observation.AttemptObservationError("observer_result")
 
@@ -934,15 +923,17 @@ def _closed_observation_outcome(
 ) -> (
     _attempt_observation.JobCancellationObserved
     | _attempt_observation.AttemptExpiredObserved
+    | _attempt_observation.AttemptTerminalObserved
+    | _attempt_observation.AttemptNotFoundObserved
 ):
     if type(observation) is _attempt_observation.JobCancellationObserved:
         return observation
     if type(observation) is _attempt_observation.AttemptExpiredObserved:
         return observation
     if type(observation) is _attempt_observation.AttemptTerminalObserved:
-        raise _attempt_observation.AttemptObservationError(
-            observation.failure_reason
-        )
+        return observation
+    if type(observation) is _attempt_observation.AttemptNotFoundObserved:
+        return observation
     raise _attempt_observation.AttemptObservationError("observer_result")
 
 

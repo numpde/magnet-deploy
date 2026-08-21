@@ -7,6 +7,7 @@ import unittest
 
 from magnet_provider.attempt_observation import (
     AttemptExpiredObserved,
+    AttemptNotFoundObserved,
     AttemptObservationError,
     AttemptTerminalObserved,
     JobCancellationObserved,
@@ -213,6 +214,32 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await observation.aclose(), closed)
         self.assertEqual(len(client.reads), 2)
 
+    async def test_background_observer_returns_missing_attempt(self) -> None:
+        client = _ReadScript(
+            (
+                _response(),
+                ExecutionAttemptNotFound(),
+            )
+        )
+
+        async def observe_now() -> bool:
+            return True
+
+        observation = await begin_attempt_observation(
+            provider_client=client,
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            job_ref=JOB_REF,
+            report_availability=_accept_availability,
+            wait_before_observation=observe_now,
+            maximum_observation_gap_seconds=45,
+        )
+        self.assertIs(type(observation), RunningAttemptObservation)
+        closed = await observation.completion
+
+        self.assertIs(type(closed), AttemptNotFoundObserved)
+        self.assertIs(await observation.aclose(), closed)
+        self.assertEqual(len(client.reads), 2)
+
     async def test_observation_loss_is_bounded(self) -> None:
         client = _ReadScript(
             (
@@ -374,7 +401,6 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_read_failures_are_bounded(self) -> None:
         cases = (
-            (ExecutionAttemptNotFound(), "attempt_not_found"),
             (RuntimeError("private transport"), "delivery_exception"),
             (
                 ProviderProtocolFailure(
@@ -398,6 +424,18 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(raised.exception.reason, expected_reason)
                 self.assertNotIn("private", str(raised.exception))
                 self.assertIsNone(raised.exception.__context__)
+
+    async def test_missing_attempt_is_authoritative_observation(self) -> None:
+        observation = await begin_attempt_observation(
+            provider_client=_ReadScript((ExecutionAttemptNotFound(),)),
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            job_ref=JOB_REF,
+            report_availability=_accept_availability,
+            wait_before_observation=_never_observe,
+            maximum_observation_gap_seconds=45,
+        )
+
+        self.assertIs(type(observation), AttemptNotFoundObserved)
 
     async def test_callback_failures_are_bounded(self) -> None:
         async def pacing_failure() -> bool:

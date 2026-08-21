@@ -132,6 +132,11 @@ class StartCommitUnresolved:
     """Start may have committed, but no usable Attempt receipt was established."""
 
 
+@dataclass(frozen=True, slots=True)
+class AttemptRecoveryPending:
+    """The selected operation left an in-progress Attempt for recovery."""
+
+
 class TerminalReconciliationReason(Enum):
     EXECUTION_ATTEMPT_NOT_FOUND = "execution_attempt_not_found"
     EXECUTION_ATTEMPT_CONFLICT = "execution_attempt_conflict"
@@ -195,34 +200,33 @@ def is_terminal_reconciliation_evidence(
     return type(value) in _TERMINAL_RECONCILIATION_EVIDENCE_TYPES
 
 
-class AnalysisReconciliationReason(Enum):
-    """Why a started attempt lacks an authoritative analysis decision."""
-
-    INDETERMINATE = "analysis_indeterminate"
-    PROGRESS_REPORTING_FAILURE = "progress_reporting_failure"
-    PROCESSOR_EXCEPTION = "analysis_processor_exception"
-    RESULT_SCHEMA_NOT_ALLOWED = "analysis_result_schema_not_allowed"
-    RESULT_TOO_LARGE = "analysis_result_too_large"
-    INVALID_OUTCOME_TYPE = "analysis_outcome_type"
-    UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY = (
-        "analysis_unavailability_escaped_retry_boundary"
-    )
-    FAILURE_HELD = "analysis_failure_held"
-    FAILURE_POLICY_DRIFT = "analysis_failure_policy_drift"
-    ATTEMPT_OBSERVATION_FAILED = "attempt_observation_failed"
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisReconciliationNeeded:
-    reason: AnalysisReconciliationReason
+class AttemptStateContradiction:
+    """The API contradicted the state of a freshly admitted Attempt."""
+
     provider_attempt_key: str
     execution_attempt_ref: str
+    attempt_state: str | None = None
+    job_state: str | None = None
 
     def __post_init__(self) -> None:
-        if type(self.reason) is not AnalysisReconciliationReason:
-            raise RunOutcomeError("analysis_reconciliation_reason")
         _require_attempt_key(self.provider_attempt_key)
         _require_execution_attempt_ref(self.execution_attempt_ref)
+        missing = self.attempt_state is None and self.job_state is None
+        terminal = (
+            type(self.attempt_state) is str
+            and self.attempt_state in {"succeeded", "failed"}
+            and type(self.job_state) is str
+            and self.job_state in {"open", "closed", "cancelled"}
+        )
+        if not missing and not terminal:
+            raise RunOutcomeError("attempt_state_contradiction_shape")
+
+    @property
+    def reason(self) -> str:
+        if self.attempt_state is None:
+            return "attempt_not_found"
+        return f"attempt_{self.attempt_state}_job_{self.job_state}"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -274,7 +278,7 @@ class DriftingFailResponseEvidence:
 
 
 ReconciliationEvidence: TypeAlias = (
-    AnalysisReconciliationNeeded
+    AttemptStateContradiction
     | TerminalReconciliationEvidence
     | InvalidCompleteResponseEvidence
     | DriftingCompleteResponseEvidence
@@ -322,11 +326,12 @@ RunOneOutcome: TypeAlias = (
     | InputReadUnavailable
     | AnalysisProcessorUnavailable
     | AttemptObservationGapExpired
+    | AttemptRecoveryPending
     | StartConflict
     | StartNotDelivered
     | StartCommitUnresolved
     | TerminalReconciliationEvidence
-    | AnalysisReconciliationNeeded
+    | AttemptStateContradiction
 )
 
 

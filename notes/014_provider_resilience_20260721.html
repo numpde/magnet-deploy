@@ -869,10 +869,13 @@
             <a href="../tests/integration/test_run_one.py">Controller tests</a>
             prove one start, two processor calls, availability withdrawal and
             recovery, one completion, and zero failure calls.
-            <a href="../tests/integration/reconciliation/">Selected-Job decision
-            scenarios</a> enumerate which unresolved effects enter
-            <code>held:reconciliation</code> and which definitive outcomes
-            continue or stop without that hold.
+            <a href="../tests/integration/reconciliation/">Reconciliation
+            scenarios</a> prove that exact terminal-command contradictions and
+            authoritative Attempt-state contradictions enter
+            <code>held:reconciliation</code>. Other selected-Job tests prove
+            that unfinished analysis is handed to continual Attempt recovery
+            and provider-process faults exit without inventing API-state
+            disagreement.
             <a href="../tests/integration/test_provider_process.py">Process tests</a>
             prove nominal backoff <code>5, 10, 20, 40, 60, 60</code>, status
             precedence, feed/runner recovery, terminal redelivery, and forced drain.

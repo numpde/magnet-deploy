@@ -13,8 +13,7 @@ import magnet_provider.provider_events as _events
 from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.provider_status import ProviderHoldStatus
 from magnet_provider.run_outcome import (
-    AnalysisReconciliationNeeded,
-    AnalysisReconciliationReason,
+    AttemptStateContradiction,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
@@ -114,11 +113,10 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         class Lookalike:
             pass
 
-        class Derived(AnalysisReconciliationNeeded):
+        class Derived(AttemptStateContradiction):
             pass
 
-        valid = AnalysisReconciliationNeeded(
-            reason=AnalysisReconciliationReason.INDETERMINATE,
+        valid = AttemptStateContradiction(
             provider_attempt_key=_ATTEMPT_KEY,
             execution_attempt_ref=_ATTEMPT_REF,
         )
@@ -126,7 +124,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(
             is_reconciliation_evidence(
                 Derived(
-                    reason=valid.reason,
                     provider_attempt_key=valid.provider_attempt_key,
                     execution_attempt_ref=valid.execution_attempt_ref,
                 )
@@ -244,18 +241,36 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
     def _reconciliation_cases() -> tuple[tuple[ReconciliationEvidence, dict[str, object]], ...]:
         return (
             (
-                AnalysisReconciliationNeeded(
-                    reason=AnalysisReconciliationReason.INDETERMINATE,
+                AttemptStateContradiction(
                     provider_attempt_key=_ATTEMPT_KEY,
                     execution_attempt_ref=_ATTEMPT_REF,
                 ),
                 {
                     "provider_attempt_key": _ATTEMPT_KEY,
-                    "reconciliation_stage": "analysis",
+                    "reconciliation_stage": "attempt_observation",
                     "reconciliation_evidence": "required",
                     "execution_attempt_ref": _ATTEMPT_REF,
                     "terminal_command_sha256": None,
-                    "reconciliation_reason": "analysis_indeterminate",
+                    "reconciliation_reason": "attempt_not_found",
+                    "protocol_failure_reason": None,
+                    "implementation_ref": _IDENTITY.implementation_ref,
+                    "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
+                },
+            ),
+            (
+                AttemptStateContradiction(
+                    provider_attempt_key=_ATTEMPT_KEY,
+                    execution_attempt_ref=_ATTEMPT_REF,
+                    attempt_state="succeeded",
+                    job_state="open",
+                ),
+                {
+                    "provider_attempt_key": _ATTEMPT_KEY,
+                    "reconciliation_stage": "attempt_observation",
+                    "reconciliation_evidence": "required",
+                    "execution_attempt_ref": _ATTEMPT_REF,
+                    "terminal_command_sha256": None,
+                    "reconciliation_reason": "attempt_succeeded_job_open",
                     "protocol_failure_reason": None,
                     "implementation_ref": _IDENTITY.implementation_ref,
                     "analysis_kind_ref": _IDENTITY.analysis_kind_ref,

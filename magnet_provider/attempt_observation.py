@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 import math
-from typing import TypeAlias
+from typing import TypeAlias, get_args
 
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.attempt_read import (
@@ -49,9 +49,18 @@ class AttemptTerminalObserved:
         return f"attempt_{self.attempt_state}_job_{self.job_state}"
 
 
+@dataclass(frozen=True, slots=True)
+class AttemptNotFoundObserved:
+    """The API no longer has the Attempt that this operation started."""
+
+
 ClosedAttemptObservation: TypeAlias = (
-    JobCancellationObserved | AttemptExpiredObserved | AttemptTerminalObserved
+    JobCancellationObserved
+    | AttemptExpiredObserved
+    | AttemptTerminalObserved
+    | AttemptNotFoundObserved
 )
+_CLOSED_ATTEMPT_OBSERVATION_TYPES = get_args(ClosedAttemptObservation)
 
 
 class AttemptObservationError(RuntimeError):
@@ -119,11 +128,7 @@ class RunningAttemptObservation:
             except Exception:
                 self._error_reason = "observer_exception"
             else:
-                if type(result) not in {
-                    JobCancellationObserved,
-                    AttemptExpiredObserved,
-                    AttemptTerminalObserved,
-                }:
+                if type(result) not in _CLOSED_ATTEMPT_OBSERVATION_TYPES:
                     self._error_reason = "observer_result"
                 else:
                     self._result = result
@@ -262,7 +267,7 @@ async def _read_attempt_observation(
     if type(outcome) is _provider_protocol.ExecutionAttemptReadUnavailable:
         return None
     if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
-        raise AttemptObservationError("attempt_not_found")
+        return AttemptNotFoundObserved()
     if type(outcome) is _provider_protocol.ProviderProtocolFailure:
         raise AttemptObservationError(f"protocol_{outcome.reason.value}")
     if type(outcome) is not bytes:

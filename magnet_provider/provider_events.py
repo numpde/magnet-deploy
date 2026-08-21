@@ -350,10 +350,10 @@ class AnalysisFailurePolicyDrift(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisFailureHeld(ProviderEvent):
-    """Reviewed policy deliberately retained a classified failure locally."""
+class AnalysisFailureRecoveryPending(ProviderEvent):
+    """Reviewed policy left the in-progress Attempt to continual recovery."""
 
-    EVENT_CODE = "analysis_failure_held"
+    EVENT_CODE = "analysis_failure_recovery_pending"
 
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -708,7 +708,7 @@ class ReconciliationRequired(ProviderEvent):
         has_reason = self.reconciliation_reason is not None
         has_protocol = self.protocol_failure_reason is not None
         valid = False
-        if evidence == "required" and stage == "analysis":
+        if evidence == "required" and stage == "attempt_observation":
             valid = has_execution and not has_command and has_reason and not has_protocol
         elif evidence == "required" and stage in {"complete", "fail"}:
             valid = (
@@ -864,7 +864,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     CleanupFailed,
     AttemptObservationFailed,
     AnalysisFailurePolicyDrift,
-    AnalysisFailureHeld,
+    AnalysisFailureRecoveryPending,
     AnalysisRetryStarted,
     AnalysisRetryKindChanged,
     AnalysisRetryStoppedByControl,

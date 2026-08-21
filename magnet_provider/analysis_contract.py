@@ -133,7 +133,7 @@ class AnalysisFailurePolicy:
         failure: ClassifiedAnalysisFailure,
         /,
     ) -> AnalysisFailed | None:
-        """Return an authorized API pair, or ``None`` for a local hold."""
+        """Return an authorized API pair, or ``None`` for continual recovery."""
 
         for rule in self.rules:
             if rule.kind != failure.kind:

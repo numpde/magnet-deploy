@@ -13,11 +13,10 @@ from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.run_outcome import (
     _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
     AnalysisProcessorUnavailable,
-    StartCommitUnresolved,
+    AttemptRecoveryPending,
     AttemptExpired,
     AttemptObservationGapExpired,
-    AnalysisReconciliationNeeded,
-    AnalysisReconciliationReason,
+    AttemptStateContradiction,
     AuthoritativeTerminalOutcome,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
@@ -35,6 +34,7 @@ from magnet_provider.run_outcome import (
     RunOutcomeError,
     SelectionNotAdmitted,
     StaleSelection,
+    StartCommitUnresolved,
     StartConflict,
     StartNotDelivered,
     TerminalCommandOutcome,
@@ -72,21 +72,6 @@ class RunOutcomeTests(unittest.TestCase):
                 ("DELIVERY_COMMIT_POSSIBLE", "delivery_commit_possible"),
             ],
         )
-        self.assertEqual(
-            [item.value for item in AnalysisReconciliationReason],
-            [
-                "analysis_indeterminate",
-                "progress_reporting_failure",
-                "analysis_processor_exception",
-                "analysis_result_schema_not_allowed",
-                "analysis_result_too_large",
-                "analysis_outcome_type",
-                "analysis_unavailability_escaped_retry_boundary",
-                "analysis_failure_held",
-                "analysis_failure_policy_drift",
-                "attempt_observation_failed",
-            ],
-        )
 
     def test_carrier_fields_are_exact(self) -> None:
         expected_fields = {
@@ -97,6 +82,7 @@ class RunOutcomeTests(unittest.TestCase):
             InputReadUnavailable: (),
             AnalysisProcessorUnavailable: (),
             AttemptObservationGapExpired: (),
+            AttemptRecoveryPending: (),
             AttemptExpired: ("provider_attempt_key", "execution_attempt_ref"),
             JobCancelled: ("provider_attempt_key", "execution_attempt_ref"),
             StartConflict: ("provider_attempt_key",),
@@ -116,10 +102,11 @@ class RunOutcomeTests(unittest.TestCase):
                 "terminal_command_sha256",
                 "protocol_failure_reason",
             ),
-            AnalysisReconciliationNeeded: (
-                "reason",
+            AttemptStateContradiction: (
                 "provider_attempt_key",
                 "execution_attempt_ref",
+                "attempt_state",
+                "job_state",
             ),
             InvalidCompleteResponseEvidence: (
                 "reason",
@@ -190,7 +177,7 @@ class RunOutcomeTests(unittest.TestCase):
             terminal_reconciliation
             | frozenset(
                 {
-                    AnalysisReconciliationNeeded,
+                    AttemptStateContradiction,
                     InvalidCompleteResponseEvidence,
                     DriftingCompleteResponseEvidence,
                     InvalidFailResponseEvidence,
@@ -212,10 +199,11 @@ class RunOutcomeTests(unittest.TestCase):
                     InputReadUnavailable,
                     AnalysisProcessorUnavailable,
                     AttemptObservationGapExpired,
+                    AttemptRecoveryPending,
                     StartConflict,
                     StartNotDelivered,
                     StartCommitUnresolved,
-                    AnalysisReconciliationNeeded,
+                    AttemptStateContradiction,
                 }
             ),
         )
@@ -360,12 +348,59 @@ class RunOutcomeTests(unittest.TestCase):
                 )
 
         with self.assertRaises(RunOutcomeError) as caught:
-            AnalysisReconciliationNeeded(
-                reason="analysis_indeterminate",
+            AttemptStateContradiction(
                 provider_attempt_key=_ATTEMPT_KEY,
                 execution_attempt_ref=_ATTEMPT_REF,
+                attempt_state="in_progress",
+                job_state="open",
             )
-        self.assertEqual(caught.exception.reason, "analysis_reconciliation_reason")
+        self.assertEqual(caught.exception.reason, "attempt_state_contradiction_shape")
+
+    def test_attempt_state_contradiction_derives_one_closed_reason(self) -> None:
+        missing = AttemptStateContradiction(
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+        )
+        self.assertEqual(missing.reason, "attempt_not_found")
+
+        for attempt_state in ("succeeded", "failed"):
+            for job_state in ("open", "closed", "cancelled"):
+                with self.subTest(
+                    attempt_state=attempt_state,
+                    job_state=job_state,
+                ):
+                    contradiction = AttemptStateContradiction(
+                        provider_attempt_key=_ATTEMPT_KEY,
+                        execution_attempt_ref=_ATTEMPT_REF,
+                        attempt_state=attempt_state,
+                        job_state=job_state,
+                    )
+                    self.assertEqual(
+                        contradiction.reason,
+                        f"attempt_{attempt_state}_job_{job_state}",
+                    )
+
+        for attempt_state, job_state in (
+            (None, "open"),
+            ("succeeded", None),
+            ("in_progress", "open"),
+            ("succeeded", "unknown"),
+        ):
+            with self.subTest(
+                attempt_state=attempt_state,
+                job_state=job_state,
+            ):
+                with self.assertRaises(RunOutcomeError) as caught:
+                    AttemptStateContradiction(
+                        provider_attempt_key=_ATTEMPT_KEY,
+                        execution_attempt_ref=_ATTEMPT_REF,
+                        attempt_state=attempt_state,
+                        job_state=job_state,
+                    )
+                self.assertEqual(
+                    caught.exception.reason,
+                    "attempt_state_contradiction_shape",
+                )
 
     def test_evidence_and_identity_fields_fail_closed(self) -> None:
         cases = (
@@ -397,21 +432,20 @@ class RunOutcomeTests(unittest.TestCase):
                 self.assertEqual(caught.exception.reason, reason)
 
     def test_fatal_error_retains_only_valid_reconciliation(self) -> None:
-        evidence = AnalysisReconciliationNeeded(
-            reason=AnalysisReconciliationReason.INDETERMINATE,
+        evidence = AttemptStateContradiction(
             provider_attempt_key=_ATTEMPT_KEY,
             execution_attempt_ref=_ATTEMPT_REF,
         )
-        error = FatalRunError("analysis_indeterminate", reconciliation=evidence)
-        self.assertEqual(error.reason, "analysis_indeterminate")
+        error = FatalRunError("attempt_observation_failed", reconciliation=evidence)
+        self.assertEqual(error.reason, "attempt_observation_failed")
         self.assertIs(error.reconciliation, evidence)
-        self.assertEqual(str(error), "run one stopped: analysis_indeterminate")
+        self.assertEqual(str(error), "run one stopped: attempt_observation_failed")
 
         for construct, reason in (
             (lambda: FatalRunError("Invalid reason"), "fatal_reason"),
             (
                 lambda: FatalRunError(
-                    "analysis_indeterminate",
+                    "attempt_observation_failed",
                     reconciliation=object(),
                 ),
                 "fatal_reconciliation_type",

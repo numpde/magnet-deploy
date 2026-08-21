@@ -34,7 +34,7 @@ from magnet_provider.provider_process import _run_provider_lifecycle
 from magnet_provider.provider_pacing import ProviderPace
 from magnet_provider.provider_product import ConfiguredProvider
 from magnet_provider.provider_status import ProviderStatusBoard
-from magnet_provider.run_outcome import StartCommitUnresolved
+from magnet_provider.run_outcome import AttemptRecoveryPending, StartCommitUnresolved
 
 import test_provider_process as _process_fixture
 
@@ -355,6 +355,21 @@ class DisposableProviderRecoveryScenarios(
     async def test_recovery_takes_over_an_attempt_after_start_commit_is_unresolved(
         self,
     ) -> None:
+        await self._assert_selected_job_releases_attempt_to_recovery(
+            StartCommitUnresolved()
+        )
+
+    async def test_indeterminate_analysis_is_closed_by_continual_recovery(
+        self,
+    ) -> None:
+        await self._assert_selected_job_releases_attempt_to_recovery(
+            AttemptRecoveryPending()
+        )
+
+    async def _assert_selected_job_releases_attempt_to_recovery(
+        self,
+        outcome: StartCommitUnresolved | AttemptRecoveryPending,
+    ) -> None:
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
         lane = _running_lane(configured)
@@ -383,7 +398,10 @@ class DisposableProviderRecoveryScenarios(
             attempt_ownership: object,
         ) -> int:
             del credential
-            async def unresolved_start(*_args: object, **_kwargs: object) -> object:
+            async def selected_job_outcome(
+                *_args: object,
+                **_kwargs: object,
+            ) -> object:
                 client.attempts[provider_attempt_key] = current
                 await _wait_until(
                     lambda: f"inventory:{provider_attempt_key}" in events,
@@ -395,11 +413,11 @@ class DisposableProviderRecoveryScenarios(
                 )
                 self.assertNotIn(f"read:{provider_attempt_key}", events)
                 self.assertEqual(client.failed_keys, [])
-                return StartCommitUnresolved()
+                return outcome
 
             with patch(
                 "magnet_provider.controller.run_one",
-                side_effect=unresolved_start,
+                side_effect=selected_job_outcome,
             ):
                 disposition = await _controller.run_selected_job(
                     selection,

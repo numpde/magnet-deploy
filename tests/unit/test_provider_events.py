@@ -97,12 +97,12 @@ _EVENT_CASES = (
         "error.reason='analysis_failure_kind_unknown'",
     ),
     (
-        events.AnalysisFailureHeld(
+        events.AnalysisFailureRecoveryPending(
             provider_attempt_key="attempt-key",
             execution_attempt_ref="execution:one",
             failure_kind="blank_input",
         ),
-        "provider_event='analysis_failure_held'; "
+        "provider_event='analysis_failure_recovery_pending'; "
         "provider_attempt_key='attempt-key'; "
         "execution_attempt_ref='execution:one'; failure_kind='blank_input'",
     ),
@@ -780,14 +780,14 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             lambda: events.FatalRun(),
             lambda: events.ReconciliationRequired(
                 provider_attempt_key="attempt-key",
-                reconciliation_stage="analysis",
+                reconciliation_stage="attempt_observation",
                 reconciliation_evidence="required",
                 execution_attempt_ref="execution:one",
                 reconciliation_reason="execution_attempt_not_found",
             ),
             lambda: events.ReconciliationRequired(
                 provider_attempt_key="attempt-key",
-                reconciliation_stage="analysis",
+                reconciliation_stage="attempt_observation",
                 reconciliation_evidence="required",
                 implementation_ref="e01",
                 analysis_kind_ref="kind",
@@ -919,10 +919,10 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             ),
             events.ReconciliationRequired(
                 provider_attempt_key="attempt-key",
-                reconciliation_stage="analysis",
+                reconciliation_stage="attempt_observation",
                 reconciliation_evidence="required",
                 execution_attempt_ref="execution:one",
-                reconciliation_reason="analysis_indeterminate",
+                reconciliation_reason="attempt_not_found",
                 implementation_ref="e01",
                 analysis_kind_ref="kind",
             ),

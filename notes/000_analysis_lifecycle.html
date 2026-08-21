@@ -539,7 +539,8 @@
             or <code>AnalysisIndeterminate</code> value. The
             <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml">E01
             failure policy</a> is the single authority that decides whether each
-            classified failure becomes an API failure or remains a local hold.
+            classified failure becomes an API failure or is left to continual
+            Attempt recovery without publishing its diagnostic.
             The processor consumes only the E01-owned generation port; the
             selected Unix adapter owns runner-session translation, while its
             E01 runner owns projection and execution settings.

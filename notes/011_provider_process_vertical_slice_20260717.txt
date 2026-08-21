@@ -569,13 +569,18 @@ The existing typed facts decide the outer action once:
                                               Attempt recovery inspects any late
                                               API commit
 
+    AttemptRecoveryPending                   release the local Attempt claim and
+                                              continue feed traversal; continual
+                                              Attempt recovery closes the
+                                              in-progress Attempt
+
     StartConflict                            publish held:attempt_conflict,
                                               emit safe evidence once, and stop
                                               admission until shutdown
 
-    complete/fail/analysis                   publish held:reconciliation,
-    reconciliation outcomes                 emit safe evidence once, and stop
-                                              admission until shutdown
+    complete/fail command contradiction      publish held:reconciliation,
+    or authoritative Attempt-state           emit safe evidence once, and stop
+    contradiction                            admission until shutdown
 
     ProviderProtocolFailure from feed,       publish unready:fatal and exit
     JobFeedError, FatalRunError without       nonzero after bounded cleanup
