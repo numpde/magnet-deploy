@@ -78,6 +78,15 @@ class GenerationRejected(ValueError):
 class ModelInputRejectedByRunner(GenerationRejected):
     """The runner rejected model input with correction evidence."""
 
+    def __init__(self, diagnostic: str) -> None:
+        if len(diagnostic) > MAX_FAILURE_MESSAGE_CHARS:
+            diagnostic = diagnostic[: MAX_FAILURE_MESSAGE_CHARS - 1] + "…"
+        if not is_failure_message(diagnostic):
+            raise GenerationRejected(
+                "model input rejection did not contain a publishable diagnostic"
+            ) from None
+        super().__init__(diagnostic)
+
 
 def serve(connection: socket.socket, *, device: str) -> int:
     """Load one model boot, publish readiness, and serve until session closure.
@@ -397,14 +406,7 @@ def _accepted_model_input(
         # generation converts again inside the separately classified model call.
         inference.codec.to_model(nmr_input)
     except ModelInputRejected as error:
-        diagnostic = str(error)
-        if len(diagnostic) > MAX_FAILURE_MESSAGE_CHARS:
-            diagnostic = diagnostic[: MAX_FAILURE_MESSAGE_CHARS - 1] + "…"
-        if not is_failure_message(diagnostic):
-            raise GenerationRejected(
-                "model input rejection did not contain a publishable diagnostic"
-            ) from None
-        raise ModelInputRejectedByRunner(diagnostic) from None
+        raise ModelInputRejectedByRunner(str(error)) from None
     return nmr_input
 
 

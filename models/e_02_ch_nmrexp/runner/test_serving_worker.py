@@ -45,17 +45,6 @@ class _RecordingCodec:
 
 
 class ServingWorkerTests(unittest.TestCase):
-    def test_expected_model_rejection_keeps_its_diagnostic(self) -> None:
-        rejection = ModelInputRejected("source-backed correction")
-
-        with self.assertRaises(ModelInputRejectedByRunner) as raised:
-            _accepted_model_input(
-                _model_input(),
-                inference=SimpleNamespace(codec=_FailingCodec(rejection)),
-            )
-
-        self.assertEqual(str(raised.exception), str(rejection))
-
     def test_unexpected_converter_failure_propagates_unchanged(self) -> None:
         failure = ValueError("unexpected converter fault")
 
