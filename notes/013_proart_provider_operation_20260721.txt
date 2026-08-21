@@ -176,11 +176,14 @@ make runner/logs DEPLOYMENT=nmr-dapp32-com IMPLEMENTATION=e01
 logs establish API authentication and feed behavior; runner logs establish
 model load and execution behavior.
 
-Normal teardown preserves retained terminal-delivery and runner-session state:
+Normal teardown preserves deployment inputs and the named runner resources:
 
 ```sh
 make provider/deployment/down DEPLOYMENT=nmr-dapp32-com
 ```
 
-A later `provider/deployment/up` reconciles the same named deployment. Removing
-its volumes or secrets is host retirement, not normal teardown.
+A later `provider/deployment/up` reconciles the same named deployment. The
+replacement provider finds unclaimed still-in-progress Attempts in Server A and
+fails them as provider interruptions rather than resuming work or reading a
+local terminal record. Removing deployment inputs, runner resources, or secrets
+is host retirement, not normal teardown.

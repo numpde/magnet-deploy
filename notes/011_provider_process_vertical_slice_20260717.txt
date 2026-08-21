@@ -446,8 +446,10 @@ controller first reads that exact Attempt and then observes it concurrently
 with analysis. Server A cancellation or expiry stops and joins local analysis
 before the controller returns and prevents a terminal mutation. Transient read
 loss changes process health and is bounded by
-`[attempt_observation].maximum_gap_seconds`. Exceeding that bound holds the
-started Attempt rather than permitting unobserved model work. The observer
+`[attempt_observation].maximum_gap_seconds`. Exceeding that bound stops the
+provider operation without inventing a reconciliation hold; a replacement
+process can inspect the still-in-progress Attempt through continual recovery.
+The observer
 continues during graceful drain because the already-started Attempt, unlike new
 admission, remains process-owned. Exact replay of an already expired start is
 also terminal and never enters analysis. If complete or fail reports a conflict,
@@ -530,8 +532,9 @@ The existing typed facts decide the outer action once:
     Attempt observation unavailable          publish unready:server_a and
                                               continue bounded observation;
                                               publish recovery only after a
-                                              successful fresh read; hold if
-                                              the configured gap expires
+                                              successful fresh read; stop the
+                                              provider if the configured gap
+                                              expires, without inventing a hold
 
     terminal delivery unavailable            publish
                                               unready:terminal_redelivery once,
@@ -540,8 +543,8 @@ The existing typed facts decide the outer action once:
                                               continues the traversal, while a
                                               forced retry cutoff exits without
                                               inventing a result; unresolved
-                                              non-transient evidence returns
-                                              reconciliation
+                                              delivery uncertainty releases the
+                                              Attempt to continual recovery
 
     JobFeedUnavailable                       publish unready:server_a, end the
                                               traversal, pace, then retain
@@ -578,9 +581,10 @@ The existing typed facts decide the outer action once:
                                               emit safe evidence once, and stop
                                               admission until shutdown
 
-    complete/fail command contradiction      publish held:reconciliation,
-    or authoritative Attempt-state           emit safe evidence once, and stop
-    contradiction                            admission until shutdown
+    complete/fail command contradiction,     publish held:reconciliation,
+    terminal protocol/response evidence,     emit safe evidence once, and stop
+    or authoritative Attempt-state           admission until shutdown
+    contradiction
 
     ProviderProtocolFailure from feed,       publish unready:fatal and exit
     JobFeedError, FatalRunError without       nonzero after bounded cleanup
@@ -659,13 +663,14 @@ Caller progress
     protocol frame, or provider-process status value.
 
 Reconciliation operator
-    In-progress replay, conflict, commit ambiguity, a terminal protocol failure
-    after attempt start, protocol drift after a possible mutation, and
-    `AnalysisIndeterminate` are not proof of analysis failure. Preserve the
-    controller's typed evidence through the hold decision. Emit the exact closed
-    analysis, terminal-delivery, and protocol-failure reasons that exist, plus
-    bounded correlation identifiers, then stop admission without serializing a
-    validated remote document or arbitrary exception text.
+    An exact API contradiction, a terminal protocol failure after Attempt
+    start, or protocol drift after a possible mutation is not proof of analysis
+    failure. Preserve the controller's typed evidence through the hold decision.
+    Emit the exact closed terminal-delivery and protocol-failure reasons that
+    exist, plus bounded correlation identifiers, then stop admission without
+    serializing a validated remote document or arbitrary exception text.
+    In-progress replay, delivery uncertainty, and `AnalysisIndeterminate`
+    instead release local ownership to continual Attempt recovery.
     Response-rejection reasons remain parser-owned strings: reconciliation
     bounds and carries them unchanged instead of mirroring their vocabulary.
 
@@ -838,8 +843,8 @@ Signal handlers only set a stop event. The process root then:
 
 Closing Server A first blocks this process from beginning a later delivery
 after local result production is interrupted. It does not decide whether a
-request already handed to the transport committed. Command-bound
-reconciliation evidence records that unresolved delivery uncertainty; Server A
+request already handed to the transport committed. Command-bound delivery
+evidence records that unresolved uncertainty; Server A
 remains the lifecycle authority. The selected-Job owner returns failure without
 manufacturing a terminal result or hold. A later provider process re-reads
 Server A and reconciles only an unclaimed Attempt still in progress. A close

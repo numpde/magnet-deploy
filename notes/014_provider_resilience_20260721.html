@@ -484,9 +484,10 @@
           The OpenAI adapter may repeat one bounded HTTP request. The generic
           interpreter may try the next configured endpoint. The controller may
           reinvoke one immutable analysis request inside the same started
-          Attempt. Terminal delivery may resend only the exact retained command.
-          A process replacement may replay that command, but it may not resume
-          or take over unrecorded stochastic model execution.
+          Attempt. Terminal delivery may resend only the exact command prepared
+          by the live selected-Job operation. A replacement process does not
+          recover that private command or resume stochastic model execution; it
+          reconciles still-in-progress Attempts from Server A's durable state.
         </p>
       </div>
 
@@ -497,15 +498,15 @@
         </article>
         <article class="card">
           <h3>Replay</h3>
-          <p>Resend identical durable bytes or accept Server A's authoritative prior receipt.</p>
+          <p>Resend the same command bytes while their owner is live, or accept Server A's authoritative prior receipt.</p>
         </article>
         <article class="card">
           <h3>Hold</h3>
-          <p>Keep the process inspectable and stop admission when safe continuation is unprovable.</p>
+          <p>Keep the process inspectable and stop the affected lane after feed-page capacity exhaustion, a start conflict, a durable API contradiction, or terminal protocol evidence.</p>
         </article>
         <article class="card">
           <h3>Fatal</h3>
-          <p>Exit when process-local control or an invariant is no longer safe, after preserving available reconciliation or terminal-replay evidence.</p>
+          <p>Exit when process-local control or an invariant is no longer safe, after preserving available command-bound or contradiction evidence.</p>
         </article>
       </div>
 
@@ -579,11 +580,11 @@
 
                 <div class="runtime-box runtime-process">
                   <h3><a href="../magnet_provider/provider_process.py">Provider process root</a></h3>
-                  <p>Application process. Owns serial Job admission, health publication, shutdown drain, and at most one active lifecycle.</p>
+                  <p>Application process. Owns one serial Job lane per implementation, continual Attempt recovery, shared live-Attempt ownership, health publication, and shutdown drain.</p>
 
                   <div class="runtime-box runtime-attempt">
                     <h3><a href="../magnet_provider/controller.py">Started Attempt</a></h3>
-                    <p>Conditional lifecycle scope; at most one may be active.</p>
+                    <p>Conditional lifecycle scope inside one implementation lane. Each lane admits at most one while other lanes and continual recovery may run.</p>
                     <div class="runtime-group-heading">Concurrent asyncio tasks</div>
                     <div class="runtime-tasks">
                       <div class="runtime-box runtime-task">
@@ -602,7 +603,7 @@
                     <div class="runtime-flow top-gap">
                       When either task finishes, the lifecycle cancels and joins
                       the other before advancing. It then resolves the lifecycle
-                      disposition and, when required, retains and delivers an
+                      disposition and, when required, prepares and delivers an
                       exact terminal command to the NMR API.
                     </div>
                   </div>
@@ -648,14 +649,6 @@
 
           <div class="runtime-group-heading">Deployment volumes</div>
           <div class="runtime-volumes">
-            <div class="runtime-box runtime-volume">
-              <h3><a href="../compose/provider.yml"><code>provider-state</code></a></h3>
-              <p>
-                Provider-only persistent volume. Stores at most one exact
-                <a href="../magnet_provider/terminal_intent.py">terminal obligation</a>
-                plus the lock and staging metadata needed for crash-safe ownership.
-              </p>
-            </div>
             <div class="runtime-box runtime-volume runtime-shared-volume">
               <h3><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml"><code>runner-session-e01</code></a></h3>
               <p>
@@ -736,32 +729,26 @@
             <tr>
               <td><strong><a href="../magnet_provider/analysis_lane_service.py">Analysis lane service</a></strong></td>
               <td>Feed/read operations, processor readiness checks, and analysis retry pacing.</td>
-              <td>Closed <code>unready:*</code> status withdraws health. The service consumes structural provider and terminal-store ports, while the process root selects HTTPS and filesystem implementations. All lane-local pacing is jittered; analysis retry alone doubles its nominal interval to the configured cap before jitter is applied, while Attempt read loss has a separate maximum-gap deadline.</td>
+              <td>Closed <code>unready:*</code> status withdraws health. The service consumes structural provider ports, while the process root selects the HTTPS implementation. All lane-local pacing is jittered; analysis retry alone doubles its nominal interval to the configured cap before jitter is applied, while Attempt read loss has a separate maximum-gap deadline.</td>
               <td>Concurrent Job admission while the serial started Attempt is recovering.</td>
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/provider_http.py">Server A mutation adapter</a></strong></td>
               <td>None by itself; the adapter classifies whether delivery was proven not committed or may have committed.</td>
-              <td>A proven-not-committed unavailable start delivery returns to feed-driven admission. Commit-possible delivery replays the exact start command; if replay remains unresolved, the selected-Job operation releases its local claim and continual recovery inspects any late API commit. Protocol failures remain fatal. An exact retained terminal command may be redelivered despite delivery uncertainty.</td>
+              <td>A proven-not-committed unavailable start delivery returns to feed-driven admission. Commit-possible delivery replays the exact start command; if replay remains unresolved, the selected-Job operation releases its local claim and continual recovery inspects any late API commit. Start and feed protocol failures remain fatal; terminal protocol evidence requires reconciliation. Terminal delivery similarly retries the exact live command, then releases ordinary unresolved delivery state to continual recovery when the selected-Job operation ends.</td>
               <td>A possibly committed start rerun as scientific work without an authoritative start receipt.</td>
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/terminal_delivery.py">Terminal delivery</a></strong></td>
-              <td>One owner retains, delivers, reconciles, redelivers, and retires exact complete/fail commands.</td>
-              <td>The controller decides the command; startup recovery invokes this owner directly; the lane service owns process health, pacing, and holds around recovery.</td>
+              <td>One owner delivers, redelivers, and classifies exact complete/fail commands while the selected-Job operation is live.</td>
+              <td>The controller decides the command and interprets its outcome; continual Attempt recovery owns later API-state cleanup after local ownership is released.</td>
               <td>Interpretation, model execution, a different command, or a command bound to another provider/API origin.</td>
-            </tr>
-            <tr>
-              <td><strong><a href="../magnet_provider/terminal_intent.py">Terminal intent store</a></strong></td>
-              <td>One exact canonical complete/fail command in one crash-safe durable slot.</td>
-              <td>Fsynced state permits startup replay; the process-lifetime lock excludes a second local runtime from the same slot before new admission. The store persists and retires records but does not deliver them.</td>
-              <td>Interpretation, model execution, delivery policy, or a second command representation.</td>
             </tr>
             <tr>
               <td><strong><a href="../compose/provider.yml">Production containers</a></strong></td>
               <td>Provider and runner processes under <code>restart: unless-stopped</code>.</td>
               <td>Docker restores a previously active container; readiness must be re-earned through runner and signed feed paths.</td>
-              <td>Automatic takeover of an in-progress Attempt that lacks a retained terminal command.</td>
+              <td>A private lifecycle journal or startup recovery gate; continual recovery reads Server A beside normal lane work.</td>
             </tr>
           </tbody>
         </table>
@@ -853,14 +840,18 @@
 
       <div class="proof-grid">
         <article class="card">
-          <h3>1. Unit contracts</h3>
+          <h3>1. Focused component contracts</h3>
           <p>
             <a href="../tests/unit/test_openai_chat_interpreter.py">OpenAI transport tests</a>
             prove retryable statuses, one retry, request/turn deadline nesting,
             and non-retryable failure. <a href="../tests/unit/test_interpreter.py">Interpreter tests</a>
             prove repair, endpoint fallback, aggregate timeout, and typed
-            construction. <a href="../tests/unit/test_terminal_intent.py">Terminal-store tests</a>
-            prove exact round trips, fsync recovery, ownership, and corruption handling.
+            construction. <a href="../tests/unit/test_terminal_delivery.py">Terminal-delivery tests</a>
+            prove exact live-command redelivery and command-bound evidence;
+            <a href="../tests/integration/test_provider_attempt_reconciliation.py">Attempt-recovery tests</a>
+            prove API inventory, point-read revalidation, and interruption failure;
+            <a href="../tests/integration/test_continual_attempt_recovery.py">process scenarios</a>
+            prove composition with live lanes.
           </p>
         </article>
         <article class="card">
@@ -928,18 +919,18 @@
         <article class="card">
           <h3>Deliberately not repeated or resumed</h3>
           <ul class="plain-list">
-            <li>Only one Job is admitted at a time; interpreter recovery blocks later Jobs.</li>
+            <li>Each implementation lane admits one Job at a time; interpreter recovery blocks later Jobs in that lane, not other lanes or continual recovery.</li>
             <li>Analysis input, retry count, feed cursor, running Attempt state, and health status are not durable.</li>
             <li>A replayed in-progress Attempt is released to continual Attempt recovery; there is no lease, expiry, or automatic takeover.</li>
             <li>A runner request timeout is indeterminate; other session loss during that request is a processor exception. Both preserve the started Attempt for continual recovery and are not replayed on another boot.</li>
             <li>Progress is best-effort observation, not durable workflow authority.</li>
-            <li>The terminal store is one slot, not a queue or general execution journal.</li>
+            <li>No local Attempt or terminal-command journal survives provider restart; Server A remains the durable lifecycle authority.</li>
           </ul>
         </article>
         <article class="card">
           <h3>Not proved by the owned composition scenario</h3>
           <ul class="plain-list">
-            <li>Provider crash and restart with retained terminal replay.</li>
+            <li>Live provider crash timing against Server A's Attempt inventory and point-read routes.</li>
             <li>Live OpenAI authentication, throttling, routing, latency, and outage behavior.</li>
             <li>Live nmr-api-v1/Traefik TLS, credentials, and outage recovery.</li>
             <li>Multiple configured interpreter endpoints in the container scenario.</li>

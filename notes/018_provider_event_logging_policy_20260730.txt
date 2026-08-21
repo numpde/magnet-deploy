@@ -170,8 +170,11 @@ The implemented authority and first consumer are in:
     magnet_provider/interpreter.py
         _report_endpoint_failure
 
-    magnet_provider/terminal_intent.py
-        FileTerminalIntentStore.load
+    magnet_provider/terminal_delivery.py
+        deliver_terminal_command
+
+    magnet_provider/provider_attempt_recovery.py
+        reconcile_provider_attempts
 
     models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/
         e_01_jvae_nmrexp/processor.py

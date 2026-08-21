@@ -487,11 +487,15 @@
             <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>
             reads one verified Job input, opens or replays its
             <a href="../../nmr-api-v1/nmr_api/provider/routes.py">Server A attempt</a>,
-            delegates analysis once, and decides complete or fail. The exact
+            runs one immutable analysis campaign, and decides complete or fail.
+            That campaign may reinvoke the processor after operational
+            unavailability without starting another Attempt. The exact
             command is handed to <a href="../magnet_provider/terminal_delivery.py">terminal delivery</a>,
-            which retains it before its first send and survives provider
-            replacement until a bound receipt retires it; unresolved or
-            contradictory evidence becomes an explicit reconciliation fact.
+            which may redeliver it while that selected-Job operation remains
+            live. The command does not survive provider replacement: ordinary
+            delivery uncertainty releases local ownership for continual
+            API-state recovery, while exact contradictions or terminal protocol
+            evidence require reconciliation.
             Authoritative Attempt reads and cancellation interpretation belong
             to <a href="../magnet_provider/attempt_observation.py">Attempt observation</a>,
             not to terminal delivery or the analysis implementation.
@@ -504,8 +508,9 @@
             publication is best-effort. The extracted campaigns consume narrow
             structural projections of the complete provider client: analysis
             execution reports progress, Attempt observation reads Attempts, and
-            terminal delivery combines Attempt reads with terminal mutations
-            without creating a wrapper client. Exhaustive campaign semantics
+            terminal delivery owns terminal mutations. The controller composes
+            a fresh Attempt observation when a terminal conflict needs current
+            API state; no wrapper client is introduced. Exhaustive campaign semantics
             live with their campaign tests; controller tests prove orchestration
             and composition. Cancellation remains authoritative even if the
             retry-cancelled observer event cannot be published.
@@ -672,9 +677,9 @@
             <li><strong>Admit selection.</strong> Bind the selected Job to immutable run authority and the processor’s declared analysis kind.</li>
             <li><strong>Read input.</strong> Bind exact UTF-8 specification text to the retained feed identity, byte length, and fingerprint without normalization.</li>
             <li><strong>Start attempt.</strong> Prepare one stable attempt key and replay one immutable start command after ambiguous delivery. If replay still cannot establish whether an Attempt exists, release the local claim so continual recovery can inspect a late API commit; only a durable API conflict creates a hold.</li>
-            <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/analysis_contract.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt, with a reporter bound to that attempt rather than embedded in its input.</li>
+            <li><strong>Begin one analysis campaign.</strong> Start <a href="../magnet_provider/analysis_contract.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress Attempt, with a reporter bound to that Attempt rather than embedded in its input. Operational unavailability may reinvoke the processor inside this same immutable campaign.</li>
             <li><strong>Report coarse progress.</strong> The implementation uses the generic <a href="../magnet_provider/attempt_progress.py"><code>preparing</code>/<code>running</code></a> vocabulary; delivery is signed and operator-visible but cannot replace the analysis outcome.</li>
-            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then retain and redeliver exact complete/fail bytes across transient Server A unavailability. Graceful stop drains that obligation, including startup replay before the interpreter or runner exists. Once retention succeeds, a forced cutoff preserves the record for automatic replay without inventing reconciliation evidence; failure before that durability boundary returns command-digest reconciliation. Genuine non-transient remote evidence still requires reconciliation. An authoritative late-cancellation snapshot instead retires the local result and continues.</li>
+            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then redeliver the same exact complete/fail command across transient Server A unavailability while the selected-Job operation remains live. Graceful stop drains that operation. If delivery remains uncertain when the operation ends, no local command journal survives it; continual recovery later reads Server A and fails the Attempt only if it is still in progress. Exact remote contradictions and protocol failures still require reconciliation. An authoritative late-cancellation snapshot instead retires the local result and continues.</li>
           </ol>
           <div class="sources">
             <a class="source" href="../magnet_provider/controller.py">magnet_provider/controller.py</a>
@@ -763,9 +768,10 @@
           <p>
             <code>provider/deployment/status DEPLOYMENT=&lt;name&gt;</code> shows both container state and
             the live provider lifecycle record. <code>provider/deployment/down</code>
-            removes the two runtime containers while retaining project volumes,
-            including the private terminal-delivery record, plus images,
-            configuration, credentials, and model artifacts.
+            removes the runtime containers while retaining deployment inputs,
+            images, configuration, credentials, and model artifacts. There is
+            no private terminal-delivery record; a later provider reads
+            unfinished Attempt state from Server A.
           </p>
         </article>
       </div>
@@ -843,8 +849,8 @@
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/terminal_delivery.py">Terminal delivery</a></strong></td>
-              <td>One owner retains, delivers, reconciles, redelivers, and retires exact complete/fail commands.</td>
-              <td>The controller decides the scientific command; lane recovery owns configured terminal slots, process recovery owns interrupted Attempts, and shared pacing owns timing semantics.</td>
+              <td>One owner delivers, redelivers, and classifies exact complete/fail commands while one selected-Job operation is live.</td>
+              <td>The controller decides the scientific command; continual recovery owns API-state cleanup after live ownership is released, and shared pacing owns timing semantics.</td>
               <td>Keep this as one explicit complete/fail authority; do not turn it into a terminal state-machine framework.</td>
             </tr>
             <tr>
@@ -1015,11 +1021,12 @@
         <p>
           Production provider and runner containers use
           <code>restart: unless-stopped</code>, so Docker restores a previously
-          active process after process, daemon, or host failure. This recovers
-          locally retained terminal delivery. Before analysis activation, the
-          provider then uses Server A's in-progress Attempt inventory to fail
-          work abandoned before terminal retention. This is cleanup, not
-          execution takeover: it does not resume scientific computation.
+          active process after process, daemon, or host failure. The replacement
+          process starts its lanes and continual Attempt recovery together. The
+          recovery campaign uses Server A's in-progress Attempt inventory to
+          fail abandoned work without gating new admission. This is cleanup,
+          not execution takeover: it does not resume scientific computation or
+          recover a private terminal command.
         </p>
       </div>
     </section>
@@ -1044,7 +1051,7 @@
         <li><strong>Implementation → generic interpreter.</strong> Before generation, the implementation raises <code>InterpretationCandidateRejected</code> with that diagnostic. The response is repairable when the interpreter adapter retained the exact assistant message and the complete inventory of its tool-call identifiers. The interpreter then appends the original assistant response, any required tool-result messages, the diagnostic, and the implementation's correction instruction to the same endpoint conversation.</li>
         <li><strong>Interpreter repair.</strong> After its initial response, each endpoint receives at most two conversational repair turns. A repairable endpoint uses those turns before fallback, and each corrected candidate returns to the same implementation admission check. If the assistant context is incomplete, fallback advances to the next configured endpoint with fresh base history rather than inheriting the failed conversation.</li>
         <li><strong>Exhaustion → implementation failure policy.</strong> Complete model-input repair exhaustion means every configured endpoint ended by consuming its final allowed repair with another model-input rejection. An unavailable, malformed, or unreplayable endpoint prevents that caller-input classification. Endpoints and turns run serially, so the diagnostic from the final rejected repair becomes a <code>ClassifiedAnalysisFailure("model_input_rejected", diagnostic)</code>. The implementation's reviewed policy resolves it to <code>AnalysisFailed("input_rejected", diagnostic)</code>.</li>
-        <li><strong>Controller → Server A.</strong> The generic controller copies the authorized failure code and exact diagnostic into the Attempt-fail command. The complete command, including those exact message bytes, is retained before its first delivery. Terminal delivery then owns durable submission and replay; it does not reinterpret or regenerate the diagnostic.</li>
+        <li><strong>Controller → Server A.</strong> The generic controller copies the authorized failure code and exact diagnostic into the Attempt-fail command. The prepared command owns those exact message bytes while terminal delivery submits and, when necessary, redelivers it. If delivery remains uncertain after live ownership ends, continual recovery follows Server A's durable Attempt state; neither owner reinterprets or regenerates the diagnostic.</li>
         <li><strong>Admission drift after validation.</strong> If validation succeeded but the loaded runner rejects the same input when generation starts, the implementation reports <code>AnalysisUnavailable("runner_admission_changed")</code>. Analysis execution retries the immutable request inside the same started Attempt under the ordinary analysis-unavailability policy, producing a fresh interpretation conversation; admission drift has no separate retry counter. No caller-input failure is published for this operational disagreement.</li>
       </ol>
     </section>
@@ -1062,12 +1069,12 @@
       </div>
 
       <ol class="flow target">
-        <li><strong>Provider process → Server A.</strong> Claim the private <a href="../magnet_provider/terminal_intent.py">terminal-command slot</a>. If it contains an exact complete/fail command, redeliver and retire it before loading interpreter configuration, attaching the runner, or reading the feed.</li>
+        <li><strong>Provider process → Server A.</strong> Start continual Attempt recovery beside the analysis lanes. It inventories and revalidates unclaimed in-progress Attempts without gating runtime activation or feed admission.</li>
         <li><strong>Runtime composition → supervisor.</strong> Start one supervisor with the reviewed socket path, worker command, device, and termination limits. The supervisor publishes the private endpoint.</li>
-        <li><strong>Provider controller → Server A.</strong> After terminal recovery, traverse provider-attempted Jobs once; after clean exhaustion, poll never-attempted Jobs. For each candidate, bind exact UTF-8 specification text to feed facts and derive the stable provider attempt key.</li>
+        <li><strong>Provider controller → Server A.</strong> Traverse provider-attempted Jobs once; after clean exhaustion, poll never-attempted Jobs. For each candidate, bind exact UTF-8 specification text to feed facts and derive the stable provider attempt key.</li>
         <li><strong>Controller → analysis processor.</strong> At the last reversible gate before attempt admission, require bounded processor readiness. For E01, the binding-selected Unix backend connects under one startup deadline; the supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness. Timeout leaves the candidate unadmitted and retryable; readiness drift remains fatal.</li>
         <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the outer admission loop.</li>
-        <li><strong>Generic controller → Server A and E01 processor.</strong> First bind a fresh <a href="../magnet_provider/attempt_read.py">Attempt snapshot</a>. Then run the processor while paced signed reads of that exact Attempt continue in parallel. Authoritative Job cancellation stops and joins local analysis without sending complete or fail; prolonged observation loss holds the started Attempt.</li>
+        <li><strong>Generic controller → Server A and E01 processor.</strong> First bind a fresh <a href="../magnet_provider/attempt_read.py">Attempt snapshot</a>. Then run the processor while paced signed reads of that exact Attempt continue in parallel. Authoritative Job cancellation stops and joins local analysis without sending complete or fail; prolonged observation loss stops the provider without inventing a reconciliation hold, leaving later API-state cleanup to continual recovery.</li>
         <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/analysis_contract.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a>. Generic code preserves the text but stops interpreting it here.</li>
         <li><strong>E01 processor: admit input.</strong> Apply E01's narrower size and control-character policy through <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/provider_input.py">E01 input admission</a>. Rejected text becomes a classified <code>provider_input_rejected</code> occurrence, not an interpreter or runner call; publication policy later supplies the exact API failure.</li>
         <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 implementation</a> supplies its code-owned prompt, read from its in-container file at the start of each interpretation, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
@@ -1075,7 +1082,7 @@
         <li><strong>Provider ↔ worker.</strong> The <a href="../magnet_provider/runner_session.py">generic session owner</a> sends one bounded canonical-JSON frame. The worker validates generated token IDs, their tokenizer projection, and joined text internally before applying the request's independent token-string and token-id return selections. Production returns text without transporting either evidence copy. The provider requires the shared <a href="../models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/session.py">wire validator</a> to accept one exact correlated response. The supervisor remains off the data path. Deploying this v2 result policy requires a new run-generation id so provider Attempt identity cannot reuse v1 result bytes.</li>
         <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
         <li><strong>E01 processor → generic controller.</strong> Consume one closed E01 generation result and construct exactly one generic success, classified failure, or indeterminate outcome. The Unix backend alone translates readiness absence and runner-session vocabulary, discards failure envelopes, and projects a detached semantic success without runner schema or request identity.</li>
-        <li><strong>Generic controller → durable slot → Server A.</strong> Enforce result bounds and apply the complete failure-publication policy, retain the exact complete or fail command before first delivery, and clear it only on command-bound retirement evidence. If completion conflicts because Job cancellation landed after analysis observation ended, one identity-bound Attempt read discards the local result only for the exact in-progress/cancelled state.</li>
+        <li><strong>Generic controller → terminal delivery → Server A.</strong> Enforce result bounds and apply the complete failure-publication policy, then prepare one exact complete or fail command. Terminal delivery retries that same live command through graceful drain. If delivery remains uncertain when live ownership ends, continual recovery later follows Server A's Attempt state. If completion conflicts because Job cancellation landed after analysis observation ended, one identity-bound Attempt read discards the local result only for authoritative expiry.</li>
       </ol>
     </section>
 
@@ -1323,8 +1330,9 @@
             The generic <a href="../magnet_provider/controller.py">controller</a>
             applies the complete parsed
             <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.py">policy</a>.
-            A rule either retains the attempt locally or supplies the exact API
-            failure code and a fixed or deliberately forwarded message.
+            A rule either supplies the exact API failure code and a fixed or
+            deliberately forwarded message, or leaves the unfinished Attempt
+            for continual recovery. It does not retain an Attempt locally.
           </p>
         </article>
         <article class="card">
@@ -1355,7 +1363,8 @@
             <a href="../magnet_provider/runner_session.py">session kernel</a> is
             closed and the processor must return
             <a href="../magnet_provider/analysis_contract.py"><code>AnalysisIndeterminate</code></a>;
-            the controller holds the attempt instead of reporting a false failure.
+            the controller releases the Attempt to continual recovery instead
+            of reporting a false scientific failure or inventing a hold.
           </p>
         </article>
       </div>
@@ -1387,7 +1396,6 @@
         <li>Exercise the committed composition against the intended live Server A and credentials, and run the aggregate provider proof with the CUDA target on its deployment host.</li>
         <li>Decide the E01 scientific acceptance rules and a product result-size ceiling; the current envelope-capacity ceiling is mechanical, not scientific approval.</li>
         <li>Before making <code>runner_request_rejected</code> API-visible, split caller-caused model-capacity rejection from provider/model incompatibility; the current coarse occurrence stays local because it can mean either.</li>
-        <li>Retained terminal recovery still requires the whole provider TOML to parse. Deferring arbitrary admission-only configuration damage would require staged parsing; no ad hoc fallback is implied.</li>
       </ol>
       <div class="callout target">
         <h3>Deliberately not implied</h3>
@@ -1414,15 +1422,16 @@
         <article class="card">
           <h3>Generic provider lifecycle</h3>
           <ul class="boundary-list">
-            <li><a href="../magnet_provider/provider_process.py"><code>magnet_provider/provider_process.py</code></a> — process composition, serial admission, status, and shutdown</li>
-            <li><a href="../magnet_provider/terminal_intent.py"><code>magnet_provider/terminal_intent.py</code></a> — terminal-store lifetime ports, one crash-safe complete/fail obligation, process-lifetime exclusion, and the terminal-command fingerprint</li>
+            <li><a href="../magnet_provider/provider_process.py"><code>magnet_provider/provider_process.py</code></a> — multi-lane composition, shared Attempt ownership, continual recovery supervision, status, and shutdown</li>
+            <li><a href="../magnet_provider/terminal_delivery.py"><code>magnet_provider/terminal_delivery.py</code></a> — exact live complete/fail delivery, command-bound evidence, and the terminal-command fingerprint</li>
+            <li><a href="../magnet_provider/provider_attempt_recovery.py"><code>magnet_provider/provider_attempt_recovery.py</code></a> — continual inventory, point-read revalidation, interruption failure, and shared live-Attempt ownership</li>
             <li><a href="../magnet_provider/startup_documents.py"><code>magnet_provider/startup_documents.py</code></a> — persisted configuration and signing-credential documents</li>
             <li><a href="../magnet_provider/analysis_contract.py"><code>magnet_provider/analysis_contract.py</code></a> — immutable analysis request/outcome values, failure-publication policy, run authority, and the processor port shared by implementations and lifecycle control</li>
             <li><a href="../magnet_provider/provider_protocol.py"><code>magnet_provider/provider_protocol.py</code></a> — closed Server A outcomes, mutation commit certainty, terminal-delivery results, and the lifecycle client port and validator</li>
             <li><a href="../magnet_provider/run_outcome.py"><code>magnet_provider/run_outcome.py</code></a> — closed selected-Job results and reconciliation evidence shared by controller execution and lane orchestration</li>
             <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — selected-Job execution and Attempt effects, retry, reconciliation, terminal delivery, and <code>run_one(...)</code></li>
             <li><a href="../tests/integration/reconciliation/"><code>tests/integration/reconciliation/</code></a> — normative selected-Job scenarios for genuine reconciliation holds and definitive no-hold outcomes</li>
-            <li><a href="../magnet_provider/analysis_lane_service.py"><code>magnet_provider/analysis_lane_service.py</code></a> — one-lane lifecycle over structural Server A and terminal-store ports; concrete HTTPS and filesystem adapters remain process-composed</li>
+            <li><a href="../magnet_provider/analysis_lane_service.py"><code>magnet_provider/analysis_lane_service.py</code></a> — one-lane activation, feed admission, selected-Job orchestration, readiness, and hold interpretation over structural Server A ports</li>
             <li><a href="../magnet_provider/provider_status.py"><code>magnet_provider/provider_status.py</code></a> — lane-status port, closed hold-state vocabulary and precedence, and atomic process-status projection</li>
             <li><a href="../magnet_provider/analysis_runtime.py"><code>magnet_provider/analysis_runtime.py</code></a> — resource-free activation plan, runtime-owner cleanup ports, and bounded cleanup evidence</li>
             <li><a href="../magnet_provider/analysis_implementation.py"><code>magnet_provider/analysis_implementation.py</code></a> — complete static implementation contract and resource-free activation-preparation entry point</li>
@@ -1440,7 +1449,7 @@
         <article class="card">
           <h3>E01 analysis and serving boundary</h3>
           <ul class="boundary-list">
-            <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py</code></a> — exact E01 identity, static contracts, resource-free activation preparation, startup validation, and terminal-state slot</li>
+            <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py</code></a> — exact E01 identity, static contracts, resource-free activation preparation, and startup validation</li>
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/generation_backend.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/generation_backend.py</code></a> — E01 semantic generation port, outcomes, and validation</li>
             <li><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py"><code>models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py</code></a> — interpretation admission, E01 generation-outcome mapping, and result construction</li>
             <li><a href="../magnet_provider/openai_chat_generation_runtime.py"><code>magnet_provider/openai_chat_generation_runtime.py</code></a> — opt-in OpenAI chat and generation resource acquisition, interruption, and ordered cleanup; each implementation binding still validates its backend and constructs its processor</li>

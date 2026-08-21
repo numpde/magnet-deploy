@@ -47,7 +47,7 @@ Each deployment owns:
 - Its Compose project: `magnet-deploy-provider-<DEPLOYMENT>`.
 - Its lifecycle lock.
 - Its provider and runner containers.
-- Its UDS and retained terminal-delivery volume.
+- Its runner UDS and session resources.
 - Its status, logs, and teardown.
 
 Provider and runner images remain content-addressed and shared.
