@@ -248,6 +248,35 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.tool_call_ids, ("broken-call",))
         self.assertEqual(turn.assistant_message, message)
 
+    async def test_plain_assistant_turn_requires_no_tool_results(self) -> None:
+        message = {
+            "role": "assistant",
+            "content": "I need to correct that response.",
+        }
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"choices": [{"message": message}]})
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _write_config(directory / "10-only.toml")
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(handle)
+            ) as client:
+                endpoint = _load_and_bind_endpoints(
+                    directory,
+                    http_client=client,
+                    request_timeout_seconds=4,
+                    turn_timeout_seconds=10,
+                ).endpoints[0]
+                turn = await endpoint.call(
+                    [{"role": "system", "content": "generic"}]
+                )
+
+        self.assertIsNone(turn.invocation)
+        self.assertEqual(turn.tool_call_ids, ())
+        self.assertEqual(turn.assistant_message, message)
+
     async def test_retries_operational_failures_at_most_once(self) -> None:
         ambiguous_401 = {
             "error": {

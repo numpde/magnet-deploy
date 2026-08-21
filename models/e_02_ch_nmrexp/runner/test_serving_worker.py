@@ -3,12 +3,16 @@ from __future__ import annotations
 import socket
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.e_02_ch_nmrexp.inference import ModelInputRejected
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
+from magnet_provider.runner_session import RunnerSessionClosed
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
+    GENERATE_REQUEST_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
+    READY_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
     decode_model_input,
@@ -18,6 +22,7 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
 from runner.serving_worker import (
     ModelInputRejectedByRunner,
     _accepted_model_input,
+    _serve_loaded,
     _serve_model_input_validation,
 )
 
@@ -132,6 +137,49 @@ class ServingWorkerTests(unittest.TestCase):
         )
         self.assertEqual(codec.values, [decode_model_input(_model_input())])
 
+    def test_generation_admission_rejection_keeps_the_session_running(self) -> None:
+        sent: list[object] = []
+        diagnostic = "Cannot prepare model input: loaded admission changed."
+        inference = SimpleNamespace(
+            codec=SimpleNamespace(node_slots=80),
+            device="cpu",
+        )
+
+        with (
+            patch(
+                "runner.serving_worker.receive_document",
+                side_effect=(_generate_request(6), RunnerSessionClosed()),
+            ),
+            patch(
+                "runner.serving_worker.send_document",
+                side_effect=lambda _, value: sent.append(value),
+            ),
+            patch(
+                "runner.serving_worker._loaded_response_token_bounds",
+                return_value=(1, 1),
+            ),
+            patch(
+                "runner.serving_worker._accepted_model_input",
+                side_effect=ModelInputRejectedByRunner(diagnostic),
+            ),
+            patch("runner.serving_worker._execute_generation") as generate,
+            self.assertRaises(RunnerSessionClosed),
+        ):
+            _serve_loaded(object(), inference=inference, load_seconds=0.1)
+
+        generate.assert_not_called()
+        self.assertEqual(
+            sent,
+            [
+                {"schema_id": READY_SCHEMA_ID},
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": 6,
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+            ],
+        )
+
 
 def _model_input() -> dict[str, object]:
     return encode_model_input(ClientNmrInput.from_json_dict({
@@ -152,6 +200,27 @@ def _model_input() -> dict[str, object]:
             },
         },
     }))
+
+
+def _generate_request(request_id: int) -> dict[str, object]:
+    return {
+        "decode": {
+            "do_sample": False,
+            "max_new_tokens": 2,
+            "num_beams": 1,
+            "num_return_sequences": 1,
+            "temperature": "1",
+            "top_k": None,
+            "top_p": None,
+            "use_cache": True,
+        },
+        "model_input": _model_input(),
+        "request_id": request_id,
+        "return_token_ids": False,
+        "return_tokens": False,
+        "schema_id": GENERATE_REQUEST_SCHEMA_ID,
+        "seed": 1,
+    }
 
 
 if __name__ == "__main__":

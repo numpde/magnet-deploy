@@ -145,31 +145,38 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.decode, {"num_return_sequences": 1})
 
     async def test_validated_failure_outcomes_keep_their_classification(self) -> None:
-        for outcome, schema_id, expected in (
+        diagnostic = "Cannot prepare model input: loaded admission changed."
+        for outcome, response, expected in (
             (
                 RunnerTerminalOutcome.REQUEST_REJECTED,
-                GENERATE_REJECTED_SCHEMA_ID,
+                {"request_id": 1, "schema_id": GENERATE_REJECTED_SCHEMA_ID},
                 GenerationFailure.REQUEST_REJECTED,
             ),
             (
                 RunnerTerminalOutcome.EXECUTION_FAILED,
-                GENERATE_FAILED_SCHEMA_ID,
+                {"request_id": 1, "schema_id": GENERATE_FAILED_SCHEMA_ID},
                 GenerationFailure.EXECUTION_FAILED,
+            ),
+            (
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": 1,
+                    "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
+                },
+                GenerationInputRejected(ProviderDiagnosticText(diagnostic)),
             ),
         ):
             with self.subTest(outcome=outcome):
                 backend, owner = _backend()
-                owner.use.return_value = (
-                    outcome,
-                    {"request_id": 1, "schema_id": schema_id},
-                )
+                owner.use.return_value = (outcome, response)
 
                 result = await backend.generate(
                     client_input=_client_input(),
                     provider_attempt_key="attempt-key",
                 )
 
-                self.assertIs(result, expected)
+                self.assertEqual(result, expected)
 
     async def test_model_input_rejection_retains_the_validated_diagnostic(self) -> None:
         backend, owner = _backend()

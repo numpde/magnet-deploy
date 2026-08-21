@@ -332,6 +332,10 @@ async def interpret(
                         )
                         break
 
+                    has_repair_context = assistant.tool_call_ids is not None
+                    repair_exhausted = (
+                        turn >= MAX_TURNS_PER_ENDPOINT and has_repair_context
+                    )
                     try:
                         value = _dispatch_turn(assistant, capability=capability)
                         if admit_interpretation is not None:
@@ -344,11 +348,7 @@ async def interpret(
                         ) from None
                     except InterpretationCandidateRejected as rejection:
                         last_rejection = rejection.diagnostic
-                        repair_exhausted = (
-                            turn >= MAX_TURNS_PER_ENDPOINT
-                            and assistant.tool_call_ids is not None
-                        )
-                        if repair_exhausted or assistant.tool_call_ids is None:
+                        if repair_exhausted or not has_repair_context:
                             if not repair_exhausted:
                                 all_endpoints_exhausted_admission_repair = False
                             _report_endpoint_failure(
@@ -371,11 +371,7 @@ async def interpret(
                         )
                         continue
                     except InterpreterProtocolError as error:
-                        repair_exhausted = (
-                            turn >= MAX_TURNS_PER_ENDPOINT
-                            and assistant.tool_call_ids is not None
-                        )
-                        if repair_exhausted or assistant.tool_call_ids is None:
+                        if repair_exhausted or not has_repair_context:
                             all_endpoints_exhausted_admission_repair = False
                             _report_endpoint_failure(
                                 report_endpoint_failure,
@@ -469,10 +465,14 @@ def _append_repair(
     tool_result: str,
     correction: str,
 ) -> None:
-    """Continue one rejected assistant turn in its original conversation."""
+    """Continue one rejected assistant turn in its original conversation.
+
+    An empty retained ID tuple is a normal turn with no tool results to append.
+    Only ``None`` means the adapter could not retain a faithful continuation.
+    """
 
     if assistant.tool_call_ids is None:
-        raise AssertionError("repair requires retained tool-call identities")
+        raise AssertionError("repair requires retained assistant context")
     prompt.append(assistant.assistant_message)
     prompt.extend(
         {

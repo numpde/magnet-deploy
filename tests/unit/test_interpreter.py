@@ -554,6 +554,34 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repair_messages[1]["content"], diagnostic)
         self.assertEqual(repair_messages[2]["content"], "correction-v1\n")
 
+    async def test_plain_assistant_turn_repairs_without_tool_results(self) -> None:
+        plain_turn = InterpreterTurn(
+            {"role": "assistant", "content": "I need to correct that response."},
+            None,
+            (),
+        )
+        call = _ScriptedEndpointCall(
+            plain_turn,
+            _submitted_turn(_semantic_input()),
+        )
+
+        result = await interpret(
+            source_text=_source_text(),
+            capability=E01InterpretationCapability(),
+            endpoints=(_endpoint("only", call),),
+            interpretation_timeout_seconds=1,
+            report_endpoint_failure=_ignore_event,
+        )
+
+        self.assertEqual(result.configuration_id, "only")
+        self.assertEqual(
+            call.prompts[1][3:],
+            [
+                plain_turn.assistant_message,
+                {"role": "user", "content": "correction-v1\n"},
+            ],
+        )
+
     async def test_e01_exhausted_model_admission_classifies_latest_diagnostic(
         self,
     ) -> None:

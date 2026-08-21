@@ -143,7 +143,7 @@ def _serve_loaded(
         _MAX_ELEMENTS,
         atom_slots,
         _MAX_PEAKS,
-        _MAX_J_VALUES,
+        NMR_J_SLOTS,
     )
 
     while True:
