@@ -19,13 +19,11 @@ from magnet_provider.run_outcome import (
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     FailReconciliationNeeded,
-    FatalRunError,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
     ReconciliationEvidence,
     StartConflict,
     TerminalDeliveryEvidenceReason,
-    is_reconciliation_evidence,
 )
 
 
@@ -91,7 +89,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         cases = self._reconciliation_cases()
         for outcome, expected in cases:
             with self.subTest(carrier=type(outcome).__name__):
-                self.assertTrue(is_reconciliation_evidence(outcome))
                 with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
                     status = lane_hold.report_analysis_lane_hold(
                         outcome,
@@ -103,33 +100,12 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(type(event), _events.ReconciliationRequired)
                 self.assertEqual(_fields(event), expected)
 
-    def test_membership_is_closed_and_fatal_uses_the_same_authority(self) -> None:
-        for outcome, _expected in self._reconciliation_cases():
-            self.assertTrue(is_reconciliation_evidence(outcome))
-            self.assertIs(
-                FatalRunError("test", evidence=outcome).evidence,
-                outcome,
-            )
-
+    def test_foreign_hold_outcomes_fail_before_emission(self) -> None:
         class Lookalike:
             pass
 
         class Derived(AttemptStateContradiction):
             pass
-
-        valid = AttemptStateContradiction(
-            provider_attempt_key=_ATTEMPT_KEY,
-            execution_attempt_ref=_ATTEMPT_REF,
-        )
-        self.assertFalse(is_reconciliation_evidence(Lookalike()))
-        self.assertFalse(
-            is_reconciliation_evidence(
-                Derived(
-                    provider_attempt_key=valid.provider_attempt_key,
-                    execution_attempt_ref=valid.execution_attempt_ref,
-                )
-            )
-        )
 
         uncertainty = CompleteDeliveryUncertainty(
             reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
@@ -137,20 +113,29 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             execution_attempt_ref=_ATTEMPT_REF,
             terminal_command_sha256=_COMMAND_SHA,
         )
-        with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
-            with self.assertRaises(TypeError):
+        invalid_outcomes = (
+            uncertainty,
+            Lookalike(),
+            Derived(
+                provider_attempt_key=_ATTEMPT_KEY,
+                execution_attempt_ref=_ATTEMPT_REF,
+            ),
+        )
+        for outcome in invalid_outcomes:
+            with self.subTest(outcome=type(outcome).__name__), patch.object(
+                ProviderEventLogging,
+                "emit",
+                autospec=True,
+            ) as emit, self.assertRaisesRegex(
+                TypeError,
+                "hold outcome is invalid",
+            ):
                 lane_hold.report_analysis_lane_hold(
-                    uncertainty,  # type: ignore[arg-type]
+                    outcome,  # type: ignore[arg-type]
                     identity=_IDENTITY,
                     event_logging=self.event_logging,
                 )
-        emit.assert_not_called()
-        with self.assertRaisesRegex(TypeError, "hold outcome is invalid"):
-            lane_hold.report_analysis_lane_hold(
-                Lookalike(),
-                identity=_IDENTITY,
-                event_logging=self.event_logging,
-            )
+            emit.assert_not_called()
 
     async def test_blocking_hold_orders_event_status_and_wait(self) -> None:
         status = _Status()

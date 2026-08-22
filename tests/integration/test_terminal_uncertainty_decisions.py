@@ -32,6 +32,21 @@ def _completion_uncertainty() -> CompleteDeliveryUncertainty:
 
 
 class TerminalUncertaintyDecisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_returned_uncertainty_restores_readiness_and_continues(self) -> None:
+        lane_status = ObservedLaneStatus()
+
+        decision = await run_selected_job_with_lifecycle_outcome(
+            _completion_uncertainty(),
+            status_board=lane_status,
+        )
+
+        self.assertIs(
+            decision,
+            SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+        )
+        self.assertIs(lane_status.terminal_redelivery_active, False)
+        self.assertIsNone(lane_status.hold_status)
+
     async def test_transport_fault_propagates_without_a_hold(self) -> None:
         evidence = _completion_uncertainty()
         lane_status = ObservedLaneStatus()

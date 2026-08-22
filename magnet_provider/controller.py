@@ -212,16 +212,16 @@ async def run_selected_job(
                 raise deferred_error_after_cutoff
 
             if control.terminal_retry_error is not None:
+                if _run_outcome.is_reconciliation_evidence(outcome):
+                    _lane_hold.report_analysis_lane_hold(
+                        outcome,
+                        identity=identity,
+                        event_logging=event_logging,
+                    )
+                    raise control.terminal_retry_error
                 if _run_outcome.is_terminal_delivery_uncertainty(outcome):
                     raise control.terminal_retry_error
-                if not _run_outcome.is_reconciliation_evidence(outcome):
-                    raise _run_outcome.FatalRunError("terminal_retry_outcome")
-                _lane_hold.report_analysis_lane_hold(
-                    outcome,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-                raise control.terminal_retry_error
+                raise _run_outcome.FatalRunError("terminal_retry_outcome")
 
             if control.operation_control_error is not None:
                 if _run_outcome.is_reconciliation_evidence(outcome):

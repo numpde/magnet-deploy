@@ -230,6 +230,52 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.reason, "terminal_redelivery_retry_result")
         self.assertEqual(raised.exception.evidence, result)
 
+    async def test_later_delivery_facts_cannot_downgrade_commit_uncertainty(
+        self,
+    ) -> None:
+        first = ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        )
+        later_outcomes = (
+            ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            ),
+            ProviderProtocolFailure(
+                ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ),
+        )
+        for later in later_outcomes:
+            with self.subTest(later=type(later).__name__):
+                waits = 0
+
+                async def retry_once() -> bool:
+                    nonlocal waits
+                    waits += 1
+                    return waits == 1
+
+                client = _Protocol(complete=(first, later))
+                delivery = deliver_terminal_command(
+                    _complete_command(),
+                    event_logging=ProviderEventLogging.load(),
+                    provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                    provider_client=client,
+                    wait_before_redelivery=retry_once,
+                )
+                if type(later) is ProviderProtocolFailure:
+                    with self.assertRaises(FatalRunError) as raised:
+                        await delivery
+                    evidence = raised.exception.evidence
+                else:
+                    evidence = await delivery
+
+                self.assertIsNotNone(evidence)
+                self.assertIs(
+                    evidence.reason,
+                    TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
+                )
+                self.assertEqual(len(client.complete_commands), 2)
+
     async def test_callback_cutoff_and_cancellation_cross_unchanged(self) -> None:
         unavailable = ExecutionAttemptUnavailable(
             ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED

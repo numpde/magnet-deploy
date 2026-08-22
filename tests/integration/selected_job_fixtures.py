@@ -74,6 +74,7 @@ class ObservedLaneStatus:
         self.stop_event = asyncio.Event()
         self.feed_available: bool | None = None
         self.hold_status: ProviderHoldStatus | None = None
+        self.terminal_redelivery_active: bool | None = None
 
     # The real controller validates these capabilities before run_one returns;
     # the disposition scenarios do not otherwise need to publish them.
@@ -93,7 +94,7 @@ class ObservedLaneStatus:
         self, implementation_ref: str, active: bool, /
     ) -> None:
         _require_fixture_implementation(implementation_ref)
-        del active
+        self.terminal_redelivery_active = active
 
     def set_feed_available(
         self, implementation_ref: str, available: bool, /

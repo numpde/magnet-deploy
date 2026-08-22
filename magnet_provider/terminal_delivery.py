@@ -1,4 +1,4 @@
-"""Own exact complete/fail delivery and command-bound reconciliation."""
+"""Own exact complete/fail delivery, uncertainty, and reconciliation evidence."""
 
 from __future__ import annotations
 
@@ -67,15 +67,24 @@ class _InvalidRetryDecision(ValueError):
 
     def __init__(
         self,
-        reason: str,
         *,
-        outcome: _provider_protocol.ExecutionAttemptUnavailable,
-        commit_possible: bool,
+        commit_certainty: _provider_protocol.ExecutionAttemptCommitCertainty,
     ) -> None:
-        self.reason = reason
-        self.outcome = outcome
-        self.commit_possible = commit_possible
-        super().__init__(reason)
+        self.reason = "terminal_redelivery_retry_result"
+        self.commit_certainty = commit_certainty
+        super().__init__(self.reason)
+
+
+def _terminal_delivery_uncertainty_reason(
+    commit_certainty: _provider_protocol.ExecutionAttemptCommitCertainty,
+    /,
+) -> _run_outcome.TerminalDeliveryEvidenceReason:
+    if (
+        commit_certainty
+        is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+    ):
+        return _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
+    return _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED
 
 
 def _terminal_delivery_evidence_reason(
@@ -86,7 +95,9 @@ def _terminal_delivery_evidence_reason(
         | _provider_protocol.ProviderProtocolFailure
     ),
     *,
-    cumulative_commit_possible: bool,
+    cumulative_commit_certainty: (
+        _provider_protocol.ExecutionAttemptCommitCertainty
+    ),
 ) -> _run_outcome.TerminalDeliveryEvidenceReason:
     """Classify terminal evidence without downgrading earlier ambiguity."""
 
@@ -94,12 +105,8 @@ def _terminal_delivery_evidence_reason(
         _provider_protocol.ExecutionAttemptUnavailable,
         _provider_protocol.ProviderProtocolFailure,
     ):
-        return (
-            _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
-            if cumulative_commit_possible
-            or outcome.commit_certainty
-            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            else _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED
+        return _terminal_delivery_uncertainty_reason(
+            cumulative_commit_certainty
         )
     if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
         # Exact prior commitment would replay. These authoritative stored-state
@@ -113,12 +120,16 @@ def _terminal_delivery_evidence_reason(
 async def _deliver_terminal(
     deliver: _TerminalDeliveryCall,
     *,
-    prior_commit_possible: bool,
     wait_before_redelivery: TerminalRedeliveryWait,
-) -> tuple[_provider_protocol.TerminalDeliveryOutcome, bool]:
+) -> tuple[
+    _provider_protocol.TerminalDeliveryOutcome,
+    _provider_protocol.ExecutionAttemptCommitCertainty,
+]:
     """Pace exact redelivery while retaining cumulative commit uncertainty."""
 
-    commit_possible = prior_commit_possible
+    commit_certainty = (
+        _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+    )
     while True:
         try:
             outcome = await deliver()
@@ -135,20 +146,20 @@ async def _deliver_terminal(
             and outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            commit_possible = True
+            commit_certainty = (
+                _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            )
         if type(outcome) is not _provider_protocol.ExecutionAttemptUnavailable:
-            return outcome, commit_possible
+            return outcome, commit_certainty
         # Callback exceptions, including process cutoff and cancellation, remain
         # owned by the caller's lifecycle boundary.
         retry = await wait_before_redelivery()
         if type(retry) is not bool:
             raise _InvalidRetryDecision(
-                "terminal_redelivery_retry_result",
-                outcome=outcome,
-                commit_possible=commit_possible,
+                commit_certainty=commit_certainty,
             ) from None
         if not retry:
-            return outcome, commit_possible
+            return outcome, commit_certainty
 
 
 async def deliver_terminal_command(
@@ -169,9 +180,8 @@ async def deliver_terminal_command(
     execution_attempt_ref = command.execution_attempt_ref
     if type(command) is PreparedAttemptComplete:
         try:
-            outcome, commit_possible = await _deliver_terminal(
+            outcome, commit_certainty = await _deliver_terminal(
                 lambda: provider_client.complete_attempt(command),
-                prior_commit_possible=False,
                 wait_before_redelivery=wait_before_redelivery,
             )
         except _TerminalAdapterRaised:
@@ -191,7 +201,9 @@ async def deliver_terminal_command(
             raise _run_outcome.FatalRunError(
                 error.reason,
                 evidence=_run_outcome.CompleteDeliveryUncertainty(
-                    reason=_retry_failure_reason(error),
+                    reason=_terminal_delivery_uncertainty_reason(
+                        error.commit_certainty
+                    ),
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
@@ -201,7 +213,7 @@ async def deliver_terminal_command(
             reconciliation = _run_outcome.CompleteReconciliationNeeded(
                 reason=_terminal_delivery_evidence_reason(
                     outcome,
-                    cumulative_commit_possible=commit_possible,
+                    cumulative_commit_certainty=commit_certainty,
                 ),
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -216,7 +228,7 @@ async def deliver_terminal_command(
             return _run_outcome.CompleteDeliveryUncertainty(
                 reason=_terminal_delivery_evidence_reason(
                     outcome,
-                    cumulative_commit_possible=commit_possible,
+                    cumulative_commit_certainty=commit_certainty,
                 ),
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -229,7 +241,7 @@ async def deliver_terminal_command(
             return _run_outcome.CompleteReconciliationNeeded(
                 reason=_terminal_delivery_evidence_reason(
                     outcome,
-                    cumulative_commit_possible=commit_possible,
+                    cumulative_commit_certainty=commit_certainty,
                 ),
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -271,9 +283,8 @@ async def deliver_terminal_command(
     if type(command) is not PreparedAttemptFail:
         raise _run_outcome.FatalRunError("terminal_command_type")
     try:
-        outcome, commit_possible = await _deliver_terminal(
+        outcome, commit_certainty = await _deliver_terminal(
             lambda: provider_client.fail_attempt(command),
-            prior_commit_possible=False,
             wait_before_redelivery=wait_before_redelivery,
         )
     except _TerminalAdapterRaised:
@@ -292,7 +303,9 @@ async def deliver_terminal_command(
         raise _run_outcome.FatalRunError(
             error.reason,
             evidence=_run_outcome.FailDeliveryUncertainty(
-                reason=_retry_failure_reason(error),
+                reason=_terminal_delivery_uncertainty_reason(
+                    error.commit_certainty
+                ),
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
@@ -302,7 +315,7 @@ async def deliver_terminal_command(
         reconciliation = _run_outcome.FailReconciliationNeeded(
             reason=_terminal_delivery_evidence_reason(
                 outcome,
-                cumulative_commit_possible=commit_possible,
+                cumulative_commit_certainty=commit_certainty,
             ),
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
@@ -317,7 +330,7 @@ async def deliver_terminal_command(
         return _run_outcome.FailDeliveryUncertainty(
             reason=_terminal_delivery_evidence_reason(
                 outcome,
-                cumulative_commit_possible=commit_possible,
+                cumulative_commit_certainty=commit_certainty,
             ),
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
@@ -330,7 +343,7 @@ async def deliver_terminal_command(
         return _run_outcome.FailReconciliationNeeded(
             reason=_terminal_delivery_evidence_reason(
                 outcome,
-                cumulative_commit_possible=commit_possible,
+                cumulative_commit_certainty=commit_certainty,
             ),
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
@@ -368,12 +381,3 @@ async def deliver_terminal_command(
         )
     )
     return receipt
-
-
-def _retry_failure_reason(
-    error: _InvalidRetryDecision,
-) -> _run_outcome.TerminalDeliveryEvidenceReason:
-    return _terminal_delivery_evidence_reason(
-        error.outcome,
-        cumulative_commit_possible=error.commit_possible,
-    )

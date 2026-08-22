@@ -359,8 +359,11 @@ class DisposableProviderRecoveryScenarios(
     async def test_recovery_takes_over_an_attempt_after_start_commit_is_unresolved(
         self,
     ) -> None:
+        async def unresolved_start(_callbacks: dict[str, object]) -> object:
+            return StartCommitUnresolved()
+
         await self._assert_selected_job_releases_attempt_to_recovery(
-            StartCommitUnresolved()
+            unresolved_start
         )
 
     async def test_uncertain_terminal_delivery_is_closed_by_continual_recovery(
@@ -379,10 +382,19 @@ class DisposableProviderRecoveryScenarios(
             execution_attempt_ref="execution_attempt:sha256:" + "d" * 64,
             terminal_command_sha256="sha256:" + "e" * 64,
         )
+
+        async def uncertain_terminal_delivery(
+            callbacks: dict[str, object],
+        ) -> object:
+            wait = callbacks["wait_before_terminal_redelivery"]
+            if not callable(wait):
+                raise AssertionError("redelivery wait is not callable")
+            self.assertTrue(await wait())
+            return delivery_uncertainty
+
         status_projections = (
             await self._assert_selected_job_releases_attempt_to_recovery(
-                delivery_uncertainty,
-                terminal_redelivery_expected=True,
+                uncertain_terminal_delivery
             )
         )
 
@@ -393,9 +405,7 @@ class DisposableProviderRecoveryScenarios(
 
     async def _assert_selected_job_releases_attempt_to_recovery(
         self,
-        outcome: StartCommitUnresolved | CompleteDeliveryUncertainty,
-        *,
-        terminal_redelivery_expected: bool = False,
+        run_one_script: Callable[[dict[str, object]], Awaitable[object]],
     ) -> list[str]:
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
@@ -443,9 +453,7 @@ class DisposableProviderRecoveryScenarios(
                 *_args: object,
                 **arguments: object,
             ) -> object:
-                if terminal_redelivery_expected:
-                    wait = arguments["wait_before_terminal_redelivery"]
-                    self.assertTrue(await wait())
+                outcome = await run_one_script(arguments)
                 client.attempts[provider_attempt_key] = current
                 await _wait_until(
                     lambda: f"inventory:{provider_attempt_key}" in events,

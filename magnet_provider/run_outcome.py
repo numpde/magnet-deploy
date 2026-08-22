@@ -406,21 +406,16 @@ class FatalRunError(RuntimeError):
         super().__init__(f"run one stopped: {reason}")
 
 
-def _validate_protocol_failure_reason(
-    reason: _provider_protocol.ProviderProtocolFailureReason | None,
-) -> None:
-    if (
-        reason is not None
-        and type(reason) is not _provider_protocol.ProviderProtocolFailureReason
-    ):
-        raise RunOutcomeError("provider_protocol_failure_reason")
-
-
 def _validate_terminal_protocol_failure_reason(
     reason: TerminalDeliveryEvidenceReason,
     protocol_failure_reason: _provider_protocol.ProviderProtocolFailureReason | None,
 ) -> None:
-    _validate_protocol_failure_reason(protocol_failure_reason)
+    if (
+        protocol_failure_reason is not None
+        and type(protocol_failure_reason)
+        is not _provider_protocol.ProviderProtocolFailureReason
+    ):
+        raise RunOutcomeError("provider_protocol_failure_reason")
     if reason in _TERMINAL_DELIVERY_UNCERTAINTY_REASONS:
         if protocol_failure_reason is None:
             raise RunOutcomeError("terminal_protocol_failure_reason")
