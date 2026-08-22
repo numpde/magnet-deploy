@@ -6,13 +6,13 @@ import unittest
 
 from magnet_provider.controller import SelectedJobDisposition
 from magnet_provider.provider_status import ProviderHoldStatus
-from magnet_provider.run_outcome import AttemptStateContradiction
+from magnet_provider.run_outcome import AttemptStateContradiction, FatalRunError
 
 from selected_job_fixtures import (
     EXECUTION_ATTEMPT_REF,
     PROVIDER_ATTEMPT_KEY,
     ObservedLaneStatus,
-    run_selected_job_with_lifecycle_outcome,
+    run_selected_job_with_lifecycle_error,
 )
 
 
@@ -29,10 +29,13 @@ class AttemptStateDecisionTests(unittest.IsolatedAsyncioTestCase):
 
         lane_status = ObservedLaneStatus()
 
-        decision = await run_selected_job_with_lifecycle_outcome(
-            AttemptStateContradiction(
-                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
-                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+        decision = await run_selected_job_with_lifecycle_error(
+            FatalRunError(
+                "attempt_state_contradiction:attempt_not_found",
+                evidence=AttemptStateContradiction(
+                    provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                ),
             ),
             status_board=lane_status,
         )

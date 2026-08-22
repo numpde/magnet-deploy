@@ -56,7 +56,7 @@ class AnalysisDecisionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(raised.exception.reason, "analysis_processor_exception")
-        self.assertIsNone(raised.exception.reconciliation)
+        self.assertIsNone(raised.exception.evidence)
         self.assertIsNone(lane_status.hold_status)
 
 

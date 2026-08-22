@@ -137,16 +137,24 @@ class AttemptRecoveryPending:
     """The selected operation left an in-progress Attempt for recovery."""
 
 
-class TerminalReconciliationReason(Enum):
+class TerminalDeliveryEvidenceReason(Enum):
     EXECUTION_ATTEMPT_NOT_FOUND = "execution_attempt_not_found"
     EXECUTION_ATTEMPT_CONFLICT = "execution_attempt_conflict"
     DELIVERY_PROVEN_NOT_COMMITTED = "delivery_proven_not_committed"
     DELIVERY_COMMIT_POSSIBLE = "delivery_commit_possible"
 
 
+_TERMINAL_DELIVERY_UNCERTAINTY_REASONS = frozenset(
+    {
+        TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED,
+        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CompleteReconciliationNeeded:
-    reason: TerminalReconciliationReason
+    reason: TerminalDeliveryEvidenceReason
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
@@ -155,7 +163,7 @@ class CompleteReconciliationNeeded:
     ) = None
 
     def __post_init__(self) -> None:
-        if type(self.reason) is not TerminalReconciliationReason:
+        if type(self.reason) is not TerminalDeliveryEvidenceReason:
             raise RunOutcomeError("terminal_reconciliation_reason")
         _validate_terminal_protocol_failure_reason(
             self.reason,
@@ -166,7 +174,7 @@ class CompleteReconciliationNeeded:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FailReconciliationNeeded:
-    reason: TerminalReconciliationReason
+    reason: TerminalDeliveryEvidenceReason
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
@@ -175,7 +183,7 @@ class FailReconciliationNeeded:
     ) = None
 
     def __post_init__(self) -> None:
-        if type(self.reason) is not TerminalReconciliationReason:
+        if type(self.reason) is not TerminalDeliveryEvidenceReason:
             raise RunOutcomeError("terminal_reconciliation_reason")
         _validate_terminal_protocol_failure_reason(
             self.reason,
@@ -198,6 +206,43 @@ def is_terminal_reconciliation_evidence(
     /,
 ) -> TypeGuard[TerminalReconciliationEvidence]:
     return type(value) in _TERMINAL_RECONCILIATION_EVIDENCE_TYPES
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CompleteDeliveryUncertainty:
+    reason: TerminalDeliveryEvidenceReason
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        _validate_terminal_delivery_uncertainty_reason(self.reason)
+        _validate_terminal_evidence_fields(self)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FailDeliveryUncertainty:
+    reason: TerminalDeliveryEvidenceReason
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        _validate_terminal_delivery_uncertainty_reason(self.reason)
+        _validate_terminal_evidence_fields(self)
+
+
+TerminalDeliveryUncertainty: TypeAlias = (
+    CompleteDeliveryUncertainty | FailDeliveryUncertainty
+)
+_TERMINAL_DELIVERY_UNCERTAINTY_TYPES = get_args(TerminalDeliveryUncertainty)
+
+
+def is_terminal_delivery_uncertainty(
+    value: object,
+    /,
+) -> TypeGuard[TerminalDeliveryUncertainty]:
+    return type(value) in _TERMINAL_DELIVERY_UNCERTAINTY_TYPES
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -313,6 +358,7 @@ def is_authoritative_terminal_outcome(
 
 TerminalCommandOutcome: TypeAlias = (
     AuthoritativeTerminalOutcome
+    | TerminalDeliveryUncertainty
     | TerminalReconciliationEvidence
 )
 
@@ -330,28 +376,33 @@ RunOneOutcome: TypeAlias = (
     | StartConflict
     | StartNotDelivered
     | StartCommitUnresolved
+    | TerminalDeliveryUncertainty
     | TerminalReconciliationEvidence
-    | AttemptStateContradiction
 )
 
 
+FatalRunEvidence: TypeAlias = TerminalDeliveryUncertainty | ReconciliationEvidence
+
+
 class FatalRunError(RuntimeError):
-    """The run cannot safely continue; reconciliation may still be required."""
+    """The run cannot safely continue; bounded process evidence may remain."""
 
     def __init__(
         self,
         reason: str,
         *,
-        reconciliation: ReconciliationEvidence | None = None,
+        evidence: FatalRunEvidence | None = None,
     ) -> None:
         if type(reason) is not str or _SAFE_FAILURE_REASON.fullmatch(reason) is None:
             raise RunOutcomeError("fatal_reason")
-        if reconciliation is not None and not is_reconciliation_evidence(
-            reconciliation
+        if (
+            evidence is not None
+            and not is_terminal_delivery_uncertainty(evidence)
+            and not is_reconciliation_evidence(evidence)
         ):
-            raise RunOutcomeError("fatal_reconciliation_type")
+            raise RunOutcomeError("fatal_evidence_type")
         self.reason = reason
-        self.reconciliation = reconciliation
+        self.evidence = evidence
         super().__init__(f"run one stopped: {reason}")
 
 
@@ -366,19 +417,24 @@ def _validate_protocol_failure_reason(
 
 
 def _validate_terminal_protocol_failure_reason(
-    reason: TerminalReconciliationReason,
+    reason: TerminalDeliveryEvidenceReason,
     protocol_failure_reason: _provider_protocol.ProviderProtocolFailureReason | None,
 ) -> None:
     _validate_protocol_failure_reason(protocol_failure_reason)
-    if (
-        protocol_failure_reason is not None
-        and reason
-        not in {
-            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-        }
-    ):
+    if reason in _TERMINAL_DELIVERY_UNCERTAINTY_REASONS:
+        if protocol_failure_reason is None:
+            raise RunOutcomeError("terminal_protocol_failure_reason")
+        return
+    if protocol_failure_reason is not None:
         raise RunOutcomeError("terminal_protocol_failure_reason")
+
+
+def _validate_terminal_delivery_uncertainty_reason(reason: object) -> None:
+    if (
+        type(reason) is not TerminalDeliveryEvidenceReason
+        or reason not in _TERMINAL_DELIVERY_UNCERTAINTY_REASONS
+    ):
+        raise RunOutcomeError("terminal_delivery_uncertainty_reason")
 
 
 def _validate_response_reason(reason: object) -> None:

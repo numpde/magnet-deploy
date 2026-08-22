@@ -14,6 +14,7 @@ from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.provider_status import ProviderHoldStatus
 from magnet_provider.run_outcome import (
     AttemptStateContradiction,
+    CompleteDeliveryUncertainty,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
@@ -23,7 +24,7 @@ from magnet_provider.run_outcome import (
     InvalidFailResponseEvidence,
     ReconciliationEvidence,
     StartConflict,
-    TerminalReconciliationReason,
+    TerminalDeliveryEvidenceReason,
     is_reconciliation_evidence,
 )
 
@@ -106,7 +107,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         for outcome, _expected in self._reconciliation_cases():
             self.assertTrue(is_reconciliation_evidence(outcome))
             self.assertIs(
-                FatalRunError("test", reconciliation=outcome).reconciliation,
+                FatalRunError("test", evidence=outcome).evidence,
                 outcome,
             )
 
@@ -129,6 +130,21 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         )
+
+        uncertainty = CompleteDeliveryUncertainty(
+            reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256=_COMMAND_SHA,
+        )
+        with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
+            with self.assertRaises(TypeError):
+                lane_hold.report_analysis_lane_hold(
+                    uncertainty,  # type: ignore[arg-type]
+                    identity=_IDENTITY,
+                    event_logging=self.event_logging,
+                )
+        emit.assert_not_called()
         with self.assertRaisesRegex(TypeError, "hold outcome is invalid"):
             lane_hold.report_analysis_lane_hold(
                 Lookalike(),
@@ -283,9 +299,9 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def _terminal_reconciliation_cases(stage: str) -> tuple[tuple[ReconciliationEvidence, dict[str, object]], ...]:
         reason = (
-            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+            TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND
             if stage == "complete"
-            else TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            else TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT
         )
         carrier = (
             CompleteReconciliationNeeded
@@ -320,9 +336,9 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             (
                 carrier(
                     reason=(
-                        TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
                         if stage == "complete"
-                        else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                        else TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED
                     ),
                     provider_attempt_key=_ATTEMPT_KEY,
                     execution_attempt_ref=_ATTEMPT_REF,
@@ -332,9 +348,9 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 {
                     **base,
                     "reconciliation_reason": (
-                        TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE.value
+                        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE.value
                         if stage == "complete"
-                        else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED.value
+                        else TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED.value
                     ),
                     "protocol_failure_reason": ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
                 },

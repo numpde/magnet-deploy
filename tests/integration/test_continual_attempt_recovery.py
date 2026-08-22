@@ -35,10 +35,9 @@ from magnet_provider.provider_pacing import ProviderPace
 from magnet_provider.provider_product import ConfiguredProvider
 from magnet_provider.provider_status import ProviderStatusBoard
 from magnet_provider.run_outcome import (
-    AttemptRecoveryPending,
-    CompleteReconciliationNeeded,
+    CompleteDeliveryUncertainty,
     StartCommitUnresolved,
-    TerminalReconciliationReason,
+    TerminalDeliveryEvidenceReason,
 )
 
 import test_provider_process as _process_fixture
@@ -364,13 +363,6 @@ class DisposableProviderRecoveryScenarios(
             StartCommitUnresolved()
         )
 
-    async def test_indeterminate_analysis_is_closed_by_continual_recovery(
-        self,
-    ) -> None:
-        await self._assert_selected_job_releases_attempt_to_recovery(
-            AttemptRecoveryPending()
-        )
-
     async def test_uncertain_terminal_delivery_is_closed_by_continual_recovery(
         self,
     ) -> None:
@@ -381,15 +373,16 @@ class DisposableProviderRecoveryScenarios(
             selection,
             lane.authority,
         )
-        delivery_uncertainty = CompleteReconciliationNeeded(
-            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+        delivery_uncertainty = CompleteDeliveryUncertainty(
+            reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref="execution_attempt:sha256:" + "d" * 64,
             terminal_command_sha256="sha256:" + "e" * 64,
         )
         status_projections = (
             await self._assert_selected_job_releases_attempt_to_recovery(
-                delivery_uncertainty
+                delivery_uncertainty,
+                terminal_redelivery_expected=True,
             )
         )
 
@@ -400,11 +393,9 @@ class DisposableProviderRecoveryScenarios(
 
     async def _assert_selected_job_releases_attempt_to_recovery(
         self,
-        outcome: (
-            StartCommitUnresolved
-            | AttemptRecoveryPending
-            | CompleteReconciliationNeeded
-        ),
+        outcome: StartCommitUnresolved | CompleteDeliveryUncertainty,
+        *,
+        terminal_redelivery_expected: bool = False,
     ) -> list[str]:
         configured = _process_fixture._process_plan(drain_timeout=330)
         identity = configured.lanes[0].implementation.identity
@@ -452,7 +443,7 @@ class DisposableProviderRecoveryScenarios(
                 *_args: object,
                 **arguments: object,
             ) -> object:
-                if type(outcome) is CompleteReconciliationNeeded:
+                if terminal_redelivery_expected:
                     wait = arguments["wait_before_terminal_redelivery"]
                     self.assertTrue(await wait())
                 client.attempts[provider_attempt_key] = current

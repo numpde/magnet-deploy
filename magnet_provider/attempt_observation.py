@@ -44,10 +44,6 @@ class AttemptTerminalObserved:
     attempt_state: str
     job_state: str
 
-    @property
-    def failure_reason(self) -> str:
-        return f"attempt_{self.attempt_state}_job_{self.job_state}"
-
 
 @dataclass(frozen=True, slots=True)
 class AttemptNotFoundObserved:

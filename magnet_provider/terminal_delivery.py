@@ -69,8 +69,8 @@ class _InvalidRetryDecision(ValueError):
         self,
         reason: str,
         *,
-        outcome: _provider_protocol.TerminalDeliveryOutcome | None = None,
-        commit_possible: bool | None = None,
+        outcome: _provider_protocol.ExecutionAttemptUnavailable,
+        commit_possible: bool,
     ) -> None:
         self.reason = reason
         self.outcome = outcome
@@ -78,20 +78,7 @@ class _InvalidRetryDecision(ValueError):
         super().__init__(reason)
 
 
-async def _retry_decision(
-    callback: Callable[..., Awaitable[object]],
-    *arguments: object,
-    reason: str,
-) -> bool:
-    # Deliberately do not catch callback exceptions: the lane's cutoff control
-    # exception must cross this boundary unchanged.
-    result = await callback(*arguments)
-    if type(result) is not bool:
-        raise _InvalidRetryDecision(reason)
-    return result
-
-
-def _terminal_delivery_reconciliation_reason(
+def _terminal_delivery_evidence_reason(
     outcome: (
         _provider_protocol.ExecutionAttemptUnavailable
         | _provider_protocol.ExecutionAttemptNotFound
@@ -100,7 +87,7 @@ def _terminal_delivery_reconciliation_reason(
     ),
     *,
     cumulative_commit_possible: bool,
-) -> _run_outcome.TerminalReconciliationReason:
+) -> _run_outcome.TerminalDeliveryEvidenceReason:
     """Classify terminal evidence without downgrading earlier ambiguity."""
 
     if type(outcome) in (
@@ -108,18 +95,18 @@ def _terminal_delivery_reconciliation_reason(
         _provider_protocol.ProviderProtocolFailure,
     ):
         return (
-            _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
             if cumulative_commit_possible
             or outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            else _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+            else _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED
         )
     if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
         # Exact prior commitment would replay. These authoritative stored-state
         # answers therefore resolve, rather than downgrade, transport ambiguity.
-        return _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
+        return _run_outcome.TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND
     if type(outcome) is _provider_protocol.ExecutionAttemptConflict:
-        return _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+        return _run_outcome.TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT
     raise AssertionError("terminal delivery fact type was not closed")
 
 
@@ -151,14 +138,12 @@ async def _deliver_terminal(
             commit_possible = True
         if type(outcome) is not _provider_protocol.ExecutionAttemptUnavailable:
             return outcome, commit_possible
-        try:
-            retry = await _retry_decision(
-                wait_before_redelivery,
-                reason="terminal_redelivery_retry_result",
-            )
-        except _InvalidRetryDecision as error:
+        # Callback exceptions, including process cutoff and cancellation, remain
+        # owned by the caller's lifecycle boundary.
+        retry = await wait_before_redelivery()
+        if type(retry) is not bool:
             raise _InvalidRetryDecision(
-                error.reason,
+                "terminal_redelivery_retry_result",
                 outcome=outcome,
                 commit_possible=commit_possible,
             ) from None
@@ -175,7 +160,7 @@ async def deliver_terminal_command(
     provider_client: TerminalDeliveryProviderClient,
     wait_before_redelivery: TerminalRedeliveryWait,
 ) -> _run_outcome.TerminalCommandOutcome:
-    """Deliver one exact command until receipt or bounded reconciliation."""
+    """Deliver one exact command until receipt or bounded terminal evidence."""
 
     command_sha256 = terminal_command_sha256(command)
     provider_client = require_terminal_delivery_provider_client(provider_client)
@@ -192,9 +177,9 @@ async def deliver_terminal_command(
         except _TerminalAdapterRaised:
             raise _run_outcome.FatalRunError(
                 "provider_complete_delivery_exception",
-                reconciliation=_run_outcome.CompleteReconciliationNeeded(
+                evidence=_run_outcome.CompleteDeliveryUncertainty(
                     reason=(
-                        _run_outcome.TerminalReconciliationReason
+                        _run_outcome.TerminalDeliveryEvidenceReason
                         .DELIVERY_COMMIT_POSSIBLE
                     ),
                     provider_attempt_key=provider_attempt_key,
@@ -205,15 +190,16 @@ async def deliver_terminal_command(
         except _InvalidRetryDecision as error:
             raise _run_outcome.FatalRunError(
                 error.reason,
-                reconciliation=_retry_failure_reconciliation(
-                    command,
+                evidence=_run_outcome.CompleteDeliveryUncertainty(
+                    reason=_retry_failure_reason(error),
                     provider_attempt_key=provider_attempt_key,
-                    error=error,
+                    execution_attempt_ref=execution_attempt_ref,
+                    terminal_command_sha256=command_sha256,
                 ),
             ) from None
         if type(outcome) is _provider_protocol.ProviderProtocolFailure:
             reconciliation = _run_outcome.CompleteReconciliationNeeded(
-                reason=_terminal_delivery_reconciliation_reason(
+                reason=_terminal_delivery_evidence_reason(
                     outcome,
                     cumulative_commit_possible=commit_possible,
                 ),
@@ -224,15 +210,24 @@ async def deliver_terminal_command(
             )
             raise _run_outcome.FatalRunError(
                 f"provider_complete_delivery:{outcome.reason.value}",
-                reconciliation=reconciliation,
+                evidence=reconciliation,
             ) from None
+        if type(outcome) is _provider_protocol.ExecutionAttemptUnavailable:
+            return _run_outcome.CompleteDeliveryUncertainty(
+                reason=_terminal_delivery_evidence_reason(
+                    outcome,
+                    cumulative_commit_possible=commit_possible,
+                ),
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
+            )
         if type(outcome) in (
-            _provider_protocol.ExecutionAttemptUnavailable,
             _provider_protocol.ExecutionAttemptNotFound,
             _provider_protocol.ExecutionAttemptConflict,
         ):
             return _run_outcome.CompleteReconciliationNeeded(
-                reason=_terminal_delivery_reconciliation_reason(
+                reason=_terminal_delivery_evidence_reason(
                     outcome,
                     cumulative_commit_possible=commit_possible,
                 ),
@@ -245,7 +240,7 @@ async def deliver_terminal_command(
         except InvalidCompleteResponse as exc:
             raise _run_outcome.FatalRunError(
                 f"invalid_complete_response:{exc.reason}",
-                reconciliation=_run_outcome.InvalidCompleteResponseEvidence(
+                evidence=_run_outcome.InvalidCompleteResponseEvidence(
                     reason=exc.reason,
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
@@ -255,7 +250,7 @@ async def deliver_terminal_command(
         except CompleteResponseDrift as exc:
             raise _run_outcome.FatalRunError(
                 f"drifting_complete_response:{exc.reason}",
-                reconciliation=_run_outcome.DriftingCompleteResponseEvidence(
+                evidence=_run_outcome.DriftingCompleteResponseEvidence(
                     reason=exc.reason,
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
@@ -284,9 +279,9 @@ async def deliver_terminal_command(
     except _TerminalAdapterRaised:
         raise _run_outcome.FatalRunError(
             "provider_fail_delivery_exception",
-            reconciliation=_run_outcome.FailReconciliationNeeded(
+            evidence=_run_outcome.FailDeliveryUncertainty(
                 reason=(
-                    _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                    _run_outcome.TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
                 ),
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -296,15 +291,16 @@ async def deliver_terminal_command(
     except _InvalidRetryDecision as error:
         raise _run_outcome.FatalRunError(
             error.reason,
-            reconciliation=_retry_failure_reconciliation(
-                command,
+            evidence=_run_outcome.FailDeliveryUncertainty(
+                reason=_retry_failure_reason(error),
                 provider_attempt_key=provider_attempt_key,
-                error=error,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
             ),
         ) from None
     if type(outcome) is _provider_protocol.ProviderProtocolFailure:
         reconciliation = _run_outcome.FailReconciliationNeeded(
-            reason=_terminal_delivery_reconciliation_reason(
+            reason=_terminal_delivery_evidence_reason(
                 outcome,
                 cumulative_commit_possible=commit_possible,
             ),
@@ -315,15 +311,24 @@ async def deliver_terminal_command(
         )
         raise _run_outcome.FatalRunError(
             f"provider_fail_delivery:{outcome.reason.value}",
-            reconciliation=reconciliation,
+            evidence=reconciliation,
         ) from None
+    if type(outcome) is _provider_protocol.ExecutionAttemptUnavailable:
+        return _run_outcome.FailDeliveryUncertainty(
+            reason=_terminal_delivery_evidence_reason(
+                outcome,
+                cumulative_commit_possible=commit_possible,
+            ),
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=command_sha256,
+        )
     if type(outcome) in (
-        _provider_protocol.ExecutionAttemptUnavailable,
         _provider_protocol.ExecutionAttemptNotFound,
         _provider_protocol.ExecutionAttemptConflict,
     ):
         return _run_outcome.FailReconciliationNeeded(
-            reason=_terminal_delivery_reconciliation_reason(
+            reason=_terminal_delivery_evidence_reason(
                 outcome,
                 cumulative_commit_possible=commit_possible,
             ),
@@ -336,7 +341,7 @@ async def deliver_terminal_command(
     except InvalidFailResponse as exc:
         raise _run_outcome.FatalRunError(
             f"invalid_fail_response:{exc.reason}",
-            reconciliation=_run_outcome.InvalidFailResponseEvidence(
+            evidence=_run_outcome.InvalidFailResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -346,7 +351,7 @@ async def deliver_terminal_command(
     except FailResponseDrift as exc:
         raise _run_outcome.FatalRunError(
             f"drifting_fail_response:{exc.reason}",
-            reconciliation=_run_outcome.DriftingFailResponseEvidence(
+            evidence=_run_outcome.DriftingFailResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -365,66 +370,10 @@ async def deliver_terminal_command(
     return receipt
 
 
-def _terminal_reconciliation_for_command(
-    command: TerminalCommand,
-    *,
-    provider_attempt_key: str,
-    reason: _run_outcome.TerminalReconciliationReason,
-) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
-    command_sha256 = terminal_command_sha256(command)
-    facts = {
-        "reason": reason,
-        "provider_attempt_key": provider_attempt_key,
-        "execution_attempt_ref": command.execution_attempt_ref,
-        "terminal_command_sha256": command_sha256,
-    }
-    match command:
-        case PreparedAttemptComplete():
-            return _run_outcome.CompleteReconciliationNeeded(**facts)
-        case PreparedAttemptFail():
-            return _run_outcome.FailReconciliationNeeded(**facts)
-    raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
-
-
-def _retry_failure_reconciliation(
-    command: TerminalCommand,
-    *,
-    provider_attempt_key: str,
+def _retry_failure_reason(
     error: _InvalidRetryDecision,
-) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
-    if (
-        type(error.outcome)
-        in (
-            _provider_protocol.ExecutionAttemptUnavailable,
-            _provider_protocol.ProviderProtocolFailure,
-        )
-        and error.commit_possible is not None
-    ):
-        reason = _terminal_delivery_reconciliation_reason(
-            error.outcome,
-            cumulative_commit_possible=error.commit_possible,
-        )
-    else:
-        reason = _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-    return _terminal_reconciliation_for_command(
-        command,
-        provider_attempt_key=provider_attempt_key,
-        reason=reason,
-    )
-
-def is_terminal_delivery_uncertainty(
-    value: object,
-    /,
-) -> TypeGuard[
-    _run_outcome.CompleteReconciliationNeeded
-    | _run_outcome.FailReconciliationNeeded
-]:
-    return (
-        _run_outcome.is_terminal_reconciliation_evidence(value)
-        and value.reason
-        in {
-            _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-        }
-        and value.protocol_failure_reason is None
+) -> _run_outcome.TerminalDeliveryEvidenceReason:
+    return _terminal_delivery_evidence_reason(
+        error.outcome,
+        cumulative_commit_possible=error.commit_possible,
     )

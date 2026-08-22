@@ -28,15 +28,16 @@ from magnet_provider.provider_protocol import (
     ProviderProtocolFailureReason,
 )
 from magnet_provider.run_outcome import (
+    CompleteDeliveryUncertainty,
     CompleteReconciliationNeeded,
+    FailDeliveryUncertainty,
     FailReconciliationNeeded,
     FatalRunError,
-    TerminalReconciliationReason,
+    TerminalDeliveryEvidenceReason,
 )
 from magnet_provider.terminal_delivery import (
     deliver_terminal_command,
     is_terminal_command,
-    is_terminal_delivery_uncertainty,
     terminal_command_sha256,
 )
 
@@ -209,10 +210,10 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             provider_client=_Protocol(fail=(unavailable,)),
             wait_before_redelivery=_no_retry,
         )
-        self.assertIs(type(result), FailReconciliationNeeded)
+        self.assertIs(type(result), FailDeliveryUncertainty)
         self.assertIs(
             result.reason,
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
         )
 
         async def invalid() -> object:
@@ -227,7 +228,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 wait_before_redelivery=invalid,  # type: ignore[arg-type]
             )
         self.assertEqual(raised.exception.reason, "terminal_redelivery_retry_result")
-        self.assertEqual(raised.exception.reconciliation, result)
+        self.assertEqual(raised.exception.evidence, result)
 
     async def test_callback_cutoff_and_cancellation_cross_unchanged(self) -> None:
         unavailable = ExecutionAttemptUnavailable(
@@ -257,7 +258,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 wait_before_redelivery=_no_retry,
             )
         self.assertEqual(raised.exception.reason, "provider_complete_delivery_exception")
-        self.assertIs(type(raised.exception.reconciliation), CompleteReconciliationNeeded)
+        self.assertIs(type(raised.exception.evidence), CompleteDeliveryUncertainty)
 
         failure = ProviderProtocolFailure(
             ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
@@ -271,7 +272,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 provider_client=_Protocol(fail=(failure,)),
                 wait_before_redelivery=_no_retry,
             )
-        evidence = raised.exception.reconciliation
+        evidence = raised.exception.evidence
         self.assertIs(type(evidence), FailReconciliationNeeded)
         self.assertIs(
             evidence.protocol_failure_reason,
@@ -301,35 +302,8 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(type(result), expected)
             self.assertIs(
                 result.reason,
-                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+                TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT,
             )
-
-    def test_terminal_delivery_uncertainty_is_closed(self) -> None:
-        facts = {
-            "provider_attempt_key": PROVIDER_ATTEMPT_KEY,
-            "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-            "terminal_command_sha256": terminal_command_sha256(_complete_command()),
-        }
-        for carrier in (CompleteReconciliationNeeded, FailReconciliationNeeded):
-            for reason in (
-                TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-            ):
-                with self.subTest(carrier=carrier.__name__, reason=reason.value):
-                    self.assertTrue(
-                        is_terminal_delivery_uncertainty(carrier(reason=reason, **facts))
-                    )
-            self.assertFalse(
-                is_terminal_delivery_uncertainty(
-                    carrier(
-                        reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                        protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                        **facts,
-                    )
-                )
-            )
-        self.assertFalse(is_terminal_delivery_uncertainty(object()))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -130,10 +130,6 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
                         job_state="open",
                     ),
                 )
-                self.assertEqual(
-                    observation.failure_reason,
-                    f"attempt_{state}_job_open",
-                )
 
     async def test_expired_snapshot_is_an_authoritative_close(self) -> None:
         observation = await begin_attempt_observation(

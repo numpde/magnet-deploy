@@ -130,6 +130,7 @@ from magnet_provider.run_outcome import (
     StartCommitUnresolved,
     AttemptExpired,
     AttemptObservationGapExpired,
+    CompleteDeliveryUncertainty,
     CompleteReconciliationNeeded,
     ExistingInProgress,
     ExistingTerminal,
@@ -140,7 +141,7 @@ from magnet_provider.run_outcome import (
     SelectionNotAdmitted,
     StartConflict,
     StaleSelection,
-    TerminalReconciliationReason,
+    TerminalDeliveryEvidenceReason,
 )
 from magnet_provider.attempt_progress import AttemptProgressReporter
 
@@ -1821,14 +1822,14 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         async def run_one_during_stop(
             _selection: SelectedJob,
             **arguments: object,
-        ) -> CompleteReconciliationNeeded:
+        ) -> CompleteDeliveryUncertainty:
             wait = arguments["wait_before_terminal_redelivery"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
             stop_event.set()
             self.assertTrue(await wait())
-            return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            return CompleteDeliveryUncertainty(
+                reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key="attempt",
                 execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
                 terminal_command_sha256="sha256:" + "1" * 64,
@@ -1862,15 +1863,15 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         async def run_one_after_failed_status(
             _selection: SelectedJob,
             **arguments: object,
-        ) -> CompleteReconciliationNeeded:
+        ) -> CompleteDeliveryUncertainty:
             nonlocal controller_released
             wait = arguments["wait_before_terminal_redelivery"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
             self.assertFalse(await wait())
             controller_released = True
-            return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            return CompleteDeliveryUncertainty(
+                reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key="attempt",
                 execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
                 terminal_command_sha256="sha256:" + "1" * 64,
@@ -1923,9 +1924,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await wait())
             raise FatalRunError(
                 "terminal_delivery_exception",
-                reconciliation=CompleteReconciliationNeeded(
+                evidence=CompleteDeliveryUncertainty(
                     reason=(
-                        TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
                     ),
                     provider_attempt_key="attempt",
                     execution_attempt_ref=(
@@ -2633,7 +2634,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], first_processor)
             return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+                reason=TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND,
                 provider_attempt_key="magnet-provider.v1:" + "a" * 64,
                 execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
                 terminal_command_sha256="sha256:" + "c" * 64,

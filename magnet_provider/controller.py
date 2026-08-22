@@ -137,7 +137,7 @@ async def run_selected_job(
             pace=pace,
         )
         while not stop_event.is_set():
-            cutoff_control_error: Exception | None = None
+            deferred_error_after_cutoff: Exception | None = None
             try:
                 outcome = await run_one(
                     selection,
@@ -165,60 +165,56 @@ async def run_selected_job(
                     ),
                 )
             except _lane_control.TerminalRetryCutoff:
-                cutoff_control_error = control.terminal_retry_error
-                if cutoff_control_error is None:
-                    cutoff_control_error = control.operation_control_error
-                if cutoff_control_error is None:
+                deferred_error_after_cutoff = control.terminal_retry_error
+                if deferred_error_after_cutoff is None:
+                    deferred_error_after_cutoff = control.operation_control_error
+                if deferred_error_after_cutoff is None:
                     return SelectedJobDisposition.EXIT_FAILURE
             except _run_outcome.FatalRunError as error:
-                delivery_uncertain = (
-                    _terminal_delivery.is_terminal_delivery_uncertainty(
-                        error.reconciliation
-                    )
-                )
                 if control.terminal_retry_error is not None:
-                    if error.reconciliation is not None and not delivery_uncertain:
+                    if _run_outcome.is_reconciliation_evidence(error.evidence):
                         _lane_hold.report_analysis_lane_hold(
-                            error.reconciliation,
+                            error.evidence,
                             identity=identity,
                             event_logging=event_logging,
                         )
                     raise control.terminal_retry_error
                 if control.operation_control_error is not None:
-                    if error.reconciliation is not None and not delivery_uncertain:
+                    if _run_outcome.is_reconciliation_evidence(error.evidence):
                         _lane_hold.report_analysis_lane_hold(
-                            error.reconciliation,
+                            error.evidence,
                             identity=identity,
                             event_logging=event_logging,
                         )
                     raise control.operation_control_error
-                if forced_shutdown.is_set() and delivery_uncertain:
+                if (
+                    forced_shutdown.is_set()
+                    and _run_outcome.is_terminal_delivery_uncertainty(
+                        error.evidence
+                    )
+                ):
                     return SelectedJobDisposition.EXIT_FAILURE
-                if error.reconciliation is None:
-                    raise
-                if delivery_uncertain:
-                    raise
-                # Reconciliation evidence is already scrubbed of input and command
-                # bytes.  Hold here, where the mutation history is still known,
-                # rather than asking the feed owner to reconstruct its meaning.
-                await _lane_hold.hold_analysis_lane(
-                    status_board,
-                    error.reconciliation,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-                return SelectedJobDisposition.EXIT_FAILURE
+                if _run_outcome.is_reconciliation_evidence(error.evidence):
+                    # Hold here, where the mutation history is still known,
+                    # rather than asking the feed owner to reconstruct it.
+                    await _lane_hold.hold_analysis_lane(
+                        status_board,
+                        error.evidence,
+                        identity=identity,
+                        event_logging=event_logging,
+                    )
+                    return SelectedJobDisposition.EXIT_FAILURE
+                raise
 
-            if cutoff_control_error is not None:
-                raise cutoff_control_error
+            if deferred_error_after_cutoff is not None:
+                # Raise outside the cutoff handler so the private cutoff does
+                # not become the retained process error's exception context.
+                raise deferred_error_after_cutoff
 
-            delivery_uncertain = (
-                _terminal_delivery.is_terminal_delivery_uncertainty(outcome)
-            )
             if control.terminal_retry_error is not None:
-                if delivery_uncertain:
+                if _run_outcome.is_terminal_delivery_uncertainty(outcome):
                     raise control.terminal_retry_error
-                if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
+                if not _run_outcome.is_reconciliation_evidence(outcome):
                     raise _run_outcome.FatalRunError("terminal_retry_outcome")
                 _lane_hold.report_analysis_lane_hold(
                     outcome,
@@ -228,13 +224,7 @@ async def run_selected_job(
                 raise control.terminal_retry_error
 
             if control.operation_control_error is not None:
-                if (
-                    not delivery_uncertain
-                    and (
-                        type(outcome) is _run_outcome.AttemptStateContradiction
-                        or _run_outcome.is_terminal_reconciliation_evidence(outcome)
-                    )
-                ):
+                if _run_outcome.is_reconciliation_evidence(outcome):
                     _lane_hold.report_analysis_lane_hold(
                         outcome,
                         identity=identity,
@@ -246,7 +236,7 @@ async def run_selected_job(
                 stop_event.set()
                 return SelectedJobDisposition.EXIT_SUCCESS
 
-            if delivery_uncertain:
+            if _run_outcome.is_terminal_delivery_uncertainty(outcome):
                 if forced_shutdown.is_set():
                     return SelectedJobDisposition.EXIT_FAILURE
                 status_board.set_terminal_redelivery(
@@ -286,7 +276,7 @@ async def run_selected_job(
                     return SelectedJobDisposition.EXIT_SUCCESS
                 return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
-            if _run_outcome.is_terminal_reconciliation_evidence(outcome):
+            if _run_outcome.is_reconciliation_evidence(outcome):
                 await _lane_hold.hold_analysis_lane(
                     status_board,
                     outcome,
@@ -348,14 +338,6 @@ async def run_selected_job(
                 case _run_outcome.AttemptRecoveryPending():
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartConflict():
-                    await _lane_hold.hold_analysis_lane(
-                        status_board,
-                        outcome,
-                        identity=identity,
-                        event_logging=event_logging,
-                    )
-                    return SelectedJobDisposition.EXIT_FAILURE
-                case _run_outcome.AttemptStateContradiction():
                     await _lane_hold.hold_analysis_lane(
                         status_board,
                         outcome,
@@ -431,7 +413,7 @@ async def run_one(
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
-    # reason and reconciliation evidence through this frame.
+    # reason and bounded evidence through this frame.
     del selection, event_logging, implementation_ref, authority
     del provider_client, analysis_processor
     del report_attempt_observation_availability
@@ -447,7 +429,7 @@ async def run_one(
         del operation
 
     # The private lifecycle frame may have handled raw input, response, or
-    # adapter exceptions. Its typed reconciliation is safe; its traceback and
+    # adapter exceptions. Its typed evidence is safe; its traceback and
     # incidental Python exception links are not part of that contract.
     fatal_error.__traceback__ = None
     fatal_error.__context__ = None
@@ -694,7 +676,7 @@ async def _run_one_lifecycle(
         )
         raise _run_outcome.FatalRunError(
             f"attempt_state_contradiction:{contradiction.reason}",
-            reconciliation=contradiction,
+            evidence=contradiction,
         )
     if type(outcome) is _analysis.AnalysisUnavailable:
         reason = "analysis_unavailability_escaped_retry_boundary"
@@ -816,7 +798,7 @@ async def _deliver_terminal_command_with_conflict_confirmation(
     if (
         not _run_outcome.is_terminal_reconciliation_evidence(outcome)
         or outcome.reason
-        is not _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+        is not _run_outcome.TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT
     ):
         return outcome
 
@@ -880,16 +862,8 @@ async def _race_analysis_with_attempt_observation(
         wait_before_observation=wait_before_observation,
         maximum_observation_gap_seconds=maximum_observation_gap_seconds,
     )
-    if type(observation) is _attempt_observation.JobCancellationObserved:
-        return observation
-    if type(observation) is _attempt_observation.AttemptExpiredObserved:
-        return observation
-    if type(observation) is _attempt_observation.AttemptTerminalObserved:
-        return observation
-    if type(observation) is _attempt_observation.AttemptNotFoundObserved:
-        return observation
     if type(observation) is not _attempt_observation.RunningAttemptObservation:
-        raise _attempt_observation.AttemptObservationError("observer_result")
+        return _closed_observation_outcome(observation)
 
     analysis = asyncio.create_task(
         _analysis_execution.execute_analysis_until_available(
@@ -947,21 +921,10 @@ async def _race_analysis_with_attempt_observation(
 def _closed_observation_outcome(
     observation: _attempt_observation.ClosedAttemptObservation | None,
     /,
-) -> (
-    _attempt_observation.JobCancellationObserved
-    | _attempt_observation.AttemptExpiredObserved
-    | _attempt_observation.AttemptTerminalObserved
-    | _attempt_observation.AttemptNotFoundObserved
-):
-    if type(observation) is _attempt_observation.JobCancellationObserved:
-        return observation
-    if type(observation) is _attempt_observation.AttemptExpiredObserved:
-        return observation
-    if type(observation) is _attempt_observation.AttemptTerminalObserved:
-        return observation
-    if type(observation) is _attempt_observation.AttemptNotFoundObserved:
-        return observation
-    raise _attempt_observation.AttemptObservationError("observer_result")
+) -> _attempt_observation.ClosedAttemptObservation:
+    if observation is None:
+        raise _attempt_observation.AttemptObservationError("observer_result")
+    return observation
 
 
 async def _join_after_cancel(

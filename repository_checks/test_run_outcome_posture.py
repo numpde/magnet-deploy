@@ -39,7 +39,8 @@ class RunOutcomePostureTests(unittest.TestCase):
         self.assertTrue(
             {
                 "is_authoritative_terminal_outcome",
-                "is_terminal_reconciliation_evidence",
+                "is_terminal_delivery_uncertainty",
+                "is_reconciliation_evidence",
             }
             <= calls
         )

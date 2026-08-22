@@ -93,9 +93,7 @@ def _reconciliation_required_event(
     identity: AnalysisImplementationIdentity,
 ) -> _events.ReconciliationRequired:
     match outcome:
-        case _run_outcome.AttemptStateContradiction() if (
-            type(outcome) is _run_outcome.AttemptStateContradiction
-        ):
+        case _run_outcome.AttemptStateContradiction():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="attempt_observation",
@@ -105,9 +103,7 @@ def _reconciliation_required_event(
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
-        case _run_outcome.CompleteReconciliationNeeded() if (
-            type(outcome) is _run_outcome.CompleteReconciliationNeeded
-        ):
+        case _run_outcome.CompleteReconciliationNeeded():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="complete",
@@ -119,9 +115,7 @@ def _reconciliation_required_event(
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
-        case _run_outcome.FailReconciliationNeeded() if (
-            type(outcome) is _run_outcome.FailReconciliationNeeded
-        ):
+        case _run_outcome.FailReconciliationNeeded():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="fail",
@@ -133,9 +127,7 @@ def _reconciliation_required_event(
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
-        case _run_outcome.InvalidCompleteResponseEvidence() if (
-            type(outcome) is _run_outcome.InvalidCompleteResponseEvidence
-        ):
+        case _run_outcome.InvalidCompleteResponseEvidence():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="complete",
@@ -146,9 +138,7 @@ def _reconciliation_required_event(
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
-        case _run_outcome.DriftingCompleteResponseEvidence() if (
-            type(outcome) is _run_outcome.DriftingCompleteResponseEvidence
-        ):
+        case _run_outcome.DriftingCompleteResponseEvidence():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="complete",
@@ -159,9 +149,7 @@ def _reconciliation_required_event(
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
-        case _run_outcome.InvalidFailResponseEvidence() if (
-            type(outcome) is _run_outcome.InvalidFailResponseEvidence
-        ):
+        case _run_outcome.InvalidFailResponseEvidence():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="fail",
@@ -172,9 +160,7 @@ def _reconciliation_required_event(
                 implementation_ref=identity.implementation_ref,
                 analysis_kind_ref=identity.analysis_kind_ref,
             )
-        case _run_outcome.DriftingFailResponseEvidence() if (
-            type(outcome) is _run_outcome.DriftingFailResponseEvidence
-        ):
+        case _run_outcome.DriftingFailResponseEvidence():
             return _events.ReconciliationRequired(
                 provider_attempt_key=outcome.provider_attempt_key,
                 reconciliation_stage="fail",
