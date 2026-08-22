@@ -1,4 +1,4 @@
-Autoregressive transformer model that proposes likelihood-ranked candidate
+Autoregressive multi-transformer model that proposes likelihood-ranked candidate
 molecular structures from a molecular formula and unassigned one-dimensional
 proton and carbon-13 NMR spectra.
 
