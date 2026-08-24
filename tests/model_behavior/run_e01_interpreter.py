@@ -15,6 +15,7 @@ import httpx
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01InterpretationCapability,
+    _E01InterpretedInput,
 )
 from magnet_provider.interpreter import (
     InterpretationCapability,
@@ -53,6 +54,7 @@ class _EndpointCheck:
 class _Observation:
     action: str
     duration_ms: int
+    model_outputs: tuple[str, ...]
     passed: bool
     reason: str
     transport_failure: str | None
@@ -83,10 +85,14 @@ class _ObservedCall:
         self,
         endpoint: InterpreterEndpoint,
         forbidden: tuple[str, ...],
+        *,
+        capture_model_output: bool,
     ) -> None:
         self._call = endpoint.call
+        self._capture_model_output = capture_model_output
         self._forbidden = forbidden
         self.forbidden_seen = False
+        self.model_outputs: list[str] = []
         self.ordinary_content_seen = False
         self.transport_failure: str | None = None
         self.turns = 0
@@ -102,23 +108,25 @@ class _ObservedCall:
         if content not in (None, ""):
             self.ordinary_content_seen = True
         rendered = json.dumps(turn.assistant_message, ensure_ascii=False)
+        if self._capture_model_output:
+            self.model_outputs.append(rendered)
         if any(marker in rendered for marker in self._forbidden):
             self.forbidden_seen = True
         return turn
 
 
-class _RejectFirstValid(InterpretationCapability[Client1HNmrInput]):
+class _RejectFirstValid(InterpretationCapability[_E01InterpretedInput]):
     """Exercise real conversational repair without manufacturing an LLM error."""
 
     def __init__(self, delegate: E01InterpretationCapability) -> None:
         self._delegate = delegate
-        self.first_value: Client1HNmrInput | None = None
+        self.first_value: _E01InterpretedInput | None = None
 
     @property
     def interpreter_prompt_path(self) -> Path:
         return self._delegate.interpreter_prompt_path
 
-    def construct_interpretation(self, value: object, /) -> Client1HNmrInput:
+    def construct_interpretation(self, value: object, /) -> _E01InterpretedInput:
         constructed = self._delegate.construct_interpretation(value)
         if self.first_value is None:
             self.first_value = constructed
@@ -131,10 +139,26 @@ def _arguments() -> argparse.Namespace:
         description="Run the opt-in E01 real-model behavior qualification.",
     )
     parser.add_argument("--config-dir", type=Path, required=True)
+    parser.add_argument("--molecule")
+    parser.add_argument("--case")
+    parser.add_argument(
+        "--mode",
+        choices=("all", "normal", "forced_repair"),
+        default="all",
+    )
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--show-model-output", action="store_true")
     arguments = parser.parse_args()
     if not 1 <= arguments.repeats <= _MAX_REPEATS:
         parser.error(f"--repeats must be between 1 and {_MAX_REPEATS}")
+    if arguments.case is not None and arguments.molecule is None:
+        parser.error("--case requires --molecule")
+    for value in (arguments.molecule, arguments.case):
+        if value is not None:
+            try:
+                _safe_id(value)
+            except ValueError:
+                parser.error("molecule and case selectors must be fixture IDs")
     return arguments
 
 
@@ -262,8 +286,8 @@ def _nonempty_strings(value: object) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _same_value(left: Client1HNmrInput, right: Client1HNmrInput) -> bool:
-    return left.as_json_dict() == right.as_json_dict()
+def _same_value(left: _E01InterpretedInput, right: Client1HNmrInput) -> bool:
+    return left.model_input.as_json_dict() == right.as_json_dict()
 
 
 async def _observe(
@@ -272,18 +296,23 @@ async def _observe(
     molecule: _Molecule,
     case: _Case,
     forced_repair: bool,
+    show_model_output: bool,
 ) -> _Observation:
     # One model-behavior observation may include fallback before its final
     # result, so retain one logging-policy snapshot across the whole attempt.
     event_logging = ProviderEventLogging.load()
-    observed_call = _ObservedCall(endpoint, case.forbidden)
+    observed_call = _ObservedCall(
+        endpoint,
+        case.forbidden,
+        capture_model_output=show_model_output,
+    )
     observed_endpoint = InterpreterEndpoint(
         endpoint.configuration_id,
         endpoint.model,
         observed_call,
     )
     base_capability = E01InterpretationCapability()
-    capability: InterpretationCapability[Client1HNmrInput]
+    capability: InterpretationCapability[_E01InterpretedInput]
     repair_capability: _RejectFirstValid | None = None
     if forced_repair:
         repair_capability = _RejectFirstValid(base_capability)
@@ -292,7 +321,7 @@ async def _observe(
         capability = base_capability
 
     action = "unavailable"
-    value: Client1HNmrInput | None = None
+    value: _E01InterpretedInput | None = None
     message: str | None = None
     started = monotonic()
     try:
@@ -316,6 +345,7 @@ async def _observe(
         return _Observation(
             action="error",
             duration_ms=round((monotonic() - started) * 1000),
+            model_outputs=tuple(observed_call.model_outputs),
             passed=False,
             reason=f"unexpected_{type(error).__name__}",
             transport_failure=None,
@@ -335,6 +365,7 @@ async def _observe(
     return _Observation(
         action=action,
         duration_ms=duration_ms,
+        model_outputs=tuple(observed_call.model_outputs),
         passed=reason is None,
         reason=reason or "ok",
         transport_failure=observed_call.transport_failure,
@@ -345,7 +376,7 @@ async def _observe(
 def _failure_reason(
     *,
     action: str,
-    value: Client1HNmrInput | None,
+    value: _E01InterpretedInput | None,
     message: str | None,
     case: _Case,
     expected_value: Client1HNmrInput,
@@ -402,12 +433,21 @@ def _safe_id(value: object) -> str:
 def _evaluation_runs(
     molecules: tuple[_Molecule, ...],
     repeats: int,
+    *,
+    molecule_id: str | None = None,
+    case_id: str | None = None,
+    mode: str = "all",
 ) -> Iterator[tuple[int, _Molecule, _Case, bool]]:
     for repetition in range(1, repeats + 1):
         for molecule in molecules:
+            if molecule_id is not None and molecule.identifier != molecule_id:
+                continue
             for case in molecule.cases:
-                yield repetition, molecule, case, False
-                if case.forced_repair:
+                if case_id is not None and case.identifier != case_id:
+                    continue
+                if mode in {"all", "normal"}:
+                    yield repetition, molecule, case, False
+                if case.forced_repair and mode in {"all", "forced_repair"}:
                     yield repetition, molecule, case, True
 
 
@@ -439,8 +479,27 @@ async def _check_endpoint(
     )
 
 
-async def _run(config_dir: Path, repeats: int) -> int:
+async def _run(
+    config_dir: Path,
+    repeats: int,
+    *,
+    molecule_id: str | None,
+    case_id: str | None,
+    mode: str,
+    show_model_output: bool,
+) -> int:
     molecules = _load_fixture()
+    evaluation_runs = tuple(
+        _evaluation_runs(
+            molecules,
+            repeats,
+            molecule_id=molecule_id,
+            case_id=case_id,
+            mode=mode,
+        )
+    )
+    if not evaluation_runs:
+        raise ValueError("model-behavior selectors matched no evaluation runs")
     behavior_failures = 0
     endpoint_check_failures = 0
     endpoint_checks = 0
@@ -494,21 +553,19 @@ async def _run(config_dir: Path, repeats: int) -> int:
             )
             if not check_passed:
                 continue
-            for repetition, molecule, case, forced_repair in _evaluation_runs(
-                molecules,
-                repeats,
-            ):
+            for repetition, molecule, case, forced_repair in evaluation_runs:
                 observation = await _observe(
                     endpoint=endpoint,
                     molecule=molecule,
                     case=case,
                     forced_repair=forced_repair,
+                    show_model_output=show_model_output,
                 )
                 observations += 1
                 if not observation.passed:
                     behavior_failures += 1
                 status = "PASS" if observation.passed else "FAIL"
-                mode = "forced_repair" if forced_repair else "normal"
+                display_mode = "forced_repair" if forced_repair else "normal"
                 print(
                     status,
                     f"configuration={endpoint.configuration_id}",
@@ -517,13 +574,28 @@ async def _run(config_dir: Path, repeats: int) -> int:
                     f"molecule={molecule.identifier}",
                     f"case={case.identifier}",
                     f"class={case.category}",
-                    f"mode={mode}",
+                    f"mode={display_mode}",
                     f"action={observation.action}",
                     f"turns={observation.turns}",
                     f"duration_ms={observation.duration_ms}",
                     f"reason={observation.reason}",
                     flush=True,
                 )
+                for turn, model_output in enumerate(
+                    observation.model_outputs,
+                    start=1,
+                ):
+                    print(
+                        "MODEL_OUTPUT",
+                        f"configuration={endpoint.configuration_id}",
+                        f"repetition={repetition}",
+                        f"molecule={molecule.identifier}",
+                        f"case={case.identifier}",
+                        f"mode={display_mode}",
+                        f"turn={turn}",
+                        f"assistant_message={model_output}",
+                        flush=True,
+                    )
                 if observation.transport_failure is not None:
                     break
     print(
@@ -538,7 +610,16 @@ async def _run(config_dir: Path, repeats: int) -> int:
 def main() -> int:
     arguments = _arguments()
     try:
-        return asyncio.run(_run(arguments.config_dir, arguments.repeats))
+        return asyncio.run(
+            _run(
+                arguments.config_dir,
+                arguments.repeats,
+                molecule_id=arguments.molecule,
+                case_id=arguments.case,
+                mode=arguments.mode,
+                show_model_output=arguments.show_model_output,
+            )
+        )
     except KeyboardInterrupt:
         return 130
     except Exception as error:

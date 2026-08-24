@@ -5,7 +5,7 @@
     "data_license_url": "https://nmrshiftdb.nmr.uni-koeln.de/nmrshiftdbhtml/t1.html",
     "retrieved_on": "2026-07-17",
     "projection": {
-      "atom_counts": "Count the molecular formula, including hydrogen.",
+      "atom_counts": "Count the molecular formula, excluding hydrogen as required by the E01 model input.",
       "integral": "Count the hydrogen atomRefs assigned to the source peak.",
       "j_vals": "Use an empty list when the source record reports no couplings.",
       "multiplicity": "Use null when the source peak has no peakMultiplicity.",
@@ -34,7 +34,7 @@
         "export_url": "https://nmrshiftdb.nmr.uni-koeln.de/NmrshiftdbServlet/nmrshiftdbaction/exportcmlbyinchi?inchi=InChI%3D1S%2FC3H6O%2Fc1-3%282%294%2Fh1-2H3&spectrumtype=1H&format=cml"
       },
       "expected_interpretation": {
-        "atom_counts": {"C": 3, "H": 6, "O": 1},
+        "atom_counts": {"C": 3, "O": 1},
         "nmr": {
           "solvent": "CDCl3",
           "mhz": 300.1,
@@ -107,7 +107,7 @@
         "export_url": "https://nmrshiftdb.nmr.uni-koeln.de/NmrshiftdbServlet/nmrshiftdbaction/exportcmlbyinchi?inchi=InChI%3D1S%2FC2H6O%2Fc1-2-3%2Fh3H%2C2H2%2C1H3&spectrumtype=1H&format=cml"
       },
       "expected_interpretation": {
-        "atom_counts": {"C": 2, "H": 6, "O": 1},
+        "atom_counts": {"C": 2, "O": 1},
         "nmr": {
           "solvent": "D2O",
           "mhz": 400.0,
@@ -173,7 +173,7 @@
         "export_url": "https://nmrshiftdb.nmr.uni-koeln.de/NmrshiftdbServlet/nmrshiftdbaction/exportcmlbyinchi?inchi=InChI%3D1S%2FC3H8O%2Fc1-3%282%294%2Fh3-4H%2C1-2H3&spectrumtype=1H&format=cml"
       },
       "expected_interpretation": {
-        "atom_counts": {"C": 3, "H": 8, "O": 1},
+        "atom_counts": {"C": 3, "O": 1},
         "nmr": {
           "solvent": "CDCl3",
           "mhz": 300.1,
@@ -239,7 +239,7 @@
         "export_url": "https://nmrshiftdb.nmr.uni-koeln.de/NmrshiftdbServlet/nmrshiftdbaction/exportcmlbyinchi?inchi=InChI%3D1S%2FCH2Cl2%2Fc2-1-3%2Fh1H2&spectrumtype=1H&format=cml"
       },
       "expected_interpretation": {
-        "atom_counts": {"C": 1, "H": 2, "Cl": 2},
+        "atom_counts": {"C": 1, "Cl": 2},
         "nmr": {
           "solvent": "CDCl3",
           "mhz": 300.1,
@@ -299,7 +299,7 @@
         "export_url": "https://nmrshiftdb.nmr.uni-koeln.de/NmrshiftdbServlet/nmrshiftdbaction/exportcmlbyinchi?inchi=InChI%3D1S%2FC6H10O%2Fc7-6-4-2-1-3-5-6%2Fh1-5H2&spectrumtype=1H&format=cml"
       },
       "expected_interpretation": {
-        "atom_counts": {"C": 6, "H": 10, "O": 1},
+        "atom_counts": {"C": 6, "O": 1},
         "nmr": {
           "solvent": "D2O",
           "mhz": 500.0,
@@ -372,7 +372,7 @@
         "export_url": "https://nmrshiftdb.nmr.uni-koeln.de/NmrshiftdbServlet/nmrshiftdbaction/exportcmlbyinchi?inchi=InChI%3D1S%2FC3H7Br%2Fc1-2-3-4%2Fh2-3H2%2C1H3&spectrumtype=1H&format=cml"
       },
       "expected_interpretation": {
-        "atom_counts": {"C": 3, "H": 7, "Br": 1},
+        "atom_counts": {"C": 3, "Br": 1},
         "nmr": {
           "solvent": "CDCl3",
           "mhz": 60.0,

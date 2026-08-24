@@ -63,12 +63,18 @@ etc. Not all are listed here, so preserve the provided string if it appears reas
 Use canonical element symbols with positive integer counts.
 
 Do NOT include hydrogens in `atom_counts`. This is a requirement
-of the machine-learning model backend.
+of the machine-learning model backend. A molecular formula may state its
+hydrogen count; use the formula as evidence, but omit the `H` entry from the
+submitted `atom_counts` object.
 
  - `nmr.peaks` must contain at least one entry.
  - MHz, shifts, integrals, and coupling values are finite JSON numbers.
  - `j_vals` is a list and may be empty.
  - `multiplicity` is text or null.
+
+When the source explicitly does not report J couplings, use an empty `j_vals`
+list. When it explicitly does not report multiplicity, use `null`. These two
+reported absences do not make otherwise complete input insufficient.
 
 Use only the molecular formula and reported proton-NMR annotations as input
 evidence. Ignore reference or candidate structures and any source-row identity,
