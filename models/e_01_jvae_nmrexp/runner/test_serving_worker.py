@@ -55,7 +55,7 @@ class ServingWorkerTests(unittest.TestCase):
         diagnostic = "x" * 2_000
         with self.assertRaisesRegex(
             ServingExecutionError,
-            "model input diagnostic is not publishable",
+            "model input rejection diagnostic is not publishable",
         ) as raised:
             _accepted_model_input(
                 encode_model_input(_client_input()),
