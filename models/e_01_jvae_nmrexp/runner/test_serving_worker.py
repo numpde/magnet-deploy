@@ -11,7 +11,6 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     Client1HNmrCodec,
     ModelInputRejected,
 )
-from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
@@ -24,6 +23,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
 from magnet_provider.runner_session import RunnerSessionClosed
 from runner.serving_worker import (
     ModelInputRejectedByRunner,
+    ServingExecutionError,
     _accepted_model_input,
     _serve_loaded,
     _serve_model_input_validation,
@@ -51,18 +51,22 @@ class ServingWorkerTests(unittest.TestCase):
 
         self.assertIs(raised.exception, failure)
 
-    def test_model_diagnostic_is_bounded_for_attempt_failure(self) -> None:
-        with self.assertRaises(ModelInputRejectedByRunner) as raised:
+    def test_oversized_model_diagnostic_is_not_truncated(self) -> None:
+        diagnostic = "x" * 2_000
+        with self.assertRaisesRegex(
+            ServingExecutionError,
+            "model input diagnostic is not publishable",
+        ) as raised:
             _accepted_model_input(
                 encode_model_input(_client_input()),
                 atom_slots=80,
                 inference=_inference(
-                    codec=_FailingCodec(ModelInputRejected("x" * 2_000))
+                    codec=_FailingCodec(ModelInputRejected(diagnostic))
                 ),
             )
 
-        self.assertEqual(len(str(raised.exception)), MAX_FAILURE_MESSAGE_CHARS)
-        self.assertTrue(str(raised.exception).endswith("…"))
+        self.assertIsInstance(raised.exception.__cause__, ModelInputRejected)
+        self.assertEqual(str(raised.exception.__cause__), diagnostic)
 
     def test_loaded_session_dispatches_validation_without_generation(self) -> None:
         request = _request(5, _client_input())

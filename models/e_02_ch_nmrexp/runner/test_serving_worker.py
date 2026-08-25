@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.e_02_ch_nmrexp.inference import ModelInputRejected
-from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.runner_session import RunnerSessionClosed
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
@@ -21,6 +20,7 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
 )
 from runner.serving_worker import (
     ModelInputRejectedByRunner,
+    ServingExecutionError,
     _accepted_model_input,
     _serve_loaded,
     _serve_model_input_validation,
@@ -56,17 +56,21 @@ class ServingWorkerTests(unittest.TestCase):
 
         self.assertIs(raised.exception, failure)
 
-    def test_model_diagnostic_retains_the_maximum_attempt_message(self) -> None:
-        with self.assertRaises(ModelInputRejectedByRunner) as raised:
+    def test_oversized_model_diagnostic_is_not_truncated(self) -> None:
+        diagnostic = "x" * 2_000
+        with self.assertRaisesRegex(
+            ServingExecutionError,
+            "model input rejection diagnostic is not publishable",
+        ) as raised:
             _accepted_model_input(
                 _model_input(),
                 inference=SimpleNamespace(
-                    codec=_FailingCodec(ModelInputRejected("x" * 2_000))
+                    codec=_FailingCodec(ModelInputRejected(diagnostic))
                 ),
             )
 
-        self.assertEqual(len(str(raised.exception)), MAX_FAILURE_MESSAGE_CHARS)
-        self.assertTrue(str(raised.exception).endswith("…"))
+        self.assertIsInstance(raised.exception.__cause__, ModelInputRejected)
+        self.assertEqual(str(raised.exception.__cause__), diagnostic)
 
     def test_validation_rejection_sends_the_exact_safe_diagnostic(self) -> None:
         diagnostic = "Cannot prepare model input: source-backed correction."

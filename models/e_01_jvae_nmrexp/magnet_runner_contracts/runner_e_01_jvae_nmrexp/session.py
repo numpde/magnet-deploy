@@ -112,8 +112,10 @@ def decode_model_input(value: JsonValue) -> Client1HNmrInput:
                 },
             }
         )
-    except (TypeError, ValueError):
-        raise ClientInputError("invalid_json_value") from None
+    except ClientInputError:
+        raise
+    except (TypeError, ValueError) as error:
+        raise ClientInputError(str(error)) from error
 
 
 def _encode_json_numbers(value: object) -> JsonValue:

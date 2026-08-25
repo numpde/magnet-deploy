@@ -123,8 +123,10 @@ def decode_model_input(value: JsonValue) -> ClientNmrInput:
                 "nmr": decoded_nmr,
             }
         )
-    except (TypeError, ValueError):
-        raise ClientInputError("invalid_json_value") from None
+    except ClientInputError:
+        raise
+    except (TypeError, ValueError) as error:
+        raise ClientInputError(str(error)) from error
 
 
 def _encode_measurement(value: object) -> str | None:

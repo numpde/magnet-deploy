@@ -120,8 +120,16 @@ class E01RunnerWireTests(unittest.TestCase):
 
         encoded = encode_model_input(_client_input())
         encoded["atom_counts"] = {"C": True}
-        with self.assertRaises(ClientInputError):
+        with self.assertRaises(ClientInputError) as raised:
             decode_model_input(encoded)
+        expected = (
+            "Client1HNmrInput: expected plain int atom count, but "
+            "symbol = 'C', _describe_value(count) = 'True (type=bool)'"
+        )
+        self.assertEqual(str(raised.exception), expected)
+        self.assertIsInstance(raised.exception.__cause__, TypeError)
+        assert raised.exception.__cause__ is not None
+        self.assertEqual(str(raised.exception.__cause__), expected)
 
     def test_validates_loaded_worker_readiness(self) -> None:
         self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID}))

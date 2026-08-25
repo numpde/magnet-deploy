@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 import socket
 import time
-from typing import cast
+from typing import Never, cast
 
 from omegaconf import OmegaConf
 import torch
@@ -33,10 +33,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.failure_message import (
-    MAX_FAILURE_MESSAGE_CHARS,
-    is_failure_message,
-)
+from magnet_provider.failure_message import is_failure_message
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
@@ -81,7 +78,9 @@ class ModelInputRejectedByRunner(GenerationRejected):
     """The runner rejected model input with correction evidence."""
 
     def __init__(self, diagnostic: str) -> None:
-        super().__init__(_bounded_diagnostic(diagnostic))
+        if not is_failure_message(diagnostic):
+            raise ValueError("model input diagnostic is not publishable")
+        super().__init__(diagnostic)
 
 
 def serve(connection: socket.socket, *, device: str) -> int:
@@ -334,10 +333,8 @@ def _accepted_model_input(
 
     try:
         nmr_input = decode_model_input(model_input_value)
-    except ClientInputError:
-        raise GenerationRejected(
-            "the model input does not satisfy the runner request contract"
-        ) from None
+    except ClientInputError as error:
+        _raise_model_input_rejection(error)
     _require_model_capacity(nmr_input, atom_slots=atom_slots)
     try:
         # The loaded codec owns vocabulary and representation admission. Probe
@@ -346,8 +343,17 @@ def _accepted_model_input(
         # the separately classified model call.
         inference.resources.client_nmr_codec.to_model(nmr_input)
     except ModelInputRejected as error:
-        raise ModelInputRejectedByRunner(str(error)) from None
+        _raise_model_input_rejection(error)
     return nmr_input
+
+
+def _raise_model_input_rejection(error: Exception, /) -> Never:
+    diagnostic = str(error)
+    if not is_failure_message(diagnostic):
+        raise ServingExecutionError(
+            "model input rejection diagnostic is not publishable"
+        ) from error
+    raise ModelInputRejectedByRunner(diagnostic) from error
 
 
 def _require_model_capacity(
@@ -373,14 +379,6 @@ def _require_model_capacity(
             f"Cannot prepare model input: {len(nmr_input.peaks)} peaks exceed "
             f"the runner limit of {_MAX_PEAKS}."
         )
-
-
-def _bounded_diagnostic(value: str) -> str:
-    if len(value) > MAX_FAILURE_MESSAGE_CHARS:
-        value = value[: MAX_FAILURE_MESSAGE_CHARS - 1] + "…"
-    if not is_failure_message(value):
-        raise GenerationRejected("model input diagnostic is not publishable")
-    return value
 
 
 def _send_model_input_rejection(
