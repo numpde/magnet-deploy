@@ -17,7 +17,7 @@ from magnet_provider.analysis_contract import (
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GenerationFailure,
+    E01ModelInputRejected,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
@@ -76,8 +76,19 @@ async def _check() -> None:
             generation_intent=GenerationIntent(),
             provider_attempt_key="serve-check-rejected",
         )
-        if result is not E01GenerationFailure.REQUEST_REJECTED:
+        if not isinstance(result, E01ModelInputRejected):
             raise AssertionError("loaded-vocabulary rejection was not classified")
+        if (
+            "solvent='not-in-loaded-vocabulary' has no loaded mapping"
+            not in result.diagnostic
+            or "Loaded solvent values are " not in result.diagnostic
+            or not result.diagnostic.endswith(
+                "do not guess or replace a known value with a missing value."
+            )
+        ):
+            raise AssertionError(
+                "loaded-vocabulary rejection lost its diagnostic evidence"
+            )
 
         async def interpreter_call(
             prompt: list[dict[str, object]],

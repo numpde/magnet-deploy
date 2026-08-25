@@ -51,12 +51,6 @@ class ModelInputRejected(ValueError):
     """Caller input cannot be represented by the loaded inference contract."""
 
 
-def _shown_category_value(value: CategoryValue) -> str:
-    if type(value) is str and len(value) > 80:
-        value = value[:77] + "..."
-    return repr(value)
-
-
 def _model_category_id(
         vocabulary: CategoricalVocabulary,
         value: CategoryValue,
@@ -65,20 +59,13 @@ def _model_category_id(
 ) -> int:
     try:
         return vocabulary.id_for(value)
-    except KeyError:
-        shown_values = ", ".join(
-            _shown_category_value(candidate)
-            for candidate in vocabulary.id_to_value[:32]
-        )
-        remaining = len(vocabulary.id_to_value) - 32
-        if remaining > 0:
-            shown_values += f", ... ({remaining} more)"
+    except KeyError as error:
         raise ModelInputRejected(
-            f"Cannot prepare model input: {field}={_shown_category_value(value)} "
-            f"has no loaded mapping. Loaded {field} values are ({shown_values}). "
+            f"Cannot prepare model input: {field}={value!r} has no loaded mapping. "
+            f"Loaded {field} values are {vocabulary.id_to_value!r}. "
             f"A source-backed translation is required; do not guess or replace a "
             f"known value with a missing value.",
-        ) from None
+        ) from error
 
 
 def _require_matching_nmr_normalizer(

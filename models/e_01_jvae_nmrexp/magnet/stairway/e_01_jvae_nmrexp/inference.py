@@ -12,7 +12,6 @@ provenance.
 
 from __future__ import annotations
 
-import reprlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
@@ -44,9 +43,9 @@ class ModelInputRejected(ValueError):
 
 
 def _describe_value(value: object) -> str:
-    """Format a concise value-and-type description for boundary errors."""
+    """Format an exact value-and-type description for boundary errors."""
 
-    return f"{reprlib.repr(value)} (type={type(value).__name__})"
+    return f"{value!r} (type={type(value).__name__})"
 
 
 def _is_plain_int(value: object) -> bool:
@@ -87,12 +86,6 @@ def _atom_counts_from_z_rows(atom_z_rows: list[int]) -> dict[str, int]:
     return atom_counts
 
 
-def _shown_category_value(value: CategoryValue) -> str:
-    if type(value) is str and len(value) > 80:
-        value = value[:77] + "..."
-    return repr(value)
-
-
 def _model_category_id(
     vocabulary: CategoricalVocabulary,
     value: CategoryValue,
@@ -101,20 +94,13 @@ def _model_category_id(
 ) -> int:
     try:
         return vocabulary.id_for(value)
-    except KeyError:
-        shown_values = ", ".join(
-            _shown_category_value(candidate)
-            for candidate in vocabulary.id_to_value[:32]
-        )
-        remaining = len(vocabulary.id_to_value) - 32
-        if remaining > 0:
-            shown_values += f", ... ({remaining} more)"
+    except KeyError as error:
         raise ModelInputRejected(
-            f"Cannot prepare model input: {field}={_shown_category_value(value)} "
-            f"has no loaded mapping. Loaded {field} values are ({shown_values}). "
+            f"Cannot prepare model input: {field}={value!r} has no loaded mapping. "
+            f"Loaded {field} values are {vocabulary.id_to_value!r}. "
             "A source-backed translation is required; do not guess or replace a "
             "known value with a missing value."
-        ) from None
+        ) from error
 
 
 def _model_j_vals(values: tuple[float, ...]) -> list[float]:
