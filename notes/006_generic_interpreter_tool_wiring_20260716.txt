@@ -16,10 +16,11 @@ Purpose
 -------
 
 Wire one LLM-backed interpretation step into the provider without making the
-LLM parser e01-specific and without creating another e01 input schema or value.
-The selected e01 capability supplies its prompt and the constructor for the
-existing typed input. The generic parser offers two generic tools: submit the
-interpreted value, or report a useful input problem.
+LLM parser e01-specific and without creating another acceptance schema or
+value. The selected analysis capability supplies its prompt, a tool-input
+schema for generation guidance, and the constructor for the existing typed
+input. The generic parser offers two generic tools: submit the interpreted
+value, or report a useful input problem.
 
 Carry a reported input problem unchanged through the e01 processor, generic
 controller, Server A attempt failure, and a new public attempt-read surface so
@@ -109,17 +110,17 @@ to prove that a reported public message fits the existing terminal failure
 contract. That is a dependency on provider transport policy, not on e01. Do not
 hide it behind a duplicate message validator.
 
-The constructor is the semantic handoff. Do not add
-`e01_interpretation_schema`, `InterpretationProposal`, a duplicate NMR input
-dataclass, or a second parser that reconstructs the same value. The prompt tells
-the model which existing value to populate; the capability-provided constructor
-decides whether the submitted JSON value actually constructs it.
+The constructor is the semantic handoff. Do not add an acceptance-schema
+validator, `InterpretationProposal`, a duplicate NMR input dataclass, or a
+second parser that reconstructs the same value. The prompt and tool-input JSON
+Schema tell the model which existing value to populate; the capability-provided
+constructor decides whether the submitted JSON value actually constructs it.
 
-The prompt may explain the shape and vocabulary needed for the model to make a
-useful attempt, but it is guidance, not an acceptance authority or a persisted
-schema. If prompt prose and the existing constructor disagree, construction
-wins and the prompt is corrected. Do not promote prompt prose into another
-runtime validator.
+The prompt and capability-owned tool-input schema may explain the shape and
+vocabulary needed for the model to make a useful attempt, but neither is an
+acceptance authority. If either disagrees with the existing constructor,
+construction wins and the guidance is corrected. Do not promote either form
+of generation guidance into another runtime validator.
 
 The physical e01 capability must remain with the model-specific code and use
 the existing constructor where it is owned. Do not copy the facade class into
@@ -135,8 +136,8 @@ Every interpretation request exposes exactly these two generic tools:
 
     submit_interpretation(value)
 
-        `value` is an ordinary JSON value. Its analysis-specific meaning and
-        construction belong entirely to the supplied capability.
+        `value` is an ordinary JSON value. Its analysis-specific tool schema,
+        meaning, and construction belong entirely to the supplied capability.
 
     report_input_problem(message)
 
@@ -144,9 +145,12 @@ Every interpretation request exposes exactly these two generic tools:
         useful explanation it can give of what is missing, ambiguous,
         contradictory, or unsupported and what the caller should change.
 
-The tools contain no e01 field names. E01-specific shape and vocabulary enter
-only through the capability's prompt and constructor. There is no free-text
-success channel: the model either submits a value or reports an input problem.
+The generic adapter contains no E01 or E02 field names. At binding, it snapshots
+the selected capability's JSON Schema beneath `submit_interpretation.value`.
+Analysis-specific shape and vocabulary therefore enter through the capability's
+prompt and schema, while its constructor remains authoritative. There is no
+free-text success channel: the model either submits a value or reports an input
+problem.
 
 The generic parser handles the closed dispatch with explicit pattern matching:
 
@@ -365,8 +369,9 @@ This work package is complete only when all of the following are true:
 
 - the generic interpreter imports no e01 or model code;
 - both tool names and envelopes are generic;
-- the e01 capability supplies the prompt and existing typed constructor;
-- no separately maintained e01 interpretation schema or value exists;
+- the analysis capability supplies the prompt, tool-input schema, and existing
+  typed constructor;
+- no separate interpretation value or schema-based acceptance validator exists;
 - dispatch uses explicit closed `match`/`case`;
 - each endpoint receives at most three turns and the configured endpoint count
   is bounded, so the total call budget is finite;

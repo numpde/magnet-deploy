@@ -830,8 +830,10 @@ failure code.
 Malformed tool output, including a value rejected by the typed constructor,
 receives at most one generic protocol-repair call. A model-reported input
 problem completes immediately. Transport failure receives no protocol retry.
-No proposal type, interpretation schema, accepted-semantic document,
-fingerprint, or interpreter IPC protocol is introduced.
+No proposal type, schema-based acceptance validator, accepted-semantic
+document, fingerprint, or interpreter IPC protocol is introduced. The
+capability-owned tool-input JSON Schema guides model generation; the existing
+typed constructor remains authoritative.
 
 The capability prompt may explain the E01 shape and vocabulary, but the
 existing constructor remains the structural authority. E01 product admission

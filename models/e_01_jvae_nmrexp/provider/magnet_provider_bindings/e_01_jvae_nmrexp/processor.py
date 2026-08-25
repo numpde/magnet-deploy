@@ -70,6 +70,75 @@ RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v2"
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "atom_counts": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {"type": "integer", "minimum": 1},
+        },
+        "nmr": {
+            "type": "object",
+            "properties": {
+                "solvent": {
+                    "type": "string",
+                    "enum": [
+                        "CDCl3",
+                        "D2O",
+                        "DMSO-d6",
+                        "C6D6",
+                        "CD3COCD3",
+                        "CD3CN",
+                        "PhMe-d8",
+                        "CD2Cl2",
+                        "not_known",
+                        "CD3OD",
+                        "THF-d8",
+                        "CF3CO2D",
+                        "mixed",
+                        "C2D2Cl4",
+                        "DMF-d7",
+                        "pyridine-d5",
+                        "CD3CO2D",
+                    ],
+                },
+                "mhz": {"type": "number", "exclusiveMinimum": 0},
+                "peaks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "shift_lo": {"type": "number"},
+                            "shift_hi": {"type": "number"},
+                            "integral": {"type": "number"},
+                            "j_vals": {
+                                "type": "array",
+                                "items": {"type": "number"},
+                            },
+                            "multiplicity": {
+                                "type": ["string", "null"]
+                            },
+                        },
+                        "required": [
+                            "shift_lo",
+                            "shift_hi",
+                            "integral",
+                            "j_vals",
+                            "multiplicity",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["solvent", "mhz", "peaks"],
+            "additionalProperties": False,
+        },
+    },
+    "required": ["atom_counts", "nmr"],
+    "additionalProperties": False,
+}
 
 
 @dataclass(frozen=True, slots=True)

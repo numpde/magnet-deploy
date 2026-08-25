@@ -17,10 +17,12 @@ endpoint TOML files at composition, sends the two generic tools, bounds HTTP
 time and response bytes, and converts one assistant message into the generic
 turn used by `~/repos/magnet-deploy/magnet_provider/interpreter.py`.
 
-The adapter imports no E01 code. The generic interpreter owns endpoint order,
-bounded conversation, closed tool dispatch, typed-constructor rejection, and
-safe endpoint-selection provenance. E01 owns only its prompt and constructor.
-The runner process receives only the constructed `Client1HNmrInput`.
+The adapter imports no analysis-specific code. The generic interpreter owns
+endpoint order, bounded conversation, closed tool dispatch,
+typed-constructor rejection, and safe endpoint-selection provenance. Each
+analysis owns its prompt, tool-input schema, and constructor; composition binds
+that schema beneath the generic `submit_interpretation.value` envelope. The
+runner process receives only the constructed typed input.
 
 
 Runtime configuration

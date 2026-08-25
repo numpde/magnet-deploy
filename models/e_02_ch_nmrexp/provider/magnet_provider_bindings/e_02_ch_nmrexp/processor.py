@@ -66,6 +66,103 @@ RESULT_SCHEMA_ID = "magnet.e02.generation_observation.v1"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 REQUIRED_NUCLEI = ("1H", "13C")
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+_NULLABLE_NUMBER_SCHEMA = {"type": ["number", "null"]}
+_SPECTRUM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "solvent": {
+            "type": ["string", "null"],
+            "enum": [
+                None,
+                "CDCl3",
+                "D2O",
+                "DMSO-d6",
+                "C6D6",
+                "CD3COCD3",
+                "CD3CN",
+                "PhMe-d8",
+                "CD2Cl2",
+                "not_known",
+                "CD3OD",
+                "THF-d8",
+                "CF3CO2D",
+                "mixed",
+                "C2D2Cl4",
+                "DMF-d7",
+                "pyridine-d5",
+                "CD3CO2D",
+            ],
+        },
+        "mhz": _NULLABLE_NUMBER_SCHEMA,
+        "peaks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "shift_lo": _NULLABLE_NUMBER_SCHEMA,
+                    "shift_hi": _NULLABLE_NUMBER_SCHEMA,
+                    "integral": _NULLABLE_NUMBER_SCHEMA,
+                    "j_vals": {
+                        "type": "array",
+                        "items": _NULLABLE_NUMBER_SCHEMA,
+                    },
+                    "multiplicity": {"type": ["string", "null"]},
+                },
+                "required": [
+                    "shift_lo",
+                    "shift_hi",
+                    "integral",
+                    "j_vals",
+                    "multiplicity",
+                ],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["solvent", "mhz", "peaks"],
+    "additionalProperties": False,
+}
+SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "atom_inventory": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "atomic_number": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 118,
+                    },
+                    "isotope": {"type": "integer", "minimum": 0},
+                    "formal_charge": {"type": "integer"},
+                    "count": {"type": "integer", "minimum": 1},
+                },
+                "required": [
+                    "atomic_number",
+                    "isotope",
+                    "formal_charge",
+                    "count",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "nmr": {
+            "type": "object",
+            "properties": {
+                "1H": _SPECTRUM_SCHEMA,
+                "13C": _SPECTRUM_SCHEMA,
+            },
+            "required": list(REQUIRED_NUCLEI),
+            "additionalProperties": False,
+        },
+    },
+    "required": ["atom_inventory", "nmr"],
+    "additionalProperties": False,
+}
 
 
 def _analysis_unavailability_kind(unavailable: InterpreterUnavailable) -> str:

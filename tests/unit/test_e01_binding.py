@@ -21,6 +21,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
+    SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 
 
@@ -77,6 +78,37 @@ class E01BindingConfigTests(unittest.TestCase):
 
 
 class E01BindingTests(unittest.IsolatedAsyncioTestCase):
+    def test_submit_interpretation_schema_exposes_the_e01_shape(self) -> None:
+        schema = SUBMIT_INTERPRETATION_VALUE_SCHEMA
+        self.assertCountEqual(schema["required"], ["atom_counts", "nmr"])
+        self.assertIs(schema["additionalProperties"], False)
+        properties = schema["properties"]
+        self.assertNotIn("smiles", properties)
+        self.assertEqual(properties["atom_counts"]["minProperties"], 1)
+        self.assertEqual(
+            properties["atom_counts"]["additionalProperties"],
+            {"type": "integer", "minimum": 1},
+        )
+        nmr = properties["nmr"]
+        self.assertCountEqual(nmr["required"], ["solvent", "mhz", "peaks"])
+        self.assertIs(nmr["additionalProperties"], False)
+        self.assertEqual(nmr["properties"]["mhz"], {
+            "type": "number",
+            "exclusiveMinimum": 0,
+        })
+        self.assertIn("not_known", nmr["properties"]["solvent"]["enum"])
+        peaks = nmr["properties"]["peaks"]
+        self.assertEqual(peaks["minItems"], 1)
+        self.assertCountEqual(
+            peaks["items"]["required"],
+            ["shift_lo", "shift_hi", "integral", "j_vals", "multiplicity"],
+        )
+        self.assertIs(peaks["items"]["additionalProperties"], False)
+        self.assertCountEqual(
+            peaks["items"]["properties"]["multiplicity"]["type"],
+            ["string", "null"],
+        )
+
     def test_implementation_reads_and_prepares_its_e01_document(self) -> None:
         with patch(
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
@@ -184,6 +216,9 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             specs,
             config.interpreter.call_policy,
             http_client=http,
+            submit_interpretation_value_schema=(
+                SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
         )
         await runtime.aclose()
         backend.aclose.assert_awaited_once_with()
@@ -286,7 +321,12 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         prepare.assert_called_once_with()
         call_policy = config.interpreter.call_policy
         bind.assert_called_once_with(
-            specs, call_policy, http_client=interpreter_http
+            specs,
+            call_policy,
+            http_client=interpreter_http,
+            submit_interpretation_value_schema=(
+                SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
         )
 
 

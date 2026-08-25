@@ -63,6 +63,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     InterpretationCapability,
     REQUIRED_NUCLEI,
     RESULT_SCHEMA_ID,
+    SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.provider_input import (
     MAX_PROVIDER_INPUT_TEXT_BYTES,
@@ -206,6 +207,75 @@ class GenerationPortTests(unittest.TestCase):
 
 
 class InterpretationCapabilityTests(unittest.TestCase):
+    def test_submit_interpretation_schema_exposes_the_combined_nmr_shape(
+        self,
+    ) -> None:
+        schema = SUBMIT_INTERPRETATION_VALUE_SCHEMA
+        self.assertCountEqual(schema["required"], ["atom_inventory", "nmr"])
+        self.assertIs(schema["additionalProperties"], False)
+        properties = schema["properties"]
+        atom = properties["atom_inventory"]
+        self.assertEqual(atom["minItems"], 1)
+        atom_item = atom["items"]
+        self.assertCountEqual(
+            atom_item["required"],
+            ["atomic_number", "isotope", "formal_charge", "count"],
+        )
+        self.assertIs(atom_item["additionalProperties"], False)
+        atomic_number = atom_item["properties"]["atomic_number"]
+        self.assertEqual(
+            (atomic_number["minimum"], atomic_number["maximum"]),
+            (1, 118),
+        )
+        self.assertEqual(
+            atom_item["properties"]["isotope"],
+            {"type": "integer", "minimum": 0},
+        )
+        self.assertEqual(
+            atom_item["properties"]["count"],
+            {"type": "integer", "minimum": 1},
+        )
+        nmr = properties["nmr"]
+        self.assertCountEqual(nmr["required"], REQUIRED_NUCLEI)
+        self.assertEqual(set(nmr["properties"]), set(REQUIRED_NUCLEI))
+        self.assertIs(nmr["additionalProperties"], False)
+        for nucleus in REQUIRED_NUCLEI:
+            spectrum = nmr["properties"][nucleus]
+            self.assertCountEqual(
+                spectrum["required"],
+                ["solvent", "mhz", "peaks"],
+            )
+            self.assertIs(spectrum["additionalProperties"], False)
+            self.assertCountEqual(
+                spectrum["properties"]["mhz"]["type"],
+                ["number", "null"],
+            )
+            solvent = spectrum["properties"]["solvent"]
+            self.assertCountEqual(solvent["type"], ["string", "null"])
+            self.assertIn(None, solvent["enum"])
+            peaks = spectrum["properties"]["peaks"]
+            self.assertEqual(peaks["minItems"], 1)
+            self.assertCountEqual(
+                peaks["items"]["required"],
+                [
+                    "shift_lo",
+                    "shift_hi",
+                    "integral",
+                    "j_vals",
+                    "multiplicity",
+                ],
+            )
+            self.assertIs(peaks["items"]["additionalProperties"], False)
+            peak_properties = peaks["items"]["properties"]
+            self.assertCountEqual(
+                peak_properties["shift_lo"]["type"],
+                ["number", "null"],
+            )
+            self.assertCountEqual(
+                peak_properties["j_vals"]["items"]["type"],
+                ["number", "null"],
+            )
+
     def test_constructs_exact_input_only_when_both_nuclei_are_present(self) -> None:
         semantic_input = _semantic_input()
 
@@ -540,6 +610,9 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             specs,
             config.interpreter.call_policy,
             http_client=http,
+            submit_interpretation_value_schema=(
+                SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
         )
         await runtime.aclose()
         backend.aclose.assert_awaited_once_with()

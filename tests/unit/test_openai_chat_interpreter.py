@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
@@ -27,6 +28,14 @@ from magnet_provider.openai_chat_interpreter import (
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
 )
+
+
+_SUBMIT_VALUE_SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "integer"}},
+    "required": ["answer"],
+    "additionalProperties": False,
+}
 
 
 class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
@@ -110,9 +119,49 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         turn_timeout_seconds=10,
                     ),
                     http_client=client,
+                    submit_interpretation_value_schema=_SUBMIT_VALUE_SCHEMA,
                 )
 
         self.assertEqual(endpoints.endpoints[0].model, "prepared-model")
+
+    async def test_binding_snapshots_the_submit_value_schema(self) -> None:
+        requests: list[httpx.Request] = []
+
+        async def handle(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(
+                200,
+                json=_completion("submit_interpretation", {"value": {}}),
+            )
+
+        schema = deepcopy(_SUBMIT_VALUE_SCHEMA)
+        async with _loaded_endpoints(handle, value_schema=schema) as endpoints:
+            schema["properties"]["answer"]["type"] = "string"
+            await endpoints.endpoints[0].call([])
+
+        body = json.loads(requests[0].content)
+        self.assertEqual(
+            body["tools"][0]["function"]["parameters"]["properties"]["value"],
+            _SUBMIT_VALUE_SCHEMA,
+        )
+
+    async def test_binding_rejects_an_invalid_submit_value_schema(self) -> None:
+        async with httpx.AsyncClient() as client:
+            for schema, error in (
+                ([], TypeError),
+                ({"minimum": float("nan")}, ValueError),
+                ({"items": object()}, ValueError),
+            ):
+                with self.subTest(schema=schema), self.assertRaises(error):
+                    bind_openai_chat_endpoints(
+                        (),
+                        OpenAIChatCallPolicy(
+                            request_timeout_seconds=4,
+                            turn_timeout_seconds=10,
+                        ),
+                        http_client=client,
+                        submit_interpretation_value_schema=schema,
+                    )
 
     async def test_duplicate_ids_fail_during_resource_free_loading(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -208,6 +257,19 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [tool["function"]["name"] for tool in body["tools"]],
             ["submit_interpretation", "report_input_problem"],
+        )
+        self.assertEqual(
+            body["tools"][0]["function"]["parameters"],
+            {
+                "type": "object",
+                "properties": {"value": _SUBMIT_VALUE_SCHEMA},
+                "required": ["value"],
+                "additionalProperties": False,
+            },
+        )
+        self.assertEqual(
+            json.loads(requests[1].content)["tools"],
+            body["tools"],
         )
         self.assertEqual(
             [message["role"] for message in body["messages"]],
@@ -737,13 +799,21 @@ def _load_and_bind_endpoints(
     http_client: httpx.AsyncClient,
     request_timeout_seconds: float,
     turn_timeout_seconds: float,
+    submit_interpretation_value_schema: dict[str, object] = _SUBMIT_VALUE_SCHEMA,
 ) -> OpenAIChatEndpoints:
     policy = OpenAIChatCallPolicy(
         request_timeout_seconds=request_timeout_seconds,
         turn_timeout_seconds=turn_timeout_seconds,
     )
     specs = load_openai_chat_endpoint_specs(directory)
-    return bind_openai_chat_endpoints(specs, policy, http_client=http_client)
+    return bind_openai_chat_endpoints(
+        specs,
+        policy,
+        http_client=http_client,
+        submit_interpretation_value_schema=(
+            submit_interpretation_value_schema
+        ),
+    )
 
 
 @asynccontextmanager
@@ -752,6 +822,7 @@ async def _loaded_endpoints(
     *,
     request_timeout: float = 4,
     turn_timeout: float = 10,
+    value_schema: dict[str, object] = _SUBMIT_VALUE_SCHEMA,
 ) -> AsyncIterator[OpenAIChatEndpoints]:
     with tempfile.TemporaryDirectory() as temporary_directory:
         directory = Path(temporary_directory)
@@ -764,6 +835,7 @@ async def _loaded_endpoints(
                 http_client=client,
                 request_timeout_seconds=request_timeout,
                 turn_timeout_seconds=turn_timeout,
+                submit_interpretation_value_schema=value_schema,
             )
             try:
                 yield endpoint_owner

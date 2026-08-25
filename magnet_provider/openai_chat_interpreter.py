@@ -9,6 +9,7 @@ interpreter and its injected capability.
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import InitVar, dataclass, field
 import json
 import math
@@ -57,36 +58,6 @@ _REASONING_EFFORTS = {
     "xhigh",
     "max",
 }
-_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": InterpreterTool.SUBMIT_INTERPRETATION,
-            "description": "Submit the complete interpreted value.",
-            "parameters": {
-                "type": "object",
-                "properties": {"value": {}},
-                "required": ["value"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": InterpreterTool.REPORT_INPUT_PROBLEM,
-            "description": "Explain why the source cannot be interpreted reliably.",
-            "parameters": {
-                "type": "object",
-                "properties": {"message": {"type": "string"}},
-                "required": ["message"],
-                "additionalProperties": False,
-            },
-        },
-    },
-]
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class OpenAIChatEndpointSpec:
     configuration_id: str
@@ -154,6 +125,7 @@ class _OpenAIChatCall:
         "_pending_response_releases",
         "_policy",
         "_spec",
+        "_tools",
     )
 
     def __init__(
@@ -163,11 +135,13 @@ class _OpenAIChatCall:
         *,
         http_client: httpx.AsyncClient,
         pending_response_releases: set[asyncio.Task[None]],
+        tools: list[dict[str, object]],
     ) -> None:
         self._http_client = http_client
         self._pending_response_releases = pending_response_releases
         self._policy = policy
         self._spec = spec
+        self._tools = tools
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
         """Return a normalized turn; classify expected failures without content.
@@ -180,7 +154,7 @@ class _OpenAIChatCall:
         request_body: dict[str, object] = {
             "model": self._spec.model,
             "messages": prompt,
-            "tools": _TOOLS,
+            "tools": self._tools,
             "tool_choice": "required",
             "stream": False,
         }
@@ -360,14 +334,22 @@ def bind_openai_chat_endpoints(
     /,
     *,
     http_client: httpx.AsyncClient,
+    submit_interpretation_value_schema: dict[str, object],
 ) -> OpenAIChatEndpoints:
     """Bind prepared endpoint facts to one live HTTP and release owner."""
 
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
+    tools = _interpreter_tools(submit_interpretation_value_schema)
     pending_response_releases: set[asyncio.Task[None]] = set()
     endpoints = tuple(
-        _bind_endpoint(spec, policy, http_client, pending_response_releases)
+        _bind_endpoint(
+            spec,
+            policy,
+            http_client,
+            pending_response_releases,
+            tools,
+        )
         for spec in specs
     )
     return OpenAIChatEndpoints(endpoints, pending_response_releases)
@@ -391,14 +373,66 @@ def _bind_endpoint(
     policy: OpenAIChatCallPolicy,
     http_client: httpx.AsyncClient,
     pending_response_releases: set[asyncio.Task[None]],
+    tools: list[dict[str, object]],
 ) -> InterpreterEndpoint:
     call = _OpenAIChatCall(
         spec,
         policy,
         http_client=http_client,
         pending_response_releases=pending_response_releases,
+        tools=deepcopy(tools),
     )
     return InterpreterEndpoint(spec.configuration_id, spec.model, call)
+
+
+def _interpreter_tools(
+    submit_interpretation_value_schema: dict[str, object],
+) -> list[dict[str, object]]:
+    if type(submit_interpretation_value_schema) is not dict:
+        raise TypeError(
+            "submit_interpretation_value_schema must be an object"
+        )
+    try:
+        encoded_schema = json.dumps(
+            submit_interpretation_value_schema,
+            allow_nan=False,
+            ensure_ascii=False,
+        ).encode("utf-8")
+        value_schema = json.loads(encoded_schema)
+    except (RecursionError, TypeError, UnicodeError, ValueError):
+        raise ValueError(
+            "submit_interpretation_value_schema must contain valid JSON"
+        ) from None
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": InterpreterTool.SUBMIT_INTERPRETATION,
+                "description": "Submit the complete interpreted value.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"value": value_schema},
+                    "required": ["value"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": InterpreterTool.REPORT_INPUT_PROBLEM,
+                "description": (
+                    "Explain why the source cannot be interpreted reliably."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {"message": {"type": "string"}},
+                    "required": ["message"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+    ]
 
 
 def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
