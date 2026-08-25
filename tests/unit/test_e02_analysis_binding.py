@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
-from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -311,16 +310,6 @@ class InterpretationCapabilityTests(unittest.TestCase):
             raised.exception.reason,
             "submitted_value_not_constructible",
         )
-
-    def test_packaged_prompt_describes_the_admitted_shape(self) -> None:
-        prompt = files(
-            "magnet_provider_bindings.e_02_ch_nmrexp"
-        ).joinpath("prompts/interpreter.md").read_text(encoding="utf-8")
-
-        for fact in ("atom_inventory", '"1H"', '"13C"', "formal_charge"):
-            with self.subTest(fact=fact):
-                self.assertIn(fact, prompt)
-
 
 class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def test_success_preserves_interpretation_and_execution_evidence(

@@ -835,14 +835,15 @@ document, fingerprint, or interpreter IPC protocol is introduced. The
 capability-owned tool-input JSON Schema guides model generation; the existing
 typed constructor remains authoritative.
 
-The capability prompt may explain the E01 shape and vocabulary, but the
-existing constructor remains the structural authority. E01 product admission
-then rejects a non-null SMILES value because this runner supports only the NMR
-branch. Scientific ranges, precision, evidence, ordering, allowed labels and
-elements, and the total-atom ceiling remain deliberately unresolved; they must
-be approved before being added as deterministic E01 policy. The concrete LLM
-transport and its request limits are likewise deferred until that transport is
-selected.
+The capability-owned tool-input schema explains the E01 submission shape and
+vocabulary, while the prompt owns the evidence-to-value interpretation policy.
+The existing constructor remains the acceptance authority. E01 product
+admission then rejects a non-null SMILES value because this runner supports
+only the NMR branch. Scientific ranges, precision, evidence, ordering, allowed
+labels and elements, and the total-atom ceiling remain deliberately unresolved;
+they must be approved before being added as deterministic E01 policy. The
+concrete LLM transport and its request limits are likewise deferred until that
+transport is selected.
 
 Model adapter and deterministic request
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

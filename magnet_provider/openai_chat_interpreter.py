@@ -9,7 +9,6 @@ interpreter and its injected capability.
 from __future__ import annotations
 
 import asyncio
-from copy import deepcopy
 from dataclasses import InitVar, dataclass, field
 import json
 import math
@@ -135,7 +134,7 @@ class _OpenAIChatCall:
         *,
         http_client: httpx.AsyncClient,
         pending_response_releases: set[asyncio.Task[None]],
-        tools: list[dict[str, object]],
+        tools: tuple[dict[str, object], dict[str, object]],
     ) -> None:
         self._http_client = http_client
         self._pending_response_releases = pending_response_releases
@@ -336,7 +335,7 @@ def bind_openai_chat_endpoints(
     http_client: httpx.AsyncClient,
     submit_interpretation_value_schema: dict[str, object],
 ) -> OpenAIChatEndpoints:
-    """Bind prepared endpoint facts to one live HTTP and release owner."""
+    """Snapshot one capability schema and bind it to every endpoint."""
 
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
@@ -373,21 +372,21 @@ def _bind_endpoint(
     policy: OpenAIChatCallPolicy,
     http_client: httpx.AsyncClient,
     pending_response_releases: set[asyncio.Task[None]],
-    tools: list[dict[str, object]],
+    tools: tuple[dict[str, object], dict[str, object]],
 ) -> InterpreterEndpoint:
     call = _OpenAIChatCall(
         spec,
         policy,
         http_client=http_client,
         pending_response_releases=pending_response_releases,
-        tools=deepcopy(tools),
+        tools=tools,
     )
     return InterpreterEndpoint(spec.configuration_id, spec.model, call)
 
 
 def _interpreter_tools(
     submit_interpretation_value_schema: dict[str, object],
-) -> list[dict[str, object]]:
+) -> tuple[dict[str, object], dict[str, object]]:
     if type(submit_interpretation_value_schema) is not dict:
         raise TypeError(
             "submit_interpretation_value_schema must be an object"
@@ -403,7 +402,7 @@ def _interpreter_tools(
         raise ValueError(
             "submit_interpretation_value_schema must contain valid JSON"
         ) from None
-    return [
+    return (
         {
             "type": "function",
             "function": {
@@ -432,7 +431,7 @@ def _interpreter_tools(
                 },
             },
         },
-    ]
+    )
 
 
 def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
