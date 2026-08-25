@@ -11,7 +11,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet.stairway.e_01_jvae_nmrexp.client_input import (
+    Client1HNmrInput,
+    ClientInputError,
+)
 
 from magnet_provider.canonical_json import (
     JsonValue,
@@ -262,7 +265,10 @@ class InterpreterEndpointTests(unittest.TestCase):
             InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
         )
         self.assertEqual(unavailable.attempted_configuration_ids, ("only",))
-        self.assertEqual(str(unavailable), "interpreter_unavailable")
+        self.assertEqual(
+            str(unavailable),
+            "endpoints_exhausted; attempted interpreter endpoints: only",
+        )
         with self.assertRaisesRegex(
             TypeError,
             "reason must be an InterpreterUnavailableReason",
@@ -501,7 +507,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             {
                 "role": "tool",
                 "tool_call_id": "call-1",
-                "content": "correction-v1\n",
+                "content": "unexpected_tool_invocation",
             },
         )
         self.assertEqual(call.prompts[2][6], second.assistant_message)
@@ -655,6 +661,15 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             ("primary", "fallback"),
         )
         self.assertEqual(raised.exception.configuration_id, "fallback")
+        self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
+        assert isinstance(raised.exception.__cause__, ExceptionGroup)
+        self.assertEqual(
+            [str(error) for error in raised.exception.__cause__.exceptions],
+            [
+                "Cannot prepare model input: rejection 3.",
+                "Cannot prepare model input: rejection 6.",
+            ],
+        )
 
     async def test_unrepairable_admission_rejection_remains_unavailable(
         self,
@@ -698,7 +713,14 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].failure_kind, "admission")
+        self.assertEqual(events[0].failure_reason, diagnostic)
         self.assertEqual(events[0].failure_state, "repair_unavailable")
+        self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
+        assert isinstance(raised.exception.__cause__, ExceptionGroup)
+        self.assertEqual(
+            [str(error) for error in raised.exception.__cause__.exceptions],
+            [diagnostic],
+        )
 
     async def test_final_protocol_turn_without_repair_context_is_unavailable(
         self,
@@ -732,6 +754,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[0].failure_kind, "protocol")
         self.assertEqual(events[0].failure_reason, "missing_tool_invocation")
         self.assertEqual(events[0].failure_state, "repair_unavailable")
+        self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
+        assert isinstance(raised.exception.__cause__, ExceptionGroup)
+        self.assertEqual(
+            [str(error) for error in raised.exception.__cause__.exceptions],
+            ["missing_tool_invocation"],
+        )
 
     async def test_fallback_can_accept_after_primary_exhausts_model_input_repair(
         self,
@@ -802,6 +830,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(
             raised.exception.reason,
             InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+        )
+        self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
+        assert isinstance(raised.exception.__cause__, ExceptionGroup)
+        self.assertEqual(
+            [str(error) for error in raised.exception.__cause__.exceptions],
+            [diagnostic, "connection"],
         )
 
     async def test_fallback_starts_fresh_and_reports_selected_configuration(
@@ -1033,7 +1067,17 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_constructor_rejects_null_required_measurements(self) -> None:
-        for field in ("solvent", "mhz"):
+        expected_by_field = {
+            "solvent": (
+                "Client1HNmrInput: expected solvent str, but "
+                "solvent = None (type=NoneType)"
+            ),
+            "mhz": (
+                "Client1HNmrInput: expected numeric MHz, but "
+                "mhz = None (type=NoneType)"
+            ),
+        }
+        for field, expected in expected_by_field.items():
             with self.subTest(field=field):
                 incomplete = _semantic_input()
                 incomplete["nmr"][field] = None
@@ -1042,10 +1086,99 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                         incomplete
                     )
 
-                self.assertEqual(
-                    raised.exception.reason,
-                    "submitted_value_not_constructible",
+                self.assertEqual(raised.exception.reason, expected)
+                self.assertEqual(str(raised.exception), expected)
+                self.assertIsInstance(raised.exception.__cause__, ClientInputError)
+                assert raised.exception.__cause__ is not None
+                self.assertEqual(str(raised.exception.__cause__), expected)
+                self.assertIsInstance(
+                    raised.exception.__cause__.__cause__,
+                    TypeError,
                 )
+
+    async def test_quoted_number_diagnostic_is_sent_back_exactly(self) -> None:
+        malformed = _semantic_input()
+        malformed["nmr"]["peaks"][0]["shift_lo"] = "5.801"
+        first = _submitted_turn(malformed)
+        call = _ScriptedEndpointCall(
+            first,
+            _submitted_turn(_semantic_input(), call_id="call-2"),
+        )
+
+        result = await interpret(
+            source_text=_source_text(),
+            capability=E01InterpretationCapability(),
+            endpoints=(_endpoint("only", call),),
+            interpretation_timeout_seconds=1,
+            report_endpoint_failure=_ignore_event,
+        )
+
+        expected = (
+            "Client1HNmrPeak: expected numeric peak scalar, but "
+            "name = 'shift_lo', value = '5.801' (type=str)"
+        )
+        self.assertEqual(result.configuration_id, "only")
+        self.assertEqual(call.prompts[1][4]["content"], expected)
+
+    async def test_large_invalid_value_is_sent_back_without_compaction(
+        self,
+    ) -> None:
+        malformed = _semantic_input()
+        malformed["nmr"]["mhz"] = "x" * 5_000
+        first = _submitted_turn(malformed)
+        call = _ScriptedEndpointCall(
+            first,
+            _submitted_turn(_semantic_input(), call_id="call-2"),
+        )
+
+        result = await interpret(
+            source_text=_source_text(),
+            capability=E01InterpretationCapability(),
+            endpoints=(_endpoint("only", call),),
+            interpretation_timeout_seconds=1,
+            report_endpoint_failure=_ignore_event,
+        )
+
+        expected = (
+            "Client1HNmrInput: expected numeric MHz, but "
+            f"mhz = {'x' * 5_000!r} (type=str)"
+        )
+        self.assertEqual(call.prompts[1][4]["content"], expected)
+        self.assertGreater(len(expected), 5_000)
+        self.assertEqual(result.configuration_id, "only")
+
+    async def test_large_invalid_value_reaches_fallback_event_exactly(self) -> None:
+        malformed = _semantic_input()
+        malformed["nmr"]["mhz"] = "x" * 5_000
+        submitted = _submitted_turn(malformed)
+        unrepairable = InterpreterTurn(
+            submitted.assistant_message,
+            submitted.invocation,
+            None,
+        )
+        events: list[InterpreterEndpointFailed] = []
+
+        result = await interpret(
+            source_text=_source_text(),
+            capability=E01InterpretationCapability(),
+            endpoints=(
+                _endpoint("primary", _ScriptedEndpointCall(unrepairable)),
+                _endpoint(
+                    "fallback",
+                    _ScriptedEndpointCall(_submitted_turn(_semantic_input())),
+                ),
+            ),
+            interpretation_timeout_seconds=1,
+            report_endpoint_failure=events.append,
+        )
+
+        expected = (
+            "Client1HNmrInput: expected numeric MHz, but "
+            f"mhz = {'x' * 5_000!r} (type=str)"
+        )
+        self.assertEqual(events[0].failure_reason, expected)
+        self.assertGreater(len(events[0].failure_reason), 5_000)
+        self.assertEqual(result.configuration_id, "fallback")
 
     async def test_null_required_measurements_repair_to_input_problem(
         self,

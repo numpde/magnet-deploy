@@ -49,19 +49,18 @@ class InterpreterProtocolError(ValueError):
     """An assistant turn did not satisfy the generic tool contract."""
 
     def __init__(self, reason: str) -> None:
-        self.reason = _require_failure_reason(reason)
-        super().__init__("interpreter_protocol_error")
+        if type(reason) is not str or not reason.strip():
+            raise TypeError("reason must be non-empty text")
+        self.reason = reason
+        super().__init__(reason)
 
 
 class InterpreterTransportError(RuntimeError):
-    """One endpoint failed with a content-free operational classification."""
+    """One endpoint failed with an operational classification."""
 
     def __init__(self, reason: str = "unclassified") -> None:
         self.reason = _require_failure_reason(reason)
-        # Keep the classification out of incidental tracebacks. Deliberate
-        # operator surfaces may project ``reason`` without risking response
-        # bodies, prompts, or credentials.
-        super().__init__("interpreter_transport_error")
+        super().__init__(self.reason)
 
 
 class InterpreterUnavailableReason(StrEnum):
@@ -88,7 +87,10 @@ class InterpreterUnavailable(RuntimeError):
         # endpoints. If an injected interpreter can construct this exception,
         # validate the tuple and each ID here before logs render the evidence.
         self.attempted_configuration_ids = attempted_configuration_ids
-        super().__init__("interpreter_unavailable")
+        attempted = ",".join(attempted_configuration_ids) or "none"
+        super().__init__(
+            f"{reason.value}; attempted interpreter endpoints: {attempted}"
+        )
 
 
 class ReportedInputProblem(ValueError):
@@ -101,12 +103,12 @@ class ReportedInputProblem(ValueError):
         configuration_id: str,
         attempted_configuration_ids: tuple[str, ...],
     ) -> None:
+        if not is_failure_message(message):
+            raise TypeError("message must satisfy the Attempt failure contract")
         self.message = message
         self.configuration_id = configuration_id
         self.attempted_configuration_ids = attempted_configuration_ids
-        # The public message may quote caller input. Keep it available only for
-        # deliberate projection, never in the incidental exception string.
-        super().__init__("reported_input_problem")
+        super().__init__(message)
 
 
 class InterpretationCandidateRejected(ValueError):
@@ -115,7 +117,7 @@ class InterpretationCandidateRejected(ValueError):
     def __init__(self, diagnostic: ProviderDiagnosticText) -> None:
         _require_publishable_diagnostic(diagnostic)
         self.diagnostic = diagnostic
-        super().__init__("interpretation_candidate_rejected")
+        super().__init__(diagnostic)
 
 
 class InterpretationRejected(ValueError):
@@ -128,10 +130,11 @@ class InterpretationRejected(ValueError):
         configuration_id: str,
         attempted_configuration_ids: tuple[str, ...],
     ) -> None:
+        _require_publishable_diagnostic(diagnostic)
         self.diagnostic = diagnostic
         self.configuration_id = configuration_id
         self.attempted_configuration_ids = attempted_configuration_ids
-        super().__init__("interpretation_rejected")
+        super().__init__(diagnostic)
 
 
 class InterpreterTool(StrEnum):
@@ -249,7 +252,7 @@ class InterpretationCapability(Protocol[T]):
 class _ReportedInputProblem(ValueError):
     def __init__(self, message: ModelGeneratedText) -> None:
         self.message = message
-        super().__init__("reported_input_problem")
+        super().__init__(message)
 
 
 async def interpret(
@@ -287,14 +290,15 @@ async def interpret(
             {"role": "user", "content": source_text},
         ]
         correction = _read_prompt(_CORRECTION_PROMPT_PATH)
-    except (OSError, UnicodeError, ValueError, TypeError):
+    except (OSError, UnicodeError, ValueError, TypeError) as error:
         # Prompt files are runtime dependencies. A broken hot reload is an
         # unavailable interpreter, not evidence that caller input was bad.
         raise InterpreterUnavailable(
             InterpreterUnavailableReason.PROMPT_UNAVAILABLE
-        ) from None
+        ) from error
 
     attempted: list[str] = []
+    endpoint_failures: list[BaseException] = []
     all_endpoints_exhausted_admission_repair = True
     last_rejection: ProviderDiagnosticText | None = None
     deadline = asyncio.timeout(timeout)
@@ -315,6 +319,7 @@ async def interpret(
                         assistant = await endpoint.call(deepcopy(prompt))
                     except InterpreterTransportError as error:
                         all_endpoints_exhausted_admission_repair = False
+                        endpoint_failures.append(error)
                         _report_endpoint_failure(
                             report_endpoint_failure,
                             endpoint.configuration_id,
@@ -324,11 +329,13 @@ async def interpret(
                         break
                     if type(assistant) is not InterpreterTurn:
                         all_endpoints_exhausted_admission_repair = False
+                        error = InterpreterProtocolError("invalid_turn_type")
+                        endpoint_failures.append(error)
                         _report_endpoint_failure(
                             report_endpoint_failure,
                             endpoint.configuration_id,
                             failure_kind="protocol",
-                            failure_reason="invalid_turn_type",
+                            failure_reason=error.reason,
                         )
                         break
 
@@ -345,17 +352,18 @@ async def interpret(
                             problem.message,
                             configuration_id=endpoint.configuration_id,
                             attempted_configuration_ids=tuple(attempted),
-                        ) from None
+                        ) from problem
                     except InterpretationCandidateRejected as rejection:
                         last_rejection = rejection.diagnostic
                         if repair_exhausted or not has_repair_context:
+                            endpoint_failures.append(rejection)
                             if not repair_exhausted:
                                 all_endpoints_exhausted_admission_repair = False
                             _report_endpoint_failure(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
                                 failure_kind="admission",
-                                failure_reason="rejected",
+                                failure_reason=rejection.diagnostic,
                                 failure_state=(
                                     "repair_exhausted"
                                     if repair_exhausted
@@ -373,6 +381,7 @@ async def interpret(
                     except InterpreterProtocolError as error:
                         if repair_exhausted or not has_repair_context:
                             all_endpoints_exhausted_admission_repair = False
+                            endpoint_failures.append(error)
                             _report_endpoint_failure(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
@@ -391,7 +400,7 @@ async def interpret(
                         _append_repair(
                             prompt,
                             assistant=assistant,
-                            tool_result=correction,
+                            tool_result=error.reason,
                             correction=correction,
                         )
                         continue
@@ -402,7 +411,7 @@ async def interpret(
                         model=endpoint.model,
                         attempted_configuration_ids=tuple(attempted),
                     )
-    except TimeoutError:
+    except TimeoutError as error:
         if not deadline.expired():
             # Endpoint adapters must translate their own operational timeouts
             # to InterpreterTransportError. Do not conceal a broken adapter
@@ -421,21 +430,33 @@ async def interpret(
         raise InterpreterUnavailable(
             InterpreterUnavailableReason.DEADLINE_EXCEEDED,
             attempted_configuration_ids=tuple(attempted),
-        ) from None
+        ) from error
 
     if (
         last_rejection is not None
         and all_endpoints_exhausted_admission_repair
     ):
-        raise InterpretationRejected(
+        rejected = InterpretationRejected(
             last_rejection,
             configuration_id=attempted[-1],
             attempted_configuration_ids=tuple(attempted),
         )
-    raise InterpreterUnavailable(
+        if endpoint_failures:
+            raise rejected from ExceptionGroup(
+                "Interpreter candidate rejections",
+                endpoint_failures,
+            )
+        raise rejected
+    unavailable = InterpreterUnavailable(
         InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
         attempted_configuration_ids=tuple(attempted),
-    ) from None
+    )
+    if endpoint_failures:
+        raise unavailable from ExceptionGroup(
+            "Interpreter endpoint failures",
+            endpoint_failures,
+        )
+    raise unavailable
 
 
 def _report_endpoint_failure(
@@ -587,4 +608,4 @@ def _validate_reported_problem(message: str) -> None:
     """Apply the public failure contract before accepting a model report."""
 
     if not is_failure_message(message):
-        raise InterpreterProtocolError("invalid_reported_input_problem") from None
+        raise InterpreterProtocolError("invalid_reported_input_problem")

@@ -204,10 +204,8 @@ class InterpretationCapability:
     def construct_interpretation(self, value: object, /) -> ClientNmrInput:
         try:
             model_input = ClientNmrInput.from_json_dict(value)
-        except ClientInputError:
-            raise InterpreterProtocolError(
-                "submitted_value_not_constructible"
-            ) from None
+        except ClientInputError as error:
+            raise InterpreterProtocolError(str(error)) from error
         nuclei = tuple(spectrum.nucleus for spectrum in model_input.spectra)
         if nuclei != REQUIRED_NUCLEI:
             raise InterpreterProtocolError(

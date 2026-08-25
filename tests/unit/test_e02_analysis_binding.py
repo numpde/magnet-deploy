@@ -7,7 +7,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch, sentinel
 
-from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
+from magnet.stairway.e_02_ch_nmrexp.client_input import (
+    ClientInputError,
+    ClientNmrInput,
+)
 
 from magnet_provider.analysis_contract import (
     AnalysisFailed,
@@ -341,8 +344,16 @@ class InterpretationCapabilityTests(unittest.TestCase):
 
         self.assertEqual(
             raised.exception.reason,
-            "submitted_value_not_constructible",
+            "unexpected input fields",
         )
+        self.assertEqual(str(raised.exception), "unexpected input fields")
+        self.assertIsInstance(raised.exception.__cause__, ClientInputError)
+        assert raised.exception.__cause__ is not None
+        self.assertEqual(
+            str(raised.exception.__cause__),
+            "unexpected input fields",
+        )
+        self.assertIsInstance(raised.exception.__cause__.__cause__, ValueError)
 
 class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def test_success_preserves_interpretation_and_execution_evidence(

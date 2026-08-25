@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from math import isfinite
-import reprlib
 from types import MappingProxyType
 from typing import Any
 
@@ -45,14 +44,14 @@ class ClientInputError(ValueError):
 
 
 def _describe_value(value: object) -> str:
-    return f"{reprlib.repr(value)} (type={type(value).__name__})"
+    return f"{value!r} (type={type(value).__name__})"
 
 
 def _require_utf8(value: str) -> None:
     try:
         value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        raise ValueError("text must be valid UTF-8") from None
+    except UnicodeEncodeError as error:
+        raise ValueError("text must be valid UTF-8") from error
 
 
 def _is_plain_number(value: object) -> bool:
@@ -83,7 +82,8 @@ def _atom_z_from_symbol(symbol: str) -> int:
         )
     if not symbol:
         raise ValueError(
-            f"atom_counts expects non-empty element symbols, but {symbol = }"
+            "atom_counts expects non-empty element symbols, but "
+            f"symbol = {_describe_value(symbol)}"
         )
     _require_utf8(symbol)
     if not (
@@ -93,15 +93,15 @@ def _atom_z_from_symbol(symbol: str) -> int:
     ):
         raise ValueError(
             "atom_counts keys must use canonical element symbols, but "
-            f"{symbol = }"
+            f"symbol = {_describe_value(symbol)}"
         )
     try:
         return _ATOMIC_NUMBER_BY_SYMBOL[symbol]
-    except KeyError:
+    except KeyError as error:
         raise ValueError(
             "atom_counts contains an unknown element symbol, but "
-            f"{symbol = }"
-        ) from None
+            f"symbol = {_describe_value(symbol)}"
+        ) from error
 
 
 def _atom_symbol_from_z(atom_z: int) -> str:
@@ -113,7 +113,8 @@ def _atom_symbol_from_z(atom_z: int) -> str:
         )
     if not 1 <= atom_z <= len(_ELEMENT_SYMBOLS):
         raise ValueError(
-            f"expected atomic number in model vocabulary, but {atom_z = }"
+            "expected atomic number in model vocabulary, but "
+            f"atom_z = {_describe_value(atom_z)}"
         )
     return _ELEMENT_SYMBOLS[atom_z - 1]
 
@@ -164,12 +165,12 @@ class Client1HNmrPeak:
             if not _is_plain_number(value):
                 raise TypeError(
                     f"{class_name}: expected numeric peak scalar, but {name = }, "
-                    f"{_describe_value(value) = }"
+                    f"value = {_describe_value(value)}"
                 )
             if not _is_finite_plain_number(value):
                 raise ValueError(
                     f"{class_name}: expected finite peak scalar, but "
-                    f"{name = }, {value = }"
+                    f"{name = }, value = {_describe_value(value)}"
                 )
 
         source_j_vals = self.j_vals
@@ -186,7 +187,8 @@ class Client1HNmrPeak:
                 )
             if not _is_finite_plain_number(value):
                 raise ValueError(
-                    f"{class_name}: expected finite J-coupling value, but {value = }"
+                    f"{class_name}: expected finite J-coupling value, but "
+                    f"value = {_describe_value(value)}"
                 )
         if self.multiplicity is not None and type(self.multiplicity) is not str:
             raise TypeError(
@@ -265,7 +267,7 @@ class Client1HNmrInput:
         if type(self.solvent) is not str:
             raise TypeError(
                 f"{class_name}: expected solvent str, but "
-                f"{_describe_value(self.solvent) = }"
+                f"solvent = {_describe_value(self.solvent)}"
             )
         if not self.solvent:
             raise ValueError(
@@ -276,15 +278,17 @@ class Client1HNmrInput:
         if not _is_plain_number(self.mhz):
             raise TypeError(
                 f"{class_name}: expected numeric MHz, but "
-                f"{_describe_value(self.mhz) = }"
+                f"mhz = {_describe_value(self.mhz)}"
             )
         if not _is_finite_plain_number(self.mhz):
             raise ValueError(
-                f"{class_name}: expected finite MHz, but {self.mhz = }"
+                f"{class_name}: expected finite MHz, but "
+                f"mhz = {_describe_value(self.mhz)}"
             )
         if self.mhz <= 0:
             raise ValueError(
-                f"{class_name}: expected positive MHz, but {self.mhz = }"
+                f"{class_name}: expected positive MHz, but "
+                f"mhz = {_describe_value(self.mhz)}"
             )
 
         source_atom_counts = self.atom_counts
@@ -308,7 +312,8 @@ class Client1HNmrInput:
             if count < 1:
                 raise ValueError(
                     f"{class_name}: expected positive atom count; omit zero-count "
-                    f"elements instead, but {symbol = }, {count = }"
+                    f"elements instead, but {symbol = }, "
+                    f"count = {_describe_value(count)}"
                 )
 
         if self.smiles is not None and type(self.smiles) is not str:
@@ -338,29 +343,41 @@ class Client1HNmrInput:
     def from_json_dict(cls, payload: Mapping[str, Any]) -> Client1HNmrInput:
         try:
             return cls._from_json_dict(payload)
-        except (KeyError, TypeError, ValueError):
-            # This public conversion boundary deliberately replaces detailed,
-            # input-bearing validation errors with one stable rejection type.
-            # Direct typed construction retains its precise diagnostics.
-            raise ClientInputError("invalid_json_value") from None
+        except (KeyError, TypeError, ValueError) as error:
+            raise ClientInputError(str(error)) from error
 
     @classmethod
     def _from_json_dict(cls, payload: Mapping[str, Any]) -> Client1HNmrInput:
         if not isinstance(payload, Mapping):
-            raise TypeError
+            raise TypeError(
+                f"Client1HNmrInput: expected a JSON object, "
+                f"but value = {_describe_value(payload)}"
+            )
         if set(payload) not in (
             {"atom_counts", "nmr"},
             {"atom_counts", "nmr", "smiles"},
         ):
-            raise ValueError
+            raise ValueError(
+                "Client1HNmrInput: expected only atom_counts, nmr, and optional "
+                f"smiles fields, but value = {_describe_value(payload)}"
+            )
         nmr = payload["nmr"]
         if not isinstance(nmr, Mapping):
-            raise TypeError
+            raise TypeError(
+                f"Client1HNmrInput: expected nmr to be a JSON object, "
+                f"but nmr = {_describe_value(nmr)}"
+            )
         if set(nmr) != {"mhz", "peaks", "solvent"}:
-            raise ValueError
+            raise ValueError(
+                "Client1HNmrInput: expected nmr to contain exactly mhz, peaks, "
+                f"and solvent, but nmr = {_describe_value(nmr)}"
+            )
         peaks = nmr["peaks"]
         if type(peaks) is not list:
-            raise TypeError
+            raise TypeError(
+                f"Client1HNmrInput: expected nmr.peaks to be a JSON array, "
+                f"but nmr.peaks = {_describe_value(peaks)}"
+            )
         return cls(
             smiles=payload.get("smiles"),
             atom_counts=payload["atom_counts"],

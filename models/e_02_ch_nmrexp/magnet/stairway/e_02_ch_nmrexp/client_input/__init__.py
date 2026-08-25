@@ -41,8 +41,8 @@ def _require_text(value: object, *, allow_none: bool = False) -> None:
         raise ValueError("expected non-empty text")
     try:
         value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        raise ValueError("text must be valid UTF-8") from None
+    except UnicodeEncodeError as error:
+        raise ValueError("text must be valid UTF-8") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,8 +214,8 @@ class ClientNmrInput:
     def from_json_dict(cls, payload: Mapping[str, Any]) -> ClientNmrInput:
         try:
             return cls._from_json_dict(payload)
-        except (KeyError, TypeError, ValueError):
-            raise ClientInputError("invalid_json_value") from None
+        except (KeyError, TypeError, ValueError) as error:
+            raise ClientInputError(str(error)) from error
 
     @classmethod
     def _from_json_dict(cls, payload: Mapping[str, Any]) -> ClientNmrInput:

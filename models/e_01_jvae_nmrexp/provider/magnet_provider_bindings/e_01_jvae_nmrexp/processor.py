@@ -197,12 +197,8 @@ class E01InterpretationCapability:
     def construct_interpretation(self, value: object, /) -> _E01InterpretedInput:
         try:
             interpretation = Client1HNmrInput.from_json_dict(value)
-        except ClientInputError:
-            # The authoritative JSON boundary normalizes its documented shape
-            # and value rejections without exposing input-bearing diagnostics.
-            raise InterpreterProtocolError(
-                "submitted_value_not_constructible"
-            ) from None
+        except ClientInputError as error:
+            raise InterpreterProtocolError(str(error)) from error
         if interpretation.smiles is not None:
             # The shared typed facade admits a SMILES branch, but this selected
             # capability does not. Rejecting it here lets the interpreter repair

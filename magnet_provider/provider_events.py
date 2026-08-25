@@ -19,12 +19,15 @@ _EVENT_LABEL = re.compile(
 _EVENT_FIELDS = frozenset({"provider_event", "interpreter_event"})
 _LABEL_METADATA = "provider_event_label"
 _OMIT_NONE_METADATA = "provider_event_omit_none"
-_MAX_EVENT_FACT_TEXT_BYTES = 4_096
+_MAX_EVENT_FACT_TEXT_BYTES = 256 * 1_024
 _MAX_EVENT_FACT_TUPLE_ITEMS = 64
 _MAX_EVENT_FACT_TUPLE_TEXT_BYTES = 4_096
 _MIN_EVENT_FACT_INTEGER = -(2**63)
 _MAX_EVENT_FACT_INTEGER = 2**63 - 1
-MAX_PROVIDER_EVENT_BYTES = 16_384
+# Interpreter rejection diagnostics may reproduce any value admitted from one
+# bounded model response. Keep that evidence intact in operator events; a
+# future disclosure policy may project it at a later, explicitly owned sink.
+MAX_PROVIDER_EVENT_BYTES = 512 * 1_024
 
 
 class ProviderEventError(ValueError):
