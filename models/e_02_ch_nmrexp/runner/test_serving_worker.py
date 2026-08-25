@@ -9,6 +9,7 @@ from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.e_02_ch_nmrexp.inference import ModelInputRejected
 from magnet_provider.runner_session import RunnerSessionClosed
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
+    GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
     READY_SCHEMA_ID,
@@ -22,6 +23,8 @@ from runner.serving_worker import (
     ModelInputRejectedByRunner,
     ServingExecutionError,
     _accepted_model_input,
+    _execute_generation,
+    _parse_generate_command,
     _serve_loaded,
     _serve_model_input_validation,
 )
@@ -30,6 +33,7 @@ from runner.serving_worker import (
 class _FailingCodec:
     def __init__(self, error: Exception) -> None:
         self.error = error
+        self.node_slots = 80
 
     def to_model(self, _value: ClientNmrInput) -> None:
         raise self.error
@@ -45,6 +49,30 @@ class _RecordingCodec:
 
 
 class ServingWorkerTests(unittest.TestCase):
+    def test_execution_error_retains_exact_message_and_cause(self) -> None:
+        failure = ValueError("exact model failure evidence")
+        request, _, seed, decode = _parse_generate_command(_generate_request(1))
+        inference = SimpleNamespace(
+            device=SimpleNamespace(type="cpu"),
+            generate=lambda **_kwargs: (_ for _ in ()).throw(failure),
+        )
+
+        with self.assertRaises(ServingExecutionError) as raised:
+            _execute_generation(
+                request_json=request,
+                seed=seed,
+                nmr_input=decode_model_input(_model_input()),
+                decode_config=decode,
+                inference=inference,
+                maximum_visible_token_bytes=1,
+            )
+
+        self.assertEqual(
+            str(raised.exception),
+            "model execution raised ValueError: exact model failure evidence",
+        )
+        self.assertIs(raised.exception.__cause__, failure)
+
     def test_unexpected_converter_failure_propagates_unchanged(self) -> None:
         failure = ValueError("unexpected converter fault")
 
@@ -56,11 +84,11 @@ class ServingWorkerTests(unittest.TestCase):
 
         self.assertIs(raised.exception, failure)
 
-    def test_oversized_model_diagnostic_is_not_truncated(self) -> None:
+    def test_oversized_model_diagnostic_is_not_repairable(self) -> None:
         diagnostic = "x" * 2_000
         with self.assertRaisesRegex(
             ServingExecutionError,
-            "model input rejection diagnostic is not publishable",
+            "model input rejection raised ModelInputRejected",
         ) as raised:
             _accepted_model_input(
                 _model_input(),
@@ -69,6 +97,10 @@ class ServingWorkerTests(unittest.TestCase):
                 ),
             )
 
+        self.assertEqual(
+            str(raised.exception),
+            f"model input rejection raised ModelInputRejected: {diagnostic}",
+        )
         self.assertIsInstance(raised.exception.__cause__, ModelInputRejected)
         self.assertEqual(str(raised.exception.__cause__), diagnostic)
 
@@ -172,6 +204,46 @@ class ServingWorkerTests(unittest.TestCase):
                 },
             ],
         )
+
+    def test_execution_failure_marks_api_bound_truncation(self) -> None:
+        sent: list[object] = []
+        source_diagnostic = "x" * 2_000
+        inference = SimpleNamespace(
+            codec=_FailingCodec(ModelInputRejected(source_diagnostic)),
+            device="cpu",
+        )
+        diagnostic = (
+            "model input rejection raised ModelInputRejected: "
+            + source_diagnostic
+        )
+
+        with (
+            patch(
+                "runner.serving_worker.receive_document",
+                return_value=_generate_request(8),
+            ),
+            patch(
+                "runner.serving_worker.send_document",
+                side_effect=lambda _, value: sent.append(value),
+            ),
+            patch(
+                "runner.serving_worker._loaded_response_token_bounds",
+                return_value=(1, 1),
+            ),
+        ):
+            status = _serve_loaded(object(), inference=inference, load_seconds=0.1)
+
+        self.assertEqual(status, 70)
+        self.assertEqual(
+            sent[-1],
+            {
+                "diagnostic": diagnostic[: 1_024 - len("... [truncated]")]
+                + "... [truncated]",
+                "request_id": 8,
+                "schema_id": GENERATE_FAILED_SCHEMA_ID,
+            },
+        )
+        self.assertEqual(len(sent[-1]["diagnostic"]), 1_024)
 
 
 def _model_input() -> dict[str, object]:

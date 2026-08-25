@@ -5,9 +5,10 @@ from types import SimpleNamespace
 
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
-    E01GenerationFailure,
+    E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
+    E01GenerationRejected,
     E01GenerationUnavailable,
     require_e01_generation_backend,
 )
@@ -57,28 +58,28 @@ class E01GenerationBackendTests(unittest.TestCase):
                 with self.subTest(port=port, defect=defect):
                     with self.assertRaisesRegex(
                         TypeError,
-                        rf"E01 generation backend {port} must be callable",
+                        rf"generation backend {port} must be callable",
                     ):
                         require_e01_generation_backend(backend)
 
-    def test_failure_vocabulary_is_exact(self) -> None:
-        self.assertEqual(
-            [(failure.name, failure.value) for failure in E01GenerationFailure],
-            [
-                ("REQUEST_REJECTED", "request_rejected"),
-                ("EXECUTION_FAILED", "execution_failed"),
-            ],
-        )
+    def test_failure_vocabulary_retains_exact_diagnostics(self) -> None:
+        diagnostic = "runner supplied exact evidence"
+        rejected = E01GenerationRejected(diagnostic)
+        failed = E01GenerationFailed(diagnostic)
+
+        self.assertEqual(rejected.diagnostic, diagnostic)
+        self.assertEqual(failed.diagnostic, diagnostic)
+        self.assertNotEqual(rejected, failed)
 
     def test_backend_exceptions_have_closed_diagnostics(self) -> None:
         for exception_type, diagnostic in (
             (
                 E01GenerationUnavailable,
-                "E01 generation backend is unavailable",
+                "generation backend is unavailable",
             ),
             (
                 E01GenerationIndeterminate,
-                "E01 generation has no exact terminal result",
+                "generation has no exact terminal result",
             ),
         ):
             with self.subTest(exception_type=exception_type):

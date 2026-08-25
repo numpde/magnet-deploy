@@ -6,8 +6,11 @@ from magnet.stairway.e_02_ch_nmrexp.client_input import (
     ClientInputError,
     ClientNmrInput,
 )
+from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.runner_session import RunnerSessionError, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
+    GENERATE_FAILED_SCHEMA_ID,
+    GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
@@ -127,7 +130,11 @@ class RunnerSessionTests(unittest.TestCase):
                 request,
             )
 
-        for invalid in ("", "x" * 1_025, "private\0value"):
+        for invalid in (
+            "",
+            "x" * (MAX_FAILURE_MESSAGE_CHARS + 1),
+            "private\0value",
+        ):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(
                 RunnerSessionError,
                 "invalid_model_input_rejection_diagnostic",
@@ -136,6 +143,38 @@ class RunnerSessionTests(unittest.TestCase):
                     response | {"diagnostic": invalid},
                     request,
                 )
+
+    def test_generation_terminal_failures_retain_exact_diagnostics(self) -> None:
+        request = _request()
+        diagnostic = "runner terminal evidence"
+        for schema_id, expected in (
+            (GENERATE_REJECTED_SCHEMA_ID, RunnerTerminalOutcome.REQUEST_REJECTED),
+            (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED),
+        ):
+            with self.subTest(schema_id=schema_id):
+                response = {
+                    "diagnostic": diagnostic,
+                    "request_id": request["request_id"],
+                    "schema_id": schema_id,
+                }
+                self.assertIs(validate_generate_response(response, request), expected)
+                with self.assertRaisesRegex(
+                    RunnerSessionError, "invalid_generate_failure_shape"
+                ):
+                    validate_generate_response(
+                        response | {"extra": "unexpected"}, request
+                    )
+                with self.assertRaisesRegex(
+                    RunnerSessionError, "invalid_generate_failure_diagnostic"
+                ):
+                    validate_generate_response(
+                        response
+                        | {
+                            "diagnostic": "x"
+                            * (MAX_FAILURE_MESSAGE_CHARS + 1)
+                        },
+                        request,
+                    )
 
     def test_generation_accepts_model_input_rejection_response(self) -> None:
         request = _request()

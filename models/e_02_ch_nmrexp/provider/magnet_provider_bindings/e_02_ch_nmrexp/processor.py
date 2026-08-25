@@ -48,10 +48,11 @@ from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import (
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
     GenerationBackend,
-    GenerationFailure,
+    GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
+    GenerationRequestRejected,
     GenerationUnavailable,
     require_generation_backend,
 )
@@ -208,18 +209,27 @@ class InterpretationCapability:
             raise InterpreterProtocolError(str(error)) from error
         nuclei = tuple(spectrum.nucleus for spectrum in model_input.spectra)
         if nuclei != REQUIRED_NUCLEI:
-            raise InterpreterProtocolError(
-                "submitted_value_outside_capability"
+            missing_nuclei = tuple(
+                nucleus for nucleus in REQUIRED_NUCLEI if nucleus not in nuclei
             )
-        if any(
-            spectrum.solvent == "not_known"
+            raise InterpreterProtocolError(
+                "submit_interpretation is missing required NMR spectra, "
+                f"but submitted nuclei = {nuclei!r}, "
+                f"missing nuclei = {missing_nuclei!r}"
+            )
+        unknown_solvents = tuple(
+            (spectrum.nucleus, spectrum.solvent)
             for spectrum in model_input.spectra
-        ):
+            if spectrum.solvent == "not_known"
+        )
+        if unknown_solvents:
             # The codec owns translation from public null to the checkpoint's
             # unknown-solvent category; the interpreter must not expose it.
             raise InterpreterProtocolError(
-                "submitted_value_outside_capability"
-            ) from None
+                "submit_interpretation requires null when a solvent is "
+                "unknown, but submitted model-internal solvent values = "
+                f"{unknown_solvents!r}"
+            )
         return model_input
 
 
@@ -350,13 +360,15 @@ class AnalysisProcessor:
                 # operational drift; retrying the analysis gives the model a
                 # fresh repair conversation instead of blaming caller input.
                 return AnalysisUnavailable("runner_admission_changed")
-            case GenerationFailure.REQUEST_REJECTED:
+            case GenerationRequestRejected(diagnostic=diagnostic):
                 return ClassifiedAnalysisFailure(
-                    FailureKind.RUNNER_REQUEST_REJECTED.value
+                    FailureKind.RUNNER_REQUEST_REJECTED.value,
+                    diagnostic,
                 )
-            case GenerationFailure.EXECUTION_FAILED:
+            case GenerationExecutionFailed(diagnostic=diagnostic):
                 return ClassifiedAnalysisFailure(
-                    FailureKind.RUNNER_EXECUTION_FAILED.value
+                    FailureKind.RUNNER_EXECUTION_FAILED.value,
+                    diagnostic,
                 )
             case GenerationSucceeded():
                 return _generation_result(

@@ -16,10 +16,11 @@ from magnet_provider.runner_session import (
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
-    GenerationFailure,
+    GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
+    GenerationRequestRejected,
     GenerationUnavailable,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.runner import Runner
@@ -149,13 +150,21 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         for outcome, response, expected in (
             (
                 RunnerTerminalOutcome.REQUEST_REJECTED,
-                {"request_id": 1, "schema_id": GENERATE_REJECTED_SCHEMA_ID},
-                GenerationFailure.REQUEST_REJECTED,
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": 1,
+                    "schema_id": GENERATE_REJECTED_SCHEMA_ID,
+                },
+                GenerationRequestRejected(ProviderDiagnosticText(diagnostic)),
             ),
             (
                 RunnerTerminalOutcome.EXECUTION_FAILED,
-                {"request_id": 1, "schema_id": GENERATE_FAILED_SCHEMA_ID},
-                GenerationFailure.EXECUTION_FAILED,
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": 1,
+                    "schema_id": GENERATE_FAILED_SCHEMA_ID,
+                },
+                GenerationExecutionFailed(ProviderDiagnosticText(diagnostic)),
             ),
             (
                 RunnerTerminalOutcome.REQUEST_REJECTED,
@@ -199,20 +208,26 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_startup_timeout_is_generation_unavailability(self) -> None:
         backend, owner = _backend()
-        owner.ensure_ready.side_effect = TimeoutError
+        failure = TimeoutError("exact startup timeout")
+        owner.ensure_ready.side_effect = failure
 
-        with self.assertRaises(GenerationUnavailable):
+        with self.assertRaises(GenerationUnavailable) as raised:
             await backend.ensure_ready()
+
+        self.assertIs(raised.exception.__cause__, failure)
 
     async def test_uncertain_exchange_is_generation_indeterminate(self) -> None:
         backend, owner = _backend()
-        owner.use.side_effect = RunnerRequestIndeterminate
+        failure = RunnerRequestIndeterminate()
+        owner.use.side_effect = failure
 
-        with self.assertRaises(GenerationIndeterminate):
+        with self.assertRaises(GenerationIndeterminate) as raised:
             await backend.generate(
                 client_input=_client_input(),
                 provider_attempt_key="attempt-key",
             )
+
+        self.assertIs(raised.exception.__cause__, failure)
 
     async def test_close_delegates_and_preserves_cancellation(self) -> None:
         backend, owner = _backend()

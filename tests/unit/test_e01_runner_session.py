@@ -83,7 +83,11 @@ class E01RunnerWireTests(unittest.TestCase):
             "request_id": 4,
             "schema_id": VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
         }
-        for diagnostic in ("", "unsafe\0diagnostic", "x" * (MAX_FAILURE_MESSAGE_CHARS + 1)):
+        for diagnostic in (
+            "",
+            "unsafe\0diagnostic",
+            "x" * (MAX_FAILURE_MESSAGE_CHARS + 1),
+        ):
             with self.subTest(diagnostic=diagnostic):
                 with self.assertRaisesRegex(
                     RunnerSessionError,
@@ -270,6 +274,7 @@ class E01RunnerWireTests(unittest.TestCase):
 
     def test_validates_both_exact_failure_outcomes(self) -> None:
         request = _generate_request()
+        diagnostic = "runner terminal evidence"
         for schema_id, outcome in (
             (
                 GENERATE_REJECTED_SCHEMA_ID,
@@ -282,6 +287,7 @@ class E01RunnerWireTests(unittest.TestCase):
         ):
             with self.subTest(schema_id=schema_id):
                 response = {
+                    "diagnostic": diagnostic,
                     "request_id": request["request_id"],
                     "schema_id": schema_id,
                 }
@@ -294,9 +300,25 @@ class E01RunnerWireTests(unittest.TestCase):
                     "invalid_generate_failure_shape",
                 ):
                     validate_generate_response(
-                        response | {"message": "private diagnostic"},
+                        response | {"extra": "unexpected"},
                         request,
                     )
+
+    def test_failure_diagnostic_must_fit_the_attempt_message(self) -> None:
+        request = _generate_request()
+        diagnostic = "x" * (MAX_FAILURE_MESSAGE_CHARS + 1)
+
+        with self.assertRaisesRegex(
+            RunnerSessionError, "invalid_generate_failure_diagnostic"
+        ):
+            validate_generate_response(
+                {
+                    "diagnostic": diagnostic,
+                    "request_id": request["request_id"],
+                    "schema_id": GENERATE_FAILED_SCHEMA_ID,
+                },
+                request,
+            )
 
     def test_generation_accepts_model_input_rejection_response(self) -> None:
         request = _generate_request()
@@ -323,6 +345,7 @@ class E01RunnerWireTests(unittest.TestCase):
         ):
             validate_generate_response(
                 {
+                    "diagnostic": "runner terminal evidence",
                     "request_id": True,
                     "schema_id": GENERATE_REJECTED_SCHEMA_ID,
                 },
@@ -433,6 +456,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                             _generation_response(request)
                             if schema_id == GENERATE_RESPONSE_SCHEMA_ID
                             else {
+                                "diagnostic": "runner terminal evidence",
                                 "request_id": request["request_id"],
                                 "schema_id": schema_id,
                             }
@@ -553,6 +577,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                     send_document(
                         runner,
                         {
+                            "diagnostic": "runner terminal evidence",
                             "request_id": 99,
                             "schema_id": GENERATE_REJECTED_SCHEMA_ID,
                         },

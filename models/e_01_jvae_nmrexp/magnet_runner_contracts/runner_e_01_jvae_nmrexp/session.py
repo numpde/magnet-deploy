@@ -28,8 +28,8 @@ from magnet_provider.runner_session import (
 READY_SCHEMA_ID = "magnet.e01.runner.ready.v1"
 GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v2"
 GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v2"
-GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v1"
-GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v1"
+GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v2"
+GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v2"
 VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID = (
     "magnet.e01.runner.validate-model-input.request.v1"
 )
@@ -167,11 +167,9 @@ def validate_generate_response(
         _validate_generation_success(response, request=request_json)
         return RunnerTerminalOutcome.SUCCEEDED
     if schema_id == GENERATE_REJECTED_SCHEMA_ID:
-        _validate_empty_correlated_response(
+        _validate_generation_terminal_diagnostic(
             response,
             request=request_json,
-            operation="generate",
-            reason="invalid_generate_failure_shape",
         )
         return RunnerTerminalOutcome.REQUEST_REJECTED
     if schema_id == MODEL_INPUT_REJECTED_SCHEMA_ID:
@@ -182,11 +180,9 @@ def validate_generate_response(
         )
         return RunnerTerminalOutcome.REQUEST_REJECTED
     if schema_id == GENERATE_FAILED_SCHEMA_ID:
-        _validate_empty_correlated_response(
+        _validate_generation_terminal_diagnostic(
             response,
             request=request_json,
-            operation="generate",
-            reason="invalid_generate_failure_shape",
         )
         return RunnerTerminalOutcome.EXECUTION_FAILED
     raise RunnerSessionError("unsupported_generate_response_schema")
@@ -490,6 +486,20 @@ def _validate_model_input_rejection(
     )
     if not is_failure_message(response["diagnostic"]):
         raise RunnerSessionError("invalid_model_input_rejection_diagnostic")
+
+
+def _validate_generation_terminal_diagnostic(
+    response: dict[str, JsonValue],
+    *,
+    request: dict[str, JsonValue],
+) -> None:
+    if set(response) != {"diagnostic", "request_id", "schema_id"}:
+        raise RunnerSessionError("invalid_generate_failure_shape")
+    _require_matching_field(
+        response, request=request, operation="generate", field_name="request_id"
+    )
+    if not is_failure_message(response["diagnostic"]):
+        raise RunnerSessionError("invalid_generate_failure_diagnostic")
 
 
 def _require_execution_facts(

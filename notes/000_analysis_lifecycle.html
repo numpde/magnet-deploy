@@ -1342,14 +1342,16 @@
           </div>
           <p>
             The <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">worker</a>
-            emits one reasonless execution-failure response and exits when the
-            model call or returned facade value is unusable. The current
+            emits one execution-failure response with the diagnostic and exits
+            when the model call or returned facade value is unusable. The full
+            chained exception remains in the local traceback; diagnostics longer
+            than the API's 1,024-character limit carry an explicit truncation
+            marker. The current
             <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 processor</a> maps
-            that classification to <code>runner_execution_failed</code> without
-            exposing an exception or generated value. The current
+            that classification and diagnostic to
+            <code>runner_execution_failed</code>. The current
             <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml">policy</a>
-            keeps this operational failure local rather than reporting it to the
-            API.
+            reports that bounded diagnostic to the API.
           </p>
         </article>
         <article class="card">
@@ -1395,7 +1397,7 @@
         <li>Measure runner, interpreter, drain, and outer stop deadlines under the intended deployment load; the checked-in example values are operational starting points, not acceptance limits.</li>
         <li>Exercise the committed composition against the intended live Server A and credentials, and run the aggregate provider proof with the CUDA target on its deployment host.</li>
         <li>Decide the E01 scientific acceptance rules and a product result-size ceiling; the current envelope-capacity ceiling is mechanical, not scientific approval.</li>
-        <li>Before making <code>runner_request_rejected</code> API-visible, split caller-caused model-capacity rejection from provider/model incompatibility; the current coarse occurrence stays local because it can mean either.</li>
+        <li>Revisit whether <code>runner_request_rejected</code> should remain API-visible once the current diagnostic-transparent qualification phase ends; its exact diagnostic can describe either caller-caused model capacity or provider/model incompatibility.</li>
       </ol>
       <div class="callout target">
         <h3>Deliberately not implied</h3>

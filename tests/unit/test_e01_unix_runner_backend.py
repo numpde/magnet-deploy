@@ -17,9 +17,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
-    E01GenerationFailure,
+    E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
+    E01GenerationRejected,
     E01GenerationUnavailable,
     E01ModelInputRejected,
 )
@@ -42,6 +43,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     validate_ready_document,
 )
 from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
     RunnerSessionClosed,
     RunnerTerminalOutcome,
 )
@@ -120,8 +122,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(E01GenerationUnavailable) as raised:
                 await backend.ensure_ready()
 
-        self.assertIsNone(raised.exception.__cause__)
-        self.assertTrue(raised.exception.__suppress_context__)
+        self.assertIsInstance(raised.exception.__cause__, TimeoutError)
         with patch.object(
             backend._owner,
             "ensure_ready",
@@ -230,18 +231,15 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 await backend.ensure_ready()
                 for expected in (
                     E01GenerationSucceeded,
-                    E01GenerationFailure.REQUEST_REJECTED,
-                    E01GenerationFailure.EXECUTION_FAILED,
+                    E01GenerationRejected,
+                    E01GenerationFailed,
                 ):
                     result = await backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
-                    if expected is E01GenerationSucceeded:
-                        self.assertIs(type(result), expected)
-                    else:
-                        self.assertIs(result, expected)
+                    self.assertIs(type(result), expected)
 
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await backend.generate(
@@ -337,15 +335,20 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         for outcome, expected in (
             (
                 RunnerTerminalOutcome.REQUEST_REJECTED,
-                E01GenerationFailure.REQUEST_REJECTED,
+                E01GenerationRejected(
+                    ProviderDiagnosticText("scripted runner failure")
+                ),
             ),
             (
                 RunnerTerminalOutcome.EXECUTION_FAILED,
-                E01GenerationFailure.EXECUTION_FAILED,
+                E01GenerationFailed(
+                    ProviderDiagnosticText("scripted runner failure")
+                ),
             ),
         ):
             with self.subTest(outcome=outcome):
-                self.assertIs(_generation_result(outcome, response), expected)
+                response["diagnostic"] = "scripted runner failure"
+                self.assertEqual(_generation_result(outcome, response), expected)
 
     def test_projects_each_selected_evidence_shape_without_invention(self) -> None:
         cases = (
@@ -475,7 +478,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(
             any(
-                thread.name.startswith("E01 runner-startup")
+                thread.name.startswith("model runner-startup")
                 for thread in threading.enumerate()
             )
         )
@@ -535,8 +538,9 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             await backend.aclose()
             with self.assertRaises(E01GenerationIndeterminate) as raised:
                 await generation
-            self.assertIsNone(raised.exception.__cause__)
-            self.assertTrue(raised.exception.__suppress_context__)
+            self.assertIsInstance(
+                raised.exception.__cause__, RunnerRequestIndeterminate
+            )
             peer.join(timeout=1)
             listener.close()
             self.assertFalse(peer.is_alive())
@@ -613,6 +617,7 @@ def _response(
         else GENERATE_FAILED_SCHEMA_ID
     )
     return {
+        "diagnostic": "scripted runner failure",
         "request_id": request["request_id"],
         "schema_id": schema_id,
     }

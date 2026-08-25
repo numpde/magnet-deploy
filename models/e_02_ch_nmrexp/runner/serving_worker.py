@@ -32,7 +32,10 @@ from magnet.stairway.e_02_ch_nmrexp.generation.candidates import (
 from magnet.stairway.e_02_ch_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.failure_message import is_failure_message
+from magnet_provider.failure_message import (
+    is_failure_message,
+    truncate_failure_message,
+)
 from magnet_provider.runner_session import RunnerSessionClosed
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
@@ -98,12 +101,11 @@ def serve(connection: socket.socket, *, device: str) -> int:
         inference = _load_inference(device=device)
         _require_loaded_device(inference, expected=torch.device(device))
     except Exception as error:
-        # Startup has no request payload, so the exception type is safe and
-        # useful. Exception text can contain library paths and stays private.
         _LOGGER.error(
             "event=model_load_failed device=%s error_type=%s",
             device,
             type(error).__name__,
+            exc_info=True,
         )
         return 1
     return _serve_loaded(
@@ -209,6 +211,7 @@ def _serve_loaded(
             send_document(
                 connection,
                 {
+                    "diagnostic": str(error),
                     "request_id": request_id,
                     "schema_id": GENERATE_REJECTED_SCHEMA_ID,
                 },
@@ -221,6 +224,13 @@ def _serve_loaded(
                 time.monotonic() - request_started_at,
             )
             continue
+        except ServingExecutionError as error:
+            return _finish_execution_failure(
+                connection,
+                request_id=request_id,
+                request_started_at=request_started_at,
+                error=error,
+            )
         _LOGGER.info(
             "event=generation_started request_id=%d peaks=%d atoms=%d",
             request_id,
@@ -237,24 +247,12 @@ def _serve_loaded(
                 maximum_visible_token_bytes=maximum_visible_token_bytes,
             )
         except ServingExecutionError as error:
-            # This is the entire public execution-failure projection. The
-            # process exits after sending it: an arbitrary model/runtime fault
-            # cannot certify that this loaded boot remains safe to reuse.
-            _LOGGER.error(
-                "event=request_execution_failed request_id=%d reason=%r "
-                "duration_seconds=%.3f",
-                request_id,
-                str(error),
-                time.monotonic() - request_started_at,
-            )
-            send_document(
+            return _finish_execution_failure(
                 connection,
-                {
-                    "request_id": request_id,
-                    "schema_id": GENERATE_FAILED_SCHEMA_ID,
-                },
+                request_id=request_id,
+                request_started_at=request_started_at,
+                error=error,
             )
-            return EXECUTION_FAILURE_STATUS
         send_document(connection, response_json)
         _LOGGER.info(
             "event=request_succeeded request_id=%d candidates=%d "
@@ -407,9 +405,36 @@ def _raise_model_input_rejection(error: Exception, /) -> Never:
     diagnostic = str(error)
     if not is_failure_message(diagnostic):
         raise ServingExecutionError(
-            "model input rejection diagnostic is not publishable"
+            f"model input rejection raised {type(error).__name__}: {diagnostic}"
         ) from error
     raise ModelInputRejectedByRunner(diagnostic) from error
+
+
+def _finish_execution_failure(
+    connection: socket.socket,
+    *,
+    request_id: int,
+    request_started_at: float,
+    error: ServingExecutionError,
+) -> int:
+    """Publish one API-bounded diagnostic and retire the loaded model boot."""
+
+    diagnostic = truncate_failure_message(str(error))
+    _LOGGER.error(
+        "event=request_execution_failed request_id=%d duration_seconds=%.3f",
+        request_id,
+        time.monotonic() - request_started_at,
+        exc_info=True,
+    )
+    send_document(
+        connection,
+        {
+            "diagnostic": diagnostic,
+            "request_id": request_id,
+            "schema_id": GENERATE_FAILED_SCHEMA_ID,
+        },
+    )
+    return EXECUTION_FAILURE_STATUS
 
 
 def _require_peak_capacity(nmr_input: ClientNmrInput) -> None:
@@ -446,12 +471,9 @@ def _execute_generation(
         if inference.device.type == "cuda":
             torch.cuda.synchronize(inference.device)
     except Exception as error:
-        # Model/library exceptions may contain private scientific values. The
-        # exception class is safe operator evidence; its text and traceback
-        # stay behind the closed failure projection.
         raise ServingExecutionError(
-            f"model execution raised {type(error).__name__}"
-        ) from None
+            f"model execution raised {type(error).__name__}: {error}"
+        ) from error
     return _generation_response(
         request_json=request_json,
         decode_config=decode_config,
@@ -528,8 +550,9 @@ def _generation_response(
         except Exception as error:
             raise ServingExecutionError(
                 "generated token ids could not be projected through the "
-                f"loaded tokenizer because {type(error).__name__} was raised"
-            ) from None
+                f"loaded tokenizer because {type(error).__name__} was raised: "
+                f"{error}"
+            ) from error
         if (
             candidate.tokens != tuple(expected_tokens)
             or candidate.smiles != "".join(expected_tokens)
@@ -589,10 +612,11 @@ def _loaded_response_token_bounds(
         if token_id not in stripped_ids:
             try:
                 visible_widths.append(_json_string_content_bytes(token))
-            except ValueError:
+            except ValueError as error:
                 raise RuntimeError(
-                    "loaded tokenizer returned non-canonical token text"
-                ) from None
+                    "loaded tokenizer returned non-canonical token text: "
+                    f"{error}"
+                ) from error
     if not visible_widths:
         raise RuntimeError("loaded output token contract has no visible token")
     return vocabulary_size - 1, max(visible_widths)
@@ -673,11 +697,10 @@ def main() -> int:
     except RunnerSessionClosed:
         return 72
     except Exception as error:
-        # Request/model details never cross this final crash boundary. The
-        # exception class still distinguishes protocol, socket, and code faults.
         _LOGGER.error(
             "event=worker_failed error_type=%s",
             type(error).__name__,
+            exc_info=True,
         )
         return 1
 

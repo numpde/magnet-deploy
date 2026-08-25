@@ -27,9 +27,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
-    E01GenerationFailure,
+    E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationResult,
+    E01GenerationRejected,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
     E01ModelInputRejected,
@@ -60,7 +61,7 @@ class E01UnixRunnerBackend:
             name="request_timeout",
         )
         self._owner = SingleRunnerBootOwner[E01Runner](
-            resource_key="E01 runner",
+            resource_key="model runner",
             startup_timeout=startup_timeout,
             open_boot=partial(
                 _open_e01_boot,
@@ -72,8 +73,8 @@ class E01UnixRunnerBackend:
     async def ensure_ready(self) -> None:
         try:
             await self._owner.ensure_ready()
-        except TimeoutError:
-            raise E01GenerationUnavailable() from None
+        except TimeoutError as error:
+            raise E01GenerationUnavailable() from error
 
     async def generate(
         self,
@@ -90,8 +91,8 @@ class E01UnixRunnerBackend:
                     provider_attempt_key=provider_attempt_key,
                 )
             )
-        except RunnerRequestIndeterminate:
-            raise E01GenerationIndeterminate() from None
+        except RunnerRequestIndeterminate as error:
+            raise E01GenerationIndeterminate() from error
         return _generation_result(outcome, response)
 
     async def validate_model_input(
@@ -103,15 +104,15 @@ class E01UnixRunnerBackend:
             outcome, response = await self._owner.use(
                 lambda runner: runner.validate_model_input(client_input=client_input)
             )
-        except RunnerRequestIndeterminate:
-            raise E01GenerationUnavailable() from None
+        except RunnerRequestIndeterminate as error:
+            raise E01GenerationUnavailable() from error
         if outcome is RunnerTerminalOutcome.SUCCEEDED:
             return None
         if outcome is RunnerTerminalOutcome.REQUEST_REJECTED:
             return E01ModelInputRejected(
                 ProviderDiagnosticText(cast(str, response["diagnostic"]))
             )
-        raise AssertionError("E01 model-input validation outcome was not closed")
+        raise AssertionError("model-input validation outcome was not closed")
 
     async def aclose(self) -> None:
         await self._owner.aclose()
@@ -153,9 +154,13 @@ def _generation_result(
                 return E01ModelInputRejected(
                     ProviderDiagnosticText(cast(str, response["diagnostic"]))
                 )
-            return E01GenerationFailure.REQUEST_REJECTED
+            return E01GenerationRejected(
+                ProviderDiagnosticText(cast(str, response["diagnostic"]))
+            )
         case RunnerTerminalOutcome.EXECUTION_FAILED:
-            return E01GenerationFailure.EXECUTION_FAILED
+            return E01GenerationFailed(
+                ProviderDiagnosticText(cast(str, response["diagnostic"]))
+            )
     raise AssertionError("runner terminal outcome was not closed")
 
 

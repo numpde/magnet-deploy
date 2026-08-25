@@ -102,7 +102,7 @@ class E01Runner:
 
     def _take_request_id(self) -> int:
         if self._next_request_id > MAX_REQUEST_ID:
-            raise RuntimeError("E01 runner request ids are exhausted")
+            raise RuntimeError("runner request ids are exhausted")
         request_id = self._next_request_id
         self._next_request_id += 1
         return request_id

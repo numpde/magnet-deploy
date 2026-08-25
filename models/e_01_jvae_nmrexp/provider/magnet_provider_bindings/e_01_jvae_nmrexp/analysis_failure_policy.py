@@ -43,7 +43,7 @@ def parse_e01_analysis_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
         raise ValueError("analysis failure policy [failures] must be a table")
     expected = {kind.value for kind in E01FailureKind}
     if set(failures) != expected:
-        raise ValueError("analysis failure policy must cover every E01 failure")
+        raise ValueError("analysis failure policy must cover every failure")
 
     return AnalysisFailurePolicy(
         tuple(

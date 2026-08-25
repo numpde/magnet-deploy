@@ -34,14 +34,14 @@ def parse_e01_binding_config_v1(raw: bytes, /) -> E01BindingConfig:
 
 def _document(raw: bytes) -> dict[str, object]:
     if type(raw) is not bytes:
-        raise ValueError("E01 binding configuration must be bytes")
+        raise ValueError("binding configuration must be bytes")
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError):
-        raise ValueError("E01 binding configuration is not valid TOML") from None
+        raise ValueError("binding configuration is not valid TOML") from None
     _require_fields(document, _TOP_LEVEL)
     if document["schema_id"] != SCHEMA_ID:
-        raise ValueError("E01 binding configuration schema_id is not supported")
+        raise ValueError("binding configuration schema_id is not supported")
     return document
 
 
@@ -102,11 +102,11 @@ def _table(
 ) -> dict[str, object]:
     value = document[name]
     if type(value) is not dict:
-        raise ValueError(f"E01 binding configuration [{name}] must be a table")
+        raise ValueError(f"binding configuration [{name}] must be a table")
     _require_fields(value, fields)
     return value
 
 
 def _require_fields(value: dict[str, object], expected: frozenset[str]) -> None:
     if set(value) != expected:
-        raise ValueError("E01 binding configuration has invalid fields")
+        raise ValueError("binding configuration has invalid fields")

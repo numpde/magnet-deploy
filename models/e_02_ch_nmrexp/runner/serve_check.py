@@ -53,10 +53,10 @@ def main() -> None:
         send_document(connection, request)
         response = receive_document(connection)
         if validate_generate_response(response, request) is not RunnerTerminalOutcome.SUCCEEDED:
-            raise AssertionError("E02 runner did not return a successful generation")
+            raise AssertionError("runner did not return a successful generation")
     finally:
         abandon_runner_socket(connection)
-    print("E02 runner session composition OK", flush=True)
+    print("runner session composition OK", flush=True)
 
 
 def _model_input() -> ClientNmrInput:

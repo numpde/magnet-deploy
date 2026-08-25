@@ -23,11 +23,12 @@ from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
-    GenerationFailure,
+    GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationInputValidation,
     GenerationIndeterminate,
     GenerationResult,
+    GenerationRequestRejected,
     GenerationSucceeded,
     GenerationUnavailable,
 )
@@ -64,8 +65,8 @@ class UnixRunnerBackend:
     async def ensure_ready(self) -> None:
         try:
             await self._owner.ensure_ready()
-        except TimeoutError:
-            raise GenerationUnavailable() from None
+        except TimeoutError as error:
+            raise GenerationUnavailable() from error
 
     async def generate(
         self,
@@ -80,8 +81,8 @@ class UnixRunnerBackend:
                     provider_attempt_key=provider_attempt_key,
                 )
             )
-        except RunnerRequestIndeterminate:
-            raise GenerationIndeterminate() from None
+        except RunnerRequestIndeterminate as error:
+            raise GenerationIndeterminate() from error
         return _generation_result(outcome, response)
 
     async def validate_model_input(
@@ -95,10 +96,10 @@ class UnixRunnerBackend:
                     client_input=client_input,
                 )
             )
-        except RunnerRequestIndeterminate:
+        except RunnerRequestIndeterminate as error:
             # Validation has no model or provider mutation. Losing its reply
             # is retryable unavailability, unlike an uncertain generation.
-            raise GenerationUnavailable() from None
+            raise GenerationUnavailable() from error
         if outcome is RunnerTerminalOutcome.SUCCEEDED:
             return None
         if outcome is RunnerTerminalOutcome.REQUEST_REJECTED:
@@ -130,18 +131,22 @@ def _generation_result(
         case RunnerTerminalOutcome.REQUEST_REJECTED:
             return _request_rejection(response)
         case RunnerTerminalOutcome.EXECUTION_FAILED:
-            return GenerationFailure.EXECUTION_FAILED
+            return GenerationExecutionFailed(
+                ProviderDiagnosticText(cast(str, response["diagnostic"]))
+            )
     raise AssertionError("runner terminal outcome was not closed")
 
 
 def _request_rejection(
     response: dict[str, JsonValue],
-) -> GenerationInputRejected | GenerationFailure:
+) -> GenerationInputRejected | GenerationRequestRejected:
     if response["schema_id"] == MODEL_INPUT_REJECTED_SCHEMA_ID:
         return GenerationInputRejected(
             ProviderDiagnosticText(cast(str, response["diagnostic"]))
         )
-    return GenerationFailure.REQUEST_REJECTED
+    return GenerationRequestRejected(
+        ProviderDiagnosticText(cast(str, response["diagnostic"]))
+    )
 
 
 def _detached_json_object(value: JsonValue) -> dict[str, JsonValue]:

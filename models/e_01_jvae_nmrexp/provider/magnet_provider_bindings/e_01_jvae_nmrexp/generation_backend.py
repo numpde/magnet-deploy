@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import Protocol, TypeAlias, cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
@@ -15,9 +14,14 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 )
 
 
-class E01GenerationFailure(Enum):
-    REQUEST_REJECTED = "request_rejected"
-    EXECUTION_FAILED = "execution_failed"
+@dataclass(frozen=True, slots=True)
+class E01GenerationRejected:
+    diagnostic: ProviderDiagnosticText
+
+
+@dataclass(frozen=True, slots=True)
+class E01GenerationFailed:
+    diagnostic: ProviderDiagnosticText
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,14 +33,14 @@ class E01GenerationUnavailable(RuntimeError):
     """The backend could not establish readiness within its bounded policy."""
 
     def __init__(self) -> None:
-        super().__init__("E01 generation backend is unavailable")
+        super().__init__("generation backend is unavailable")
 
 
 class E01GenerationIndeterminate(RuntimeError):
     """Generation may have been acquired but has no exact terminal result."""
 
     def __init__(self) -> None:
-        super().__init__("E01 generation has no exact terminal result")
+        super().__init__("generation has no exact terminal result")
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +90,7 @@ class E01GenerationSucceeded:
             type(candidate) is not E01GeneratedCandidate
             for candidate in self.candidates
         ):
-            raise TypeError("generation candidates must contain E01 candidates")
+            raise TypeError("generation candidates contain an unexpected value")
         if type(self.decode) is not dict:
             raise TypeError("generation decode must be a dictionary")
         if type(self.model_input) is not dict:
@@ -98,7 +102,10 @@ class E01GenerationSucceeded:
 
 
 E01GenerationResult: TypeAlias = (
-    E01GenerationSucceeded | E01ModelInputRejected | E01GenerationFailure
+    E01GenerationSucceeded
+    | E01ModelInputRejected
+    | E01GenerationRejected
+    | E01GenerationFailed
 )
 E01ModelInputValidation: TypeAlias = E01ModelInputRejected | None
 
@@ -130,5 +137,5 @@ def require_e01_generation_backend(
 
     for port in ("ensure_ready", "validate_model_input", "generate", "aclose"):
         if not callable(getattr(value, port, None)):
-            raise TypeError(f"E01 generation backend {port} must be callable")
+            raise TypeError(f"generation backend {port} must be callable")
     return cast(E01GenerationBackend, value)

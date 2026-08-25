@@ -61,5 +61,5 @@ def _positive_timeout(value: object, name: str) -> float:
 def _runner_startup_timeout(value: object) -> float:
     timeout = _positive_timeout(value, "runner startup timeout")
     if timeout > E01_MAX_RUNNER_STARTUP_SECONDS:
-        raise ValueError("runner startup timeout exceeds the E01 maximum")
+        raise ValueError("runner startup timeout exceeds the implementation maximum")
     return timeout

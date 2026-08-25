@@ -20,9 +20,11 @@ failure_code = "input_rejected"
 forward_failure_message = true
 
 [failures.runner_request_rejected]
-# This coarse runner result currently mixes caller and provider/model causes.
-submit_failure_to_api = false
+submit_failure_to_api = true
+failure_code = "runner_request_rejected"
+forward_failure_message = true
 
 [failures.runner_execution_failed]
-# Model/runtime execution failure is provider-operational.
-submit_failure_to_api = false
+submit_failure_to_api = true
+failure_code = "runner_execution_failed"
+forward_failure_message = true

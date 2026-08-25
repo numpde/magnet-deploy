@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import Protocol, TypeAlias, cast
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
@@ -12,9 +11,14 @@ from magnet_provider.canonical_json import JsonValue
 from magnet_provider.text_provenance import ProviderDiagnosticText
 
 
-class GenerationFailure(Enum):
-    REQUEST_REJECTED = "request_rejected"
-    EXECUTION_FAILED = "execution_failed"
+@dataclass(frozen=True, slots=True)
+class GenerationRequestRejected:
+    diagnostic: ProviderDiagnosticText
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationExecutionFailed:
+    diagnostic: ProviderDiagnosticText
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +79,10 @@ class GenerationSucceeded:
 
 
 GenerationResult: TypeAlias = (
-    GenerationSucceeded | GenerationInputRejected | GenerationFailure
+    GenerationSucceeded
+    | GenerationInputRejected
+    | GenerationRequestRejected
+    | GenerationExecutionFailed
 )
 GenerationInputValidation: TypeAlias = GenerationInputRejected | None
 

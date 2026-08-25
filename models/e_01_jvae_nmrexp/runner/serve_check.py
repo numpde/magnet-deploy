@@ -37,7 +37,7 @@ from magnet_provider.job_input import VerifiedJobInput
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
-_SOURCE_TEXT = "E01 composition check input"
+_SOURCE_TEXT = "composition check input"
 
 
 async def _check() -> None:
@@ -57,7 +57,7 @@ async def _check() -> None:
         await backend.ensure_ready()
         attach_seconds = monotonic() - attach_started
         print(
-            "E01 provider attach-to-ready (Docker startup excluded): "
+            "provider attach-to-ready (Docker startup excluded): "
             f"{attach_seconds:.3f} s",
             flush=True,
         )
@@ -175,7 +175,7 @@ class _RecordingProgress:
 
 def main() -> None:
     asyncio.run(_check())
-    print("E01 provider-to-runner composition OK", flush=True)
+    print("provider-to-runner composition OK", flush=True)
 
 
 if __name__ == "__main__":

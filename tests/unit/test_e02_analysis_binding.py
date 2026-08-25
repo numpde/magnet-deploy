@@ -54,10 +54,11 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GeneratedCandidate,
-    GenerationFailure,
+    GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
+    GenerationRequestRejected,
     require_generation_backend,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
@@ -165,7 +166,7 @@ class SourceTextAdmissionTests(unittest.TestCase):
 
 class GenerationPortTests(unittest.TestCase):
     def test_validator_retains_the_exact_backend_without_invocation(self) -> None:
-        backend = _Backend(GenerationFailure.REQUEST_REJECTED)
+        backend = _Backend(GenerationRequestRejected("runner rejected"))
 
         self.assertIs(require_generation_backend(backend), backend)
         self.assertEqual(backend.calls, [])
@@ -319,22 +320,39 @@ class InterpretationCapabilityTests(unittest.TestCase):
             with self.subTest(missing=missing):
                 with self.assertRaises(InterpreterProtocolError) as raised:
                     InterpretationCapability().construct_interpretation(value)
-                self.assertEqual(
-                    raised.exception.reason,
-                    "submitted_value_outside_capability",
+                submitted = tuple(
+                    nucleus for nucleus in REQUIRED_NUCLEI if nucleus != missing
                 )
+                expected = (
+                    "submit_interpretation is missing required NMR "
+                    f"spectra, but submitted nuclei = {submitted!r}, "
+                    f"missing nuclei = {(missing,)!r}"
+                )
+                self.assertEqual(raised.exception.reason, expected)
+                self.assertEqual(str(raised.exception), expected)
+                self.assertIsNone(raised.exception.__cause__)
 
-    def test_model_internal_unknown_solvent_is_protocol_evidence(self) -> None:
-        value = _semantic_input()
-        value["nmr"]["1H"]["solvent"] = "not_known"
+    def test_model_internal_unknown_solvents_are_protocol_evidence(self) -> None:
+        for nuclei in (("1H",), ("13C",), REQUIRED_NUCLEI):
+            with self.subTest(nuclei=nuclei):
+                value = _semantic_input()
+                for nucleus in nuclei:
+                    value["nmr"][nucleus]["solvent"] = "not_known"
 
-        with self.assertRaises(InterpreterProtocolError) as raised:
-            InterpretationCapability().construct_interpretation(value)
+                with self.assertRaises(InterpreterProtocolError) as raised:
+                    InterpretationCapability().construct_interpretation(value)
 
-        self.assertEqual(
-            raised.exception.reason,
-            "submitted_value_outside_capability",
-        )
+                submitted = tuple(
+                    (nucleus, "not_known") for nucleus in nuclei
+                )
+                expected = (
+                    "submit_interpretation requires null when a solvent "
+                    "is unknown, but submitted model-internal solvent values "
+                    f"= {submitted!r}"
+                )
+                self.assertEqual(raised.exception.reason, expected)
+                self.assertEqual(str(raised.exception), expected)
+                self.assertIsNone(raised.exception.__cause__)
 
     def test_malformed_interpretation_is_protocol_evidence(self) -> None:
         malformed = _semantic_input() | {"extra": True}
@@ -418,12 +436,16 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 AnalysisUnavailable("runner_admission_changed"),
             ),
             (
-                GenerationFailure.REQUEST_REJECTED,
-                ClassifiedAnalysisFailure("runner_request_rejected"),
+                GenerationRequestRejected("runner request evidence"),
+                ClassifiedAnalysisFailure(
+                    "runner_request_rejected", "runner request evidence"
+                ),
             ),
             (
-                GenerationFailure.EXECUTION_FAILED,
-                ClassifiedAnalysisFailure("runner_execution_failed"),
+                GenerationExecutionFailed("runner execution evidence"),
+                ClassifiedAnalysisFailure(
+                    "runner_execution_failed", "runner execution evidence"
+                ),
             ),
             (GenerationIndeterminate(), AnalysisIndeterminate()),
         )
@@ -454,7 +476,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
             for index in range(1, 4)
         ]
         backend = _Backend(
-            GenerationFailure.EXECUTION_FAILED,
+            GenerationExecutionFailed("generation was not expected"),
             validation=[GenerationInputRejected(value) for value in diagnostics],
         )
         prompts: list[list[dict[str, object]]] = []
@@ -535,6 +557,25 @@ class BindingContractTests(unittest.TestCase):
         self.assertEqual(
             tuple(rule.kind for rule in policy.rules),
             tuple(kind.value for kind in FailureKind),
+        )
+        diagnostic = "exact runner evidence"
+        self.assertEqual(
+            policy.resolve(
+                ClassifiedAnalysisFailure(
+                    FailureKind.RUNNER_REQUEST_REJECTED.value,
+                    diagnostic,
+                )
+            ),
+            AnalysisFailed("runner_request_rejected", diagnostic),
+        )
+        self.assertEqual(
+            policy.resolve(
+                ClassifiedAnalysisFailure(
+                    FailureKind.RUNNER_EXECUTION_FAILED.value,
+                    diagnostic,
+                )
+            ),
+            AnalysisFailed("runner_execution_failed", diagnostic),
         )
 
     def test_policy_rejects_invalid_timeout_envelopes(self) -> None:

@@ -45,9 +45,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
-    E01GenerationFailure,
+    E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationResult,
+    E01GenerationRejected,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
     E01ModelInputRejected,
@@ -1061,10 +1062,29 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 unknown_solvent
             )
 
-        self.assertEqual(
-            raised.exception.reason,
-            "submitted_value_outside_capability",
+        expected = (
+            "This interpretation requires a source-reported solvent, but "
+            "solvent = 'not_known' (type=str) is the model-internal "
+            "missing-solvent category"
         )
+        self.assertEqual(raised.exception.reason, expected)
+        self.assertEqual(str(raised.exception), expected)
+        self.assertIsNone(raised.exception.__cause__)
+
+    def test_capability_rejects_smiles_with_the_exact_value(self) -> None:
+        smiles = "C" * 5_000
+        value = _semantic_input() | {"smiles": smiles}
+
+        with self.assertRaises(InterpreterProtocolError) as raised:
+            E01InterpretationCapability().construct_interpretation(value)
+
+        expected = (
+            "This interpretation accepts molecular formula and proton-NMR "
+            f"input only, but smiles = {smiles!r} (type=str)"
+        )
+        self.assertEqual(raised.exception.reason, expected)
+        self.assertEqual(str(raised.exception), expected)
+        self.assertIsNone(raised.exception.__cause__)
 
     def test_constructor_rejects_null_required_measurements(self) -> None:
         expected_by_field = {
@@ -1211,7 +1231,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(generation_backend.calls, [])
 
     async def test_assistant_smiles_is_repaired_before_execution(self) -> None:
-        value = _semantic_input() | {"smiles": "CCO"}
+        smiles = "CCO"
+        value = _semantic_input() | {"smiles": smiles}
         first = _submitted_turn(value)
         call = _ScriptedEndpointCall(
             first,
@@ -1228,6 +1249,11 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(outcome), AnalysisSucceeded)
         self.assertEqual(len(call.prompts), 2)
         self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(
+            call.prompts[1][4]["content"],
+            "This interpretation accepts molecular formula and proton-NMR "
+            f"input only, but smiles = {smiles!r} (type=str)",
+        )
         self.assertEqual(
             generation_backend.calls,
             [
@@ -1270,16 +1296,20 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(generation_backend.calls, [])
 
     async def test_generation_results_map_without_policy_injection(self) -> None:
+        request_rejected = ProviderDiagnosticText("runner request evidence")
+        execution_failed = ProviderDiagnosticText("runner execution evidence")
         cases = (
             (
-                E01GenerationFailure.REQUEST_REJECTED,
+                E01GenerationRejected(request_rejected),
                 ClassifiedAnalysisFailure,
                 "runner_request_rejected",
+                request_rejected,
             ),
             (
-                E01GenerationFailure.EXECUTION_FAILED,
+                E01GenerationFailed(execution_failed),
                 ClassifiedAnalysisFailure,
                 "runner_execution_failed",
+                execution_failed,
             ),
             (
                 E01ModelInputRejected(
@@ -1287,10 +1317,11 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 AnalysisUnavailable,
                 "runner_admission_changed",
+                None,
             ),
-            (E01GenerationIndeterminate(), AnalysisIndeterminate, None),
+            (E01GenerationIndeterminate(), AnalysisIndeterminate, None, None),
         )
-        for generation_result, expected_type, expected_code in cases:
+        for generation_result, expected_type, expected_code, diagnostic in cases:
             with self.subTest(generation_result=generation_result):
                 call = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
                 generation_backend = _RecordingGenerationBackend(
@@ -1306,6 +1337,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(type(outcome), expected_type)
                 if expected_code is not None:
                     self.assertEqual(outcome.kind, expected_code)
+                if type(outcome) is ClassifiedAnalysisFailure:
+                    self.assertEqual(outcome.reported_message, diagnostic)
                 self.assertEqual(
                     progress.phases,
                     [
@@ -1325,7 +1358,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaisesRegex(
             RuntimeError,
-            "unexpected E01 generation result",
+            "unexpected generation result",
         ):
             await processor.process(
                 _request(),
@@ -1383,6 +1416,18 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
                 REPORTED_MESSAGE,
             )
         )
+        request_rejected = policy.resolve(
+            ClassifiedAnalysisFailure(
+                E01FailureKind.RUNNER_REQUEST_REJECTED.value,
+                REPORTED_MESSAGE,
+            )
+        )
+        execution_failed = policy.resolve(
+            ClassifiedAnalysisFailure(
+                E01FailureKind.RUNNER_EXECUTION_FAILED.value,
+                REPORTED_MESSAGE,
+            )
+        )
 
         self.assertIs(type(fixed), AnalysisFailed)
         assert fixed is not None
@@ -1399,6 +1444,14 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         assert model_rejected is not None
         self.assertEqual(model_rejected.failure_code, "input_rejected")
         self.assertEqual(model_rejected.failure_message, REPORTED_MESSAGE)
+        self.assertEqual(
+            request_rejected,
+            AnalysisFailed("runner_request_rejected", REPORTED_MESSAGE),
+        )
+        self.assertEqual(
+            execution_failed,
+            AnalysisFailed("runner_execution_failed", REPORTED_MESSAGE),
+        )
 
     def test_policy_requires_every_e01_failure(self) -> None:
         raw = files("magnet_provider_bindings.e_01_jvae_nmrexp").joinpath(
@@ -1406,7 +1459,7 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         incomplete = raw.split("[failures.runner_execution_failed]", 1)[0]
 
-        with self.assertRaisesRegex(ValueError, "cover every E01 failure"):
+        with self.assertRaisesRegex(ValueError, "cover every failure"):
             parse_e01_analysis_failure_policy(incomplete.encode("utf-8"))
 
 

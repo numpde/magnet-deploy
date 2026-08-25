@@ -40,9 +40,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
     E01GenerationBackend,
-    E01GenerationFailure,
+    E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
+    E01GenerationRejected,
     E01GenerationUnavailable,
     E01ModelInputRejected,
     require_e01_generation_backend,
@@ -97,7 +98,7 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
                     "description": (
                         "Solvent stated in the source. If it is absent or "
                         "uncertain, never choose a fallback. Null is only a "
-                        "repairable missing-value marker, not final E01 input. "
+                        "repairable missing-value marker, not final model input. "
                         "Use mixed only when the source reports mixed solvents."
                     ),
                     "enum": [
@@ -126,7 +127,7 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
                     "description": (
                         "Positive spectrometer frequency stated in the source. If "
                         "it is absent or uncertain, never infer it. Null is only a "
-                        "repairable missing-value marker, not final E01 input."
+                        "repairable missing-value marker, not final model input."
                     ),
                 },
                 "peaks": {
@@ -205,14 +206,20 @@ class E01InterpretationCapability:
             # its own tool output instead of turning an assistant protocol
             # violation into a caller rejection.
             raise InterpreterProtocolError(
-                "submitted_value_outside_capability"
-            ) from None
+                "This interpretation accepts molecular formula and proton-NMR "
+                "input only, but "
+                f"smiles = {interpretation.smiles!r} "
+                f"(type={type(interpretation.smiles).__name__})"
+            )
         if interpretation.solvent == "not_known":
             # The checkpoint vocabulary has an unknown-solvent category, but
             # this source interpreter requires reported solvent evidence.
             raise InterpreterProtocolError(
-                "submitted_value_outside_capability"
-            ) from None
+                "This interpretation requires a source-reported solvent, but "
+                f"solvent = {interpretation.solvent!r} "
+                f"(type={type(interpretation.solvent).__name__}) is the "
+                "model-internal missing-solvent category"
+            )
         return _E01InterpretedInput(
             model_input=interpretation,
             # The current interpreter contract extracts scientific input only.
@@ -363,13 +370,15 @@ class E01AnalysisProcessor:
         match generation:
             case E01ModelInputRejected():
                 return AnalysisUnavailable("runner_admission_changed")
-            case E01GenerationFailure.REQUEST_REJECTED:
+            case E01GenerationRejected(diagnostic=diagnostic):
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_REQUEST_REJECTED.value,
+                    diagnostic,
                 )
-            case E01GenerationFailure.EXECUTION_FAILED:
+            case E01GenerationFailed(diagnostic=diagnostic):
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_EXECUTION_FAILED.value,
+                    diagnostic,
                 )
             case E01GenerationSucceeded():
                 return _generation_result(
@@ -378,7 +387,7 @@ class E01AnalysisProcessor:
                     generation=generation,
                 )
             case _:
-                raise RuntimeError("unexpected E01 generation result")
+                raise RuntimeError("unexpected generation result")
 
     async def _admit_model_input(self, interpreted: _E01InterpretedInput) -> None:
         admission = await self._generation_backend.validate_model_input(
@@ -390,7 +399,7 @@ class E01AnalysisProcessor:
             case E01ModelInputRejected(diagnostic=diagnostic):
                 raise InterpretationCandidateRejected(diagnostic)
             case _:
-                raise RuntimeError("unexpected E01 model-input validation result")
+                raise RuntimeError("unexpected model-input validation result")
 
 
 def _generation_result(
