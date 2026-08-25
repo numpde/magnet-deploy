@@ -36,6 +36,8 @@ _SUBMIT_VALUE_SCHEMA = {
     "required": ["answer"],
     "additionalProperties": False,
 }
+_SUBMIT_DESCRIPTION = "Submit the fixture value."
+_REPORT_DESCRIPTION = "Report why the fixture value is unavailable."
 
 
 class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
@@ -119,12 +121,14 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         turn_timeout_seconds=10,
                     ),
                     http_client=client,
+                    submit_interpretation_description=_SUBMIT_DESCRIPTION,
                     submit_interpretation_value_schema=_SUBMIT_VALUE_SCHEMA,
+                    report_input_problem_description=_REPORT_DESCRIPTION,
                 )
 
         self.assertEqual(endpoints.endpoints[0].model, "prepared-model")
 
-    async def test_binding_snapshots_the_submit_value_schema(self) -> None:
+    async def test_binding_snapshots_the_capability_tool_contract(self) -> None:
         requests: list[httpx.Request] = []
 
         async def handle(request: httpx.Request) -> httpx.Response:
@@ -144,6 +148,14 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             body["tools"][0]["function"]["parameters"]["properties"]["value"],
             _SUBMIT_VALUE_SCHEMA,
         )
+        self.assertEqual(
+            body["tools"][0]["function"]["description"],
+            _SUBMIT_DESCRIPTION,
+        )
+        self.assertEqual(
+            body["tools"][1]["function"]["description"],
+            _REPORT_DESCRIPTION,
+        )
 
     async def test_binding_rejects_an_invalid_submit_value_schema(self) -> None:
         async with httpx.AsyncClient() as client:
@@ -160,7 +172,27 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             turn_timeout_seconds=10,
                         ),
                         http_client=client,
+                        submit_interpretation_description=_SUBMIT_DESCRIPTION,
                         submit_interpretation_value_schema=schema,
+                        report_input_problem_description=_REPORT_DESCRIPTION,
+                    )
+
+    async def test_binding_rejects_empty_capability_tool_descriptions(self) -> None:
+        async with httpx.AsyncClient() as client:
+            for submit, report in (("", _REPORT_DESCRIPTION), (_SUBMIT_DESCRIPTION, " ")):
+                with self.subTest(submit=submit, report=report), self.assertRaises(
+                    ValueError
+                ):
+                    bind_openai_chat_endpoints(
+                        (),
+                        OpenAIChatCallPolicy(
+                            request_timeout_seconds=4,
+                            turn_timeout_seconds=10,
+                        ),
+                        http_client=client,
+                        submit_interpretation_description=submit,
+                        submit_interpretation_value_schema=_SUBMIT_VALUE_SCHEMA,
+                        report_input_problem_description=report,
                     )
 
     async def test_duplicate_ids_fail_during_resource_free_loading(self) -> None:
@@ -799,7 +831,9 @@ def _load_and_bind_endpoints(
     http_client: httpx.AsyncClient,
     request_timeout_seconds: float,
     turn_timeout_seconds: float,
+    submit_interpretation_description: str = _SUBMIT_DESCRIPTION,
     submit_interpretation_value_schema: dict[str, object] = _SUBMIT_VALUE_SCHEMA,
+    report_input_problem_description: str = _REPORT_DESCRIPTION,
 ) -> OpenAIChatEndpoints:
     policy = OpenAIChatCallPolicy(
         request_timeout_seconds=request_timeout_seconds,
@@ -810,9 +844,11 @@ def _load_and_bind_endpoints(
         specs,
         policy,
         http_client=http_client,
+        submit_interpretation_description=submit_interpretation_description,
         submit_interpretation_value_schema=(
             submit_interpretation_value_schema
         ),
+        report_input_problem_description=report_input_problem_description,
     )
 
 

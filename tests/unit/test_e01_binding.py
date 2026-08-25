@@ -21,6 +21,8 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
+    REPORT_INPUT_PROBLEM_DESCRIPTION,
+    SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 
@@ -92,11 +94,15 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         nmr = properties["nmr"]
         self.assertCountEqual(nmr["required"], ["solvent", "mhz", "peaks"])
         self.assertIs(nmr["additionalProperties"], False)
-        self.assertEqual(nmr["properties"]["mhz"], {
-            "type": "number",
-            "exclusiveMinimum": 0,
-        })
-        self.assertNotIn("not_known", nmr["properties"]["solvent"]["enum"])
+        mhz = nmr["properties"]["mhz"]
+        self.assertEqual(mhz["type"], ["number", "null"])
+        self.assertEqual(mhz["exclusiveMinimum"], 0)
+        self.assertIn("stated in the source", mhz["description"])
+        solvent = nmr["properties"]["solvent"]
+        self.assertEqual(solvent["type"], ["string", "null"])
+        self.assertIn(None, solvent["enum"])
+        self.assertNotIn("not_known", solvent["enum"])
+        self.assertIn("stated in the source", solvent["description"])
         peaks = nmr["properties"]["peaks"]
         self.assertEqual(peaks["minItems"], 1)
         self.assertCountEqual(
@@ -216,8 +222,14 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             specs,
             config.interpreter.call_policy,
             http_client=http,
+            submit_interpretation_description=(
+                SUBMIT_INTERPRETATION_DESCRIPTION
+            ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
+            report_input_problem_description=(
+                REPORT_INPUT_PROBLEM_DESCRIPTION
             ),
         )
         await runtime.aclose()
@@ -324,8 +336,14 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             specs,
             call_policy,
             http_client=interpreter_http,
+            submit_interpretation_description=(
+                SUBMIT_INTERPRETATION_DESCRIPTION
+            ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
+            report_input_problem_description=(
+                REPORT_INPUT_PROBLEM_DESCRIPTION
             ),
         )
 

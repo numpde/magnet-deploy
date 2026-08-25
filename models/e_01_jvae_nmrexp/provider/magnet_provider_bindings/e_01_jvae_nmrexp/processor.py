@@ -70,6 +70,17 @@ RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v2"
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+SUBMIT_INTERPRETATION_DESCRIPTION = (
+    "Use only when the source reliably supports the molecular formula, solvent, "
+    "spectrometer frequency, and at least one proton-NMR peak, with reported "
+    "chemical shift and integral for every peak. Never complete a required "
+    "field by guessing."
+)
+REPORT_INPUT_PROBLEM_DESCRIPTION = (
+    "Use when the molecular formula, solvent, spectrometer frequency, or "
+    "proton-NMR peak list is absent, ambiguous, contradictory, unsupported, or "
+    "incomplete. Explain what the caller must provide or clarify."
+)
 SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {
@@ -82,8 +93,15 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
             "type": "object",
             "properties": {
                 "solvent": {
-                    "type": "string",
+                    "type": ["string", "null"],
+                    "description": (
+                        "Solvent stated in the source. If it is absent or "
+                        "uncertain, never choose a fallback. Null is only a "
+                        "repairable missing-value marker, not final E01 input. "
+                        "Use mixed only when the source reports mixed solvents."
+                    ),
                     "enum": [
+                        None,
                         "CDCl3",
                         "D2O",
                         "DMSO-d6",
@@ -102,7 +120,15 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
                         "CD3CO2D",
                     ],
                 },
-                "mhz": {"type": "number", "exclusiveMinimum": 0},
+                "mhz": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": (
+                        "Positive spectrometer frequency stated in the source. If "
+                        "it is absent or uncertain, never infer it. Null is only a "
+                        "repairable missing-value marker, not final E01 input."
+                    ),
+                },
                 "peaks": {
                     "type": "array",
                     "minItems": 1,

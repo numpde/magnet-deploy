@@ -48,7 +48,9 @@ from magnet_provider_bindings.e_02_ch_nmrexp.identity import (
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     AnalysisProcessor,
     MAX_RESULT_BYTES,
+    REPORT_INPUT_PROBLEM_DESCRIPTION,
     RESULT_SCHEMA_ID,
+    SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
@@ -86,8 +88,14 @@ def _activate_owner(
             bind_openai_chat_endpoints,
             endpoint_specs,
             config.interpreter.call_policy,
+            submit_interpretation_description=(
+                SUBMIT_INTERPRETATION_DESCRIPTION
+            ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
+            report_input_problem_description=(
+                REPORT_INPUT_PROBLEM_DESCRIPTION
             ),
         ),
         open_generation_backend=partial(

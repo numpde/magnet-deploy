@@ -333,13 +333,19 @@ def bind_openai_chat_endpoints(
     /,
     *,
     http_client: httpx.AsyncClient,
+    submit_interpretation_description: str,
     submit_interpretation_value_schema: dict[str, object],
+    report_input_problem_description: str,
 ) -> OpenAIChatEndpoints:
-    """Snapshot one capability schema and bind it to every endpoint."""
+    """Snapshot one capability tool contract and bind it to every endpoint."""
 
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
-    tools = _interpreter_tools(submit_interpretation_value_schema)
+    tools = _interpreter_tools(
+        submit_interpretation_description=submit_interpretation_description,
+        submit_interpretation_value_schema=submit_interpretation_value_schema,
+        report_input_problem_description=report_input_problem_description,
+    )
     pending_response_releases: set[asyncio.Task[None]] = set()
     endpoints = tuple(
         _bind_endpoint(
@@ -385,8 +391,17 @@ def _bind_endpoint(
 
 
 def _interpreter_tools(
+    *,
+    submit_interpretation_description: str,
     submit_interpretation_value_schema: dict[str, object],
+    report_input_problem_description: str,
 ) -> tuple[dict[str, object], dict[str, object]]:
+    for name, description in (
+        ("submit_interpretation_description", submit_interpretation_description),
+        ("report_input_problem_description", report_input_problem_description),
+    ):
+        if type(description) is not str or not description.strip():
+            raise ValueError(f"{name} must be non-empty text")
     if type(submit_interpretation_value_schema) is not dict:
         raise TypeError(
             "submit_interpretation_value_schema must be an object"
@@ -407,7 +422,7 @@ def _interpreter_tools(
             "type": "function",
             "function": {
                 "name": InterpreterTool.SUBMIT_INTERPRETATION,
-                "description": "Submit the complete interpreted value.",
+                "description": submit_interpretation_description,
                 "parameters": {
                     "type": "object",
                     "properties": {"value": value_schema},
@@ -420,9 +435,7 @@ def _interpreter_tools(
             "type": "function",
             "function": {
                 "name": InterpreterTool.REPORT_INPUT_PROBLEM,
-                "description": (
-                    "Explain why the source cannot be interpreted reliably."
-                ),
+                "description": report_input_problem_description,
                 "parameters": {
                     "type": "object",
                     "properties": {"message": {"type": "string"}},

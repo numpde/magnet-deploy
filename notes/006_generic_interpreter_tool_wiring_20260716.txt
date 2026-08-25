@@ -120,8 +120,12 @@ decides whether the submitted JSON value actually constructs it.
 The capability-owned tool-input schema owns structural generation guidance;
 the prompt owns interpretation policy rather than restating that structure.
 Neither is an acceptance authority. If either disagrees with the existing
-constructor, construction wins and the guidance is corrected. Do not promote
-either form of generation guidance into another runtime validator.
+constructor, construction wins. E01 deliberately exposes `null` for solvent and
+MHz as interpreter missingness guidance so the model need not invent a required
+measurement; its existing constructor rejects either null and bounded protocol
+repair can select `report_input_problem`. E02 nulls instead construct genuine
+model input. Do not promote either form of generation guidance into another
+runtime validator.
 
 The physical e01 capability must remain with the model-specific code and use
 the existing constructor where it is owned. Do not copy the facade class into
@@ -142,14 +146,16 @@ Every interpretation request exposes exactly these two generic tools:
 
     report_input_problem(message)
 
-        `message` is freeform caller-facing text. The prompt asks for the most
-        useful explanation it can give of what is missing, ambiguous,
-        contradictory, or unsupported and what the caller should change.
+        `message` is freeform caller-facing text. The capability-owned tool
+        description asks for the most useful explanation it can give of what is
+        missing, ambiguous, contradictory, or unsupported and what the caller
+        should change.
 
 The generic adapter contains no E01 or E02 field names. At binding, it snapshots
-the selected capability's JSON Schema beneath `submit_interpretation.value`.
-Analysis-specific shape and vocabulary therefore enter through the capability's
-schema, interpretation policy enters through its prompt, and its constructor
+the selected capability's descriptions for both tools and its JSON Schema
+beneath `submit_interpretation.value`. Tool-selection policy enters through the
+capability descriptions, analysis-specific shape and vocabulary through its
+schema, and scientific interpretation policy through its prompt; its constructor
 remains authoritative. There is no free-text success channel: the model either
 submits a value or reports an input problem.
 

@@ -15,6 +15,8 @@ import httpx
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01InterpretationCapability,
+    REPORT_INPUT_PROBLEM_DESCRIPTION,
+    SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
     _E01InterpretedInput,
 )
@@ -530,8 +532,14 @@ async def _run(
             endpoint_specs,
             call_policy,
             http_client=client,
+            submit_interpretation_description=(
+                SUBMIT_INTERPRETATION_DESCRIPTION
+            ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
+            report_input_problem_description=(
+                REPORT_INPUT_PROBLEM_DESCRIPTION
             ),
         )
         stack.push_async_callback(endpoint_owner.join_response_releases)

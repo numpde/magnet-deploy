@@ -66,7 +66,26 @@ RESULT_SCHEMA_ID = "magnet.e02.generation_observation.v1"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 REQUIRED_NUCLEI = ("1H", "13C")
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+SUBMIT_INTERPRETATION_DESCRIPTION = (
+    "Use when the molecular formula and both required spectra are available, "
+    "with at least one peak in each spectrum. Represent absent nullable fields "
+    "within spectra and peaks with the schema's null."
+)
+REPORT_INPUT_PROBLEM_DESCRIPTION = (
+    "Use when the molecular formula, either required spectrum, or either "
+    "spectrum's required nonempty peak list is absent, ambiguous, "
+    "contradictory, or unsupported. Also use when a reported spectrum or peak "
+    "value cannot be represented by the schema. Nullable facts alone are not "
+    "an input problem. Explain what the caller must provide or clarify."
+)
 _NULLABLE_NUMBER_SCHEMA = {"type": ["number", "null"]}
+_NULLABLE_NONZERO_NUMBER_SCHEMA = {
+    "anyOf": [
+        {"type": "number", "exclusiveMaximum": 0},
+        {"type": "number", "exclusiveMinimum": 0},
+        {"type": "null"},
+    ]
+}
 _SPECTRUM_SCHEMA = {
     "type": "object",
     "properties": {
@@ -104,7 +123,7 @@ _SPECTRUM_SCHEMA = {
                     "integral": _NULLABLE_NUMBER_SCHEMA,
                     "j_vals": {
                         "type": "array",
-                        "items": _NULLABLE_NUMBER_SCHEMA,
+                        "items": _NULLABLE_NONZERO_NUMBER_SCHEMA,
                     },
                     "multiplicity": {"type": ["string", "null"]},
                 },

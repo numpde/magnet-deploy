@@ -1,6 +1,15 @@
-Your preceding tool invocation was not accepted.
+The application rejected your previous function call.
 
-Please, reconsider the instructions carefully and source material,
-then call exactly one supplied function with complete, valid arguments.
+The rejection is not evidence that the source document is incomplete. Re-read
+the capability instructions and source document, then choose the function again
+from its description. Call `report_input_problem` only when the source meets
+that function's description; do not use it to report or ask about the
+application's rejection. If the source still supports a complete value, call
+`submit_interpretation` again, using only source-supported values and following
+its parameter schema exactly. Check every argument's JSON type as well as its
+value; for example, a quoted numeric value is a string, not a number. Correct
+any mismatch. If the previous submitted value already follows those
+instructions, submit it unchanged. Do not replace missing information with
+guesses.
 
-Do not emit an ordinary assistant answer.
+Call exactly one supplied function. Do not emit an ordinary assistant answer.

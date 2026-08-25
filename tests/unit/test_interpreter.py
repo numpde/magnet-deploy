@@ -1032,31 +1032,50 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             "submitted_value_outside_capability",
         )
 
-    async def test_nonconstructible_frequency_repairs_to_input_problem(
+    def test_constructor_rejects_null_required_measurements(self) -> None:
+        for field in ("solvent", "mhz"):
+            with self.subTest(field=field):
+                incomplete = _semantic_input()
+                incomplete["nmr"][field] = None
+                with self.assertRaises(InterpreterProtocolError) as raised:
+                    E01InterpretationCapability().construct_interpretation(
+                        incomplete
+                    )
+
+                self.assertEqual(
+                    raised.exception.reason,
+                    "submitted_value_not_constructible",
+                )
+
+    async def test_null_required_measurements_repair_to_input_problem(
         self,
     ) -> None:
-        unknown_frequency = _semantic_input()
-        unknown_frequency["nmr"]["mhz"] = "not_known"
-        first = _submitted_turn(unknown_frequency)
-        message = "Provide the spectrometer frequency in MHz before retrying."
-        call = _ScriptedEndpointCall(
-            first,
-            _reported_problem_turn(message),
-        )
-        generation_backend = _RecordingGenerationBackend()
+        for field, message in (
+            ("mhz", "Provide the spectrometer frequency in MHz before retrying."),
+            ("solvent", "Provide the NMR solvent before retrying."),
+        ):
+            with self.subTest(field=field):
+                incomplete = _semantic_input()
+                incomplete["nmr"][field] = None
+                first = _submitted_turn(incomplete)
+                call = _ScriptedEndpointCall(
+                    first,
+                    _reported_problem_turn(message),
+                )
+                generation_backend = _RecordingGenerationBackend()
 
-        outcome = await _processor(
-            _endpoint("only", call),
-            generation_backend,
-        ).process(_request(), progress=_RecordingProgress())
+                outcome = await _processor(
+                    _endpoint("only", call),
+                    generation_backend,
+                ).process(_request(), progress=_RecordingProgress())
 
-        self.assertEqual(
-            outcome,
-            ClassifiedAnalysisFailure("reported_input_problem", message),
-        )
-        self.assertEqual(len(call.prompts), 2)
-        self.assertEqual(call.prompts[1][3], first.assistant_message)
-        self.assertEqual(generation_backend.calls, [])
+                self.assertEqual(
+                    outcome,
+                    ClassifiedAnalysisFailure("reported_input_problem", message),
+                )
+                self.assertEqual(len(call.prompts), 2)
+                self.assertEqual(call.prompts[1][3], first.assistant_message)
+                self.assertEqual(generation_backend.calls, [])
 
     async def test_assistant_smiles_is_repaired_before_execution(self) -> None:
         value = _semantic_input() | {"smiles": "CCO"}

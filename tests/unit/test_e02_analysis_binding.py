@@ -60,8 +60,10 @@ from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     AnalysisProcessor,
     InterpretationCapability,
+    REPORT_INPUT_PROBLEM_DESCRIPTION,
     REQUIRED_NUCLEI,
     RESULT_SCHEMA_ID,
+    SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.provider_input import (
@@ -271,10 +273,28 @@ class InterpretationCapabilityTests(unittest.TestCase):
                 peak_properties["shift_lo"]["type"],
                 ["number", "null"],
             )
-            self.assertCountEqual(
-                peak_properties["j_vals"]["items"]["type"],
-                ["number", "null"],
+            self.assertEqual(
+                peak_properties["j_vals"]["items"],
+                {
+                    "anyOf": [
+                        {"type": "number", "exclusiveMaximum": 0},
+                        {"type": "number", "exclusiveMinimum": 0},
+                        {"type": "null"},
+                    ]
+                },
             )
+
+    def test_report_description_covers_empty_spectra_and_unsupported_values(
+        self,
+    ) -> None:
+        self.assertIn(
+            "required nonempty peak list",
+            REPORT_INPUT_PROBLEM_DESCRIPTION,
+        )
+        self.assertIn(
+            "cannot be represented by the schema",
+            REPORT_INPUT_PROBLEM_DESCRIPTION,
+        )
 
     def test_constructs_exact_input_only_when_both_nuclei_are_present(self) -> None:
         semantic_input = _semantic_input()
@@ -612,8 +632,14 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             specs,
             config.interpreter.call_policy,
             http_client=http,
+            submit_interpretation_description=(
+                SUBMIT_INTERPRETATION_DESCRIPTION
+            ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
+            ),
+            report_input_problem_description=(
+                REPORT_INPUT_PROBLEM_DESCRIPTION
             ),
         )
         await runtime.aclose()
