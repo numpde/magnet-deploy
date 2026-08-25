@@ -92,7 +92,6 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
                         "CD3CN",
                         "PhMe-d8",
                         "CD2Cl2",
-                        "not_known",
                         "CD3OD",
                         "THF-d8",
                         "CF3CO2D",
@@ -183,6 +182,12 @@ class E01InterpretationCapability:
             # capability does not. Rejecting it here lets the interpreter repair
             # its own tool output instead of turning an assistant protocol
             # violation into a caller rejection.
+            raise InterpreterProtocolError(
+                "submitted_value_outside_capability"
+            ) from None
+        if interpretation.solvent == "not_known":
+            # The checkpoint vocabulary has an unknown-solvent category, but
+            # this source interpreter requires reported solvent evidence.
             raise InterpreterProtocolError(
                 "submitted_value_outside_capability"
             ) from None

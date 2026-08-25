@@ -96,7 +96,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             "type": "number",
             "exclusiveMinimum": 0,
         })
-        self.assertIn("not_known", nmr["properties"]["solvent"]["enum"])
+        self.assertNotIn("not_known", nmr["properties"]["solvent"]["enum"])
         peaks = nmr["properties"]["peaks"]
         self.assertEqual(peaks["minItems"], 1)
         self.assertCountEqual(

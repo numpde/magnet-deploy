@@ -53,6 +53,7 @@ from magnet_provider.interpreter import (
     InterpretationCandidateRejected,
     InterpretationRejected,
     InterpreterEndpoint,
+    InterpreterProtocolError,
     MAX_TURNS_PER_ENDPOINT,
     MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
     MAX_INTERPRETER_MODEL_BYTES,
@@ -1016,6 +1017,46 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome.reported_message, REPORTED_MESSAGE)
         self.assertEqual(len(call.prompts), 2)
         self.assertEqual(call.prompts[1][3], first.assistant_message)
+
+    def test_capability_rejects_the_model_internal_unknown_solvent(self) -> None:
+        unknown_solvent = _semantic_input()
+        unknown_solvent["nmr"]["solvent"] = "not_known"
+
+        with self.assertRaises(InterpreterProtocolError) as raised:
+            E01InterpretationCapability().construct_interpretation(
+                unknown_solvent
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "submitted_value_outside_capability",
+        )
+
+    async def test_nonconstructible_frequency_repairs_to_input_problem(
+        self,
+    ) -> None:
+        unknown_frequency = _semantic_input()
+        unknown_frequency["nmr"]["mhz"] = "not_known"
+        first = _submitted_turn(unknown_frequency)
+        message = "Provide the spectrometer frequency in MHz before retrying."
+        call = _ScriptedEndpointCall(
+            first,
+            _reported_problem_turn(message),
+        )
+        generation_backend = _RecordingGenerationBackend()
+
+        outcome = await _processor(
+            _endpoint("only", call),
+            generation_backend,
+        ).process(_request(), progress=_RecordingProgress())
+
+        self.assertEqual(
+            outcome,
+            ClassifiedAnalysisFailure("reported_input_problem", message),
+        )
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(generation_backend.calls, [])
 
     async def test_assistant_smiles_is_repaired_before_execution(self) -> None:
         value = _semantic_input() | {"smiles": "CCO"}

@@ -28,7 +28,8 @@ Use only the molecular formula and reported proton-NMR annotations as input
 evidence. Ignore reference or candidate structures and any source-row identity,
 provenance, evaluation, or decode metadata present in the source.
 
-Preserve stated values rather than normalizing or imputing them.
+Preserve stated values rather than normalizing or imputing them. Never infer or
+invent a solvent or spectrometer frequency.
 
 If the molecular formula, solvent, spectrometer frequency, or
 usable peak information cannot be determined reliably,
