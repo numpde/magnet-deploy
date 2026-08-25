@@ -17,11 +17,12 @@ peak. Every spectrum owns its solvent and spectrometer frequency. Every peak
 reports its lower and upper chemical shifts, integral, J-coupling list, and
 multiplicity.
 
-Use `null` when a solvent, spectrometer frequency, shift bound, integral,
-coupling, or multiplicity was not reported. Non-null frequencies, shifts,
-integrals, and couplings must be finite JSON numbers. `j_vals` is always a list
-and may be empty. Omit absent trailing J couplings from `j_vals`; do not insert
-zero placeholders.
+Use `null` when a solvent is explicitly unknown or was not reported. Also use
+`null` when a spectrometer frequency, shift bound, integral, coupling, or
+multiplicity was not reported. Non-null frequencies, shifts, integrals, and
+couplings must be finite JSON numbers. `j_vals` is always a list and may be
+empty. Omit absent trailing J couplings from `j_vals`; do not insert zero
+placeholders.
 
 Multiplicity is text or `null`. Common labels include `m`, `d`, `s`, `t`,
 `dd`, `q`, `ddd`, `dt`, `brs`, `td`, and `br`, but this list is not exhaustive.

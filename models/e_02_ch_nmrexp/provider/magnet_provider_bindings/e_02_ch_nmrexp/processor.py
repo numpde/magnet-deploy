@@ -82,7 +82,6 @@ _SPECTRUM_SCHEMA = {
                 "CD3CN",
                 "PhMe-d8",
                 "CD2Cl2",
-                "not_known",
                 "CD3OD",
                 "THF-d8",
                 "CF3CO2D",
@@ -195,6 +194,15 @@ class InterpretationCapability:
             raise InterpreterProtocolError(
                 "submitted_value_outside_capability"
             )
+        if any(
+            spectrum.solvent == "not_known"
+            for spectrum in model_input.spectra
+        ):
+            # The codec owns translation from public null to the checkpoint's
+            # unknown-solvent category; the interpreter must not expose it.
+            raise InterpreterProtocolError(
+                "submitted_value_outside_capability"
+            ) from None
         return model_input
 
 

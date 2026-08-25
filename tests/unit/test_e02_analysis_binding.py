@@ -252,6 +252,7 @@ class InterpretationCapabilityTests(unittest.TestCase):
             solvent = spectrum["properties"]["solvent"]
             self.assertCountEqual(solvent["type"], ["string", "null"])
             self.assertIn(None, solvent["enum"])
+            self.assertNotIn("not_known", solvent["enum"])
             peaks = spectrum["properties"]["peaks"]
             self.assertEqual(peaks["minItems"], 1)
             self.assertCountEqual(
@@ -299,6 +300,18 @@ class InterpretationCapabilityTests(unittest.TestCase):
                     raised.exception.reason,
                     "submitted_value_outside_capability",
                 )
+
+    def test_model_internal_unknown_solvent_is_protocol_evidence(self) -> None:
+        value = _semantic_input()
+        value["nmr"]["1H"]["solvent"] = "not_known"
+
+        with self.assertRaises(InterpreterProtocolError) as raised:
+            InterpretationCapability().construct_interpretation(value)
+
+        self.assertEqual(
+            raised.exception.reason,
+            "submitted_value_outside_capability",
+        )
 
     def test_malformed_interpretation_is_protocol_evidence(self) -> None:
         with self.assertRaises(InterpreterProtocolError) as raised:
