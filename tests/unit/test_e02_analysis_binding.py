@@ -8,7 +8,6 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch, sentinel
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import (
-    ClientInputError,
     ClientNmrInput,
 )
 
@@ -365,10 +364,7 @@ class InterpretationCapabilityTests(unittest.TestCase):
         )
         self.assertEqual(raised.exception.reason, expected)
         self.assertEqual(str(raised.exception), expected)
-        self.assertIsInstance(raised.exception.__cause__, ClientInputError)
-        assert raised.exception.__cause__ is not None
-        self.assertEqual(str(raised.exception.__cause__), expected)
-        self.assertIsInstance(raised.exception.__cause__.__cause__, ValueError)
+        self.assertIsNone(raised.exception.__cause__)
 
 class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def test_success_preserves_interpretation_and_execution_evidence(

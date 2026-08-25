@@ -206,7 +206,7 @@ class InterpretationCapability:
         try:
             model_input = ClientNmrInput.from_json_dict(value)
         except ClientInputError as error:
-            raise InterpreterProtocolError(str(error)) from error
+            raise InterpreterProtocolError(str(error)) from None
         nuclei = tuple(spectrum.nucleus for spectrum in model_input.spectra)
         if nuclei != REQUIRED_NUCLEI:
             missing_nuclei = tuple(

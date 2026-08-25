@@ -33,10 +33,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.failure_message import (
-    is_failure_message,
-    truncate_failure_message,
-)
+from magnet_provider.failure_message import truncate_failure_message
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
@@ -81,9 +78,7 @@ class ModelInputRejectedByRunner(GenerationRejected):
     """The runner rejected model input with correction evidence."""
 
     def __init__(self, diagnostic: str) -> None:
-        if not is_failure_message(diagnostic):
-            raise ValueError("model input diagnostic is not publishable")
-        super().__init__(diagnostic)
+        super().__init__(truncate_failure_message(diagnostic))
 
 
 def serve(connection: socket.socket, *, device: str) -> int:
@@ -346,12 +341,7 @@ def _accepted_model_input(
 
 
 def _raise_model_input_rejection(error: Exception, /) -> Never:
-    diagnostic = str(error)
-    if not is_failure_message(diagnostic):
-        raise ServingExecutionError(
-            f"model input rejection raised {type(error).__name__}: {diagnostic}"
-        ) from error
-    raise ModelInputRejectedByRunner(diagnostic) from error
+    raise ModelInputRejectedByRunner(str(error)) from None
 
 
 def _finish_execution_failure(

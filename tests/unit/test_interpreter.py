@@ -11,10 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from magnet.stairway.e_01_jvae_nmrexp.client_input import (
-    Client1HNmrInput,
-    ClientInputError,
-)
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import (
     JsonValue,
@@ -1108,13 +1105,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(raised.exception.reason, expected)
                 self.assertEqual(str(raised.exception), expected)
-                self.assertIsInstance(raised.exception.__cause__, ClientInputError)
-                assert raised.exception.__cause__ is not None
-                self.assertEqual(str(raised.exception.__cause__), expected)
-                self.assertIsInstance(
-                    raised.exception.__cause__.__cause__,
-                    TypeError,
-                )
+                self.assertIsNone(raised.exception.__cause__)
 
     async def test_quoted_number_diagnostic_is_sent_back_exactly(self) -> None:
         malformed = _semantic_input()

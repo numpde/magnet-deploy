@@ -199,7 +199,7 @@ class E01InterpretationCapability:
         try:
             interpretation = Client1HNmrInput.from_json_dict(value)
         except ClientInputError as error:
-            raise InterpreterProtocolError(str(error)) from error
+            raise InterpreterProtocolError(str(error)) from None
         if interpretation.smiles is not None:
             # The shared typed facade admits a SMILES branch, but this selected
             # capability does not. Rejecting it here lets the interpreter repair

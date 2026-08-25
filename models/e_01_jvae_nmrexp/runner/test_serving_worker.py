@@ -79,27 +79,6 @@ class ServingWorkerTests(unittest.TestCase):
 
         self.assertIs(raised.exception, failure)
 
-    def test_oversized_model_diagnostic_is_not_repairable(self) -> None:
-        diagnostic = "x" * 2_000
-        with self.assertRaisesRegex(
-            ServingExecutionError,
-            "model input rejection raised ModelInputRejected",
-        ) as raised:
-            _accepted_model_input(
-                encode_model_input(_client_input()),
-                atom_slots=80,
-                inference=_inference(
-                    codec=_FailingCodec(ModelInputRejected(diagnostic))
-                ),
-            )
-
-        self.assertEqual(
-            str(raised.exception),
-            f"model input rejection raised ModelInputRejected: {diagnostic}",
-        )
-        self.assertIsInstance(raised.exception.__cause__, ModelInputRejected)
-        self.assertEqual(str(raised.exception.__cause__), diagnostic)
-
     def test_loaded_session_dispatches_validation_without_generation(self) -> None:
         request = _request(5, _client_input())
         sent: list[object] = []
@@ -187,7 +166,7 @@ class ServingWorkerTests(unittest.TestCase):
             ],
         )
 
-    def test_execution_failure_marks_api_bound_truncation(self) -> None:
+    def test_oversized_model_rejection_stays_reusable(self) -> None:
         sent: list[object] = []
         source_diagnostic = "x" * 2_000
         inference = _inference(
@@ -198,14 +177,14 @@ class ServingWorkerTests(unittest.TestCase):
         )
         inference.resources.device = "cpu"
         diagnostic = (
-            "model input rejection raised ModelInputRejected: "
-            + source_diagnostic
+            source_diagnostic[: 1_024 - len("... [truncated]")]
+            + "... [truncated]"
         )
 
         with (
             patch(
                 "runner.serving_worker.receive_document",
-                return_value=_generate_request(8),
+                side_effect=(_generate_request(8), RunnerSessionClosed()),
             ),
             patch(
                 "runner.serving_worker.send_document",
@@ -215,17 +194,16 @@ class ServingWorkerTests(unittest.TestCase):
                 "runner.serving_worker._loaded_response_token_bounds",
                 return_value=(1, 1),
             ),
+            self.assertRaises(RunnerSessionClosed),
         ):
-            status = _serve_loaded(object(), inference=inference, load_seconds=0.1)
+            _serve_loaded(object(), inference=inference, load_seconds=0.1)
 
-        self.assertEqual(status, 70)
         self.assertEqual(
             sent[-1],
             {
-                "diagnostic": diagnostic[: 1_024 - len("... [truncated]")]
-                + "... [truncated]",
+                "diagnostic": diagnostic,
                 "request_id": 8,
-                "schema_id": GENERATE_FAILED_SCHEMA_ID,
+                "schema_id": MODEL_INPUT_REJECTED_SCHEMA_ID,
             },
         )
         self.assertEqual(len(sent[-1]["diagnostic"]), 1_024)
