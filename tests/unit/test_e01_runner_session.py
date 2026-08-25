@@ -124,7 +124,7 @@ class E01RunnerWireTests(unittest.TestCase):
             decode_model_input(encoded)
         expected = (
             "Client1HNmrInput: expected plain int atom count, but "
-            "symbol = 'C', _describe_value(count) = 'True (type=bool)'"
+            "symbol = 'C', count = True (type=bool)"
         )
         self.assertEqual(str(raised.exception), expected)
         self.assertIsInstance(raised.exception.__cause__, TypeError)

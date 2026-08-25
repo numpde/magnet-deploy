@@ -19,30 +19,44 @@ class ClientInputError(ValueError):
     """A JSON value cannot construct the public E02 client input."""
 
 
+def _describe_value(value: object) -> str:
+    return f"{value!r} (type={type(value).__name__})"
+
+
 def _require_finite_number_or_none(value: object, *, name: str) -> None:
     if value is None:
         return
     if type(value) not in (float, int):
-        raise TypeError(f"{name} must be numeric or None")
+        raise TypeError(
+            f"{name} must be numeric or None, but value = {_describe_value(value)}"
+        )
     try:
         finite = isfinite(value)
     except OverflowError:
         finite = False
     if not finite:
-        raise ValueError(f"{name} must be finite or None")
+        raise ValueError(
+            f"{name} must be finite or None, but value = {_describe_value(value)}"
+        )
 
 
-def _require_text(value: object, *, allow_none: bool = False) -> None:
+def _require_text(value: object, *, name: str, allow_none: bool = False) -> None:
     if allow_none and value is None:
         return
     if type(value) is not str:
-        raise TypeError("expected text")
+        raise TypeError(
+            f"{name} must be text, but value = {_describe_value(value)}"
+        )
     if not value:
-        raise ValueError("expected non-empty text")
+        raise ValueError(
+            f"{name} must be non-empty text, but value = {_describe_value(value)}"
+        )
     try:
         value.encode("utf-8", errors="strict")
     except UnicodeEncodeError as error:
-        raise ValueError("text must be valid UTF-8") from error
+        raise ValueError(
+            f"{name} must be valid UTF-8, but value = {_describe_value(value)}"
+        ) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,21 +70,37 @@ class ClientAtomInventoryEntry:
 
     def __post_init__(self) -> None:
         for name in ("atomic_number", "isotope", "formal_charge", "count"):
-            if type(getattr(self, name)) is not int:
-                raise TypeError(f"{name} must be an int")
+            value = getattr(self, name)
+            if type(value) is not int:
+                raise TypeError(
+                    f"{name} must be an int, but value = {_describe_value(value)}"
+                )
         if not 1 <= self.atomic_number <= 118:
-            raise ValueError("atomic_number must be in [1, 118]")
+            raise ValueError(
+                "atomic_number must be in [1, 118], but "
+                f"value = {_describe_value(self.atomic_number)}"
+            )
         if self.isotope < 0:
-            raise ValueError("isotope must be non-negative")
+            raise ValueError(
+                f"isotope must be non-negative, but value = {_describe_value(self.isotope)}"
+            )
         if self.count < 1:
-            raise ValueError("count must be positive")
+            raise ValueError(
+                f"count must be positive, but value = {_describe_value(self.count)}"
+            )
 
     @classmethod
     def from_json_dict(cls, payload: Mapping[str, Any]) -> ClientAtomInventoryEntry:
         if not isinstance(payload, Mapping):
-            raise TypeError("atom inventory entry must be an object")
+            raise TypeError(
+                "atom inventory entry must be an object, but "
+                f"value = {_describe_value(payload)}"
+            )
         if set(payload) != {"atomic_number", "isotope", "formal_charge", "count"}:
-            raise ValueError("unexpected atom inventory fields")
+            raise ValueError(
+                "atom inventory entry has unexpected fields, but "
+                f"value = {_describe_value(payload)}"
+            )
         return cls(**payload)
 
     def as_json_dict(self) -> dict[str, int]:
@@ -96,22 +126,32 @@ class ClientNmrPeak:
         for name in ("shift_lo", "shift_hi", "integral"):
             _require_finite_number_or_none(getattr(self, name), name=name)
         if type(self.j_vals) not in (list, tuple):
-            raise TypeError("j_vals must be a sequence")
+            raise TypeError(
+                f"j_vals must be a sequence, but value = {_describe_value(self.j_vals)}"
+            )
         for value in self.j_vals:
             _require_finite_number_or_none(value, name="J coupling")
         if any(value == 0 for value in self.j_vals if value is not None):
-            raise ValueError("omit absent trailing J couplings instead of supplying zero")
-        _require_text(self.multiplicity, allow_none=True)
+            raise ValueError(
+                "omit absent trailing J couplings instead of supplying zero, but "
+                f"j_vals = {_describe_value(self.j_vals)}"
+            )
+        _require_text(self.multiplicity, name="multiplicity", allow_none=True)
         object.__setattr__(self, "j_vals", tuple(self.j_vals))
 
     @classmethod
     def from_json_dict(cls, payload: Mapping[str, Any]) -> ClientNmrPeak:
         if not isinstance(payload, Mapping):
-            raise TypeError("peak must be an object")
+            raise TypeError(f"peak must be an object, but value = {_describe_value(payload)}")
         if set(payload) != {"shift_lo", "shift_hi", "integral", "j_vals", "multiplicity"}:
-            raise ValueError("unexpected peak fields")
+            raise ValueError(
+                f"peak has unexpected fields, but value = {_describe_value(payload)}"
+            )
         if type(payload["j_vals"]) is not list:
-            raise TypeError("j_vals must be an array")
+            raise TypeError(
+                "j_vals must be an array, but "
+                f"value = {_describe_value(payload['j_vals'])}"
+            )
         return cls(**payload)
 
     def as_json_dict(self) -> dict[str, Any]:
@@ -134,27 +174,45 @@ class ClientNmrSpectrum:
     peaks: tuple[ClientNmrPeak, ...]
 
     def __post_init__(self) -> None:
-        _require_text(self.nucleus)
+        _require_text(self.nucleus, name="nucleus")
         if self.nucleus not in ("1H", "13C"):
-            raise ValueError("nucleus must be '1H' or '13C'")
-        _require_text(self.solvent, allow_none=True)
+            raise ValueError(
+                "nucleus must be '1H' or '13C', but "
+                f"value = {_describe_value(self.nucleus)}"
+            )
+        _require_text(self.solvent, name="solvent", allow_none=True)
         _require_finite_number_or_none(self.mhz, name="mhz")
         if type(self.peaks) not in (list, tuple):
-            raise TypeError("peaks must be a sequence")
+            raise TypeError(
+                f"peaks must be a sequence, but value = {_describe_value(self.peaks)}"
+            )
         if not self.peaks:
-            raise ValueError("spectrum must contain at least one peak")
+            raise ValueError(
+                "spectrum must contain at least one peak, but "
+                f"peaks = {_describe_value(self.peaks)}"
+            )
         if any(not isinstance(peak, ClientNmrPeak) for peak in self.peaks):
-            raise TypeError("peaks must contain ClientNmrPeak values")
+            raise TypeError(
+                "peaks must contain ClientNmrPeak values, but "
+                f"value = {_describe_value(self.peaks)}"
+            )
         object.__setattr__(self, "peaks", tuple(self.peaks))
 
     @classmethod
     def from_json_dict(cls, nucleus: str, payload: Mapping[str, Any]) -> ClientNmrSpectrum:
         if not isinstance(payload, Mapping):
-            raise TypeError("spectrum must be an object")
+            raise TypeError(
+                f"spectrum must be an object, but value = {_describe_value(payload)}"
+            )
         if set(payload) != {"solvent", "mhz", "peaks"}:
-            raise ValueError("unexpected spectrum fields")
+            raise ValueError(
+                f"spectrum has unexpected fields, but value = {_describe_value(payload)}"
+            )
         if type(payload["peaks"]) is not list:
-            raise TypeError("peaks must be an array")
+            raise TypeError(
+                "peaks must be an array, but "
+                f"value = {_describe_value(payload['peaks'])}"
+            )
         return cls(
             nucleus=nucleus,
             solvent=payload["solvent"],
@@ -179,27 +237,50 @@ class ClientNmrInput:
 
     def __post_init__(self) -> None:
         if type(self.atom_inventory) not in (list, tuple):
-            raise TypeError("atom_inventory must be a sequence")
+            raise TypeError(
+                "atom_inventory must be a sequence, but "
+                f"value = {_describe_value(self.atom_inventory)}"
+            )
         if not self.atom_inventory:
-            raise ValueError("atom_inventory must not be empty")
+            raise ValueError(
+                "atom_inventory must not be empty, but "
+                f"value = {_describe_value(self.atom_inventory)}"
+            )
         if any(not isinstance(entry, ClientAtomInventoryEntry) for entry in self.atom_inventory):
-            raise TypeError("atom_inventory contains an unexpected value")
+            raise TypeError(
+                "atom_inventory contains an unexpected value, but "
+                f"value = {_describe_value(self.atom_inventory)}"
+            )
         identities = [
             (entry.atomic_number, entry.isotope, entry.formal_charge)
             for entry in self.atom_inventory
         ]
         if len(identities) != len(set(identities)):
-            raise ValueError("atom_inventory contains a duplicate identity")
+            raise ValueError(
+                "atom_inventory contains a duplicate identity, but "
+                f"value = {_describe_value(self.atom_inventory)}"
+            )
 
         if type(self.spectra) not in (list, tuple):
-            raise TypeError("spectra must be a sequence")
+            raise TypeError(
+                f"spectra must be a sequence, but value = {_describe_value(self.spectra)}"
+            )
         if not self.spectra:
-            raise ValueError("at least one NMR spectrum is required")
+            raise ValueError(
+                "at least one NMR spectrum is required, but "
+                f"spectra = {_describe_value(self.spectra)}"
+            )
         if any(not isinstance(spectrum, ClientNmrSpectrum) for spectrum in self.spectra):
-            raise TypeError("spectra contains an unexpected value")
+            raise TypeError(
+                "spectra contains an unexpected value, but "
+                f"value = {_describe_value(self.spectra)}"
+            )
         nuclei = [spectrum.nucleus for spectrum in self.spectra]
         if len(nuclei) != len(set(nuclei)):
-            raise ValueError("spectra contains a duplicate nucleus")
+            raise ValueError(
+                "spectra contains a duplicate nucleus, but "
+                f"value = {_describe_value(self.spectra)}"
+            )
 
         object.__setattr__(self, "atom_inventory", tuple(sorted(
             self.atom_inventory,
@@ -220,14 +301,23 @@ class ClientNmrInput:
     @classmethod
     def _from_json_dict(cls, payload: Mapping[str, Any]) -> ClientNmrInput:
         if not isinstance(payload, Mapping):
-            raise TypeError("input must be an object")
+            raise TypeError(
+                f"input must be an object, but value = {_describe_value(payload)}"
+            )
         if set(payload) != {"atom_inventory", "nmr"}:
-            raise ValueError("unexpected input fields")
+            raise ValueError(
+                f"input has unexpected fields, but value = {_describe_value(payload)}"
+            )
         if type(payload["atom_inventory"]) is not list:
-            raise TypeError("atom_inventory must be an array")
+            raise TypeError(
+                "atom_inventory must be an array, but "
+                f"value = {_describe_value(payload['atom_inventory'])}"
+            )
         nmr = payload["nmr"]
         if not isinstance(nmr, Mapping):
-            raise TypeError("nmr must be an object")
+            raise TypeError(
+                f"nmr must be an object, but value = {_describe_value(nmr)}"
+            )
         return cls(
             atom_inventory=[
                 ClientAtomInventoryEntry.from_json_dict(entry)

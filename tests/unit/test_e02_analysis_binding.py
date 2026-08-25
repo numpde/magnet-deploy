@@ -337,22 +337,19 @@ class InterpretationCapabilityTests(unittest.TestCase):
         )
 
     def test_malformed_interpretation_is_protocol_evidence(self) -> None:
+        malformed = _semantic_input() | {"extra": True}
         with self.assertRaises(InterpreterProtocolError) as raised:
-            InterpretationCapability().construct_interpretation(
-                _semantic_input() | {"extra": True}
-            )
+            InterpretationCapability().construct_interpretation(malformed)
 
-        self.assertEqual(
-            raised.exception.reason,
-            "unexpected input fields",
+        expected = (
+            "input has unexpected fields, but "
+            f"value = {malformed!r} (type=dict)"
         )
-        self.assertEqual(str(raised.exception), "unexpected input fields")
+        self.assertEqual(raised.exception.reason, expected)
+        self.assertEqual(str(raised.exception), expected)
         self.assertIsInstance(raised.exception.__cause__, ClientInputError)
         assert raised.exception.__cause__ is not None
-        self.assertEqual(
-            str(raised.exception.__cause__),
-            "unexpected input fields",
-        )
+        self.assertEqual(str(raised.exception.__cause__), expected)
         self.assertIsInstance(raised.exception.__cause__.__cause__, ValueError)
 
 class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):

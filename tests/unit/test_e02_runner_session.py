@@ -68,10 +68,11 @@ class RunnerSessionTests(unittest.TestCase):
         encoded["atom_inventory"][0]["count"] = "2"
         with self.assertRaises(ClientInputError) as raised:
             decode_model_input(encoded)
-        self.assertEqual(str(raised.exception), "count must be an int")
+        expected = "count must be an int, but value = '2' (type=str)"
+        self.assertEqual(str(raised.exception), expected)
         self.assertIsInstance(raised.exception.__cause__, TypeError)
         assert raised.exception.__cause__ is not None
-        self.assertEqual(str(raised.exception.__cause__), "count must be an int")
+        self.assertEqual(str(raised.exception.__cause__), expected)
 
     def test_request_and_selected_response_fields_share_one_contract(self) -> None:
         request = _request()

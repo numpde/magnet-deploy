@@ -47,11 +47,13 @@ def _describe_value(value: object) -> str:
     return f"{value!r} (type={type(value).__name__})"
 
 
-def _require_utf8(value: str) -> None:
+def _require_utf8(value: str, *, name: str) -> None:
     try:
         value.encode("utf-8", errors="strict")
     except UnicodeEncodeError as error:
-        raise ValueError("text must be valid UTF-8") from error
+        raise ValueError(
+            f"{name} must be valid UTF-8, but value = {_describe_value(value)}"
+        ) from error
 
 
 def _is_plain_number(value: object) -> bool:
@@ -78,14 +80,14 @@ def _atom_z_from_symbol(symbol: str) -> int:
     if type(symbol) is not str:
         raise TypeError(
             "atom_counts expects element-symbol keys, but "
-            f"{_describe_value(symbol) = }"
+            f"symbol = {_describe_value(symbol)}"
         )
     if not symbol:
         raise ValueError(
             "atom_counts expects non-empty element symbols, but "
             f"symbol = {_describe_value(symbol)}"
         )
-    _require_utf8(symbol)
+    _require_utf8(symbol, name="element symbol")
     if not (
         symbol.isalpha()
         and symbol[0].isupper()
@@ -109,7 +111,7 @@ def _atom_symbol_from_z(atom_z: int) -> str:
 
     if not _is_plain_int(atom_z):
         raise TypeError(
-            f"expected atomic number int, but {_describe_value(atom_z) = }"
+            f"expected atomic number int, but atom_z = {_describe_value(atom_z)}"
         )
     if not 1 <= atom_z <= len(_ELEMENT_SYMBOLS):
         raise ValueError(
@@ -177,13 +179,13 @@ class Client1HNmrPeak:
         if type(source_j_vals) not in (list, tuple):
             raise TypeError(
                 f"{class_name}: expected a J-coupling sequence, "
-                f"but {_describe_value(source_j_vals) = }"
+                f"but j_vals = {_describe_value(source_j_vals)}"
             )
         for value in source_j_vals:
             if not _is_plain_number(value):
                 raise TypeError(
                     f"{class_name}: expected numeric J-coupling value, "
-                    f"but {_describe_value(value) = }"
+                    f"but value = {_describe_value(value)}"
                 )
             if not _is_finite_plain_number(value):
                 raise ValueError(
@@ -193,10 +195,10 @@ class Client1HNmrPeak:
         if self.multiplicity is not None and type(self.multiplicity) is not str:
             raise TypeError(
                 f"{class_name}: expected str or None multiplicity, "
-                f"but {_describe_value(self.multiplicity) = }"
+                f"but multiplicity = {_describe_value(self.multiplicity)}"
             )
         if self.multiplicity is not None:
-            _require_utf8(self.multiplicity)
+            _require_utf8(self.multiplicity, name="multiplicity")
         object.__setattr__(self, "j_vals", tuple(source_j_vals))
 
     @classmethod
@@ -204,7 +206,7 @@ class Client1HNmrPeak:
         if not isinstance(payload, Mapping):
             raise TypeError(
                 f"{cls.__name__}: expected JSON object for one peak, but "
-                f"{_describe_value(payload) = }"
+                f"payload = {_describe_value(payload)}"
             )
         if set(payload) != {
             "integral",
@@ -213,7 +215,10 @@ class Client1HNmrPeak:
             "shift_hi",
             "shift_lo",
         }:
-            raise ValueError(f"{cls.__name__}: unexpected JSON object fields")
+            raise ValueError(
+                f"{cls.__name__}: unexpected JSON object fields, but "
+                f"payload = {_describe_value(payload)}"
+            )
         return cls(
             shift_lo=payload["shift_lo"],
             shift_hi=payload["shift_hi"],
@@ -251,7 +256,7 @@ class Client1HNmrInput:
         if type(source_peaks) not in (list, tuple):
             raise TypeError(
                 f"{class_name}: expected a peak sequence, but "
-                f"{_describe_value(source_peaks) = }"
+                f"peaks = {_describe_value(source_peaks)}"
             )
         if not source_peaks:
             raise ValueError(
@@ -261,7 +266,7 @@ class Client1HNmrInput:
             if not isinstance(peak, Client1HNmrPeak):
                 raise TypeError(
                     f"{class_name}: expected Client1HNmrPeak rows, but "
-                    f"{_describe_value(peak) = }"
+                    f"peak = {_describe_value(peak)}"
                 )
 
         if type(self.solvent) is not str:
@@ -274,7 +279,7 @@ class Client1HNmrInput:
                 f"{class_name}: expected non-empty solvent str, but "
                 f"{self.solvent = }"
             )
-        _require_utf8(self.solvent)
+        _require_utf8(self.solvent, name="solvent")
         if not _is_plain_number(self.mhz):
             raise TypeError(
                 f"{class_name}: expected numeric MHz, but "
@@ -295,7 +300,7 @@ class Client1HNmrInput:
         if not isinstance(source_atom_counts, Mapping):
             raise TypeError(
                 f"{class_name}: expected atom_counts object like {{'C': 16, 'O': 1}}, "
-                f"but {_describe_value(source_atom_counts) = }"
+                f"but atom_counts = {_describe_value(source_atom_counts)}"
             )
         if not source_atom_counts:
             raise ValueError(
@@ -307,7 +312,7 @@ class Client1HNmrInput:
             if not _is_plain_int(count):
                 raise TypeError(
                     f"{class_name}: expected plain int atom count, but "
-                    f"{symbol = }, {_describe_value(count) = }"
+                    f"{symbol = }, count = {_describe_value(count)}"
                 )
             if count < 1:
                 raise ValueError(
@@ -319,15 +324,15 @@ class Client1HNmrInput:
         if self.smiles is not None and type(self.smiles) is not str:
             raise TypeError(
                 f"{class_name}: expected optional SMILES string, "
-                f"but {_describe_value(self.smiles) = }"
+                f"but smiles = {_describe_value(self.smiles)}"
             )
         if self.smiles is not None and not self.smiles:
             raise ValueError(
                 f"{class_name}: expected non-empty SMILES when provided, "
-                f"but {_describe_value(self.smiles) = }"
+                f"but smiles = {_describe_value(self.smiles)}"
             )
         if self.smiles is not None:
-            _require_utf8(self.smiles)
+            _require_utf8(self.smiles, name="smiles")
 
         # Frozen dataclasses do not freeze caller-owned containers.  Snapshot
         # them here so a validated interpretation cannot change underneath a
