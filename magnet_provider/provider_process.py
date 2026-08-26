@@ -261,7 +261,7 @@ async def _run_provider(
                 partial(
                     _publish_provider_hello,
                     configured=configured,
-                    provider_ref=credential.provider_ref,
+                    provider_ref=credential.identity.provider_ref,
                     provider_client=provider_client,
                     stop_event=stop_event,
                 ),
@@ -343,7 +343,10 @@ async def _validate_startup(
     # deliberately leaves connection-pool ownership to runtime activation.
     _load_server_tls_trust(configured.shared)
     _prepare_provider_http_profile(configured.shared, credential)
-    _prepare_configured_provider_hello(configured, credential.provider_ref)
+    _prepare_configured_provider_hello(
+        configured,
+        credential.identity.provider_ref,
+    )
     # Shared prerequisites precede implementation-owned reads in runtime too,
     # keeping competing-invalid-input precedence identical between commands.
     for spec in configured.lanes:
@@ -418,6 +421,14 @@ def _load_startup_inputs(
             stage="signing_credential",
             detail=str(error),
         ) from None
+    if credential.identity != config.signing_identity:
+        raise _StartupValidationError(
+            stage="signing_identity",
+            detail=(
+                "mounted signing credential identity does not match provider "
+                "configuration"
+            ),
+        )
     return config, credential
 
 
@@ -430,7 +441,7 @@ def _prepare_provider_http_profile(
     try:
         return ProviderHttpProfile(
             origin=config.server_a_origin,
-            credential_ref=credential.credential_ref,
+            credential_ref=credential.identity.credential_ref,
             private_key=credential.private_key,
             http_io_timeout_seconds=config.server_a_http_io_timeout_seconds,
         )

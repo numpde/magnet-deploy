@@ -73,6 +73,7 @@ from magnet_provider.job_feed import (
     render_job_feed_query,
 )
 from magnet_provider.resource_ref import is_job_ref
+from magnet_provider.signing_identity import is_credential_ref
 from magnet_provider.text_provenance import ApiDiagnosticText
 
 
@@ -94,11 +95,6 @@ _PROBLEM_CONTENT_TYPE = "application/problem+json"
 _SIGNATURE_LABEL = "sig-operation"
 _SIGNATURE_TAG = "nmr-api-v1"
 _SIGNATURE_LIFETIME_SECONDS = 300
-_MAX_CREDENTIAL_REF_CHARS = 128
-_CREDENTIAL_REF = re.compile(
-    r"credential:[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)*",
-    re.ASCII,
-)
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 _REQUEST_BODY_TIMEOUT_STATUS = 408
 
@@ -186,7 +182,8 @@ class ProviderHttpProfile:
 
     def __post_init__(self) -> None:
         origin, authority = _canonical_https_origin(self.origin)
-        _require_credential_ref(self.credential_ref)
+        if not is_credential_ref(self.credential_ref):
+            raise ValueError("credential_ref must be a bounded credential reference")
         if not isinstance(self.private_key, Ed25519PrivateKey):
             raise TypeError("private_key must be an Ed25519 private key")
         timeout = _require_http_io_timeout(self.http_io_timeout_seconds)
@@ -1009,17 +1006,6 @@ def _job_input_query(analysis_kind_ref: str) -> bytes:
         raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
     encoded = analysis_kind_ref.encode("ascii")
     return _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
-
-
-def _require_credential_ref(value: object) -> None:
-    if (
-        type(value) is not str
-        or len(value) > _MAX_CREDENTIAL_REF_CHARS
-        or _CREDENTIAL_REF.fullmatch(value) is None
-    ):
-        raise ValueError(
-            "credential_ref must be a bounded credential reference"
-        )
 
 
 def _require_http_io_timeout(value: object) -> float:

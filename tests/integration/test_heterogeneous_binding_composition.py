@@ -48,6 +48,7 @@ from magnet_provider.provider_product import (
 )
 from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.signing_identity import ProviderSigningIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
 from magnet_provider_bindings.embedded_fixture.binding import (
     EMBEDDED_FIXTURE_IMPLEMENTATION,
@@ -124,6 +125,11 @@ def _decode_policy(
         raise ValueError("fixture Unix input drift")
     return DecodedProviderPolicy(
         config_schema_id="heterogeneous.fixture.v1",
+        signing_identity=ProviderSigningIdentity(
+            "run",
+            "provider:nmr-core",
+            "credential:run-nmr-core-ed25519",
+        ),
         shared=_SHARED_POLICY,
         implementation_policies=(
             ("embedded_fixture", _EMBEDDED_POLICY),
@@ -262,9 +268,11 @@ PRODUCT = ProviderProduct(
 
 def _credential() -> ProviderSigningCredential:
     return ProviderSigningCredential(
-        profile="run",
-        provider_ref="provider:nmr-core",
-        credential_ref="credential:run-nmr-core-ed25519",
+        identity=ProviderSigningIdentity(
+            profile="run",
+            provider_ref="provider:nmr-core",
+            credential_ref="credential:run-nmr-core-ed25519",
+        ),
         private_key=Ed25519PrivateKey.generate(),
     )
 

@@ -21,18 +21,11 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
+from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
 PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES = 16 * 1024
 _CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
-_CREDENTIAL_BINDINGS = frozenset(
-    {
-        ("dev", "provider:dev", "credential:dev-dev-ed25519"),
-        ("dev-local", "provider:dev", "credential:dev-local-dev-ed25519"),
-        ("run", "provider:fw-a", "credential:run-fw-a-ed25519"),
-        ("run", "provider:proart-a", "credential:run-proart-a-ed25519"),
-    }
-)
 _CREDENTIAL_FIELDS = frozenset(
     {
         "schema_id",
@@ -48,9 +41,7 @@ _CREDENTIAL_FIELDS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class ProviderSigningCredential:
-    profile: str
-    provider_ref: str
-    credential_ref: str
+    identity: ProviderSigningIdentity
     private_key: Ed25519PrivateKey
 
 
@@ -70,18 +61,18 @@ def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
     profile = document["profile"]
     provider_ref = document["principal_ref"]
     credential_ref = document["credential_ref"]
-    if any(
-        type(value) is not str
-        for value in (profile, provider_ref, credential_ref)
-    ):
-        raise ValueError("signing credential identity has an invalid type")
-    binding = (profile, provider_ref, credential_ref)
-    if (
-        document["schema_id"] != _CREDENTIAL_SCHEMA_ID
-        or document["algorithm"] != "ed25519"
-        or binding not in _CREDENTIAL_BINDINGS
-    ):
-        raise ValueError("signing credential identity is not supported")
+    if document["schema_id"] != _CREDENTIAL_SCHEMA_ID:
+        raise ValueError("signing credential schema_id is not supported")
+    if document["algorithm"] != "ed25519":
+        raise ValueError("signing credential algorithm is not supported")
+    try:
+        identity = ProviderSigningIdentity(
+            profile=profile,
+            provider_ref=provider_ref,
+            credential_ref=credential_ref,
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"signing credential identity is invalid: {error}") from None
     encoded_public_key = document["public_key_spki_der_b64"]
     private_key_text = document["private_key_pkcs8_pem"]
     if type(encoded_public_key) is not str or type(private_key_text) is not str:
@@ -108,8 +99,6 @@ def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
     ) != public_der:
         raise ValueError("signing credential keys do not match")
     return ProviderSigningCredential(
-        profile=profile,
-        provider_ref=provider_ref,
-        credential_ref=credential_ref,
+        identity=identity,
         private_key=private_key,
     )

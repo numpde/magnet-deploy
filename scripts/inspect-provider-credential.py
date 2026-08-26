@@ -23,8 +23,8 @@ def main() -> int:
         print(f"Cannot inspect provider credential: {error}", file=sys.stderr)
         return 2
     print(
-        f"{credential.profile}\t{credential.provider_ref}\t"
-        f"{credential.credential_ref}"
+        f"{credential.identity.profile}\t{credential.identity.provider_ref}\t"
+        f"{credential.identity.credential_ref}"
     )
     return 0
 

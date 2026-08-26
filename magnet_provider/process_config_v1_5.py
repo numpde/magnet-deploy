@@ -1,4 +1,4 @@
-"""Decode generic provider policy from process configuration v1-4."""
+"""Decode generic provider policy from process configuration v1-5."""
 
 from __future__ import annotations
 
@@ -12,14 +12,16 @@ from magnet_provider.provider_policy import (
 )
 from magnet_provider.provider_product import DecodedProviderPolicy
 from magnet_provider.run_generation import CreatedAtWindow
+from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
-SCHEMA_ID = "magnet.provider.process.config.v1-4"
+SCHEMA_ID = "magnet.provider.process.config.v1-5"
 _Table = dict[str, object]
 _TOP_LEVEL = frozenset(
     {
         "schema_id",
         "product_id",
+        "signing_identity",
         "server_a",
         "shutdown",
         "hello",
@@ -38,7 +40,7 @@ _LANE_FIELDS = frozenset(
 )
 
 
-def decode_provider_policy_v1_4(
+def decode_provider_policy_v1_5(
     raw: bytes,
     /,
     *,
@@ -59,6 +61,7 @@ def decode_provider_policy_v1_4(
         )
     return DecodedProviderPolicy(
         config_schema_id=SCHEMA_ID,
+        signing_identity=_signing_identity(document),
         shared=_shared_policy(document),
         implementation_policies=tuple(
             (ref, _lane_policy(implementations[ref]))
@@ -78,6 +81,19 @@ def _document(raw: bytes) -> _Table:
     if document["schema_id"] != SCHEMA_ID:
         raise ValueError("provider configuration schema_id is not supported")
     return document
+
+
+def _signing_identity(document: _Table) -> ProviderSigningIdentity:
+    identity = _closed_table(
+        document,
+        "signing_identity",
+        required=frozenset({"profile", "provider_ref", "credential_ref"}),
+    )
+    return ProviderSigningIdentity(
+        profile=identity["profile"],
+        provider_ref=identity["provider_ref"],
+        credential_ref=identity["credential_ref"],
+    )
 
 
 def _shared_policy(document: _Table) -> ProviderSharedPolicy:

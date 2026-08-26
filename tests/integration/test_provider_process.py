@@ -104,6 +104,7 @@ from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
     ProviderSigningCredential,
 )
+from magnet_provider.signing_identity import ProviderSigningIdentity
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
@@ -128,6 +129,13 @@ _ADMISSION_IDENTITY = E01_IMPLEMENTATION.identity
 
 _FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
     rules=(AnalysisFailureRule("fixture_failure", None),)
+)
+
+
+_SIGNING_IDENTITY = ProviderSigningIdentity(
+    profile="run",
+    provider_ref="provider:nmr-core",
+    credential_ref="credential:run-nmr-core-ed25519",
 )
 
 
@@ -472,7 +480,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                         "provider_event": "startup_validated",
                         "product_id": "default",
                         "config_schema_id": (
-                            "magnet.provider.process.config.v1-4"
+                            "magnet.provider.process.config.v1-5"
                         ),
                     },
                 )
@@ -581,6 +589,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             decode_policy=Mock(
                 return_value=DecodedProviderPolicy(
                     config_schema_id="fixture.config.v1",
+                    signing_identity=_SIGNING_IDENTITY,
                     shared=_shared_policy(drain_timeout=330),
                     implementation_policies=(("foreign", _lane_policy()),),
                 )
@@ -656,6 +665,37 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 ).shared.server_a_tls_ca_certificate_path,
                 Path("/run/config/server-a-ca.crt"),
             )
+
+    def test_startup_rejects_a_credential_for_another_configured_identity(
+        self,
+    ) -> None:
+        credential = ProviderSigningCredential(
+            identity=ProviderSigningIdentity(
+                profile="run",
+                provider_ref="provider:other",
+                credential_ref="credential:run-other-ed25519",
+            ),
+            private_key=Ed25519PrivateKey.generate(),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_text(_CONFIG, encoding="utf-8")
+            with patch(
+                "magnet_provider.provider_process._load_signing_credential",
+                return_value=credential,
+            ), self.assertRaises(_StartupValidationError) as raised:
+                _load_startup_inputs(
+                    PRODUCT,
+                    path,
+                    maximum_shutdown_drain_seconds=330,
+                )
+
+        self.assertEqual(raised.exception.stage, "signing_identity")
+        self.assertEqual(
+            raised.exception.detail,
+            "mounted signing credential identity does not match provider "
+            "configuration",
+        )
 
     def test_rejects_unknown_fields_boolean_numbers_and_symlinks(self) -> None:
         changes = (
@@ -764,6 +804,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         decoder = Mock(
             return_value=DecodedProviderPolicy(
                 config_schema_id="fixture.config.v1",
+                signing_identity=_SIGNING_IDENTITY,
                 shared=_shared_policy(drain_timeout=13),
                 implementation_policies=(
                     ("e01", _lane_policy()),
@@ -814,13 +855,19 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.signing.private.json"
             first_key = Ed25519PrivateKey.generate()
-            path.write_bytes(_credential(first_key))
+            path.write_bytes(
+                _credential(
+                    first_key,
+                    provider_ref="provider:magnet-pa-a",
+                    credential_ref="credential:run-magnet-pa-a-ed25519",
+                )
+            )
             parsed = _load_signing_credential(path)
-            self.assertEqual(parsed.profile, "run")
-            self.assertEqual(parsed.provider_ref, "provider:fw-a")
+            self.assertEqual(parsed.identity.profile, "run")
+            self.assertEqual(parsed.identity.provider_ref, "provider:magnet-pa-a")
             self.assertEqual(
-                parsed.credential_ref,
-                "credential:run-fw-a-ed25519",
+                parsed.identity.credential_ref,
+                "credential:run-magnet-pa-a-ed25519",
             )
             self.assertEqual(
                 parsed.private_key.public_key().public_bytes(
@@ -834,7 +881,12 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
             path.write_bytes(
-                _credential(first_key, public_key=Ed25519PrivateKey.generate())
+                _credential(
+                    first_key,
+                    public_key=Ed25519PrivateKey.generate(),
+                    provider_ref="provider:magnet-pa-a",
+                    credential_ref="credential:run-magnet-pa-a-ed25519",
+                )
             )
             with self.assertRaisesRegex(ValueError, "do not match"):
                 _load_signing_credential(path)
@@ -915,13 +967,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
             first = _prepare_configured_provider_hello(
                 configured,
-                _signing_credential().provider_ref,
+                _signing_credential().identity.provider_ref,
             )
             for path, text in zip(paths, ("first new", "second new"), strict=True):
                 path.write_text(text, encoding="utf-8")
             second = _prepare_configured_provider_hello(
                 configured,
-                _signing_credential().provider_ref,
+                _signing_credential().identity.provider_ref,
             )
 
         self.assertEqual(
@@ -961,7 +1013,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 result = await _publish_provider_hello(
                     pace,
                     configured=configured,
-                    provider_ref=_signing_credential().provider_ref,
+                    provider_ref=_signing_credential().identity.provider_ref,
                     provider_client=client,
                     stop_event=stop,
                 )
@@ -1002,6 +1054,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         plan = ConfiguredProvider(
             "multi_fixture",
             "fixture.config.v1",
+            _SIGNING_IDENTITY,
             _shared_policy(drain_timeout=330),
             lanes,
         )
@@ -1502,6 +1555,7 @@ def _multi_implementation_plan(
     return ConfiguredProvider(
         product.product_id,
         "fixture.config.v1",
+        _SIGNING_IDENTITY,
         _shared_policy(drain_timeout=330),
         tuple(
             ConfiguredAnalysisLane(implementation, _lane_policy())
@@ -1701,6 +1755,7 @@ def _process_plan(
     return ConfiguredProvider(
         product_id="fixture",
         config_schema_id="fixture.config.v1",
+        signing_identity=_SIGNING_IDENTITY,
         shared=_shared_policy(drain_timeout=drain_timeout),
         lanes=(spec,),
     )
@@ -1747,9 +1802,7 @@ def _lane_policy() -> AnalysisLanePolicy:
 
 def _signing_credential() -> ProviderSigningCredential:
     return ProviderSigningCredential(
-        profile="run",
-        provider_ref="provider:nmr-core",
-        credential_ref="credential:run-nmr-core-ed25519",
+        identity=_SIGNING_IDENTITY,
         private_key=Ed25519PrivateKey.generate(),
     )
 
@@ -1758,12 +1811,14 @@ def _credential(
     private_key: Ed25519PrivateKey,
     *,
     public_key: Ed25519PrivateKey | None = None,
+    provider_ref: str = "provider:nmr-core",
+    credential_ref: str = "credential:run-nmr-core-ed25519",
 ) -> bytes:
     public_source = private_key if public_key is None else public_key
     document = {
         "algorithm": "ed25519",
-        "credential_ref": "credential:run-fw-a-ed25519",
-        "principal_ref": "provider:fw-a",
+        "credential_ref": credential_ref,
+        "principal_ref": provider_ref,
         "private_key_pkcs8_pem": private_key.private_bytes(
             Encoding.PEM,
             PrivateFormat.PKCS8,
@@ -1782,8 +1837,13 @@ def _credential(
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-4"
+schema_id = "magnet.provider.process.config.v1-5"
 product_id = "default"
+
+[signing_identity]
+profile = "run"
+provider_ref = "provider:nmr-core"
+credential_ref = "credential:run-nmr-core-ed25519"
 
 [server_a]
 origin = "https://api.example.test"

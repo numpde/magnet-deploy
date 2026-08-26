@@ -206,7 +206,7 @@ from magnet_provider.provider_product import (
 )
 
 
-from magnet_provider.process_config_v1_4 import decode_provider_policy_v1_4
+from magnet_provider.process_config_v1_5 import decode_provider_policy_v1_5
 
 
 from magnet_provider.provider_status import (
@@ -220,6 +220,7 @@ from magnet_provider.startup_documents import (
     ProviderSigningCredential,
     _CREDENTIAL_SCHEMA_ID,
 )
+from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -249,7 +250,7 @@ _ADMISSION_IDENTITY = E01_IMPLEMENTATION.identity
 _LANE_SERVICE_PRODUCT = ProviderProduct(
     product_id="lane_service_fixture",
     implementations=(E01_IMPLEMENTATION,),
-    decode_policy=decode_provider_policy_v1_4,
+    decode_policy=decode_provider_policy_v1_5,
 )
 
 
@@ -389,7 +390,10 @@ class AnalysisLaneStartupTests(unittest.TestCase):
             E01_IMPLEMENTATION, policy, credential, _FIXTURE_FAILURE_POLICY
         )
 
-        self.assertEqual(authority.generation.provider_ref, credential.provider_ref)
+        self.assertEqual(
+            authority.generation.provider_ref,
+            credential.identity.provider_ref,
+        )
         self.assertEqual(
             authority.generation.analysis_kind_ref,
             E01_IMPLEMENTATION.identity.analysis_kind_ref,
@@ -3296,16 +3300,23 @@ def _lane_policy() -> AnalysisLanePolicy:
 
 def _signing_credential() -> ProviderSigningCredential:
     return ProviderSigningCredential(
-        profile="run",
-        provider_ref="provider:nmr-core",
-        credential_ref="credential:run-nmr-core-ed25519",
+        identity=ProviderSigningIdentity(
+            profile="run",
+            provider_ref="provider:nmr-core",
+            credential_ref="credential:run-nmr-core-ed25519",
+        ),
         private_key=Ed25519PrivateKey.generate(),
     )
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-4"
+schema_id = "magnet.provider.process.config.v1-5"
 product_id = "lane_service_fixture"
+
+[signing_identity]
+profile = "run"
+provider_ref = "provider:nmr-core"
+credential_ref = "credential:run-nmr-core-ed25519"
 
 [server_a]
 origin = "https://api.example.test"

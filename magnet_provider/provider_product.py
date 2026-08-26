@@ -13,6 +13,7 @@ from magnet_provider.analysis_implementation import (
 )
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
 _PRODUCT_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
@@ -25,11 +26,14 @@ class DecodedProviderPolicy:
     """Carry document-decoded policy keyed by implementation reference."""
 
     config_schema_id: str
+    signing_identity: ProviderSigningIdentity
     shared: ProviderSharedPolicy
     implementation_policies: tuple[tuple[str, AnalysisLanePolicy], ...]
 
     def __post_init__(self) -> None:
         _require_config_schema_id(self.config_schema_id)
+        if type(self.signing_identity) is not ProviderSigningIdentity:
+            raise TypeError("signing_identity must be a ProviderSigningIdentity")
         if type(self.shared) is not ProviderSharedPolicy:
             raise TypeError("shared must be a ProviderSharedPolicy")
         if (
@@ -61,12 +65,15 @@ class ConfiguredProvider:
 
     product_id: str
     config_schema_id: str
+    signing_identity: ProviderSigningIdentity
     shared: ProviderSharedPolicy
     lanes: tuple[ConfiguredAnalysisLane, ...]
 
     def __post_init__(self) -> None:
         _require_product_id(self.product_id)
         _require_config_schema_id(self.config_schema_id)
+        if type(self.signing_identity) is not ProviderSigningIdentity:
+            raise TypeError("signing_identity must be a ProviderSigningIdentity")
         if type(self.shared) is not ProviderSharedPolicy:
             raise TypeError("shared must be a ProviderSharedPolicy")
         if type(self.lanes) is not tuple or not self.lanes:
@@ -141,6 +148,7 @@ class ProviderProduct:
         return ConfiguredProvider(
             product_id=self.product_id,
             config_schema_id=decoded.config_schema_id,
+            signing_identity=decoded.signing_identity,
             shared=decoded.shared,
             lanes=tuple(
                 ConfiguredAnalysisLane(

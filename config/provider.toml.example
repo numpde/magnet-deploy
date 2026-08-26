@@ -1,5 +1,10 @@
-schema_id = "magnet.provider.process.config.v1-4"
+schema_id = "magnet.provider.process.config.v1-5"
 product_id = "default"
+
+[signing_identity]
+profile = "run"
+provider_ref = "provider:replace-with-provider"
+credential_ref = "credential:replace-with-provider-ed25519"
 
 [server_a]
 origin = "https://api.example.test"

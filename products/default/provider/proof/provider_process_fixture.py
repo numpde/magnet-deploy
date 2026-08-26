@@ -210,8 +210,12 @@ def _write_provider_config(provider: Path) -> None:
     ).encode("utf-8")
     _write(
         provider / "provider.toml",
-        b'schema_id = "magnet.provider.process.config.v1-4"\n'
+        b'schema_id = "magnet.provider.process.config.v1-5"\n'
         b'product_id = "default"\n\n'
+        b"[signing_identity]\n"
+        b'profile = "run"\n'
+        b'provider_ref = "provider:fw-a"\n'
+        b'credential_ref = "credential:run-fw-a-ed25519"\n\n'
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
         b"http_io_timeout_seconds = 30\n"

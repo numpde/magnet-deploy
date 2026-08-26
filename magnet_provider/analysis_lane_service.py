@@ -302,7 +302,7 @@ def _construct_run_authority(
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
     generation = RunGenerationIdentity(
-        provider_ref=credential.provider_ref,
+        provider_ref=credential.identity.provider_ref,
         analysis_kind_ref=implementation.identity.analysis_kind_ref,
         generation_id=policy.generation_id,
         scope=policy.generation_scope,

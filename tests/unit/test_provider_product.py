@@ -25,9 +25,15 @@ from magnet_provider.provider_product import (
     provider_contract_inventory,
 )
 from magnet_provider.run_generation import CreatedAtWindow
+from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
 _DECODER = Mock()
+_SIGNING_IDENTITY = ProviderSigningIdentity(
+    "run",
+    "provider:fixture",
+    "credential:run-fixture-ed25519",
+)
 
 
 def _implementation(
@@ -132,7 +138,7 @@ class DecodedProviderPolicyTests(unittest.TestCase):
         shared = _shared_policy()
         policy = _policy("fixture-generation")
         decoded = DecodedProviderPolicy(
-            "fixture.config.v1", shared, (("fixture", policy),)
+            "fixture.config.v1", _SIGNING_IDENTITY, shared, (("fixture", policy),)
         )
 
         self.assertIs(decoded.shared, shared)
@@ -141,6 +147,7 @@ class DecodedProviderPolicyTests(unittest.TestCase):
     def test_rejects_invalid_carrier_fields_and_duplicate_refs(self) -> None:
         valid = {
             "config_schema_id": "fixture.config.v1",
+            "signing_identity": _SIGNING_IDENTITY,
             "shared": _shared_policy(),
             "implementation_policies": (("fixture", _policy("fixture")),),
         }
@@ -148,6 +155,7 @@ class DecodedProviderPolicyTests(unittest.TestCase):
             ("config_schema_id", "", ValueError),
             ("config_schema_id", "bad\0schema", ValueError),
             ("config_schema_id", "\ud800", ValueError),
+            ("signing_identity", object(), TypeError),
             ("shared", object(), TypeError),
             ("implementation_policies", [], TypeError),
             ("implementation_policies", (), TypeError),
@@ -182,7 +190,7 @@ class ConfiguredProviderTests(unittest.TestCase):
         shared = _shared_policy()
         lane = _configured_lane()
         configured = ConfiguredProvider(
-            "fixture", "fixture.config.v1", shared, (lane,)
+            "fixture", "fixture.config.v1", _SIGNING_IDENTITY, shared, (lane,)
         )
 
         self.assertEqual(configured.product_id, "fixture")
@@ -194,6 +202,7 @@ class ConfiguredProviderTests(unittest.TestCase):
         valid = {
             "product_id": "fixture",
             "config_schema_id": "fixture.config.v1",
+            "signing_identity": _SIGNING_IDENTITY,
             "shared": _shared_policy(),
             "lanes": (lane,),
         }
@@ -201,6 +210,7 @@ class ConfiguredProviderTests(unittest.TestCase):
             ("product_id", "", ValueError),
             ("product_id", "Upper", ValueError),
             ("config_schema_id", "", ValueError),
+            ("signing_identity", object(), TypeError),
             ("shared", object(), TypeError),
             ("lanes", [], TypeError),
             ("lanes", (), TypeError),
@@ -219,6 +229,7 @@ class ConfiguredProviderTests(unittest.TestCase):
                 ConfiguredProvider(
                     "fixture",
                     "fixture.config.v1",
+                    _SIGNING_IDENTITY,
                     _shared_policy(),
                     lanes,
                 )
@@ -261,12 +272,14 @@ class ProviderProductTests(unittest.TestCase):
         )
         valid = DecodedProviderPolicy(
             "fixture.config.v1",
+            _SIGNING_IDENTITY,
             _shared_policy(),
             (("fixture", _policy("fixture")),),
         )
 
         class DecodedLookalike:
             config_schema_id = valid.config_schema_id
+            signing_identity = valid.signing_identity
             shared = valid.shared
             implementation_policies = valid.implementation_policies
 
@@ -277,6 +290,7 @@ class ProviderProductTests(unittest.TestCase):
             DecodedLookalike(),
             DecodedSubclass(
                 valid.config_schema_id,
+                valid.signing_identity,
                 valid.shared,
                 valid.implementation_policies,
             ),
@@ -287,6 +301,7 @@ class ProviderProductTests(unittest.TestCase):
                 replace(
                     product, decode_policy=Mock(return_value=decoded)
                 ).configure(b"policy")
+
     def test_contract_inventory_preserves_product_order(self) -> None:
         product = _two_implementation_product()
 
@@ -329,6 +344,7 @@ class ProviderProductTests(unittest.TestCase):
         decoder = Mock(
             return_value=DecodedProviderPolicy(
                 config_schema_id="fixture.config.v1",
+                signing_identity=_SIGNING_IDENTITY,
                 shared=_shared_policy(),
                 implementation_policies=(
                     ("other", second_policy),
@@ -364,6 +380,7 @@ class ProviderProductTests(unittest.TestCase):
         def policy_from(candidate: AnalysisImplementation) -> DecodedProviderPolicy:
             return DecodedProviderPolicy(
                 "fixture.config.v1",
+                _SIGNING_IDENTITY,
                 _shared_policy(),
                 (
                     (
@@ -399,6 +416,7 @@ class ProviderProductTests(unittest.TestCase):
             with self.subTest(refs=refs), self.assertRaisesRegex(ValueError, reason):
                 decoded = DecodedProviderPolicy(
                     "fixture.config.v1",
+                    _SIGNING_IDENTITY,
                     _shared_policy(),
                     tuple((ref, _policy(ref)) for ref in refs),
                 )

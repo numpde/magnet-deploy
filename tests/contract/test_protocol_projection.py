@@ -40,6 +40,7 @@ from magnet_provider.job_input import (
 from magnet_provider import provider_hello as provider_hello_contract
 from magnet_provider import provider_http
 from magnet_provider import protocol_values
+from magnet_provider import signing_identity
 from magnet_provider import startup_documents
 from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
@@ -710,27 +711,31 @@ class ProtocolProjectionTests(unittest.TestCase):
     def test_signing_credential_parser_matches_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")
         self.assertEqual(set(schema["required"]), startup_documents._CREDENTIAL_FIELDS)
-        bindings = {
-            (
-                choice["properties"]["profile"]["const"],
-                choice["properties"]["principal_ref"]["const"],
-                choice["properties"]["credential_ref"]["const"],
-            )
-            for choice in schema["oneOf"]
-        }
-        self.assertEqual(bindings, startup_documents._CREDENTIAL_BINDINGS)
         self.assertEqual(
             schema["properties"]["schema_id"]["const"],
             startup_documents._CREDENTIAL_SCHEMA_ID,
         )
+        self.assertEqual(
+            frozenset(schema["properties"]["profile"]["enum"]),
+            signing_identity._SIGNING_PROFILES,
+        )
+        provider_ref = schema["properties"]["principal_ref"]
+        self.assertEqual(
+            provider_ref["maxLength"],
+            resource_ref_contract.MAX_PROVIDER_REF_CHARS,
+        )
+        self.assertEqual(
+            provider_ref["pattern"],
+            f"^{resource_ref_contract._PROVIDER_REF.pattern}(?![\\s\\S])",
+        )
         credential_ref = schema["properties"]["credential_ref"]
         self.assertEqual(
             credential_ref["maxLength"],
-            provider_http._MAX_CREDENTIAL_REF_CHARS,
+            signing_identity.MAX_CREDENTIAL_REF_CHARS,
         )
         self.assertEqual(
             credential_ref["pattern"],
-            f"^{provider_http._CREDENTIAL_REF.pattern}(?![\\s\\S])",
+            f"^{signing_identity._CREDENTIAL_REF.pattern}(?![\\s\\S])",
         )
 
     def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:

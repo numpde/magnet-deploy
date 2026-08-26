@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from magnet_provider.process_config_v1_4 import decode_provider_policy_v1_4
+from magnet_provider.process_config_v1_5 import decode_provider_policy_v1_5
 
 
 def _lane(implementation_ref: str) -> str:
@@ -31,8 +31,13 @@ maximum_retry_interval_seconds = 60
 
 def _document(*implementation_refs: str) -> bytes:
     shared = """\
-schema_id = "magnet.provider.process.config.v1-4"
+schema_id = "magnet.provider.process.config.v1-5"
 product_id = "fixture"
+
+[signing_identity]
+profile = "run"
+provider_ref = "provider:fixture"
+credential_ref = "credential:run-fixture-ed25519"
 
 [server_a]
 origin = "https://api.example.test"
@@ -54,9 +59,9 @@ poll_interval_seconds = 12
     ).encode("utf-8")
 
 
-class ProcessConfigV14Tests(unittest.TestCase):
+class ProcessConfigV15Tests(unittest.TestCase):
     def test_decodes_reversed_tables_in_expected_ref_order(self) -> None:
-        decoded = decode_provider_policy_v1_4(
+        decoded = decode_provider_policy_v1_5(
             _document("second", "first"),
             expected_product_id="fixture",
             expected_implementation_refs=("first", "second"),
@@ -73,8 +78,9 @@ class ProcessConfigV14Tests(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            decoded.config_schema_id, "magnet.provider.process.config.v1-4"
+            decoded.config_schema_id, "magnet.provider.process.config.v1-5"
         )
+        self.assertEqual(decoded.signing_identity.provider_ref, "provider:fixture")
         self.assertEqual(decoded.shared.hello_display_name, "Fixture provider")
         self.assertEqual(decoded.shared.hello_publication_interval_seconds, 60.0)
         recovery_interval = (
@@ -93,7 +99,7 @@ class ProcessConfigV14Tests(unittest.TestCase):
         )
         for old, new in replacements:
             with self.subTest(new=new), self.assertRaises((TypeError, ValueError)):
-                decode_provider_policy_v1_4(
+                decode_provider_policy_v1_5(
                     _document("first").replace(old, new),
                     expected_product_id="fixture",
                     expected_implementation_refs=("first",),
@@ -109,7 +115,7 @@ class ProcessConfigV14Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_4(
+                decode_provider_policy_v1_5(
                     _document("first"),
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,
@@ -129,7 +135,7 @@ class ProcessConfigV14Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_4(
+                decode_provider_policy_v1_5(
                     malformed_lane,
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,
