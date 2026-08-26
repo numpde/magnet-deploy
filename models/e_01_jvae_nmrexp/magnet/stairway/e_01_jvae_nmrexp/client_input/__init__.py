@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from math import isfinite
+import reprlib
 from types import MappingProxyType
 from typing import Any
 
@@ -44,7 +45,7 @@ class ClientInputError(ValueError):
 
 
 def _describe_value(value: object) -> str:
-    return f"{value!r} (type={type(value).__name__})"
+    return f"{reprlib.repr(value)} (type={type(value).__name__})"
 
 
 def _require_utf8(value: str, *, name: str) -> None:
@@ -217,7 +218,7 @@ class Client1HNmrPeak:
         }:
             raise ValueError(
                 f"{cls.__name__}: unexpected JSON object fields, but "
-                f"payload = {_describe_value(payload)}"
+                f"fields = {reprlib.repr(tuple(payload))}"
             )
         return cls(
             shift_lo=payload["shift_lo"],
@@ -346,10 +347,12 @@ class Client1HNmrInput:
 
     @classmethod
     def from_json_dict(cls, payload: Mapping[str, Any]) -> Client1HNmrInput:
+        """Construct semantic input with one detailed rejection and no duplicate cause."""
+
         try:
             return cls._from_json_dict(payload)
         except (KeyError, TypeError, ValueError) as error:
-            raise ClientInputError(str(error)) from error
+            raise ClientInputError(str(error)) from None
 
     @classmethod
     def _from_json_dict(cls, payload: Mapping[str, Any]) -> Client1HNmrInput:
@@ -364,7 +367,7 @@ class Client1HNmrInput:
         ):
             raise ValueError(
                 "Client1HNmrInput: expected only atom_counts, nmr, and optional "
-                f"smiles fields, but value = {_describe_value(payload)}"
+                f"smiles fields, but fields = {reprlib.repr(tuple(payload))}"
             )
         nmr = payload["nmr"]
         if not isinstance(nmr, Mapping):

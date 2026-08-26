@@ -42,6 +42,34 @@ class ModelInputRejected(ValueError):
     """Caller input cannot be represented by the loaded inference contract."""
 
 
+_CATEGORY_VALUES_PREVIEW_CHARS = 512
+
+
+def _shown_category_value(value: CategoryValue) -> str:
+    """Bound one rendered category while retaining evidence from both ends."""
+
+    shown = repr(value)
+    if len(shown) > 80:
+        shown = shown[:38] + "..." + shown[-39:]
+    return shown
+
+
+def _shown_category_values(vocabulary: CategoricalVocabulary) -> str:
+    """Show leading loaded choices within one budget and count omissions."""
+
+    shown: list[str] = []
+    for value in vocabulary.id_to_value:
+        value_shown = _shown_category_value(value)
+        candidate = ", ".join((*shown, value_shown))
+        if len(candidate) > _CATEGORY_VALUES_PREVIEW_CHARS:
+            break
+        shown.append(value_shown)
+
+    remaining = len(vocabulary.id_to_value) - len(shown)
+    suffix = f", ... ({remaining} more)" if remaining else ""
+    return ", ".join(shown) + suffix
+
+
 def _describe_value(value: object) -> str:
     """Format an exact value-and-type description for boundary errors."""
 
@@ -92,15 +120,20 @@ def _model_category_id(
     *,
     field: str,
 ) -> int:
+    """Resolve one loaded category or expose a bounded, actionable mismatch."""
+
     try:
         return vocabulary.id_for(value)
-    except KeyError as error:
+    except KeyError:
+        # The lookup error retains the complete rejected value. Suppress that
+        # cause so it cannot bypass the bounded evidence assembled here.
         raise ModelInputRejected(
-            f"Cannot prepare model input: {field}={value!r} has no loaded mapping. "
-            f"Loaded {field} values are {vocabulary.id_to_value!r}. "
+            f"Cannot prepare model input: {field}={_shown_category_value(value)} "
+            f"has no loaded mapping. Loaded {field} values are "
+            f"({_shown_category_values(vocabulary)}). "
             "A source-backed translation is required; do not guess or replace a "
             "known value with a missing value."
-        ) from error
+        ) from None
 
 
 def _model_j_vals(values: tuple[float, ...]) -> list[float]:

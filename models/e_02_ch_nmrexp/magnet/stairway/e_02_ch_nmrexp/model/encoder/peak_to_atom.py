@@ -261,6 +261,7 @@ class PeakToAtomTranslatorConfig:
     dropout: float
     do_slot_pre_projection_norm: bool
     do_rmsnorm_per_node: bool
+    num_refinement_layers: int = 0
 
     def __post_init__(self) -> None:
         """Validate the closed config contract once, before modules are built."""
@@ -276,6 +277,9 @@ class PeakToAtomTranslatorConfig:
             Require(is_positive_int(value)) | ValueError(f"{name}={value!r}")
 
         Require(type(self.num_layers) is int and self.num_layers >= 0) | ValueError(f"{self.num_layers=}")
+        Require(type(self.num_refinement_layers) is int and self.num_refinement_layers >= 0) | ValueError(
+            f"{self.num_refinement_layers=}",
+        )
         Require(self.hidden_dim % self.num_query_heads == 0) | ValueError(
             f"{self.hidden_dim=} {self.num_query_heads=}",
         )
@@ -380,6 +384,22 @@ class _SlotTranslationBlock(nn.Module):
         return slot_tokens
 
 
+def _identity_initialized_refinement_block(config: PeakToAtomTranslatorConfig) -> _SlotTranslationBlock:
+    """Build one ordinary translation block whose three residual updates start at zero."""
+
+    block = _SlotTranslationBlock(
+        hidden_dim=config.hidden_dim,
+        num_query_heads=config.num_query_heads,
+        self_attn_num_kv_heads=config.self_attn_num_kv_heads,
+        dropout=config.dropout,
+    )
+    with torch.no_grad():
+        block.self_attn.o_proj.weight.zero_()
+        block.cross_attn.o_proj.weight.zero_()
+        block.ffn.w_out.weight.zero_()
+    return block
+
+
 class PeakToAtomIdentityCheckpoints(nn.Module):
     """Hookable internal boundaries owned by `PeakToAtomTranslator`."""
 
@@ -432,6 +452,12 @@ class PeakToAtomTranslator(nn.Module):
                 for _ in range(config.num_layers)
             ],
         )
+        # Refinements are a separate append-only checkpoint namespace. Existing
+        # base block indices never move when capacity is added.
+        self.refinement_blocks = nn.ModuleList([
+            _identity_initialized_refinement_block(config)
+            for _ in range(config.num_refinement_layers)
+        ])
 
         self.slot_to_node_projection = nn.Linear(config.hidden_dim, config.node_dim)
         self.id = PeakToAtomIdentityCheckpoints()
@@ -500,6 +526,13 @@ class PeakToAtomTranslator(nn.Module):
         self.id.node_init(NodeSet(h=self._slots_to_node_h(slot_tokens), layout=DenseLayout()))
 
         for block in self.blocks:
+            slot_tokens = block(
+                slot_tokens,
+                peak_tokens,
+                peak_mask=peak_mask,
+            )
+
+        for block in self.refinement_blocks:
             slot_tokens = block(
                 slot_tokens,
                 peak_tokens,

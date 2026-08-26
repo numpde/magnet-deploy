@@ -314,13 +314,8 @@ class NMRSetTransformerEncoder(nn.Module):
 
         return _PeakTokenEncoder(config)
 
-    def forward(self, nmr: Mapping[str, Tensor], mask: Tensor) -> Tensor:
-        """
-        Encode collated NMR tensors into contextual peak tokens.
-
-        `mask` marks real peak rows. Empty spectra are rejected here because
-        self-attention over an all-padding spectrum has no meaningful content.
-        """
+    def project_peak_features(self, nmr: Mapping[str, Tensor]) -> Tensor:
+        """Project collated NMR fields into pre-contextual peak features."""
 
         compute_dtype = self.shift_field.value_projection.weight.dtype
 
@@ -329,9 +324,6 @@ class NMRSetTransformerEncoder(nn.Module):
         if __debug__:
             Require(n_peaks >= 1) | ValueError(f"{n_peaks=}")
             Require(tuple(nmr["j_vals"].shape) == (batch_size, n_peaks, self.config.j_slots)) | ValueError
-            mask << ℝ[batch_size, n_peaks]
-            Require(mask.dtype == torch.bool) | TypeError(f"{mask.dtype=}")
-            _require_one_active_peak_per_sample(mask)
 
         normalized = {
             name: value.to(dtype=compute_dtype)
@@ -357,8 +349,27 @@ class NMRSetTransformerEncoder(nn.Module):
             dim=-1,
         )
 
-        peak_tokens = self.peak_feature_norm(self.peak_feature_projection(embedded_features))
+        return self.peak_feature_norm(self.peak_feature_projection(embedded_features))
 
-        encoded_peak_tokens = self.peak_token_encoder(peak_tokens, token_mask=mask)
+    def contextualize_peak_features(self, peak_features: Tensor, mask: Tensor) -> Tensor:
+        """Contextualize projected peak features under the supplied active-peak mask."""
 
-        return encoded_peak_tokens
+        if __debug__:
+            Require(peak_features.ndim == 3) | ValueError(f"{peak_features.shape=}")
+            (batch_size, n_peaks, hidden_dim) = peak_features.shape
+            Require(hidden_dim == self.config.hidden_dim) | ValueError(f"{hidden_dim=}")
+            mask << ℝ[batch_size, n_peaks]
+            Require(mask.dtype == torch.bool) | TypeError(f"{mask.dtype=}")
+            _require_one_active_peak_per_sample(mask)
+
+        return self.peak_token_encoder(peak_features, token_mask=mask)
+
+    def forward(self, nmr: Mapping[str, Tensor], mask: Tensor) -> Tensor:
+        """
+        Encode collated NMR tensors into contextual peak tokens.
+
+        `mask` marks real peak rows. Empty spectra are rejected here because
+        self-attention over an all-padding spectrum has no meaningful content.
+        """
+
+        return self.contextualize_peak_features(self.project_peak_features(nmr), mask)

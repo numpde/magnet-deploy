@@ -32,6 +32,7 @@ from magnet.stairway.e_02_ch_nmrexp.model.node_posterior.gaussian import (
     GaussianPosterior,
 )
 from magnet.utils.misc import Require, is_positive_int
+from magnet.utils.state_dict import load_append_only_state_dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +133,26 @@ class SkyTowerModel(nn.Module):
             Require(self.node_slots == self.node_slack_bank.config.matching_width) | ValueError
             Require(self.posterior.config.input_dim == pool_cfg.output_slots * pool_cfg.token_dim) | ValueError
 
+    def _weights_only_appended_key_groups(self) -> tuple[frozenset[str], ...]:
+        """Return ordered exact state-key groups for append-only model evolution."""
+
+        return tuple(
+            frozenset(
+                f"peak_to_atom.refinement_blocks.{index}.{key}"
+                for key in block.state_dict()
+            )
+            for index, block in enumerate(self.peak_to_atom.refinement_blocks)
+        )
+
+    def load_init_ckpt_weights_only(self, state_dict: Mapping[str, object]) -> frozenset[str]:
+        """Load an explicit initial checkpoint with only trailing refinements allowed fresh."""
+
+        return load_append_only_state_dict(
+            self,
+            state_dict,
+            appended_key_groups=self._weights_only_appended_key_groups(),
+        )
+
     def encode_gnn(self, graph_batch: Any) -> EncodedBranch:
         """Encode the PyG graph batch through the GNN branch."""
 
@@ -180,6 +201,20 @@ class SkyTowerModel(nn.Module):
         """
 
         peak_h = self.nmr_encoder(nmr=nmr, mask=nmr_mask)
+        return self.encode_nmr_from_peak_h(
+            peak_h=peak_h,
+            nmr_mask=nmr_mask,
+            atom_inventory=atom_inventory,
+        )
+
+    def encode_nmr_from_peak_h(
+            self,
+            peak_h: Tensor,
+            nmr_mask: Tensor,
+            atom_inventory: Mapping[str, Tensor],
+    ) -> EncodedBranch:
+        """Translate contextual peak features through the unchanged NMR branch tail."""
+
         atom_prototype_h = self.atom_prototypes(
             **atom_inventory,
             batch_size=peak_h.shape[0],

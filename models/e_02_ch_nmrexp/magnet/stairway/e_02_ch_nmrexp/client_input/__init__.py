@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
+import reprlib
 from typing import Any
 
 
@@ -20,7 +21,7 @@ class ClientInputError(ValueError):
 
 
 def _describe_value(value: object) -> str:
-    return f"{value!r} (type={type(value).__name__})"
+    return f"{reprlib.repr(value)} (type={type(value).__name__})"
 
 
 def _require_finite_number_or_none(value: object, *, name: str) -> None:
@@ -99,7 +100,7 @@ class ClientAtomInventoryEntry:
         if set(payload) != {"atomic_number", "isotope", "formal_charge", "count"}:
             raise ValueError(
                 "atom inventory entry has unexpected fields, but "
-                f"value = {_describe_value(payload)}"
+                f"fields = {reprlib.repr(tuple(payload))}"
             )
         return cls(**payload)
 
@@ -145,7 +146,8 @@ class ClientNmrPeak:
             raise TypeError(f"peak must be an object, but value = {_describe_value(payload)}")
         if set(payload) != {"shift_lo", "shift_hi", "integral", "j_vals", "multiplicity"}:
             raise ValueError(
-                f"peak has unexpected fields, but value = {_describe_value(payload)}"
+                f"peak has unexpected fields, but fields = "
+                f"{reprlib.repr(tuple(payload))}"
             )
         if type(payload["j_vals"]) is not list:
             raise TypeError(
@@ -206,7 +208,8 @@ class ClientNmrSpectrum:
             )
         if set(payload) != {"solvent", "mhz", "peaks"}:
             raise ValueError(
-                f"spectrum has unexpected fields, but value = {_describe_value(payload)}"
+                f"spectrum has unexpected fields, but fields = "
+                f"{reprlib.repr(tuple(payload))}"
             )
         if type(payload["peaks"]) is not list:
             raise TypeError(
@@ -293,10 +296,12 @@ class ClientNmrInput:
 
     @classmethod
     def from_json_dict(cls, payload: Mapping[str, Any]) -> ClientNmrInput:
+        """Construct semantic input with one detailed rejection and no duplicate cause."""
+
         try:
             return cls._from_json_dict(payload)
         except (KeyError, TypeError, ValueError) as error:
-            raise ClientInputError(str(error)) from error
+            raise ClientInputError(str(error)) from None
 
     @classmethod
     def _from_json_dict(cls, payload: Mapping[str, Any]) -> ClientNmrInput:
@@ -306,7 +311,8 @@ class ClientNmrInput:
             )
         if set(payload) != {"atom_inventory", "nmr"}:
             raise ValueError(
-                f"input has unexpected fields, but value = {_describe_value(payload)}"
+                f"input has unexpected fields, but fields = "
+                f"{reprlib.repr(tuple(payload))}"
             )
         if type(payload["atom_inventory"]) is not list:
             raise TypeError(
