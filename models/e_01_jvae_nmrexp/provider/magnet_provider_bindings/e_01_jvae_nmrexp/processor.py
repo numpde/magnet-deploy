@@ -196,9 +196,13 @@ class E01InterpretationCapability:
         return _INTERPRETER_PROMPT_PATH
 
     def construct_interpretation(self, value: object, /) -> _E01InterpretedInput:
+        """Construct typed input while keeping malformed tool output repairable."""
+
         try:
             interpretation = Client1HNmrInput.from_json_dict(value)
         except ClientInputError as error:
+            # Repair consumes this same diagnostic text. Retaining the client
+            # error as a cause would only repeat it in local tracebacks.
             raise InterpreterProtocolError(str(error)) from None
         if interpretation.smiles is not None:
             # The shared typed facade admits a SMILES branch, but this selected

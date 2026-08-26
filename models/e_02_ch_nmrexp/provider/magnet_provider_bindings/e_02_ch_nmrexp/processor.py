@@ -203,9 +203,13 @@ class InterpretationCapability:
         return _INTERPRETER_PROMPT_PATH
 
     def construct_interpretation(self, value: object, /) -> ClientNmrInput:
+        """Construct typed input while keeping malformed tool output repairable."""
+
         try:
             model_input = ClientNmrInput.from_json_dict(value)
         except ClientInputError as error:
+            # Repair consumes this same diagnostic text. Retaining the client
+            # error as a cause would only repeat it in local tracebacks.
             raise InterpreterProtocolError(str(error)) from None
         nuclei = tuple(spectrum.nucleus for spectrum in model_input.spectra)
         if nuclei != REQUIRED_NUCLEI:

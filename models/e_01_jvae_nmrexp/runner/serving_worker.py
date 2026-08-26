@@ -75,7 +75,7 @@ class GenerationRejected(ValueError):
 
 
 class ModelInputRejectedByRunner(GenerationRejected):
-    """The runner rejected model input with correction evidence."""
+    """Carry a reusable rejection projected to the API diagnostic limit."""
 
     def __init__(self, diagnostic: str) -> None:
         super().__init__(truncate_failure_message(diagnostic))
@@ -341,6 +341,12 @@ def _accepted_model_input(
 
 
 def _raise_model_input_rejection(error: Exception, /) -> Never:
+    """Map a domain input error to the reusable runner rejection channel.
+
+    The routing exception carries all publishable evidence. Its source may
+    retain the unbounded input removed by projection, so it is not chained.
+    """
+
     raise ModelInputRejectedByRunner(str(error)) from None
 
 
