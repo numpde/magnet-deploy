@@ -30,12 +30,6 @@ override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
 override IMPLEMENTATION_INPUT_ORIGIN := $(origin IMPLEMENTATION)
-override PROFILE_INPUT := $(value PROFILE)
-override PROFILE_INPUT_ORIGIN := $(origin PROFILE)
-override PROVIDER_REF_INPUT := $(value PROVIDER_REF)
-override PROVIDER_REF_INPUT_ORIGIN := $(origin PROVIDER_REF)
-override CREDENTIAL_REF_INPUT := $(value CREDENTIAL_REF)
-override CREDENTIAL_REF_INPUT_ORIGIN := $(origin CREDENTIAL_REF)
 override REPLACE_INPUT := $(value REPLACE)
 override REPLACE_INPUT_ORIGIN := $(origin REPLACE)
 override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
@@ -68,8 +62,6 @@ override E02_CONFIG_INPUT_ORIGIN := $(origin E02_CONFIG)
 unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
-export PROFILE_INPUT PROFILE_INPUT_ORIGIN PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
-export CREDENTIAL_REF_INPUT CREDENTIAL_REF_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
@@ -117,7 +109,7 @@ help:
 		'  make provider/credential/install DEPLOYMENT=<name>' \
 		'                                Discover and validate API-issued starter credentials from ~/repos/nmr-api-v1.' \
 		'                                Requires the current input-matched provider image; build it first.' \
-		'                                Use PROFILE, PROVIDER_REF, and when needed CREDENTIAL_REF to select noninteractively.' \
+		'                                Reads the exact signing identity from the deployment provider.toml.' \
 		'                                Use NMR_API_V1_DIR=/absolute/checkout when the sibling is elsewhere.' \
 		'                                A different installed credential requires confirmation or REPLACE=1.' \
 		'                                Root is accepted only from a root-protected checkout and destination.' \

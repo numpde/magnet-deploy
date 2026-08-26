@@ -22,6 +22,7 @@ fixture_bin="$work/bin"
 mkdir -p "$checkout/scripts" "$fixture_bin"
 for name in \
     image-build-inputs.sh \
+    inspect-provider-config.py \
     inspect-provider-credential.py \
     operator-input.sh \
     provider-credential-install.sh \
@@ -80,8 +81,6 @@ input_id="$(
 
 export PATH="$fixture_bin:$PATH"
 export DEPLOYMENT_INPUT=local DEPLOYMENT_INPUT_ORIGIN='command line'
-export PROFILE_INPUT=run PROFILE_INPUT_ORIGIN='command line'
-export PROVIDER_REF_INPUT=provider:fw-a PROVIDER_REF_INPUT_ORIGIN='command line'
 export NMR_API_V1_DIR_INPUT="$api_checkout" NMR_API_V1_DIR_INPUT_ORIGIN='command line'
 export IMAGE_PLATFORM=linux/amd64
 export FAKE_DOCKER_IMAGE_INPUT_ID="$input_id"
@@ -145,17 +144,16 @@ cmp -s -- "$candidate" "$destination" ||
     fail 'authorized credential replacement retained a staging file'
 replaced_stat="$(stat -c '%i %y %z' -- "$destination")"
 
-mkdir -p "$api_checkout/secrets/run/providers/fw-b"
-mismatched_candidate="$api_checkout/secrets/run/providers/fw-b/signing.private.json"
-printf '%s\n' 'misbound credential' > "$mismatched_candidate"
-if setsid --wait "$installer" </dev/null > "$work/misbound.out" 2> "$work/misbound.err"; then
-    fail 'credential stored under the wrong provider directory was selected'
+if FAKE_CREDENTIAL_PROVIDER_REF=provider:other \
+    setsid --wait "$installer" </dev/null \
+    > "$work/misbound.out" 2> "$work/misbound.err"; then
+    fail 'credential with an identity different from provider.toml was installed'
 else
     status=$?
 fi
 [[ "$status" == 2 ]] || fail "misbound credential returned status $status"
-grep -Fq 'does not match source directory provider:fw-b' "$work/misbound.err" ||
-    fail 'misbound credential did not identify the provider-directory mismatch'
+grep -Fq 'does not match deployment provider.toml' "$work/misbound.err" ||
+    fail 'misbound credential did not identify the configuration mismatch'
 [[ "$(stat -c '%i %y %z' -- "$destination")" == "$replaced_stat" ]] ||
     fail 'misbound credential mutated the installed inode'
 

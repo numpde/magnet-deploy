@@ -264,7 +264,17 @@ if [ "${1:-}" = compose ]; then
 fi
 
 case " $* " in
-    *" run "*" /inspect.py "*)
+    *" run "*"/provider.toml:ro"*" /inspect.py "*)
+        if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
+            exit "$FAKE_DOCKER_RUN_STATUS"
+        fi
+        printf '%s\t%s\t%s\n' \
+            "${FAKE_CONFIG_PROFILE-run}" \
+            "${FAKE_CONFIG_PROVIDER_REF-provider:fw-a}" \
+            "${FAKE_CONFIG_CREDENTIAL_REF-credential:run-fw-a-ed25519}"
+        exit 0
+        ;;
+    *" run "*"/credential:ro"*" /inspect.py "*)
         if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
             exit "$FAKE_DOCKER_RUN_STATUS"
         fi

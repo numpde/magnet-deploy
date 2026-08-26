@@ -4,7 +4,7 @@ export LC_ALL=C
 
 # Install one API-issued private credential into one named deployment. The
 # production parser remains the identity/key authority; this host adapter owns
-# only source discovery, operator choice, and atomic local publication.
+# only deployment selection and atomic local publication.
 
 fail() {
     printf '%s\n' "$@" >&2
@@ -38,19 +38,7 @@ resolve_operator_input deployment DEPLOYMENT \
     "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
     "${deployment_choices[@]}" || exit $?
 require_initialized_deployment "$repo_root" "$deployment" || exit $?
-
-profile=''
-if [[ "${PROFILE_INPUT_ORIGIN:-}" == 'command line' ]]; then
-    profile=${PROFILE_INPUT:-}
-fi
-provider_ref=''
-if [[ "${PROVIDER_REF_INPUT_ORIGIN:-}" == 'command line' ]]; then
-    provider_ref=${PROVIDER_REF_INPUT:-}
-fi
-credential_ref=''
-if [[ "${CREDENTIAL_REF_INPUT_ORIGIN:-}" == 'command line' ]]; then
-    credential_ref=${CREDENTIAL_REF_INPUT:-}
-fi
+readonly provider_config="$repo_root/config/deployments/$deployment/provider.toml"
 replace=0
 if [[ "${REPLACE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     [[ "${REPLACE_INPUT:-}" == 1 ]] || fail 'REPLACE must be 1 when supplied'
@@ -136,6 +124,54 @@ case "$parser_status" in
 esac
 readonly parser_image
 
+require_safe_identity_record() {
+    local identity=$1 source=$2 identity_without_tabs
+    local parsed_profile parsed_provider parsed_credential
+    identity_without_tabs=${identity//$'\t'/}
+    (( ${#identity} - ${#identity_without_tabs} == 2 )) ||
+        fail "$source returned an invalid three-field identity record"
+    IFS=$'\t' read -r parsed_profile parsed_provider parsed_credential <<< "$identity"
+    [[ -n "$parsed_profile" && -n "$parsed_provider" && \
+        -n "$parsed_credential" && "$identity" != *$'\n'* ]] ||
+        fail "$source returned an invalid three-field identity record"
+    for field in "$parsed_profile" "$parsed_provider" "$parsed_credential"; do
+        [[ ${#field} -le 128 && "$field" != *[[:cntrl:]]* ]] ||
+            fail "$source returned an unsafe identity field"
+    done
+}
+
+inspect_provider_config() {
+    local identity inspection_status
+    [[ -f "$provider_config" && ! -L "$provider_config" ]] ||
+        fail "provider configuration is not a regular non-symlink file: $provider_config"
+    set +e
+    identity="$(
+        timeout --foreground --kill-after=5s 30s docker run --rm \
+            --network none --read-only --user "$operator_uid:$operator_gid" \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --pids-limit 32 --memory 128m --memory-swap 128m \
+            --tmpfs /tmp:size=8m,mode=1777,noexec,nosuid,nodev \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --volume "$repo_root/scripts/inspect-provider-config.py:/inspect.py:ro" \
+            --volume "$provider_config:/provider.toml:ro" \
+            --entrypoint python "$parser_image" \
+            -P /inspect.py
+    )"
+    inspection_status=$?
+    set -e
+    case "$inspection_status" in
+        0) ;;
+        2) fail \
+            "Provider rejected deployment configuration: $provider_config" \
+            'No deployment credential was changed.' ;;
+        *) fail \
+            "Provider configuration parser runtime failed with status $inspection_status." \
+            'No deployment credential was changed.' ;;
+    esac
+    require_safe_identity_record "$identity" 'provider configuration parser'
+    printf '%s\n' "$identity"
+}
+
 require_unchanged_checkout() {
     local observed_revision observed_status
     observed_revision="$(git -C "$repo_root" rev-parse --verify HEAD)" ||
@@ -148,7 +184,7 @@ require_unchanged_checkout() {
 }
 
 inspect_credential() {
-    local path=$1 identity
+    local path=$1 identity inspection_status
     [[ -f "$path" && ! -L "$path" ]] ||
         fail "credential candidate is not a regular non-symlink file: $path"
     [[ "$path" != *:* && "$path" != *$'\n'* ]] ||
@@ -175,107 +211,22 @@ inspect_credential() {
             "Credential parser runtime failed with status $inspection_status while inspecting: $path" \
             'No deployment credential was changed.' ;;
     esac
-    local identity_without_tabs parsed_profile parsed_provider parsed_credential
-    identity_without_tabs=${identity//$'\t'/}
-    (( ${#identity} - ${#identity_without_tabs} == 2 )) ||
-        fail 'credential parser returned an invalid three-field identity record'
-    IFS=$'\t' read -r parsed_profile parsed_provider parsed_credential <<< "$identity"
-    [[ -n "$parsed_profile" && -n "$parsed_provider" && \
-        -n "$parsed_credential" && "$identity" != *$'\n'* ]] ||
-        fail 'credential parser returned an invalid three-field identity record'
-    for field in "$parsed_profile" "$parsed_provider" "$parsed_credential"; do
-        [[ ${#field} -le 128 && "$field" != *[[:cntrl:]]* ]] ||
-            fail 'credential parser returned an unsafe identity field'
-    done
+    require_safe_identity_record "$identity" 'credential parser'
     printf '%s\n' "$identity"
 }
 
-declare -a candidate_paths=() candidate_profiles=() candidate_providers=()
-declare -a candidate_credentials=()
-declare -A identity_sources=()
-inspected_candidates=0
-candidate_inventory="$(
-    find -P "$credential_root" -mindepth 4 -maxdepth 4 -type f \
-        -path '*/providers/*/signing.private.json' \
-        -print | sort
-)" || fail "Cannot inspect provider credentials under $credential_root."
-while IFS= read -r candidate; do
-    [[ -n "$candidate" ]] || continue
-    relative=${candidate#"$credential_root"/}
-    candidate_profile=${relative%%/*}
-    candidate_tail=${relative#*/}
-    [[ "$candidate_profile" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || continue
-    [[ "$candidate_tail" == providers/*/signing.private.json ]] || continue
-    candidate_provider_id=${candidate_tail#providers/}
-    candidate_provider_id=${candidate_provider_id%/signing.private.json}
-    [[ -n "$candidate_provider_id" && "$candidate_provider_id" != */* ]] || continue
-    [[ -z "$profile" || "$candidate_profile" == "$profile" ]] || continue
-    ((inspected_candidates += 1))
-    (( inspected_candidates <= 32 )) || fail \
-        'More than 32 provider credential candidates match the selected profile.' \
-        'Remove obsolete provider artifacts or choose a narrower NMR API checkout.'
-    identity="$(inspect_credential "$candidate")"
-    IFS=$'\t' read -r parsed_profile parsed_provider parsed_credential <<< "$identity"
-    [[ "$parsed_profile" == "$candidate_profile" ]] || fail \
-        "Credential profile $parsed_profile does not match source directory $candidate_profile: $candidate"
-    [[ "$parsed_provider" == "provider:$candidate_provider_id" ]] || fail \
-        "Credential provider $parsed_provider does not match source directory provider:$candidate_provider_id: $candidate"
-    [[ -z "$provider_ref" || "$parsed_provider" == "$provider_ref" ]] || continue
-    [[ -z "$credential_ref" || "$parsed_credential" == "$credential_ref" ]] || continue
-    if [[ -v "identity_sources[$identity]" ]]; then
-        if cmp -s -- "$candidate" "${identity_sources[$identity]}"; then
-            continue
-        fi
-        fail \
-            "Multiple API credential artifacts claim the same identity: $parsed_credential" \
-            'Retire the obsolete provider artifact before installing either file.'
-    fi
-    identity_sources[$identity]=$candidate
-    candidate_paths+=("$candidate")
-    candidate_profiles+=("$parsed_profile")
-    candidate_providers+=("$parsed_provider")
-    candidate_credentials+=("$parsed_credential")
-done <<< "$candidate_inventory"
-
-if (( ${#candidate_paths[@]} == 0 )); then
-    fail \
-        "No compatible provider credential was found under $credential_root." \
-        'Create the API-owned provider credentials or correct PROFILE, PROVIDER_REF, or CREDENTIAL_REF, then retry.'
-fi
-selected=0
-if (( ${#candidate_paths[@]} > 1 )); then
-    choices=()
-    for index in "${!candidate_paths[@]}"; do
-        choices+=("${candidate_profiles[index]} ${candidate_providers[index]} ${candidate_credentials[index]}")
-    done
-    selected_choice=''
-    if ! { exec {tty_fd}<>/dev/tty; } 2>/dev/null; then
-        printf '%s\n' \
-            'More than one compatible provider credential remains.' \
-            'Rerun interactively, or narrow the selection with PROFILE, PROVIDER_REF, and CREDENTIAL_REF:' >&2
-        printf '  %s\n' "${choices[@]}" >&2
-        exit 2
-    fi
-    selected_choice="$(
-        read_operator_choice CREDENTIAL "$tty_fd" "${choices[@]}"
-    )" || {
-        status=$?
-        exec {tty_fd}>&-
-        exit "$status"
-    }
-    exec {tty_fd}>&-
-    matches=0
-    for index in "${!choices[@]}"; do
-        [[ "${choices[index]}" == "$selected_choice" ]] || continue
-        selected=$index
-        ((matches += 1))
-    done
-    (( matches == 1 )) || fail \
-        'Credential selection is ambiguous; rerun with PROFILE and PROVIDER_REF.'
-fi
-
-selected_source=${candidate_paths[selected]}
-selected_identity="${candidate_profiles[selected]}"$'\t'"${candidate_providers[selected]}"$'\t'"${candidate_credentials[selected]}"
+configured_identity="$(inspect_provider_config)"
+IFS=$'\t' read -r profile provider_ref credential_ref <<< "$configured_identity"
+provider_id=${provider_ref#provider:}
+selected_source="$credential_root/$profile/providers/$provider_id/signing.private.json"
+canonical_selected_source="$(realpath -e -- "$selected_source")" ||
+    fail "API-issued credential is unavailable: $selected_source"
+[[ "$canonical_selected_source" == "$selected_source" ]] || fail \
+    "API-issued credential path contains a symlink: $selected_source"
+selected_identity="$(inspect_credential "$selected_source")"
+[[ "$selected_identity" == "$configured_identity" ]] || fail \
+    'API-issued credential identity does not match deployment provider.toml.' \
+    'No deployment credential was changed.'
 stage="$(mktemp "$destination_directory/.provider.signing.private.json.tmp.XXXXXX")"
 cleanup_stage() { rm -f -- "$stage"; }
 trap cleanup_stage EXIT
@@ -291,8 +242,7 @@ if [[ -e "$destination" || -L "$destination" ]]; then
     require_owner_only_credential "$destination"
     if cmp -s -- "$stage" "$destination"; then
         printf 'Provider credential already installed for DEPLOYMENT=%s: profile=%s provider=%s credential=%s.\n' \
-            "$deployment" "${candidate_profiles[selected]}" \
-            "${candidate_providers[selected]}" "${candidate_credentials[selected]}"
+            "$deployment" "$profile" "$provider_ref" "$credential_ref"
         exit 0
     fi
     if (( ! replace )); then
@@ -302,7 +252,7 @@ if [[ -e "$destination" || -L "$destination" ]]; then
                 'Rerun with REPLACE=1 only after confirming the API authority accepts the replacement identity.'
         fi
         printf '%s\n' \
-            "Replace the local credential for DEPLOYMENT=$deployment with ${candidate_credentials[selected]} (${candidate_providers[selected]})?" \
+            "Replace the local credential for DEPLOYMENT=$deployment with $credential_ref ($provider_ref)?" \
             'This does not rotate or import API authority. Type replace to continue: ' >&"$tty_fd"
         IFS= read -r confirmation <&"$tty_fd" || confirmation=''
         exec {tty_fd}>&-
@@ -311,9 +261,11 @@ if [[ -e "$destination" || -L "$destination" ]]; then
 fi
 
 require_unchanged_checkout
+[[ "$(inspect_provider_config)" == "$configured_identity" ]] || fail \
+    'Deployment provider.toml changed during credential inspection.' \
+    'No deployment credential was changed; rerun with the current configuration.'
 mv -fT -- "$stage" "$destination"
 trap - EXIT
 require_owner_only_credential "$destination"
 printf 'Installed provider credential for DEPLOYMENT=%s: profile=%s provider=%s credential=%s\n' \
-    "$deployment" "${candidate_profiles[selected]}" \
-    "${candidate_providers[selected]}" "${candidate_credentials[selected]}"
+    "$deployment" "$profile" "$provider_ref" "$credential_ref"

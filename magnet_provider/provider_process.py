@@ -80,7 +80,7 @@ from magnet_provider.startup_documents import (
     parse_provider_signing_credential,
 )
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
-_CONFIG_MAX_BYTES = 64 * 1024
+PROVIDER_CONFIG_MAX_BYTES = 64 * 1024
 _CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
@@ -494,7 +494,7 @@ def _load_config(
 ) -> ConfiguredProvider:
     """Read the configured file and delegate its document contract."""
 
-    raw = _read_regular_file(path, maximum_bytes=_CONFIG_MAX_BYTES)
+    raw = _read_regular_file(path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES)
     configured = product.configure(raw)
     # Product decoders cannot grant more shutdown authority than deployment.
     require_shutdown_drain_limit(
