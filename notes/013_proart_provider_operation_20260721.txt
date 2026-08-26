@@ -1,6 +1,9 @@
 ProArt provider operation
 =========================
 
+Status: superseded by the tracked nmr-dapp32-com deployment configuration and
+configuration-owned signing identity.
+
 Purpose
 -------
 
