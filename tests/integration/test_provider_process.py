@@ -1097,7 +1097,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             events.append("signal_remove")
             return True
 
-        with patch(
+        with tempfile.TemporaryDirectory() as outbox_parent, patch(
             "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
                 _process_plan(drain_timeout=330),
@@ -1125,6 +1125,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     _product(),
                     Path("/unused"),
                     maximum_shutdown_drain_seconds=330,
+                    terminal_outbox_directory=Path(outbox_parent) / "terminal",
                 )
 
         self.assertIs(raised.exception, primary)
@@ -1583,6 +1584,7 @@ async def _run_with_implementation(
     implementation = spec.implementation
     loop = asyncio.get_running_loop()
     with (
+        tempfile.TemporaryDirectory() as outbox_parent,
         _startup_patches(events, spec),
         _implementation_process_patches(admit, events, implementation),
         patch.object(loop, "add_signal_handler"),
@@ -1592,6 +1594,7 @@ async def _run_with_implementation(
             _product(implementation),
             Path("/unused"),
             maximum_shutdown_drain_seconds=330,
+            terminal_outbox_directory=Path(outbox_parent) / "terminal",
         )
 
 

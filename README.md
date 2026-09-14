@@ -168,11 +168,18 @@ The model-behavior lane receives the interpreter endpoint directory as
 
 ## Terminal lifecycle contracts
 
-Complete and fail commands remain in the live selected-Job campaign while
-delivery retries. After process loss, Server A's Attempt state is the durable
-authority: continual reconciliation leaves terminal Attempts alone and fails
-surviving `in_progress` Attempts as provider interruptions. Provider startup
-therefore has no local terminal journal or recovery gate.
+Complete and fail commands are retained before sending in the private
+`terminal-outbox` deployment volume. Restart restores the exact bytes and claims
+their Attempt keys before generic interruption reconciliation. A matching
+validated receipt confirms delivery; later refusals preserve earlier uncertainty.
+Held reports stop startup admission and retain their result or failure payload.
+Do not delete the volume or edit records to clear a hold. Operator
+inspection/reconciliation/archive commands are the next required slice and are
+not implemented yet; see `notes/023_durable_terminal_outbox_20260914.txt`.
+
+The API remains authoritative for Attempt state. Generic reconciliation may fail
+an abandoned in-progress Attempt only when no retained terminal obligation owns
+its key. Provider computations are not resumed or regenerated from the outbox.
 
 `run_outcome.py` is the single exact-type runtime membership authority for both
 authoritative terminal outcomes and terminal reconciliation evidence. Delivery,

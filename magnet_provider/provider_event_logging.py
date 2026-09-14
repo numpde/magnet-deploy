@@ -18,6 +18,7 @@ EventDestination = Callable[[str], None]
 
 _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyType(
     {
+        _events.TerminalReportRetained: logging.WARNING,
         _events.ProviderEndpointProblemDiagnostic: logging.DEBUG,
         _events.InterpreterEndpointFailed: logging.WARNING,
         _events.ProgressUnconfirmed: logging.WARNING,

@@ -36,6 +36,8 @@ class _TupleSubclass(tuple):
 
 
 _EVENT_CASES = (
+    (events.TerminalReportRetained(description="Exact report retained; delivery unconfirmed."),
+     "provider_event='terminal_report_retained'; description='Exact report retained; delivery unconfirmed.'"),
     (
         events.ProviderEndpointProblemDiagnostic(
             operation="execution_attempt_start",

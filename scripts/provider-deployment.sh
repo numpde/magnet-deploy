@@ -2439,7 +2439,7 @@ require_deployment_resource_ownership() {
         IFS=$'\t' read -r volume_name volume_project logical \
             observed_volume_deployment extra <<< "$row"
         if [[ "$volume_name" == "${project}_${logical}" ]] && \
-            product_declares_runner_volume "$logical"; then
+            { product_declares_runner_volume "$logical" || [[ "$logical" == terminal-outbox ]]; }; then
             expected=$logical
         else
             continue

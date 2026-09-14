@@ -13,6 +13,7 @@ from magnet_provider.provider_event_logging import (
 
 _DEBUG_EVENTS = {events.ProviderEndpointProblemDiagnostic}
 _WARNING_EVENTS = {
+    events.TerminalReportRetained,
     events.InterpreterEndpointFailed,
     events.ProgressUnconfirmed,
     events.CleanupFailed,

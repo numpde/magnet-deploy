@@ -250,6 +250,8 @@ class ProviderEndpointProblemDiagnostic(ProviderEvent):
     recovery_mode: str | None = _event_field(label="api_problem_diagnostic.recovery_mode", omit_if_none=True, default=None)
     recovery_description: str | None = _event_field(label="api_problem_diagnostic.recovery_description", omit_if_none=True, default=None)
     current_send_effect: str | None = _event_field(label="api_problem_diagnostic.current_send_effect", omit_if_none=True, default=None)
+    conflict_action: str | None = _event_field(label="api_problem_diagnostic.conflict_action", omit_if_none=True, default=None)
+    conflict_description: str | None = _event_field(label="api_problem_diagnostic.conflict_description", omit_if_none=True, default=None)
     problem_code: str | None = _event_field(label="api_problem_diagnostic.code", omit_if_none=True, default=None)
     problem_detail: str | None = _event_field(label="api_problem_diagnostic.detail", omit_if_none=True, default=None)
     verified: bool | None = _event_field(label="api_problem_diagnostic.verified", omit_if_none=True, default=None)
@@ -871,7 +873,16 @@ class StartupValidated(ProviderEvent):
     config_schema_id: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TerminalReportRetained(ProviderEvent):
+    """Retained terminal evidence and the next recovery action for provider ops."""
+
+    EVENT_CODE = "terminal_report_retained"
+    description: str
+
+
 PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
+    TerminalReportRetained,
     ProviderEndpointProblemDiagnostic,
     InterpreterEndpointFailed,
     ProgressUnconfirmed,

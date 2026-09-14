@@ -58,13 +58,13 @@ class ProviderProtocolValueTests(unittest.TestCase):
 
     def test_carriers_retain_exact_frozen_slotted_shapes(self) -> None:
         expected_fields = {
-            ProviderProtocolFailure: ("reason", "commit_certainty"),
-            ProviderJobNotFound: (),
+            ProviderProtocolFailure: ("reason", "commit_certainty", "problem"),
+            ProviderJobNotFound: ("problem",),
             JobInputReadUnavailable: (),
-            ExecutionAttemptUnavailable: ("commit_certainty",),
-            ExecutionAttemptNotFound: (),
+            ExecutionAttemptUnavailable: ("commit_certainty", "problem"),
+            ExecutionAttemptNotFound: ("problem",),
             ExecutionAttemptReadUnavailable: (),
-            ExecutionAttemptConflict: (),
+            ExecutionAttemptConflict: ("problem",),
         }
         for carrier, expected in expected_fields.items():
             with self.subTest(carrier=carrier.__name__):

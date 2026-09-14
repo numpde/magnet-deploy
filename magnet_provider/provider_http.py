@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace, field
 from datetime import datetime
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
@@ -205,7 +205,7 @@ class ProviderHttpClient:
         if _is_unavailable_response(status, problem):
             return ProviderHelloUnavailable()
         reason = (
-            "request_rejected" if problem is not None else "unexpected_response"
+            "request_rejected" if problem is not None and problem.verified else "unexpected_response"
         )
         raise ProviderHelloError(reason)
 
@@ -444,8 +444,8 @@ class ProviderHttpClient:
         problem = _observe_problem_response(status, headers, body, operation=operation)
         if _is_unavailable_response(status, problem):
             return unavailable
-        if status == 404 and problem is not None:
-            return not_found
+        if status == 404 and problem is not None and problem.verified:
+            return replace(not_found, problem=problem)
         return _protocol_failure(
             problem,
             unexpected_certainty=(
@@ -586,12 +586,12 @@ class ProviderHttpClient:
                 otherwise=_provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
             )
             return _provider_protocol.ExecutionAttemptUnavailable(
-                certainty
+                certainty, problem=problem
             )
-        if status == 404 and problem is not None:
-            return not_found
-        if status == 409 and problem is not None:
-            return _provider_protocol.ExecutionAttemptConflict()
+        if status == 404 and problem is not None and problem.verified:
+            return replace(not_found, problem=problem)
+        if status == 409 and problem is not None and problem.verified:
+            return _provider_protocol.ExecutionAttemptConflict(problem=problem)
         return _protocol_failure(
             problem,
             unexpected_certainty=(
@@ -804,7 +804,7 @@ def _observe_problem_response(
         header_request_id=_single_header(headers, "x-request-id"),
     )
     _report_non_success_response(status, headers, operation=operation, current=current)
-    return current if current.verified else None
+    return current
 
 
 def _protocol_failure(
@@ -812,7 +812,7 @@ def _protocol_failure(
     *,
     unexpected_certainty: _provider_protocol.ExecutionAttemptCommitCertainty,
 ) -> _provider_protocol.ProviderProtocolFailure:
-    reason = None if problem is None else {
+    reason = None if problem is None or not problem.verified else {
         "urn:nmr-api:problem:bad-request": _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
         "urn:nmr-api:problem:authentication-failed": _provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
         "urn:nmr-api:problem:authorization-denied": _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
@@ -823,6 +823,7 @@ def _protocol_failure(
     return _provider_protocol.ProviderProtocolFailure(
         reason or _provider_protocol.ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
         _current_send_certainty(problem, otherwise=unexpected_certainty),
+        problem=problem,
     )
 
 
@@ -833,7 +834,7 @@ def _current_send_certainty(
 ) -> _provider_protocol.ExecutionAttemptCommitCertainty:
     return (
         _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-        if problem is not None and problem.current_send_effect == "no_domain_change"
+        if problem is not None and problem.verified and problem.current_send_effect == "no_domain_change"
         else otherwise
     )
 
@@ -843,7 +844,7 @@ def _is_unavailable_response(
     problem: FailureInterpretation | None,
 ) -> bool:
     return status in _UNAVAILABLE_RESPONSE_STATUSES or (
-        status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None
+        status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None and problem.verified
     )
 
 
@@ -909,6 +910,7 @@ def _report_non_success_response(
         upload_ref=current.upload_ref,
         recovery_mode=current.recovery_mode, recovery_description=current.recovery_description,
         current_send_effect=current.current_send_effect,
+        conflict_action=current.conflict_action, conflict_description=current.conflict_description,
     ))
 
 

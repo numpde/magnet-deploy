@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
+from magnet_provider._nmr_api_failures import FailureInterpretation
 from typing import cast, Protocol, TypeAlias
 
 from magnet_provider.attempt_outcome import (
@@ -39,6 +40,7 @@ class ProviderProtocolFailure:
 
     reason: ProviderProtocolFailureReason
     commit_certainty: ExecutionAttemptCommitCertainty
+    problem: FailureInterpretation | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if type(self.reason) is not ProviderProtocolFailureReason:
@@ -52,6 +54,8 @@ class ProviderProtocolFailure:
 @dataclass(frozen=True, slots=True)
 class ProviderJobNotFound:
     """Server A authoritatively reports no provider-visible matching Job."""
+    problem: FailureInterpretation | None = field(default=None, repr=False, compare=False)
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +66,7 @@ class JobInputReadUnavailable:
 @dataclass(frozen=True, slots=True)
 class ExecutionAttemptUnavailable:
     commit_certainty: ExecutionAttemptCommitCertainty
+    problem: FailureInterpretation | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
@@ -73,6 +78,8 @@ class ExecutionAttemptUnavailable:
 @dataclass(frozen=True, slots=True)
 class ExecutionAttemptNotFound:
     """Server A exposes no matching provider-visible execution attempt."""
+    problem: FailureInterpretation | None = field(default=None, repr=False, compare=False)
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +90,8 @@ class ExecutionAttemptReadUnavailable:
 @dataclass(frozen=True, slots=True)
 class ExecutionAttemptConflict:
     """The requested attempt mutation conflicts with Server A's committed facts."""
+    problem: FailureInterpretation | None = field(default=None, repr=False, compare=False)
+
 
 
 TerminalDeliveryOutcome: TypeAlias = (

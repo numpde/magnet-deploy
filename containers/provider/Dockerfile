@@ -39,6 +39,10 @@ ENV HOME=/tmp \
     PYTHONSAFEPATH=1 \
     PYTHONUNBUFFERED=1
 
+RUN mkdir -p /var/lib/magnet-provider/terminal \
+    && chown 65532:65532 /var/lib/magnet-provider/terminal \
+    && chmod 0700 /var/lib/magnet-provider/terminal
+
 USER 65532:65532
 WORKDIR /tmp
 ENTRYPOINT ["magnet-provider-product"]

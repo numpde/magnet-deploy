@@ -22,6 +22,7 @@ from magnet_provider.attempt_outcome import (
     parse_attempt_fail_response,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.terminal_outbox import DurableTerminalClient
 
 
 TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
@@ -121,6 +122,9 @@ async def _deliver_terminal(
     deliver: _TerminalDeliveryCall,
     *,
     wait_before_redelivery: TerminalRedeliveryWait,
+    prior_uncertainty: bool = False,
+    before_send: Callable[[], None] | None = None,
+    observe_send: Callable[[object], None] | None = None,
 ) -> tuple[
     _provider_protocol.TerminalDeliveryOutcome,
     _provider_protocol.ExecutionAttemptCommitCertainty,
@@ -128,15 +132,21 @@ async def _deliver_terminal(
     """Pace exact redelivery while retaining cumulative commit uncertainty."""
 
     commit_certainty = (
+        _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        if prior_uncertainty else
         _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
     )
     while True:
+        if before_send is not None:
+            before_send()
         try:
             outcome = await deliver()
         except Exception:
             # Keep adapter failures distinct from failures in process-owned
             # pacing or status publication; only the former is delivery-ambiguous.
             raise _TerminalAdapterRaised from None
+        if observe_send is not None:
+            observe_send(outcome)
         if (
             type(outcome)
             in {
@@ -162,7 +172,7 @@ async def _deliver_terminal(
             return outcome, commit_certainty
 
 
-async def deliver_terminal_command(
+async def _deliver_terminal_command(
     command: TerminalCommand,
     /,
     *,
@@ -170,6 +180,10 @@ async def deliver_terminal_command(
     provider_attempt_key: str,
     provider_client: TerminalDeliveryProviderClient,
     wait_before_redelivery: TerminalRedeliveryWait,
+    confirm_receipt: Callable[[bytes], None] | None = None,
+    prior_uncertainty: bool = False,
+    before_send: Callable[[], None] | None = None,
+    observe_send: Callable[[object], None] | None = None,
 ) -> _run_outcome.TerminalCommandOutcome:
     """Deliver one exact command until receipt or bounded terminal evidence."""
 
@@ -183,6 +197,8 @@ async def deliver_terminal_command(
             outcome, commit_certainty = await _deliver_terminal(
                 lambda: provider_client.complete_attempt(command),
                 wait_before_redelivery=wait_before_redelivery,
+                prior_uncertainty=prior_uncertainty,
+                before_send=before_send, observe_send=observe_send,
             )
         except _TerminalAdapterRaised:
             raise _run_outcome.FatalRunError(
@@ -269,6 +285,8 @@ async def deliver_terminal_command(
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
+        if confirm_receipt is not None:
+            confirm_receipt(outcome)
         event_logging.emit(
             _events.AttemptCompleted(
                 provider_attempt_key=provider_attempt_key,
@@ -286,6 +304,8 @@ async def deliver_terminal_command(
         outcome, commit_certainty = await _deliver_terminal(
             lambda: provider_client.fail_attempt(command),
             wait_before_redelivery=wait_before_redelivery,
+            prior_uncertainty=prior_uncertainty,
+                before_send=before_send, observe_send=observe_send,
         )
     except _TerminalAdapterRaised:
         raise _run_outcome.FatalRunError(
@@ -371,6 +391,8 @@ async def deliver_terminal_command(
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
+    if confirm_receipt is not None:
+        confirm_receipt(outcome)
     event_logging.emit(
         _events.AttemptFailed(
             provider_attempt_key=provider_attempt_key,
@@ -381,3 +403,35 @@ async def deliver_terminal_command(
         )
     )
     return receipt
+
+
+async def deliver_terminal_command(
+    command: TerminalCommand, /, *, event_logging: ProviderEventLogging,
+    provider_attempt_key: str, provider_client: TerminalDeliveryProviderClient,
+    wait_before_redelivery: TerminalRedeliveryWait,
+) -> _run_outcome.TerminalCommandOutcome:
+    outbox = (provider_client.terminal_outbox
+              if type(provider_client) is DurableTerminalClient else None)
+    if outbox is not None:
+        outbox.retain(provider_attempt_key, command)
+    try:
+        outcome = await _deliver_terminal_command(
+            command, event_logging=event_logging,
+            provider_attempt_key=provider_attempt_key,
+            provider_client=provider_client,
+            wait_before_redelivery=wait_before_redelivery,
+            prior_uncertainty=False if outbox is None else outbox.prior_uncertainty(provider_attempt_key),
+            before_send=None if outbox is None else lambda: outbox.begin_send(provider_attempt_key),
+            observe_send=None if outbox is None else lambda result: outbox.observe_send(provider_attempt_key, result),
+            confirm_receipt=(None if outbox is None else
+                             lambda raw: outbox.confirm(provider_attempt_key, command, raw)),
+        )
+    except _run_outcome.FatalRunError:
+        if outbox is not None:
+            outbox.hold(provider_attempt_key)
+        raise
+    if outbox is not None:
+        if (type(outcome) not in {AttemptCompleteReceipt, AttemptFailReceipt}
+                and not _run_outcome.is_terminal_delivery_uncertainty(outcome)):
+            outbox.hold(provider_attempt_key)
+    return outcome

@@ -1,3 +1,13 @@
+2026-09-14 terminal durability update
+-----------------------------------
+The no-journal statements below describe the superseded memory-only design.
+Current terminal delivery retains exact complete/fail bytes in a private
+provider-owned deployment volume before sending. Restart claims retained keys
+before interruption reconciliation; validated matching receipts retire active
+obligations. Held reports stop admission and preserve bytes and uncertainty.
+No stochastic computation is resumed. Note 023 owns the current replacement
+and outstanding ops-resolution/deployment acceptance work.
+
 Provider process vertical slice
 ===============================
 

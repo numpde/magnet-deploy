@@ -1,0 +1,108 @@
+Durable terminal delivery: proposed replacement for memory-only recovery
+
+Status: first vertical implementation under verification; not release acceptance.
+README and active note 011 now describe this durable replacement for the former
+memory-only terminal campaign.
+Notes 020/021 refer to removed terminal_intent machinery and are historical.
+
+Retain the exact prepared complete/fail command before its first send. Reuse
+attempt_outcome.restore_attempt_complete/restore_attempt_fail to validate bytes.
+A private named-deployment provider volume, single process lock and provider
+binding own records across container recreation; runner receives no access.
+Durable write-ahead delivery uncertainty must precede network effects and never
+be cleared by a later refusal. Matching command-bound receipt confirms delivery.
+Startup must claim retained keys before abandoned-Attempt reconciliation or lane
+admission, so a completed result cannot become an interruption failure.
+
+Proposed ops inspect shows identity, digest, uncertainty, cause and allowed next
+actions without raw result text. Reconcile uses existing API reads and permitted
+exact replay with fresh signing; no force override of API do_not_resend and no
+payload editing. Archive preserves exact bytes and evidence before retiring an
+active slot after verified terminal closure/prohibition. An identity tombstone
+prevents restart from synthesizing failure for archived work. Archival is not
+proof of delivery, cancellation, or release of API quotas. Unresolved live work
+cannot silently be forgotten; corrupt/full storage prevents unsafe admission.
+
+First regression runs a completed-command reporting attempt in a disposable
+child process, loses that process during an outage, and creates a fresh lifecycle
+owner for the still-in-progress API Attempt. Required outcome: exact completion
+redelivery without recomputation or synthetic interruption failure. This proves
+the present gap through real delivery/reconciliation seams; it is not full Docker
+restart, fsync crash-window, real API, or GUI delivery acceptance. Those remain
+required after a vertical outbox implementation and deployment wiring exist.
+
+Implementation evidence so far: private SQLite synchronous=FULL transactions,
+exclusive lifetime provider lock, provider/origin binding, existing canonical
+restore validators, immutable per-key terminal body and conservative write-ahead
+uncertainty. Confirmed raw API receipts retain an archival row and are revalidated against
+the exact command through the existing receipt parser on every reload; active records are not
+silently deleted. Pending startup delivery currently gates lane admission;
+held records stop startup rather than reporting ready. Supported ops resolution
+commands and parallel per-record recovery remain unfinished, not implied present.
+The offline process-loss regression is green with a real reopened store.
+
+Review corrections (checks first)
+--------------------------------
+A persisted confirmed state no longer suppresses recovery without a raw receipt
+that passes the existing exact-command receipt parser. Missing, malformed and
+wrong-Attempt receipts fail closed. Integrity failures poison the live owner;
+repair requires reopening and revalidation rather than continuing old authority.
+Selected-Job admission now reserves one of the 64 logical terminal slots before
+run_one can start the API Attempt or model work. Concurrent reservations count
+against that bound and are converted to retained records on durable publication.
+This prevents foreseeable logical-capacity exhaustion after computation; it does
+not assert a filesystem free-space guarantee or survive as a start-operation log.
+
+Evidence: /tmp/magnet-outbox-review-red.log and independent receipt cases in
+/tmp/magnet-outbox-receipt-review-red.log; corrected checks in
+/tmp/magnet-outbox-review-green.log: 184 integration and 88 posture checks pass;
+668 unit checks have only the five previously documented model/interpreter
+baseline failures. Cause/constraint retention and first-send certainty are still
+outstanding review corrections, not implied solved by storage changes.
+
+Canonical causes and durable certainty (subsequent review slice)
+--------------------------------------------------------------
+API and interpreter source are now both pinned to
+ ddd3761be4b1ad64581ca5fa6f730c86afe3e069 through the authoritative projector.
+The earlier outstanding cause/certainty corrections above are addressed by this
+slice: protocol outcomes carry the parsed shared interpretation; retained
+verified evidence is rechecked against the same canonical interpreter on reload.
+Unverified evidence remains diagnostic and never authorizes conflict recovery.
+Optional problem evidence does not change existing outcome classification
+equality; consumers use its explicit verified fields and canonical actions.
+
+Each send writes a possibly-sent marker before network effects. The live owner
+can persist a known no-change response when no previous uncertainty exists;
+response loss or a crash with the marker set remains uncertain across restart.
+Later refusals never clear that earlier uncertainty. Source-declared conflict
+reconcile_state enters read-only recovery; do_not_resend and reconcile_original
+hold immutable bytes. Read outages do not reenter terminal delivery. A bound
+snapshot is retained and revalidated but never becomes a terminal receipt.
+
+TerminalReportRetained routes explanations through the existing event logging
+policy. Actual fixture-backed initial output is captured in
+/tmp/magnet-terminal-audience-output.txt. Reopened descriptions preserve the
+cause, IDs, recovery constraint, and observed snapshot. This is provider ops/dev
+output evidence, not proof that an explanation reached an end user or that a
+real deployed restart has been exercised.
+
+Verification: /tmp/magnet-outbox-final-validation.log: 672 unit checks with only
+the five documented baseline scientific/interpreter failures; 184 integration,
+88 posture, and 24 contract checks pass. Read-only downstream/real API lifecycle
+acceptance, persistent-volume runtime proof, supported ops resolution commands,
+and independent final audit remain unfinished. No commit has been made.
+
+Startup-return review correction
+--------------------------------
+Startup now examines the existing terminal outcome predicates before releasing
+ownership or constructing the lane/reconciliation operation group. An unresolved
+return emits a retained/unconfirmed explanation, preserves the exact obligation,
+and returns zero only for a requested graceful stop; otherwise it returns one.
+It does not announce recovery or admit lanes. This does not change Hello policy.
+
+Checks-first evidence: /tmp/magnet-startup-unconfirmed-red.log. Corrected 185
+integration and 88 posture checks pass in /tmp/magnet-startup-unconfirmed-green.log.
+Actual event-policy output and repeated 185-test integration success are captured
+in /tmp/magnet-startup-unconfirmed-output.log, including both stop-event cases.
+Confirmed archival rows remain excluded from logical active-slot capacity;
+archive disk retention is a separate outstanding operational concern.

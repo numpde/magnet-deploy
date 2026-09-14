@@ -29,6 +29,8 @@ import magnet_provider.provider_attempt_recovery as _attempt_recovery
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 import magnet_provider.terminal_delivery as _terminal_delivery
+from magnet_provider.terminal_outbox import DurableTerminalClient
+from magnet_provider.terminal_reconciliation import reconcile_terminal_command
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.analysis_lane import RunningAnalysisLane
 from magnet_provider.attempt_identity import (
@@ -120,6 +122,8 @@ async def run_selected_job(
     if not attempt_ownership.claim(provider_attempt_key):
         return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
     try:
+        if type(provider_client) is DurableTerminalClient:
+            provider_client.terminal_outbox.reserve(provider_attempt_key)
         policy = lane.configured.policy
         identity = lane.identity
         stop_event = status_board.stop_event
@@ -350,6 +354,8 @@ async def run_selected_job(
 
         return SelectedJobDisposition.EXIT_SUCCESS
     finally:
+        if type(provider_client) is DurableTerminalClient:
+            provider_client.terminal_outbox.release_reservation(provider_attempt_key)
         attempt_ownership.release(provider_attempt_key)
 
 
@@ -788,6 +794,9 @@ async def _deliver_terminal_command_with_conflict_confirmation(
     maximum_observation_gap_seconds: float,
     wait_before_redelivery: _terminal_delivery.TerminalRedeliveryWait,
 ) -> _run_outcome.TerminalCommandOutcome:
+    if type(provider_client) is DurableTerminalClient:
+        provider_client.terminal_outbox.retain(provider_attempt_key, command)
+        provider_client.terminal_outbox.bind_job(provider_attempt_key, job_ref)
     outcome = await _terminal_delivery.deliver_terminal_command(
         command,
         event_logging=event_logging,
@@ -800,6 +809,11 @@ async def _deliver_terminal_command_with_conflict_confirmation(
         or outcome.reason
         is not _run_outcome.TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT
     ):
+        return outcome
+
+    if type(provider_client) is DurableTerminalClient:
+        await reconcile_terminal_command(command, provider_attempt_key=provider_attempt_key,
+                                         provider_client=provider_client, wait_before_read=wait_before_observation)
         return outcome
 
     try:
