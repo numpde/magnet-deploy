@@ -26,3 +26,13 @@ subcases across lost 503 evidence, false rejection certainty, and malformed
 pre-existed this change. Current adapter regressions pass in the maintained
 installed-package offline Docker lane; final verification evidence is recorded
 in the refactor progress log before commit.
+
+Interruption explanation follow-up (2026-09-14)
+--------------------------------------------
+The real API/GUI rehearsal showed the native interruption message described
+the cause but omitted recovery expectations and a next actor. The provider-owned
+report now says this Attempt will not resume automatically and asks the user
+to contact provider ops with its reference. This does not promise recomputation,
+request changes, or delivery before the retained failure is confirmed by API.
+API Problem interpretation remains shared; process interruption remains a
+Magnet-local cause. Native reconciliation checks cover the revised command.

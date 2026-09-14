@@ -55,7 +55,9 @@ from magnet_provider.run_outcome import FatalRunError
 
 _FAILURE_CODE = "provider_execution_interrupted"
 _FAILURE_MESSAGE = (
-    "The provider process was interrupted before this execution completed."
+    "The provider process was interrupted before this execution completed. "
+    "This Attempt will not resume automatically. Ask the provider operator to "
+    "investigate using this Attempt's reference."
 )
 
 

@@ -740,7 +740,9 @@ def _assert_interruption_command(command: PreparedAttemptFail) -> None:
     if command.failure_code != "provider_execution_interrupted":
         raise AssertionError("reconciliation used the wrong failure code")
     if command.failure_message != (
-        "The provider process was interrupted before this execution completed."
+        "The provider process was interrupted before this execution completed. "
+        "This Attempt will not resume automatically. Ask the provider operator to "
+        "investigate using this Attempt's reference."
     ):
         raise AssertionError("reconciliation used the wrong failure message")
 
