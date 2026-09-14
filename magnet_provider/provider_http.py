@@ -22,6 +22,8 @@ from urllib.parse import quote, urlsplit
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
+from magnet_provider._nmr_api_failures import FailureInterpretation, interpret_problem
+
 import magnet_provider.provider_events as _events
 from http_sf import ser as serialize_structured_field
 
@@ -105,9 +107,9 @@ class _ProblemProfile:
     failure_reason: _provider_protocol.ProviderProtocolFailureReason | None
 
 
-# The pinned contract projection proves every API-owned (status, problem type)
-# pair against this table. Presentation fields and diagnostic membership remain
-# separate from this provider-local lifecycle classification policy.
+# The historical projection proves the unmigrated (status, problem type)
+# pairs below. The shared client owns current 403 validation. Presentation and
+# diagnostics remain separate from provider-local lifecycle classification.
 _PROBLEM_PROFILES = {
     400: _ProblemProfile(
         "urn:nmr-api:problem:bad-request",
@@ -116,10 +118,6 @@ _PROBLEM_PROFILES = {
     401: _ProblemProfile(
         "urn:nmr-api:problem:authentication-failed",
         _provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-    ),
-    403: _ProblemProfile(
-        "urn:nmr-api:problem:authorization-denied",
-        _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
     ),
     404: _ProblemProfile(
         "urn:nmr-api:problem:not-found",
@@ -265,7 +263,9 @@ class ProviderHttpClient:
             if not _has_valid_success_envelope(headers):
                 raise ProviderHelloError("invalid_success_envelope")
             return parse_provider_hello_response(body, command=command)
-        problem = _observe_problem_response(status, headers, body)
+        problem = _observe_problem_response(
+            status, headers, body, operation="provider_hello"
+        )
         if _is_unavailable_response(status, problem):
             return ProviderHelloUnavailable()
         reason = (
@@ -318,7 +318,9 @@ class ProviderHttpClient:
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 limit=limit,
             )
-        problem = _observe_problem_response(status, headers, body)
+        problem = _observe_problem_response(
+            status, headers, body, operation="jobs_list"
+        )
         if _is_unavailable_response(status, problem):
             return JobFeedUnavailable()
         return _protocol_failure(
@@ -344,6 +346,7 @@ class ProviderHttpClient:
         query = _job_input_query(analysis_kind_ref)
         path = _JOB_INPUT_PATH.format(job_ref=job_ref)
         return await self._body_read(
+            operation="job_input_read",
             path=path,
             query=query,
             success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
@@ -392,7 +395,9 @@ class ProviderHttpClient:
                     ),
                 )
             return parse_execution_attempt_inventory_page(body, limit=limit)
-        problem = _observe_problem_response(status, headers, body)
+        problem = _observe_problem_response(
+            status, headers, body, operation="execution_attempts_list"
+        )
         if _is_unavailable_response(status, problem):
             return ExecutionAttemptInventoryUnavailable()
         return _protocol_failure(
@@ -417,6 +422,7 @@ class ProviderHttpClient:
         if type(command) is not PreparedAttemptStart:
             raise TypeError("command must be an exact PreparedAttemptStart")
         return await self._attempt_mutation(
+            operation="execution_attempt_start",
             method="POST",
             path=_ATTEMPT_START_PATH,
             body=command.canonical_body,
@@ -444,6 +450,7 @@ class ProviderHttpClient:
             execution_attempt_ref=execution_attempt_ref,
         )
         return await self._body_read(
+            operation="execution_attempt_read",
             path=path,
             query=b"",
             success_limit=MAX_ATTEMPT_READ_RESPONSE_BYTES,
@@ -454,6 +461,7 @@ class ProviderHttpClient:
     async def _body_read(
         self,
         *,
+        operation: str,
         path: str,
         query: bytes,
         success_limit: int,
@@ -497,7 +505,7 @@ class ProviderHttpClient:
                     ),
                 )
             return body
-        problem = _observe_problem_response(status, headers, body)
+        problem = _observe_problem_response(status, headers, body, operation=operation)
         if _is_unavailable_response(status, problem):
             return unavailable
         if status == 404 and problem is not None:
@@ -523,6 +531,7 @@ class ProviderHttpClient:
         if type(command) is not PreparedAttemptComplete:
             raise TypeError("command must be an exact PreparedAttemptComplete")
         return await self._attempt_mutation(
+            operation="execution_attempt_complete",
             method="POST",
             path=_ATTEMPT_COMPLETE_PATH,
             body=command.canonical_body,
@@ -544,6 +553,7 @@ class ProviderHttpClient:
         if type(command) is not PreparedAttemptFail:
             raise TypeError("command must be an exact PreparedAttemptFail")
         return await self._attempt_mutation(
+            operation="execution_attempt_fail",
             method="POST",
             path=_ATTEMPT_FAIL_PATH,
             body=command.canonical_body,
@@ -569,6 +579,7 @@ class ProviderHttpClient:
                 "command must be an exact PreparedAttemptProgress"
             )
         return await self._attempt_mutation(
+            operation="execution_attempt_progress",
             method="PUT",
             path=_ATTEMPT_PROGRESS_PATH.format(
                 execution_attempt_ref=command.execution_attempt_ref,
@@ -581,6 +592,7 @@ class ProviderHttpClient:
     async def _attempt_mutation(
         self,
         *,
+        operation: str,
         method: str,
         path: str,
         body: bytes,
@@ -629,7 +641,9 @@ class ProviderHttpClient:
                     _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
-        problem = _observe_problem_response(status, headers, response_body)
+        problem = _observe_problem_response(
+            status, headers, response_body, operation=operation
+        )
         if _is_unavailable_response(status, problem):
             certainty = (
                 _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
@@ -898,6 +912,8 @@ def _observe_problem_response(
     status: int,
     headers: httpx.Headers,
     body: bytes,
+    *,
+    operation: str,
 ) -> _ValidatedProblem | None:
     """Log one non-success response and return any authoritative API problem.
 
@@ -905,8 +921,23 @@ def _observe_problem_response(
     problem cannot appear authoritative in one path but not the other.
     """
 
-    problem = _validated_problem(status, headers, body)
-    _report_non_success_response(status, headers, problem=problem)
+    current = interpret_problem(
+        operation=operation, status=status, body=body,
+        content_type=(None if headers.get_list("content-encoding")
+                      else _single_header(headers, "content-type")),
+        header_request_id=_single_header(headers, "x-request-id"),
+    )
+    if current.supported:
+        problem = (_ValidatedProblem(
+            profile=_ProblemProfile(
+                current.problem_type,
+                _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
+            ), diagnostic=None,
+        ) if current.verified else None)
+    else:
+        problem = _validated_problem(status, headers, body)
+    _report_non_success_response(status, headers, operation=operation, problem=problem,
+                                 current=current if current.supported else None)
     return problem
 
 
@@ -954,7 +985,9 @@ def _report_non_success_response(
     http_status: int,
     headers: httpx.Headers,
     *,
+    operation: str,
     problem: _ValidatedProblem | None,
+    current: FailureInterpretation | None = None,
 ) -> None:
     """Expose upstream diagnostics without changing the lifecycle outcome.
 
@@ -984,10 +1017,21 @@ def _report_non_success_response(
             edge_request_id_percent_encoded=edge_request_id_percent_encoded,
         )
     )
+    if current is not None:
+        event_logging.emit(_events.ProviderEndpointProblemDiagnostic(
+            operation=operation,
+            http_status=http_status,
+            server_a_request_instance=server_a_request_instance,
+            edge_request_id_percent_encoded=edge_request_id_percent_encoded,
+            problem_code=current.code, problem_detail=current.detail,
+            verified=current.verified, rejection=current.rejection,
+            body_request_id=current.body_request_id,
+        ))
     if problem is not None and problem.diagnostic is not None:
         api_problem_diagnostic = problem.diagnostic
         event_logging.emit(
             _events.ProviderEndpointProblemDiagnostic(
+                operation=operation,
                 http_status=http_status,
                 server_a_request_instance=server_a_request_instance,
                 edge_request_id_percent_encoded=edge_request_id_percent_encoded,

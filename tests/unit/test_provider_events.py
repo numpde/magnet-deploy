@@ -38,11 +38,13 @@ class _TupleSubclass(tuple):
 _EVENT_CASES = (
     (
         events.ProviderEndpointProblemDiagnostic(
+            operation="execution_attempt_start",
             http_status=503,
             problem_code="upstream_unavailable",
             problem_detail="line one\nline two",
         ),
         "provider_event='provider_endpoint_problem_diagnostic'; http_status=503; "
+        "operation='execution_attempt_start'; "
         "api_problem_diagnostic.code='upstream_unavailable'; "
         "api_problem_diagnostic.detail='line one\\nline two'",
     ),
@@ -906,6 +908,7 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 started_at=_AT,
             ),
             events.ProviderEndpointProblemDiagnostic(
+                operation="execution_attempt_start",
                 http_status=500,
                 problem_code="problem",
                 problem_detail="detail",

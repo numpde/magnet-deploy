@@ -236,14 +236,18 @@ class ProviderEndpointProblemDiagnostic(ProviderEvent):
     EVENT_CODE = "provider_endpoint_problem_diagnostic"
 
     http_status: int
+    operation: str
     server_a_request_instance: str | None = _event_field(
         omit_if_none=True, default=None
     )
     edge_request_id_percent_encoded: str | None = _event_field(
         omit_if_none=True, default=None
     )
-    problem_code: str = _event_field(label="api_problem_diagnostic.code")
-    problem_detail: str = _event_field(label="api_problem_diagnostic.detail")
+    problem_code: str | None = _event_field(label="api_problem_diagnostic.code", omit_if_none=True, default=None)
+    problem_detail: str | None = _event_field(label="api_problem_diagnostic.detail", omit_if_none=True, default=None)
+    verified: bool | None = _event_field(label="api_problem_diagnostic.verified", omit_if_none=True, default=None)
+    rejection: str | None = _event_field(label="api_problem_diagnostic.rejection", omit_if_none=True, default=None)
+    body_request_id: str | None = _event_field(label="api_problem_diagnostic.body_request_id", omit_if_none=True, default=None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

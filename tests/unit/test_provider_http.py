@@ -744,6 +744,43 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertIn(fact, diagnostic_message)
 
+    async def test_current_authorization_diagnostic_is_retained_without_false_certainty(self) -> None:
+        for header, updates, verified in (
+            ("request:test", {}, True),
+            ("request:other", {}, False),
+            ("request:test", {"instance": "urn:nmr-api:request:other"}, False),
+            ("request:test", {"code": "old_code"}, False),
+        ):
+            with self.subTest(header=header, updates=updates):
+                with self.assertLogs(
+                    "magnet_provider.provider_event_logging", level="DEBUG"
+                ) as logs:
+                    outcome = await _start_with_response(_problem_response(
+                        403, request_id_header=header, document_updates=updates,
+                    ))
+                self.assertEqual(outcome, ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.AUTHORIZATION_DENIED if verified
+                    else ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED if verified
+                    else ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                ))
+                message = "\n".join(record.getMessage() for record in logs.records)
+                self.assertIn("Check the provider account permissions.", message)
+                self.assertIn("operation='execution_attempt_start'", message)
+                self.assertIn("request:test", message)
+                self.assertIn("api_problem_diagnostic.verified=" + str(verified), message)
+                if not verified:
+                    self.assertIn("api_problem_diagnostic.rejection=", message)
+
+    async def test_legacy_authorization_without_current_diagnostics_is_unverified(self) -> None:
+        outcome = await _start_with_response(_problem_response(
+            403, document_updates={"code": None, "detail": None},
+        ))
+        self.assertEqual(outcome, ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+        ))
+
     async def test_problem_presentation_does_not_control_lifecycle(self) -> None:
         response = _problem_response(
             404,
@@ -1483,6 +1520,8 @@ def _problem_response(
         "title": title,
         "type": problem_type,
     }
+    if status == 403:
+        document.update(code="authorization_denied", detail="Check the provider account permissions.")
     if status in {400, 413, 414, 431}:
         document.update(
             code="request_rejected",

@@ -122,6 +122,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
         ) as logs:
             loaded = ProviderEventLogging.load()
             loaded.emit(events.ProviderEndpointProblemDiagnostic(
+                operation="execution_attempt_start",
                 http_status=500,
                 problem_code="code",
                 problem_detail="detail",
@@ -133,7 +134,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
                 (
                     logging.DEBUG,
                     "provider_event='provider_endpoint_problem_diagnostic'; "
-                    "http_status=500; api_problem_diagnostic.code='code'; "
+                    "http_status=500; operation='execution_attempt_start'; api_problem_diagnostic.code='code'; "
                     "api_problem_diagnostic.detail='detail'",
                 ),
                 (logging.INFO, "provider_event='status_publish_failed'"),

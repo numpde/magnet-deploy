@@ -308,7 +308,7 @@ class ProtocolProjectionTests(unittest.TestCase):
             client_statuses = {
                 status
                 for status in document["problem_statuses"]
-                if status < 500
+                if status < 500 and status != 403
             }
             self.assertTrue(client_statuses.issubset(provider_http._PROBLEM_PROFILES))
             for status in client_statuses:
