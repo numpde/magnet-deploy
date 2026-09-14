@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import wraps
 from dataclasses import asdict
+from base64 import b64encode
 import json
 import fcntl
 from hashlib import sha256
@@ -14,14 +15,17 @@ import stat
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_events import TerminalReportRetained
 from magnet_provider.attempt_start import _require_attempt_key
-from magnet_provider._nmr_api_failures import FailureInterpretation, interpret_problem
-from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider._nmr_api_failures import FailureInterpretation, interpret_problem, attempt_is_closed
+from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 
 from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete, PreparedAttemptFail,
     restore_attempt_complete, restore_attempt_fail,
     parse_attempt_complete_response, parse_attempt_fail_response,
 )
+
+
+_RECORD_COLUMNS = ("key", "kind", "body", "digest", "state", "receipt", "uncertain", "sending", "problem", "job_ref", "snapshot")
 
 
 class TerminalOutboxError(RuntimeError):
@@ -32,17 +36,30 @@ class TerminalOutboxIntegrityError(TerminalOutboxError):
     """Retained evidence cannot safely authorize effects or retirement."""
 
 
+def validate_archive_reason(reason):
+    """One local admission rule for the command and durable archive writer."""
+    if type(reason) is not str or not reason.strip() or not reason.isprintable() or len(reason.encode("utf-8")) > 2048:
+        raise TerminalOutboxIntegrityError("Archive reason must be nonempty printable text within 2048 UTF-8 bytes")
+
+
 def _storage_boundary(operation):
     @wraps(operation)
     def guarded(self, *args, **kwargs):
         if getattr(self, "_poisoned", False):
             raise TerminalOutboxError("Terminal outbox durability is unresolved; restart after restoring storage")
-        if getattr(self, "_read_only", False) and operation.__name__ not in {"__init__", "records", "prior_uncertainty", "describe", "recovery_context", "inspection_facts", "recorded_owner"}:
+        if getattr(self, "_read_only", False) and operation.__name__ not in {"__init__", "records", "prior_uncertainty", "describe", "recovery_context", "inspection_facts", "recorded_owner", "record_digest"}:
             raise TerminalOutboxError("Read-only terminal inspection cannot mutate retained work")
         try:
             return operation(self, *args, **kwargs)
         except (sqlite3.Error, OSError, ValueError, TypeError, TerminalOutboxIntegrityError) as error:
             self._poisoned = True
+            if operation.__name__ in {"archive_selection", "archive_closed"}:
+                detail = str(error) if isinstance(error, TerminalOutboxIntegrityError) else type(error).__name__
+                raise TerminalOutboxError(
+                    f"Archival outcome unconfirmed while {operation.__name__}: {detail}. "
+                    "Provider remains stopped; preserve the database and inspect retained work and archive "
+                    "before retrying the same selection or restarting. No report was sent."
+                ) from error
             raise TerminalOutboxError(
                 f"Cannot {operation.__name__} terminal outbox ({type(error).__name__}); "
                 "no further sends are authorized by this owner. Restore storage and restart; "
@@ -86,7 +103,8 @@ class TerminalOutbox:
                        for suffix in ("-journal", "-wal", "-shm")):
                     raise TerminalOutboxError("Terminal outbox recovery files require writable owner recovery before inspection")
                 self._db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
-                if self._db.execute("PRAGMA user_version").fetchone() != (1,):
+                self._version = self._db.execute("PRAGMA user_version").fetchone()[0]
+                if self._version not in {1, 2}:
                     raise TerminalOutboxError("Terminal outbox version requires owner migration before inspection")
                 owners = self._db.execute("SELECT binding FROM owner").fetchall()
                 if len(owners) != 1 or type(owners[0][0]) is not str or not owners[0][0] or len(owners[0][0]) > 8192:
@@ -101,10 +119,10 @@ class TerminalOutbox:
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute("PRAGMA journal_mode=DELETE")
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in {0, 1}:
+            if version not in {0, 1, 2}:
                 raise TerminalOutboxError("Terminal outbox version is unsupported")
             with self._db:
-                self._db.execute("PRAGMA user_version=1")
+                self._db.execute("BEGIN IMMEDIATE")
                 self._db.execute("CREATE TABLE IF NOT EXISTS owner (binding TEXT NOT NULL)")
                 owners = self._db.execute("SELECT binding FROM owner").fetchall()
                 if not owners:
@@ -118,6 +136,9 @@ class TerminalOutbox:
                                          ("problem", "TEXT"), ("job_ref", "TEXT"), ("snapshot", "BLOB")):
                     if name not in columns:
                         self._db.execute(f"ALTER TABLE terminal ADD COLUMN {name} {definition}")
+                self._db.execute("CREATE TABLE IF NOT EXISTS archive (key TEXT PRIMARY KEY, original BLOB NOT NULL, snapshot BLOB NOT NULL, reason TEXT NOT NULL)")
+                self._db.execute("PRAGMA user_version=2")
+            self._version = 2
             for target in (directory, directory.parent):
                 descriptor = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
                 try:
@@ -146,9 +167,10 @@ class TerminalOutbox:
     @_storage_boundary
     def records(self):
         result = []
+        archived_keys = set()
         for key, kind, body, digest, state, receipt, uncertain, sending, problem, job_ref, snapshot in self._db.execute("SELECT key, kind, body, digest, state, receipt, uncertain, sending, problem, job_ref, snapshot FROM terminal"):
             _require_attempt_key(key)
-            if kind not in {"complete", "fail"} or state not in {"pending", "held", "reconciling", "confirmed"} or sha256(body).hexdigest() != digest:
+            if kind not in {"complete", "fail"} or state not in {"pending", "held", "reconciling", "confirmed", "archived"} or sha256(body).hexdigest() != digest:
                 raise TerminalOutboxIntegrityError("Terminal outbox record failed integrity validation")
             command = (restore_attempt_complete if kind == "complete" else restore_attempt_fail)(body)
             if uncertain not in {0, 1} or sending not in {0, 1}:
@@ -169,9 +191,106 @@ class TerminalOutbox:
                 parser(receipt, command=command)
             elif receipt is not None:
                 raise TerminalOutboxIntegrityError("Unconfirmed terminal record contains a receipt")
+            elif state == "archived":
+                self._validated_archive(key)
+                archived_keys.add(key)
             else:
                 result.append((key, command, state))
+        if self._version == 2 and {row[0] for row in self._db.execute("SELECT key FROM archive")} != archived_keys:
+            raise TerminalOutboxIntegrityError("Archive evidence does not match archived obligations")
         return tuple(result)
+
+    def _record_envelope(self, key):
+        columns = tuple(row[1] for row in self._db.execute("PRAGMA table_info(terminal)"))
+        if columns != _RECORD_COLUMNS:
+            raise TerminalOutboxIntegrityError("Unsupported terminal row representation")
+        row = self._db.execute("SELECT * FROM terminal WHERE key=?", (key,)).fetchone()
+        if row is None:
+            raise TerminalOutboxIntegrityError("Missing retained terminal obligation")
+        values = {name: {"blob_base64": b64encode(value).decode("ascii")} if type(value) is bytes else value
+                  for name, value in zip(columns, row)}
+        return {"schema_id": "magnet.terminal_record.v1", "owner": self.recorded_owner(), "columns": values}
+
+    @staticmethod
+    def _envelope_digest(envelope):
+        return "sha256:" + sha256(canonical_json_bytes(envelope)).hexdigest()
+
+    def _validated_archive(self, key):
+        if self._version != 2:
+            raise TerminalOutboxIntegrityError("Archived state requires the archival schema")
+        row = self._db.execute("SELECT original, snapshot, reason FROM archive WHERE key=?", (key,)).fetchone()
+        if row is None or type(row[0]) is not bytes or len(row[0]) > 4 * 1024 * 1024:
+            raise TerminalOutboxIntegrityError("Missing or oversized archived original")
+        original = parse_canonical_json_bytes(row[0])
+        current = self._record_envelope(key)
+        if current["columns"]["state"] != "archived":
+            raise TerminalOutboxIntegrityError("Archive belongs to a nonarchived obligation")
+        current["columns"]["state"] = "held"
+        if original != current:
+            raise TerminalOutboxIntegrityError("Archived original differs from retained terminal evidence")
+        validate_archive_reason(row[2])
+        command, job_ref = self._archive_identity(key)
+        snapshot = self._closed_snapshot(row[1], command, job_ref)
+        return original, snapshot
+
+    def _archive_identity(self, key):
+        from magnet_provider.resource_ref import is_job_ref
+        kind, body, job_ref = self._db.execute("SELECT kind, body, job_ref FROM terminal WHERE key=?", (key,)).fetchone()
+        if not is_job_ref(job_ref):
+            raise TerminalOutboxIntegrityError("Archival requires the retained Job identity; keep this report held")
+        command = (restore_attempt_complete if kind == "complete" else restore_attempt_fail)(body)
+        return command, job_ref
+
+    @staticmethod
+    def _closed_snapshot(raw, command, job_ref):
+        from magnet_provider.attempt_read import parse_attempt_read_response
+        snapshot = parse_attempt_read_response(raw, expected_execution_attempt_ref=command.execution_attempt_ref, expected_job_ref=job_ref)
+        if not attempt_is_closed(snapshot.attempt_state):
+            raise TerminalOutboxIntegrityError("The API Attempt remains in progress; keep the report held")
+        return snapshot
+
+    @_storage_boundary
+    def record_digest(self, key):
+        self.records()
+        envelope = self._record_envelope(key)
+        if envelope["columns"]["state"] == "archived":
+            envelope, _ = self._validated_archive(key)
+        return self._envelope_digest(envelope)
+
+    @_storage_boundary
+    def archive_selection(self, key, expected_attempt_ref, expected_digest):
+        self.records()
+        envelope = self._record_envelope(key)
+        if envelope["columns"]["state"] == "archived":
+            envelope, _ = self._validated_archive(key)
+        if envelope["columns"]["state"] != "held" or self._envelope_digest(envelope) != expected_digest:
+            raise TerminalOutboxIntegrityError("Archive selection is stale or not held; inspect retained work again")
+        command, job_ref = self._archive_identity(key)
+        if command.execution_attempt_ref != expected_attempt_ref:
+            raise TerminalOutboxIntegrityError("Archive selection names another Attempt")
+        return command, job_ref, envelope
+
+    @_storage_boundary
+    def archive_closed(self, key, expected_digest, raw_snapshot, reason):
+        validate_archive_reason(reason)
+        self.records()
+        command, job_ref = self._archive_identity(key)
+        _, _, original = self.archive_selection(key, command.execution_attempt_ref, expected_digest)
+        self._closed_snapshot(raw_snapshot, command, job_ref)
+        with self._db:
+            state = self._db.execute("SELECT state FROM terminal WHERE key=?", (key,)).fetchone()[0]
+            if state == "held":
+                self._db.execute("INSERT INTO archive VALUES (?, ?, ?, ?)", (key, canonical_json_bytes(original), raw_snapshot, reason))
+                self._db.execute("UPDATE terminal SET state='archived' WHERE key=? AND state='held'", (key,))
+        original, observed = self._validated_archive(key)
+        return {"archive_key": key, "record_digest": self._envelope_digest(original),
+                "execution_attempt_ref": command.execution_attempt_ref, "observed_state": observed.attempt_state,
+                "archive_database": str(self.directory / "terminal.sqlite3")}
+
+    def _reject_archived_mutation(self, key):
+        row = self._db.execute("SELECT state FROM terminal WHERE key=?", (key,)).fetchone()
+        if row is not None and row[0] == "archived":
+            raise TerminalOutboxIntegrityError("Archived terminal evidence cannot be changed by a stale runtime call")
 
     def retains(self, key):
         return any(record[0] == key for record in self.records())
@@ -212,6 +331,7 @@ class TerminalOutbox:
 
     @_storage_boundary
     def hold(self, key, *, stop_read_recovery=False):
+        self._reject_archived_mutation(key)
         with self._db:
             self._db.execute("UPDATE terminal SET state='held' WHERE key=? AND (state='pending' OR (state='reconciling' AND ?))", (key, int(stop_read_recovery)))
 
@@ -262,12 +382,15 @@ class TerminalOutbox:
 
     @_storage_boundary
     def begin_send(self, key):
+        if self._db.execute("SELECT state FROM terminal WHERE key=?", (key,)).fetchone() != ("pending",):
+            raise TerminalOutboxIntegrityError("Only a pending terminal command may begin sending")
         prior = self.prior_uncertainty(key)
         with self._db:
             self._db.execute("UPDATE terminal SET uncertain=?, sending=1 WHERE key=? AND state='pending'", (int(prior), key))
 
     @_storage_boundary
     def observe_send(self, key, outcome):
+        self._reject_archived_mutation(key)
         # Import at the operation boundary to avoid coupling the wire carrier to storage.
         from magnet_provider.provider_protocol import (ExecutionAttemptCommitCertainty,
             ProviderProtocolFailure, ExecutionAttemptNotFound, ExecutionAttemptConflict)
@@ -298,7 +421,7 @@ class TerminalOutbox:
             "SELECT kind, digest, uncertain, sending, problem, job_ref, snapshot FROM terminal WHERE key=?", (key,)).fetchone()
         problem = self._restore_problem(raw, kind=kind)
         held = state == "held"
-        return {"provider_attempt_key": key, "execution_attempt_ref": command.execution_attempt_ref,
+        return {"record_digest": self.record_digest(key), "provider_attempt_key": key, "execution_attempt_ref": command.execution_attempt_ref,
             "job_ref": job_ref, "operation": kind, "phase": state,
             "command_fingerprint": "sha256:" + digest, "command_byte_count": len(command.canonical_body),
             "command_retained": True, "delivery": "unconfirmed",
@@ -339,6 +462,7 @@ class TerminalOutbox:
 
     @_storage_boundary
     def bind_job(self, key, job_ref):
+        self._reject_archived_mutation(key)
         from magnet_provider.resource_ref import is_job_ref
         if not is_job_ref(job_ref):
             raise TerminalOutboxIntegrityError("Invalid retained Job binding")

@@ -1,0 +1,80 @@
+Magnet held-report archival: native SQLite design
+
+Human requirement: after investigation, an operator must be able to release
+held local recovery without losing computed work, exact command identity or
+uncertainty, and without asserting delivery. A fresh authenticated API point
+read must prove the same Attempt closed. Closure alone is not a command receipt.
+SECS and NMRPeak now have this supported path; Magnet needs its native equivalent.
+
+Source inspection and peer workshop support keeping archival in terminal.sqlite3.
+The outbox already retains confirmed rows to prevent provider_attempt_key reuse.
+Do not delete a held row and weaken that guard. Add an archived state and an
+archive metadata table, with an explicit forward schema update. Preserve the
+original complete row representation and owner binding, reason, and fresh
+validated snapshot; mark the row archived in the same FULL-synchronous SQLite
+transaction. A crash exposes held work or a complete archive. Reopen and retry
+must validate the retained archive rather than replace evidence or guess whether
+an unconfirmed commit happened. Existing read-only legacy inspection must remain
+available; unsupported/corrupt schema must fail clearly, never silently migrate
+under read-only ownership.
+
+record_digest covers a versioned deterministic representation of every stored
+row column and owner binding. Preserve BLOB bytes as base64 and stored strings
+exactly, including problem JSON formatting. Hashing the whole SQLite file is
+wrong: unrelated obligations and database housekeeping would stale selection.
+Inspection exposes the full-record digest separately from command fingerprint.
+The API-owned projected attempt_is_closed implementation supplies closure
+classification; no new local terminal-state policy table.
+
+Admission: exclusively owned stopped deployment; exact Attempt/key/digest;
+held, not pending or reconciling; current API/provider binding; bounded reason;
+stored Job identity; fresh bounded ProviderHttpClient.read_execution_attempt
+parsed through existing parse_attempt_read_response. Missing Job identity in
+legacy held records does not justify inferring it from an unbound response.
+No report, start, model or lane execution. Archives are excluded from active
+records and capacity but retain key protection and validated original evidence.
+
+Review every mutation seam. Existing observe_send updates by key regardless of
+state; bind_job can mutate retained rows; begin_send silently updates zero rows
+for nonpending state. Explicitly reject stale archived-record mutations. Startup
+enumerates records before admission; abandoned recovery reads Attempt state and
+only acts on in_progress. New eligible Attempts for the same Job remain distinct.
+
+Public command should use provider/deployment/journal/archive-closed, literal
+selection inputs, existing lifecycle/volume ownership and installed-image rules.
+It needs API config/signing credential/TLS trust and writable outbox only. Keep
+offline inspection separate. Timeout cleanup must verify exact invocation
+ID/name/token and explain uncertain archive state without claiming rollback.
+Output locates the SQLite archive and tells ops what was observed, what remains
+intact/unconfirmed, what stops automatically, and what restart does. Developers
+retain exact evidence; end users receive no API/GUI update from local archival.
+
+Checks first: all terminal states, complete/fail, cumulative uncertainty, stale
+selection with zero reads, wrong binding/Attempt/Job, missing Job, nonheld phases,
+malformed/404/unavailable reads, transaction failure/commit uncertainty, reopen
+idempotence, stale mutation calls, startup exclusion and actual operator output.
+Use maintained offline Docker checks, fresh independent review and an actual
+installed command proof. This note records the next design, not completion.
+
+Implemented boundaries and verification
+
+The public command now supplies the existing shell-owned shutdown validation
+limit to the installed CLI; no second Python limit is maintained. Closed
+failure documents carry bounded operator diagnostics across Docker command
+failure. Validation cannot bypass exact-container cleanup, and cleanup failure
+preserves both the original admitted cause and cleanup uncertainty. Unverified
+API evidence is labelled and never supplies recovery authority.
+
+SQLite migration now starts an explicit transaction before DDL and sets version
+2 only after owner validation and schema work. Wrong-owner opens leave legacy
+bytes unchanged. Trigger rollback and commit-then-observation-error checks prove
+reopen exposes a held report or its complete archive, with idempotent selection.
+
+Maintained Docker evidence at this slice: 697 unit checks with only the five
+previously identified interpreter/runner failures; 185 integration, 25 contract,
+and 97 repository posture checks pass. Checks first exposed the migration,
+commit-uncertainty, cleanup-cause, and duplicated shutdown-limit gaps. Actual
+CLI output covers retained work, uncertainty, stopped automation, operator
+action, distinct verified causes and unverified evidence. Those CLI checks use
+controlled HTTP/startup composition; installed public-command and real API
+lifecycle acceptance remain separate required evidence.

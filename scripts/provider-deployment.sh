@@ -38,7 +38,7 @@ reject_deployment_and_runner_inputs() {
 }
 
 case "$action" in
-    init|status|provider-logs|runner-logs|down|journal-inspect) reject_non_deployment_inputs ;;
+    init|status|provider-logs|runner-logs|down|journal-inspect|journal-archive-closed) reject_non_deployment_inputs ;;
     list|provider-build) reject_deployment_and_runner_inputs ;;
     runner-build)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
@@ -3183,8 +3183,20 @@ inspect_deployment_journal() {
     image_ref="$("$local_image_reference" provider "$input_id")" || return
     image_id="$("$image_identity_resolver" provider "$image_ref" "$input_id")" ||
         fail 'Required inspection image is unavailable locally. Build it with: make provider/image/build'
+    local -a archive_arguments=()
+    if [[ "$action" == journal-archive-closed ]]; then
+        local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
+        local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
+        local ca="$repo_root/config/deployments/$deployment/server-a-ca.crt"
+        require_source_file "$provider_config"
+        require_source_file "$signing_credential"
+        if [[ -e "$ca" ]]; then require_source_file "$ca"; else ca=''; fi
+        [[ -n "${ARCHIVE_KEY_INPUT:-}" && -n "${ARCHIVE_ATTEMPT_INPUT:-}" && -n "${ARCHIVE_DIGEST_INPUT:-}" && -n "${ARCHIVE_REASON_INPUT:-}" ]] ||
+            fail 'Supply PROVIDER_ATTEMPT_KEY, EXECUTION_ATTEMPT_REF, RECORD_DIGEST and REASON from inspection and investigation.'
+        archive_arguments=("$ARCHIVE_KEY_INPUT" "$ARCHIVE_ATTEMPT_INPUT" "$ARCHIVE_DIGEST_INPUT" "$ARCHIVE_REASON_INPUT" "$provider_config" "$signing_credential" "$ca" "$provider_maximum_shutdown_drain_seconds")
+    fi
     python3 -B -P "$repo_root/scripts/provider-journal-inspect.py" \
-        "$repo_root" "$project" "$deployment" "$image_id"
+        "$repo_root" "$project" "$deployment" "$image_id" "${archive_arguments[@]}"
 }
 
 run_deployment_down() {
@@ -3526,7 +3538,7 @@ esac
 case "$action" in
     config) render_deployment_config ;;
     down) run_deployment_down ;;
-    journal-inspect) inspect_deployment_journal ;;
+    journal-inspect|journal-archive-closed) inspect_deployment_journal ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;

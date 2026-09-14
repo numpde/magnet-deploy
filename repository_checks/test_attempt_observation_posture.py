@@ -29,6 +29,7 @@ _MODEL_RUNTIME_ROOTS = tuple(
 )
 _CLOSED_CAMPAIGN_OWNERS = {
     "terminal_reconciliation.py",
+    "journal_archive.py",
     "attempt_observation.py",
     "provider_attempt_recovery.py",
 }

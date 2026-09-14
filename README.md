@@ -212,3 +212,28 @@ the journal's existing owner, without asserting agreement with current credentia
 The output distinguishes stopped automation from permitted recovery on restart.
 Preserve retained commands; inspection neither replays nor resolves held reports
 and does not establish that an end user received an update.
+
+After investigating a held terminal report, stop the deployment and inspect its
+journal. If a fresh authenticated API read proves the exact Attempt closed,
+archive that one obligation with the full `record_digest` from inspection:
+
+```sh
+make provider/deployment/journal/archive-closed DEPLOYMENT=<name> \
+  PROVIDER_ATTEMPT_KEY='<retained key>' EXECUTION_ATTEMPT_REF='<Attempt reference>' \
+  RECORD_DIGEST='sha256:<full record digest>' REASON='<investigation and disposition>'
+```
+
+This uses the locally installed image matching the checkout, the deployment's
+provider configuration and signing credential, and its exclusively owned outbox.
+For private TLS trust, put the CA at
+`config/deployments/<name>/server-a-ca.crt` and configure the standard container CA
+path. No interpreter credentials are mounted. Live, unverified, foreign, stale,
+or legacy records without retained Job identity remain held.
+
+The command retains exact report bytes, identity, uncertainty, original evidence,
+reason and verified snapshot inside `terminal.sqlite3`; its output identifies the
+archive key and digest. Archival changes no API state, proves no report delivery,
+and sends no end-user update. The provider stays stopped. Restart resumes eligible
+work and will not resend the archived command. If the command or cleanup fails,
+archive state can be uncertain: preserve the volume, inspect it, and retry only
+the same investigated selection after confirming the temporary container stopped.
