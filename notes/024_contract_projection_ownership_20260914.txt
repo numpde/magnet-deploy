@@ -1,0 +1,36 @@
+Contract projection ownership after the richer NMR API refactor
+
+Both projections now use API ddd3761be4b1ad64581ca5fa6f730c86afe3e069.
+The prior request/success/signing projection pinned 452d8ff; its candidate diff
+failed because a second local error parser assumed every status had a singular
+inline problem type. Checks-first evidence:
+/tmp/magnet-current-api-projection-diff.log.
+
+Keep request, success, route, signing and size constraints in the existing
+upstream projection. Remove its redundant problem status/type fields and local
+problem parser; use the API-owned generated failure contract for error coverage.
+Do not introduce another schema resolver or cause catalog. Repin the older
+projection to the same exact API revision and assert pin agreement. Preserve
+meaningful request/success/signing checks and verify generated write/check lanes.
+
+Checks first: a referenced error profile must not prevent request/success
+projection; error fields must not be copied into that projection. A peer agreed
+with this ownership split conditional on preserving coverage and verifying no
+runtime/operator consumer relies on the removed fields. Current searches show
+only projection and compatibility tests consume those redundant fields.
+
+This is consolidation of the provider update path, not a new wire contract.
+
+Verified result: legacy error fields/parser removed; all nine route artifacts
+retain every request/success fact and all schema bytes remain unchanged. The
+manifest OpenAPI hash must equal the API-owned failure projection's hash.
+The maintained signing verifier exports the current parser's request_errors,
+problem_kinds and problem_vocabulary dependencies directly from the same Git
+object; it does not copy their behavior into provider code.
+
+Maintained upstream-contracts/write and no-write check pass, including signing.
+25 contract and 93 repository checks pass:
+/tmp/magnet-projection-consolidation-green.log.
+Candidate comparison /tmp/magnet-current-api-projection-diff-fixed.log reports
+only the redundant error-field removals; no schemas, limits or descriptions
+changed. Full real API/provider lifecycle acceptance remains separate.

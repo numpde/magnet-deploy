@@ -97,6 +97,7 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
         "schema_id": "magnet.upstream.nmr_api_v1.v1",
         "schemas": entries,
         "source_revision": source_revision,
+        "openapi_sha256": sha256((source_root / OPENAPI_SOURCE).read_bytes()).hexdigest(),
     }
     manifest_path = output_root / "manifest.json"
     manifest_path.write_bytes(canonical_json_bytes(manifest) + b"\n")
@@ -209,25 +210,11 @@ def _route_fact(
     responses = document.get("responses")
     if type(responses) is not dict or "200" not in responses:
         raise ValueError(f"upstream {route_name} responses have drifted")
-    try:
-        problem_statuses = sorted(
-            int(status) for status in responses if status != "200"
-        )
-    except (TypeError, ValueError):
-        raise ValueError(f"upstream {route_name} responses have drifted") from None
-    if any(status < 400 or status > 599 for status in problem_statuses):
-        raise ValueError(f"upstream {route_name} responses have drifted")
-    problem_types_by_status = {
-        str(status): _problem_type(responses[str(status)])
-        for status in problem_statuses
-    }
     return {
         "max_query_bytes": maximum_query,
         "max_response_body_bytes": maximum_response_body,
         "method": method,
         "preferred_request_schema_id": preferred_request_schema_id,
-        "problem_statuses": problem_statuses,
-        "problem_types_by_status": problem_types_by_status,
         "query_parameters": query_parameters,
         "raw_path": raw_path,
         "request_content_type": request_content_type,
@@ -238,28 +225,6 @@ def _route_fact(
         "response_schema_id": response_schema_id,
         "route_name": route_name,
     }
-
-
-def _problem_type(response: object) -> str:
-    if type(response) is not dict:
-        raise ValueError("upstream problem response has drifted")
-    content = response.get("content")
-    if type(content) is not dict or set(content) != {"application/problem+json"}:
-        raise ValueError("upstream problem response has drifted")
-    media = content["application/problem+json"]
-    if type(media) is not dict or type(media.get("schema")) is not dict:
-        raise ValueError("upstream problem response has drifted")
-    schema = media["schema"]
-    assert isinstance(schema, dict)
-    properties = schema.get("properties")
-    if type(properties) is not dict or type(properties.get("type")) is not dict:
-        raise ValueError("upstream problem response has drifted")
-    type_schema = properties["type"]
-    assert isinstance(type_schema, dict)
-    problem_type = type_schema.get("const")
-    if type(problem_type) is not str or not problem_type:
-        raise ValueError("upstream problem response has drifted")
-    return problem_type
 
 
 def _query_parameters(operation: dict[str, object]) -> list[dict[str, object]]:

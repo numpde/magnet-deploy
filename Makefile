@@ -16,7 +16,7 @@ override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-
 override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := 452d8ff934bbbc12e5f0a7b888f3a0d49d3876b5
+override NMR_API_V1_REVISION := ddd3761be4b1ad64581ca5fa6f730c86afe3e069
 override INSTALLED_TEST_TARGETS := check/container-posture test/unit test/contract test/integration
 export TEST_BASE_IMAGE IMAGE_PLATFORM
 
@@ -358,6 +358,9 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 	if [[ "$$action" != diff ]]; then source_paths+=( \
 		nmr_api/datetimes.py \
 		nmr_api/request_ids.py \
+		nmr_api/request_errors.py \
+		nmr_api/problem_kinds.py \
+		nmr_api/problem_vocabulary.py \
 		nmr_api/security/_validation.py \
 		nmr_api/security/credential_refs.py \
 		nmr_api/security/principal_refs.py \
