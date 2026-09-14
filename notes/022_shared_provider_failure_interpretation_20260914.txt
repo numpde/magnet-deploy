@@ -1,0 +1,28 @@
+Shared provider failure interpretation — 2026-09-14
+
+The API owns the closed wire profiles, operation recovery declarations and
+current-send effects. Magnet projects their authoritative interpreter from
+nmr-api-v1 clients/provider_python at 6402e545753cbb49d4cf65cf9d7b94e4c1d5afac.
+contracts/upstream/provider_client.json records the API and source revisions
+and hashes; project.py write/check provide the deterministic update path.
+
+The adapter removes its historical parallel Problem parser. Only verified,
+operation-valid correlated Problems authorize domain classification. Local
+protocol reason mapping remains Magnet context; mutation certainty uses the
+canonical current-send effect, with no_domain_change alone proving this send
+made no domain change. Read outcomes remain read-only. This does not erase
+uncertainty accumulated by lifecycle owners from earlier sends.
+
+Operator diagnostics retain type, code, bounded detail, distinct correlation
+evidence, verification, declared recovery and current-send effect. Unverified
+text remains operator evidence without recovery or certainty authority. These
+records are not delivery of an explanation to an end user. Actual lifecycle
+recovery, audience action guidance and downstream user presentation still need
+the full refactor's verification; this adapter slice does not establish them.
+
+Checks first: /tmp/magnet-current-fullwire-red.log demonstrated twelve failing
+subcases across lost 503 evidence, false rejection certainty, and malformed
+404/409 classification. The five unrelated scientific/interpreter unit failures
+pre-existed this change. Current adapter regressions pass in the maintained
+installed-package offline Docker lane; final verification evidence is recorded
+in the refactor progress log before commit.

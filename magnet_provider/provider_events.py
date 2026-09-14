@@ -243,6 +243,13 @@ class ProviderEndpointProblemDiagnostic(ProviderEvent):
     edge_request_id_percent_encoded: str | None = _event_field(
         omit_if_none=True, default=None
     )
+    problem_type: str | None = _event_field(label="api_problem_diagnostic.type", omit_if_none=True, default=None)
+    problem_title: str | None = _event_field(label="api_problem_diagnostic.title", omit_if_none=True, default=None)
+    problem_instance: str | None = _event_field(label="api_problem_diagnostic.instance", omit_if_none=True, default=None)
+    upload_ref: str | None = _event_field(label="api_problem_diagnostic.upload_ref", omit_if_none=True, default=None)
+    recovery_mode: str | None = _event_field(label="api_problem_diagnostic.recovery_mode", omit_if_none=True, default=None)
+    recovery_description: str | None = _event_field(label="api_problem_diagnostic.recovery_description", omit_if_none=True, default=None)
+    current_send_effect: str | None = _event_field(label="api_problem_diagnostic.current_send_effect", omit_if_none=True, default=None)
     problem_code: str | None = _event_field(label="api_problem_diagnostic.code", omit_if_none=True, default=None)
     problem_detail: str | None = _event_field(label="api_problem_diagnostic.detail", omit_if_none=True, default=None)
     verified: bool | None = _event_field(label="api_problem_diagnostic.verified", omit_if_none=True, default=None)

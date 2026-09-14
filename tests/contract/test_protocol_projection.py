@@ -39,6 +39,7 @@ from magnet_provider.job_input import (
 )
 from magnet_provider import provider_hello as provider_hello_contract
 from magnet_provider import provider_http
+from magnet_provider import _nmr_api_failure_contract as failure_contract
 from magnet_provider import protocol_values
 from magnet_provider import signing_identity
 from magnet_provider import startup_documents
@@ -308,13 +309,17 @@ class ProtocolProjectionTests(unittest.TestCase):
             client_statuses = {
                 status
                 for status in document["problem_statuses"]
-                if status < 500 and status != 403
+                if status < 500
             }
-            self.assertTrue(client_statuses.issubset(provider_http._PROBLEM_PROFILES))
+            # Historical route compatibility is checked against the current
+            # authoritative operation projection, not a second local parser.
+            current = failure_contract.OPERATIONS[document["route_name"]]
+            self.assertTrue(client_statuses.issubset(current))
             for status in client_statuses:
-                self.assertEqual(
+                self.assertIn(
                     problem_types[str(status)],
-                    provider_http._PROBLEM_PROFILES[status].problem_type,
+                    {failure_contract.PROFILES[index]["properties"]["type"]["const"]
+                     for index in current[status]},
                 )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:

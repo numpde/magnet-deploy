@@ -44,10 +44,6 @@ from magnet_provider.attempt_start import (
     PreparedAttemptStart,
     is_execution_attempt_ref,
 )
-from magnet_provider.canonical_json import (
-    CanonicalJsonDecodeError,
-    parse_canonical_json_bytes,
-)
 from magnet_provider.execution_attempt_inventory import (
     MAX_EXECUTION_ATTEMPT_INVENTORY_RESPONSE_BYTES,
     ExecutionAttemptInventoryPage,
@@ -76,7 +72,6 @@ from magnet_provider.job_feed import (
 )
 from magnet_provider.resource_ref import is_job_ref
 from magnet_provider.signing_identity import is_credential_ref
-from magnet_provider.text_provenance import ApiDiagnosticText
 
 
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
@@ -99,65 +94,6 @@ _SIGNATURE_TAG = "nmr-api-v1"
 _SIGNATURE_LIFETIME_SECONDS = 300
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 _REQUEST_BODY_TIMEOUT_STATUS = 408
-
-
-@dataclass(frozen=True, slots=True)
-class _ProblemProfile:
-    problem_type: str
-    failure_reason: _provider_protocol.ProviderProtocolFailureReason | None
-
-
-# The historical projection proves the unmigrated (status, problem type)
-# pairs below. The shared client owns current 403 validation. Presentation and
-# diagnostics remain separate from provider-local lifecycle classification.
-_PROBLEM_PROFILES = {
-    400: _ProblemProfile(
-        "urn:nmr-api:problem:bad-request",
-        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
-    ),
-    401: _ProblemProfile(
-        "urn:nmr-api:problem:authentication-failed",
-        _provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-    ),
-    404: _ProblemProfile(
-        "urn:nmr-api:problem:not-found",
-        None,
-    ),
-    _REQUEST_BODY_TIMEOUT_STATUS: _ProblemProfile(
-        "urn:nmr-api:problem:request-body-timeout",
-        None,
-    ),
-    409: _ProblemProfile(
-        "urn:nmr-api:problem:operation-conflict",
-        None,
-    ),
-    413: _ProblemProfile(
-        "urn:nmr-api:problem:request-content-too-large",
-        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
-    ),
-    414: _ProblemProfile(
-        "urn:nmr-api:problem:uri-too-long",
-        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
-    ),
-    431: _ProblemProfile(
-        "urn:nmr-api:problem:request-header-fields-too-large",
-        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
-    ),
-}
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ProblemDiagnostic:
-    code: str
-    detail: ApiDiagnosticText
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ValidatedProblem:
-    """One recognized API problem and any independently usable diagnostic."""
-
-    profile: _ProblemProfile
-    diagnostic: _ProblemDiagnostic | None
 
 
 # API-owned 500/503 and edge-owned 502/504 do not supply an authoritative
@@ -645,10 +581,9 @@ class ProviderHttpClient:
             status, headers, response_body, operation=operation
         )
         if _is_unavailable_response(status, problem):
-            certainty = (
-                _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                if status == _REQUEST_BODY_TIMEOUT_STATUS
-                else _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            certainty = _current_send_certainty(
+                problem,
+                otherwise=_provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
             )
             return _provider_protocol.ExecutionAttemptUnavailable(
                 certainty
@@ -849,72 +784,13 @@ def _has_valid_success_envelope(headers: httpx.Headers) -> bool:
     )
 
 
-def _validated_problem(
-    status: int,
-    headers: httpx.Headers,
-    body: bytes,
-) -> _ValidatedProblem | None:
-    """Return a complete recognized API problem and its bounded diagnostic.
-
-    A malformed problem remains an unexpected response and cannot authorize a
-    domain classification. The surrounding transport path still owns mutation
-    certainty.
-    """
-
-    expected = _PROBLEM_PROFILES.get(status)
-    if (
-        expected is None
-        or len(body) > _MAX_PROBLEM_BYTES
-        or _single_header(headers, "content-type") != _PROBLEM_CONTENT_TYPE
-        or headers.get_list("content-encoding")
-    ):
-        return None
-    try:
-        document = parse_canonical_json_bytes(body)
-    except CanonicalJsonDecodeError:
-        return None
-    if type(document) is not dict:
-        return None
-    request_id = document.get("request_id")
-    if (
-        type(request_id) is not str
-        or not _is_header_safe_request_id(request_id)
-        or document.get("status") != status
-        or document.get("type") != expected.problem_type
-        or document.get("instance") != _api_request_instance(request_id)
-        or _single_header(headers, "x-request-id") != request_id
-    ):
-        return None
-    return _ValidatedProblem(
-        profile=expected,
-        diagnostic=_problem_diagnostic(document),
-    )
-
-
-def _problem_diagnostic(document: dict[str, object]) -> _ProblemDiagnostic | None:
-    """Admit bounded API-authored text to the operator diagnostic event."""
-
-    code = document.get("code")
-    detail = document.get("detail")
-    if (
-        type(code) is not str
-        or len(code) > 128
-        or re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", code) is None
-        or type(detail) is not str
-        or not detail
-        or len(detail.encode("utf-8")) > 1_024
-    ):
-        return None
-    return _ProblemDiagnostic(code=code, detail=ApiDiagnosticText(detail))
-
-
 def _observe_problem_response(
     status: int,
     headers: httpx.Headers,
     body: bytes,
     *,
     operation: str,
-) -> _ValidatedProblem | None:
+) -> FailureInterpretation | None:
     """Log one non-success response and return any authoritative API problem.
 
     Logging and lifecycle classification share this parsed value so a malformed
@@ -927,39 +803,44 @@ def _observe_problem_response(
                       else _single_header(headers, "content-type")),
         header_request_id=_single_header(headers, "x-request-id"),
     )
-    if current.supported:
-        problem = (_ValidatedProblem(
-            profile=_ProblemProfile(
-                current.problem_type,
-                _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
-            ), diagnostic=None,
-        ) if current.verified else None)
-    else:
-        problem = _validated_problem(status, headers, body)
-    _report_non_success_response(status, headers, operation=operation, problem=problem,
-                                 current=current if current.supported else None)
-    return problem
+    _report_non_success_response(status, headers, operation=operation, current=current)
+    return current if current.verified else None
 
 
 def _protocol_failure(
-    problem: _ValidatedProblem | None,
+    problem: FailureInterpretation | None,
     *,
     unexpected_certainty: _provider_protocol.ExecutionAttemptCommitCertainty,
 ) -> _provider_protocol.ProviderProtocolFailure:
-    if problem is not None and problem.profile.failure_reason is not None:
-        return _provider_protocol.ProviderProtocolFailure(
-            problem.profile.failure_reason,
-            _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-        )
+    reason = None if problem is None else {
+        "urn:nmr-api:problem:bad-request": _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
+        "urn:nmr-api:problem:authentication-failed": _provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+        "urn:nmr-api:problem:authorization-denied": _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
+        "urn:nmr-api:problem:request-content-too-large": _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
+        "urn:nmr-api:problem:uri-too-long": _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
+        "urn:nmr-api:problem:request-header-fields-too-large": _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
+    }.get(problem.problem_type)
     return _provider_protocol.ProviderProtocolFailure(
-        _provider_protocol.ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-        unexpected_certainty,
+        reason or _provider_protocol.ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+        _current_send_certainty(problem, otherwise=unexpected_certainty),
+    )
+
+
+def _current_send_certainty(
+    problem: FailureInterpretation | None,
+    *,
+    otherwise: _provider_protocol.ExecutionAttemptCommitCertainty,
+) -> _provider_protocol.ExecutionAttemptCommitCertainty:
+    return (
+        _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+        if problem is not None and problem.current_send_effect == "no_domain_change"
+        else otherwise
     )
 
 
 def _is_unavailable_response(
     status: int,
-    problem: _ValidatedProblem | None,
+    problem: FailureInterpretation | None,
 ) -> bool:
     return status in _UNAVAILABLE_RESPONSE_STATUSES or (
         status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None
@@ -986,8 +867,7 @@ def _report_non_success_response(
     headers: httpx.Headers,
     *,
     operation: str,
-    problem: _ValidatedProblem | None,
-    current: FailureInterpretation | None = None,
+    current: FailureInterpretation,
 ) -> None:
     """Expose upstream diagnostics without changing the lifecycle outcome.
 
@@ -1017,28 +897,19 @@ def _report_non_success_response(
             edge_request_id_percent_encoded=edge_request_id_percent_encoded,
         )
     )
-    if current is not None:
-        event_logging.emit(_events.ProviderEndpointProblemDiagnostic(
-            operation=operation,
-            http_status=http_status,
-            server_a_request_instance=server_a_request_instance,
-            edge_request_id_percent_encoded=edge_request_id_percent_encoded,
-            problem_code=current.code, problem_detail=current.detail,
-            verified=current.verified, rejection=current.rejection,
-            body_request_id=current.body_request_id,
-        ))
-    if problem is not None and problem.diagnostic is not None:
-        api_problem_diagnostic = problem.diagnostic
-        event_logging.emit(
-            _events.ProviderEndpointProblemDiagnostic(
-                operation=operation,
-                http_status=http_status,
-                server_a_request_instance=server_a_request_instance,
-                edge_request_id_percent_encoded=edge_request_id_percent_encoded,
-                problem_code=str(api_problem_diagnostic.code),
-                problem_detail=str(api_problem_diagnostic.detail),
-            )
-        )
+    event_logging.emit(_events.ProviderEndpointProblemDiagnostic(
+        operation=operation,
+        http_status=http_status,
+        server_a_request_instance=server_a_request_instance,
+        edge_request_id_percent_encoded=edge_request_id_percent_encoded,
+        problem_type=current.problem_type, problem_title=current.title,
+        problem_code=current.code, problem_detail=current.detail,
+        verified=current.verified, rejection=current.rejection,
+        body_request_id=current.body_request_id, problem_instance=current.instance,
+        upload_ref=current.upload_ref,
+        recovery_mode=current.recovery_mode, recovery_description=current.recovery_description,
+        current_send_effect=current.current_send_effect,
+    ))
 
 
 def _api_request_instance(request_id: str) -> str:

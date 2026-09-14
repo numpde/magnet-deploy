@@ -739,7 +739,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         )
         for fact in (
             "provider_event='provider_endpoint_problem_diagnostic'",
-            "api_problem_diagnostic.code='request_rejected'",
+            "api_problem_diagnostic.code='provider_request_invalid'",
             "api_problem_diagnostic.detail='The signed request was rejected.'",
         ):
             self.assertIn(fact, diagnostic_message)
@@ -761,8 +761,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(outcome, ProviderProtocolFailure(
                     ProviderProtocolFailureReason.AUTHORIZATION_DENIED if verified
                     else ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED if verified
-                    else ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 ))
                 message = "\n".join(record.getMessage() for record in logs.records)
                 self.assertIn("Check the provider account permissions.", message)
@@ -771,6 +770,93 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("api_problem_diagnostic.verified=" + str(verified), message)
                 if not verified:
                     self.assertIn("api_problem_diagnostic.rejection=", message)
+
+    async def test_current_same_503_causes_reach_operator_diagnostics(self) -> None:
+        # These current API documents share status, but disclose different facts.
+        for updates in (
+            {"code": "provider_execution_attempt_capacity_exhausted",
+             "detail": "The provider has reached its active Attempt limit."},
+            {"type": "urn:nmr-api:problem:mutation-outcome-unconfirmed",
+             "title": "Change outcome unconfirmed", "code": "service_unavailable",
+             "detail": "The operation may have changed state; its outcome is unconfirmed."},
+            {"code": "database_work_slots_exhausted",
+             "detail": "The database cannot accept this step; earlier effects are not confirmed."},
+        ):
+            with self.subTest(code=updates["code"], kind=updates.get("type")):
+                with self.assertLogs(
+                    "magnet_provider.provider_event_logging", level="DEBUG"
+                ) as logs:
+                    await _start_with_response(_problem_response(503, document_updates=updates))
+                message = "\n".join(record.getMessage() for record in logs.records)
+                self.assertIn("operation='execution_attempt_start'", message)
+                self.assertIn("api_problem_diagnostic.verified=True", message)
+                self.assertIn(updates["code"], message)
+                self.assertIn(updates["detail"], message)
+                self.assertIn(updates.get("type", "urn:nmr-api:problem:service-unavailable"), message)
+                self.assertIn("api_problem_diagnostic.recovery_mode='same_start'", message)
+                self.assertIn("api_problem_diagnostic.recovery_description=", message)
+                effect = {"provider_execution_attempt_capacity_exhausted": "no_domain_change",
+                          "service_unavailable": "unconfirmed",
+                          "database_work_slots_exhausted": "no_assertion"}[updates["code"]]
+                self.assertIn("api_problem_diagnostic.current_send_effect='" + effect + "'", message)
+
+    async def test_current_same_503_uses_declared_send_effects(self) -> None:
+        for updates, certainty in (
+            ({"code": "provider_execution_attempt_capacity_exhausted",
+              "detail": "The provider has reached its active Attempt limit."},
+             ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED),
+            ({"type": "urn:nmr-api:problem:mutation-outcome-unconfirmed",
+              "title": "Change outcome unconfirmed", "code": "service_unavailable",
+              "detail": "The operation may have changed state; its outcome is unconfirmed."},
+             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
+            ({"code": "database_work_slots_exhausted",
+              "detail": "The database cannot accept this step; earlier effects are not confirmed."},
+             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
+        ):
+            with self.subTest(code=updates["code"], kind=updates.get("type")):
+                outcome = await _start_with_response(_problem_response(503, document_updates=updates))
+                self.assertEqual(outcome, ExecutionAttemptUnavailable(certainty))
+
+    async def test_uncorrelated_capacity_refusal_cannot_prove_no_change(self) -> None:
+        with self.assertLogs("magnet_provider.provider_event_logging", level="DEBUG") as logs:
+            outcome = await _start_with_response(_problem_response(
+                503, request_id_header="request:other", document_updates={
+                    "code": "provider_execution_attempt_capacity_exhausted",
+                    "detail": "The provider has reached its active Attempt limit.",
+                },
+            ))
+        self.assertEqual(outcome, ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+        ))
+        message = "\n".join(record.getMessage() for record in logs.records)
+        self.assertIn("api_problem_diagnostic.verified=False", message)
+        self.assertNotIn("api_problem_diagnostic.current_send_effect=", message)
+        self.assertNotIn("api_problem_diagnostic.recovery_mode=", message)
+
+    async def test_current_rejection_reason_and_send_effect_are_independent(self) -> None:
+        for status, updates, reason, certainty in (
+            (400, {"code": "provider_request_invalid"}, ProviderProtocolFailureReason.BAD_REQUEST,
+             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
+            (401, {"code": "authentication_failed", "detail": "Request authentication failed."},
+             ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+             ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED),
+            (403, {}, ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
+             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
+        ):
+            with self.subTest(status=status):
+                outcome = await _start_with_response(_problem_response(status, document_updates=updates))
+                self.assertEqual(outcome, ProviderProtocolFailure(reason, certainty))
+
+    async def test_current_malformed_domain_problem_cannot_classify_attempt(self) -> None:
+        for status, code in ((404, "resource_not_found"), (409, "operation_conflict")):
+            for malformed in ({"code": None}, {"detail": None}, {"unexpected_extension": "untrusted"}):
+                with self.subTest(status=status, malformed=malformed):
+                    updates = {"code": code, "detail": "The requested operation was rejected.", **malformed}
+                    outcome = await _start_with_response(_problem_response(status, document_updates=updates))
+                    self.assertEqual(outcome, ProviderProtocolFailure(
+                        ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                    ))
 
     async def test_legacy_authorization_without_current_diagnostics_is_unverified(self) -> None:
         outcome = await _start_with_response(_problem_response(
@@ -781,7 +867,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
         ))
 
-    async def test_problem_presentation_does_not_control_lifecycle(self) -> None:
+    async def test_unrecognized_problem_presentation_cannot_authorize_lifecycle(self) -> None:
         response = _problem_response(
             404,
             document_updates={
@@ -790,29 +876,25 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
-        self.assertEqual(await _start_with_response(response), ProviderJobNotFound())
+        self.assertEqual(await _start_with_response(response), ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+        ))
 
-    async def test_unusable_diagnostic_does_not_erase_problem(self) -> None:
+    async def test_unusable_diagnostic_remains_unverified_operator_evidence(self) -> None:
         response = _problem_response(400, document_updates={"detail": ""})
         with self.assertLogs(
             "magnet_provider.provider_event_logging", level="DEBUG"
         ) as logs:
             outcome = await _start_with_response(response)
-
-        self.assertEqual(
-            outcome,
-            ProviderProtocolFailure(
-                ProviderProtocolFailureReason.BAD_REQUEST,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            ),
-        )
-        self.assertEqual(len(logs.records), 1)
-        message = logs.records[0].getMessage()
-        self.assertIn(
-            "provider_event='provider_endpoint_non_success_response'", message
-        )
-        self.assertIn("http_status=400", message)
-        self.assertNotIn("api_problem_", message)
+        self.assertEqual(outcome, ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+        ))
+        message = "\n".join(record.getMessage() for record in logs.records)
+        self.assertIn("api_problem_diagnostic.verified=False", message)
+        self.assertIn("api_problem_diagnostic.rejection='invalid_diagnostic'", message)
+        self.assertNotIn("api_problem_diagnostic.current_send_effect=", message)
 
     async def test_read_maps_authoritative_and_unavailable_statuses(self) -> None:
         cases = (
@@ -873,7 +955,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_authoritative_rejection_is_failure_without_commit_ambiguity(
+    async def test_verified_rejection_preserves_its_declared_send_certainty(
         self,
     ) -> None:
         for status, reason in (
@@ -890,7 +972,8 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     outcome,
                     ProviderProtocolFailure(
                         reason,
-                        ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                        ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED if status == 401
+                        else ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                     ),
                 )
 
@@ -1520,13 +1603,16 @@ def _problem_response(
         "title": title,
         "type": problem_type,
     }
+    codes = {
+        400: "provider_request_invalid", 401: "authentication_failed",
+        403: "authorization_denied", 404: "resource_not_found",
+        408: "request_body_timeout", 409: "operation_conflict",
+        413: "request_content_too_large", 414: "request_path_too_large",
+        431: "request_header_bytes_too_large", 503: "service_unavailable",
+    }
+    document.update(code=codes[status], detail="The signed request was rejected.")
     if status == 403:
-        document.update(code="authorization_denied", detail="Check the provider account permissions.")
-    if status in {400, 413, 414, 431}:
-        document.update(
-            code="request_rejected",
-            detail="The signed request was rejected.",
-        )
+        document["detail"] = "Check the provider account permissions."
     if document_updates is not None:
         document.update(document_updates)
     body = canonical_json_bytes(document)
