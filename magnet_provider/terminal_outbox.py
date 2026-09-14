@@ -37,6 +37,8 @@ def _storage_boundary(operation):
     def guarded(self, *args, **kwargs):
         if getattr(self, "_poisoned", False):
             raise TerminalOutboxError("Terminal outbox durability is unresolved; restart after restoring storage")
+        if getattr(self, "_read_only", False) and operation.__name__ not in {"__init__", "records", "prior_uncertainty", "describe", "recovery_context", "inspection_facts", "recorded_owner"}:
+            raise TerminalOutboxError("Read-only terminal inspection cannot mutate retained work")
         try:
             return operation(self, *args, **kwargs)
         except (sqlite3.Error, OSError, ValueError, TypeError, TerminalOutboxIntegrityError) as error:
@@ -51,22 +53,48 @@ def _storage_boundary(operation):
 
 class TerminalOutbox:
     @_storage_boundary
-    def __init__(self, directory: Path, *, binding: str):
+    def __init__(self, directory: Path, *, binding: str | None = None, read_only: bool = False):
         self.directory = directory
+        self._read_only = read_only
         self._reservations: set[str] = set()
         self._lock = self._db = None
         try:
-            directory.mkdir(mode=0o700, parents=False, exist_ok=True)
+            if not read_only:
+                if type(binding) is not str or not binding:
+                    raise TerminalOutboxError("Writable terminal outbox requires an owner binding")
+                directory.mkdir(mode=0o700, parents=False, exist_ok=True)
             status = directory.lstat()
             if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid() or status.st_mode & 0o077:
                 raise TerminalOutboxError("Terminal outbox must be a private provider-owned directory")
-            self._lock = os.open(directory / "owner.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            lock_path = directory / "owner.lock"
+            if read_only:
+                lock_status = lock_path.lstat()
+                if not stat.S_ISREG(lock_status.st_mode) or lock_status.st_uid != os.getuid() or lock_status.st_mode & 0o077:
+                    raise TerminalOutboxError("Terminal outbox lock ownership is invalid")
+            self._lock = os.open(lock_path, (os.O_RDONLY if read_only else os.O_RDWR | os.O_CREAT) | os.O_NOFOLLOW, 0o600)
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             database = directory / "terminal.sqlite3"
             if database.exists() or database.is_symlink():
                 metadata = database.lstat()
                 if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
                     raise TerminalOutboxError("Terminal outbox database ownership is invalid")
+            if read_only:
+                if not database.exists():
+                    raise TerminalOutboxError("Terminal outbox database is missing")
+                if any((directory / (database.name + suffix)).exists() or
+                       (directory / (database.name + suffix)).is_symlink()
+                       for suffix in ("-journal", "-wal", "-shm")):
+                    raise TerminalOutboxError("Terminal outbox recovery files require writable owner recovery before inspection")
+                self._db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+                if self._db.execute("PRAGMA user_version").fetchone() != (1,):
+                    raise TerminalOutboxError("Terminal outbox version requires owner migration before inspection")
+                owners = self._db.execute("SELECT binding FROM owner").fetchall()
+                if len(owners) != 1 or type(owners[0][0]) is not str or not owners[0][0] or len(owners[0][0]) > 8192:
+                    raise TerminalOutboxError("Terminal outbox recorded ownership is invalid")
+                if binding is not None and owners != [(binding,)]:
+                    raise TerminalOutboxError("Terminal outbox belongs to another provider or API origin")
+                self.records()
+                return
             descriptor = os.open(database, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             os.close(descriptor)
             self._db = sqlite3.connect(database)
@@ -100,6 +128,10 @@ class TerminalOutbox:
         except BaseException:
             self.close()
             raise
+
+    @_storage_boundary
+    def recorded_owner(self):
+        return self._db.execute("SELECT binding FROM owner").fetchone()[0]
 
     def close(self):
         try:
@@ -155,6 +187,7 @@ class TerminalOutbox:
             raise TerminalOutboxError("Terminal outbox is full; new work is stopped before start or computation")
         self._reservations.add(key)
 
+    @_storage_boundary
     def release_reservation(self, key):
         self._reservations.discard(key)
 
@@ -256,21 +289,49 @@ class TerminalOutbox:
             ProviderEventLogging.load().emit(TerminalReportRetained(description=self.describe(key)))
 
     @_storage_boundary
-    def describe(self, key):
-        self.records()
-        kind, state, uncertain, sending, raw, snapshot = self._db.execute(
-            "SELECT kind, state, uncertain, sending, problem, snapshot FROM terminal WHERE key=?", (key,)).fetchone()
+    def inspection_facts(self, key):
+        records = {record[0]: record for record in self.records()}
+        if key not in records:
+            raise TerminalOutboxIntegrityError("Missing retained terminal obligation")
+        _, command, state = records[key]
+        kind, digest, uncertain, sending, raw, job_ref, snapshot = self._db.execute(
+            "SELECT kind, digest, uncertain, sending, problem, job_ref, snapshot FROM terminal WHERE key=?", (key,)).fetchone()
         problem = self._restore_problem(raw, kind=kind)
-        certainty = "an earlier or current send may have committed" if uncertain or sending else "recorded sends did not commit the change"
+        held = state == "held"
+        return {"provider_attempt_key": key, "execution_attempt_ref": command.execution_attempt_ref,
+            "job_ref": job_ref, "operation": kind, "phase": state,
+            "command_fingerprint": "sha256:" + digest, "command_byte_count": len(command.canonical_body),
+            "command_retained": True, "delivery": "unconfirmed",
+            "send_certainty": "may_have_committed" if uncertain or sending else "recorded_sends_did_not_commit",
+            "observed_state": None if snapshot is None else json.loads(snapshot)["state"],
+            "api_evidence": None if problem is None else {
+                "verified": problem.verified, "code": problem.code, "detail": problem.detail,
+                "request_id": problem.header_request_id, "body_request_id": problem.body_request_id,
+                "recovery_action": problem.conflict_action,
+                "recovery_description": problem.conflict_description or problem.recovery_description},
+            "on_restart": {"automatic_reads": "retry_with_backoff" if state == "reconciling" else "stopped",
+                "automatic_resends": "exact_command" if state == "pending" else "stopped",
+                "new_work": "stopped_until_recovery", "next_actor": "provider_operator" if held else "provider",
+                "next_action": "Investigate the retained API condition and reconcile original request evidence without changing retained bytes." if held else
+                    "Resume only the retained command's permitted recovery; do not recompute its result."}}
+
+    @_storage_boundary
+    def describe(self, key):
+        facts = self.inspection_facts(key)
+        kind, state = facts["operation"], facts["phase"]
+        certainty = "an earlier or current send may have committed" if facts["send_certainty"] == "may_have_committed" else "recorded sends did not commit the change"
         behavior = {"pending": "exact replay remains pending", "reconciling": "only API state reads may resume automatically",
-                    "held": "automatic resending is stopped", "confirmed": "matching receipt confirmed delivery"}[state]
-        explanation = "" if snapshot is None else (
-            f" Observed API Attempt state={json.loads(snapshot)['state']}; this read is not a matching terminal receipt.")
+                    "held": "automatic resending is stopped"}[state]
+        observed = facts["observed_state"]
+        explanation = "" if observed is None else (
+            f" Observed API Attempt state={observed}; this read is not a matching terminal receipt.")
+        problem = facts["api_evidence"]
         if problem is not None:
-            explanation += (f" API evidence {'verified' if problem.verified else 'unverified'}: "
-                           f"code={problem.code!r}, request={problem.header_request_id!r}, body_request={problem.body_request_id!r}, "
-                           f"detail={problem.detail!r}, recovery={problem.conflict_description or problem.recovery_description!r}.")
+            explanation += (f" API evidence {'verified' if problem['verified'] else 'unverified'}: "
+                           f"code={problem['code']!r}, request={problem['request_id']!r}, body_request={problem['body_request_id']!r}, "
+                           f"detail={problem['detail']!r}, recovery={problem['recovery_description']!r}.")
         return (f"Terminal {kind} retained for {key}; {certainty}; {behavior}. "
+                f"Attempt={facts['execution_attempt_ref']}; command={facts['command_fingerprint']}. "
                 "The result or report remains intact locally; this does not confirm user delivery. "
                 "Provider ops must investigate held API conditions; provider developers must reconcile request mismatches without editing retained bytes."
                 + explanation)

@@ -200,3 +200,15 @@ parallel carrier inventories.
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and
 `make help` remain authoritative for current commands.
+
+Inspect retained terminal work after stopping the owning deployment with
+`make provider/deployment/down DEPLOYMENT=<name>`, then run
+`make provider/deployment/journal/inspect DEPLOYMENT=<name>`. The command requires
+the current committed provider image locally (`make provider/image/build`). It
+checks deployment and volume ownership and uses an offline, read-only reader
+without credentials. Output describes retained terminal obligations only; it is
+not an inventory of starts or active computations. Recorded ownership identifies
+the journal's existing owner, without asserting agreement with current credentials.
+The output distinguishes stopped automation from permitted recovery on restart.
+Preserve retained commands; inspection neither replays nor resolves held reports
+and does not establish that an end user received an update.

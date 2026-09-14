@@ -158,3 +158,5 @@ models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/*
 **/.env.*
 **/*.key
 **/*.pem
+
+!scripts/provider-journal-inspect.py

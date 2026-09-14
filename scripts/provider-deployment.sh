@@ -38,7 +38,7 @@ reject_deployment_and_runner_inputs() {
 }
 
 case "$action" in
-    init|status|provider-logs|runner-logs|down) reject_non_deployment_inputs ;;
+    init|status|provider-logs|runner-logs|down|journal-inspect) reject_non_deployment_inputs ;;
     list|provider-build) reject_deployment_and_runner_inputs ;;
     runner-build)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
@@ -3168,6 +3168,25 @@ resolve_observed_deployment() {
     resolved_deployment=$selected
 }
 
+inspect_deployment_journal() {
+    local deployment project revision input_id image_ref image_id
+    resolve_observed_deployment deployment
+    project="$deployment_project_prefix-$deployment"
+    acquire_runtime_lock "$project" "provider deployment operation for DEPLOYMENT=$deployment"
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$local_image_reference"
+    require_source_executable "$image_identity_resolver"
+    require_source_file "$repo_root/scripts/provider-journal-inspect.py"
+    require_source_file "$repo_root/magnet_provider/inspection_document.py"
+    read_preview_revision revision
+    input_id="$("$image_build_inputs" id provider "$revision" "$IMAGE_PLATFORM")" || return
+    image_ref="$("$local_image_reference" provider "$input_id")" || return
+    image_id="$("$image_identity_resolver" provider "$image_ref" "$input_id")" ||
+        fail 'Required inspection image is unavailable locally. Build it with: make provider/image/build'
+    python3 -B -P "$repo_root/scripts/provider-journal-inspect.py" \
+        "$repo_root" "$project" "$deployment" "$image_id"
+}
+
 run_deployment_down() {
     local deployment
     resolve_observed_deployment deployment
@@ -3507,6 +3526,7 @@ esac
 case "$action" in
     config) render_deployment_config ;;
     down) run_deployment_down ;;
+    journal-inspect) inspect_deployment_journal ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;

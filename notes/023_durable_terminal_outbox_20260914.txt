@@ -106,3 +106,19 @@ Actual event-policy output and repeated 185-test integration success are capture
 in /tmp/magnet-startup-unconfirmed-output.log, including both stop-event cases.
 Confirmed archival rows remain excluded from logical active-slot capacity;
 archive disk retention is a separate outstanding operational concern.
+
+Stopped inspection design: the existing terminal outbox has an explicit read-only
+owner with no creation, migration or fsync. Existing private lock ownership and
+exclusive flock precede SQLite mode=ro admission; recovery sidecars reject without
+repair. The offline inspector reports recorded ownership, not agreement with
+current credentials. Runtime and inspection share retained-command facts; a closed
+presentation document rejects unexpected payload fields. Inspection does not
+resolve held commands or attest user delivery.
+
+Independent root container evidence: /tmp/magnet-restart-proof/result.json and
+verify.sh/probe.py/original.jsonl/replacement.jsonl exercise committed e779a49
+installed provider image, SIGKILL during send (exit137), and replacement container
+with the same named volume. Exact body hash 750ad0... and prior uncertainty
+survive; replacement receipt validates on reopening. This is a controlled API
+adapter proof, not a real API or full provider lifecycle proof. Image build log:
+/tmp/magnet-outbox-provider-image-build.log.

@@ -80,7 +80,7 @@ export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
+.PHONY: provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 
 help:
 	@printf '%s\n' \
@@ -168,6 +168,7 @@ help:
 		'                                Replace the deployment with that same-host mapping and CA mount.' \
 		'                                Set [server_a].origin in config/deployments/<name>/provider.toml to the intended URL.' \
 		'                                This modifier neither rewrites nor probes that endpoint.' \
+		'  make provider/deployment/journal/inspect DEPLOYMENT=<name>' \
 		'  make provider/deployment/status DEPLOYMENT=<name>' \
 		'                                Show provider identity, each implementation runner, checkout, retained volumes, then lifecycle.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
@@ -304,6 +305,9 @@ provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
+provider/deployment/journal/inspect:
+	@scripts/provider-deployment.sh journal-inspect
+
 provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
 	@scripts/provider-deployment.sh "$(@F)"
 
