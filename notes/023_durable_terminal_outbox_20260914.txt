@@ -122,3 +122,12 @@ with the same named volume. Exact body hash 750ad0... and prior uncertainty
 survive; replacement receipt validates on reopening. This is a controlled API
 adapter proof, not a real API or full provider lifecycle proof. Image build log:
 /tmp/magnet-outbox-provider-image-build.log.
+
+Same-status inspection evidence (2026-09-19)
+------------------------------------------
+The real API/GUI controlled terminal matrix exposed that stopped inspection
+and its operator description omitted retained problem identity and send-effect
+facts. Project the existing API-owned interpretation fields through those
+consumers, including malformed-response rejection. Keep current-send facts
+separate from cumulative delivery uncertainty. Storage and recovery policy
+remain unchanged; the closed inspection validator changes with its producer.

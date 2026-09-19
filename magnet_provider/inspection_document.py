@@ -47,12 +47,14 @@ def validate_inspection_document(document):
             raise ValueError('Invalid observed Attempt state')
         evidence = record['api_evidence']
         if evidence is not None:
-            _fields(evidence, 'verified code detail request_id body_request_id recovery_action recovery_description')
+            _fields(evidence, 'verified status problem_type title code detail request_id body_request_id current_send_effect recovery_mode rejection recovery_action recovery_description')
             if type(evidence['verified']) is not bool:
                 raise ValueError('Invalid evidence authority')
-            for name in set(evidence) - {'verified'}:
+            if type(evidence['status']) is not int or not 100 <= evidence['status'] <= 599:
+                raise ValueError('Invalid evidence HTTP status')
+            for name in set(evidence) - {'verified', 'status'}:
                 _text(evidence[name], nullable=True)
-            if not evidence['verified'] and any(evidence[name] is not None for name in ('recovery_action', 'recovery_description')):
+            if not evidence['verified'] and any(evidence[name] is not None for name in ('recovery_action', 'recovery_description', 'recovery_mode', 'current_send_effect')):
                 raise ValueError('Unverified evidence cannot declare recovery')
         restart = record['on_restart']
         _fields(restart, 'automatic_reads automatic_resends new_work next_actor next_action')

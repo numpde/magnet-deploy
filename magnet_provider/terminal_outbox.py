@@ -429,6 +429,9 @@ class TerminalOutbox:
             "observed_state": None if snapshot is None else json.loads(snapshot)["state"],
             "api_evidence": None if problem is None else {
                 "verified": problem.verified, "code": problem.code, "detail": problem.detail,
+                "status": problem.status, "problem_type": problem.problem_type, "title": problem.title,
+                "current_send_effect": problem.current_send_effect, "recovery_mode": problem.recovery_mode,
+                "rejection": problem.rejection,
                 "request_id": problem.header_request_id, "body_request_id": problem.body_request_id,
                 "recovery_action": problem.conflict_action,
                 "recovery_description": problem.conflict_description or problem.recovery_description},
@@ -451,7 +454,9 @@ class TerminalOutbox:
         problem = facts["api_evidence"]
         if problem is not None:
             explanation += (f" API evidence {'verified' if problem['verified'] else 'unverified'}: "
+                           f"status={problem['status']}, type={problem['problem_type']!r}, title={problem['title']!r}, "
                            f"code={problem['code']!r}, request={problem['request_id']!r}, body_request={problem['body_request_id']!r}, "
+                           f"current_send_effect={problem['current_send_effect']!r}, rejection={problem['rejection']!r}, "
                            f"detail={problem['detail']!r}, recovery={problem['recovery_description']!r}.")
         return (f"Terminal {kind} retained for {key}; {certainty}; {behavior}. "
                 f"Attempt={facts['execution_attempt_ref']}; command={facts['command_fingerprint']}. "

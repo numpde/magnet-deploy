@@ -200,3 +200,46 @@ class TerminalOutboxTests(unittest.IsolatedAsyncioTestCase):
                     wait_before_redelivery=fixture._no_retry)
         self.assertEqual(store.records()[0][2], "held")
         self.assertIn("evidence unverified", store.describe(fixture.PROVIDER_ATTEMPT_KEY))
+        evidence = store.inspection_facts(fixture.PROVIDER_ATTEMPT_KEY)['api_evidence']
+        self.assertEqual(evidence['status'], 409)
+        self.assertEqual(evidence['rejection'], 'request_id_mismatch')
+        self.assertIsNone(evidence['current_send_effect'])
+        self.assertIsNone(evidence['recovery_mode'])
+        self.assertIn('request_id_mismatch', store.describe(fixture.PROVIDER_ATTEMPT_KEY))
+
+    async def test_operator_inspection_distinguishes_same_status_evidence_after_reopen(self):
+        import httpx
+        import test_provider_http as http_fixture
+        store = self.open()
+        command = fixture._complete_command()
+        descriptions = []
+        for problem_type, title, effect in (
+            ('urn:nmr-api:problem:service-unavailable', 'Service unavailable', 'no_assertion'),
+            ('urn:nmr-api:problem:mutation-outcome-unconfirmed', 'Change outcome unconfirmed', 'unconfirmed'),
+        ):
+            async def respond(request):
+                return http_fixture._problem_response(503, document_updates={
+                    'type': problem_type, 'title': title, 'code': 'service_unavailable',
+                    'detail': 'The terminal operation could not be confirmed.',
+                })
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+                await deliver_terminal_command(command, event_logging=ProviderEventLogging.load(),
+                    provider_attempt_key=fixture.PROVIDER_ATTEMPT_KEY,
+                    provider_client=DurableTerminalClient(http_fixture._client(transport), store),
+                    wait_before_redelivery=fixture._no_retry)
+            store.close()
+            store = self.open()
+            facts = store.inspection_facts(fixture.PROVIDER_ATTEMPT_KEY)
+            evidence = facts['api_evidence']
+            self.assertEqual(evidence.get('problem_type'), problem_type)
+            self.assertEqual(evidence.get('title'), title)
+            self.assertEqual(evidence.get('status'), 503)
+            self.assertEqual(evidence.get('current_send_effect'), effect)
+            self.assertEqual(evidence.get('recovery_mode'), 'exact_completion')
+            self.assertEqual(facts['send_certainty'], 'may_have_committed')
+            self.assertEqual(store.records()[0][1].canonical_body, command.canonical_body)
+            description = store.describe(fixture.PROVIDER_ATTEMPT_KEY)
+            self.assertIn(problem_type, description)
+            self.assertIn(effect, description)
+            descriptions.append(description)
+        self.assertNotEqual(*descriptions)
