@@ -137,6 +137,7 @@ class TerminalOutbox:
                     if name not in columns:
                         self._db.execute(f"ALTER TABLE terminal ADD COLUMN {name} {definition}")
                 self._db.execute("CREATE TABLE IF NOT EXISTS archive (key TEXT PRIMARY KEY, original BLOB NOT NULL, snapshot BLOB NOT NULL, reason TEXT NOT NULL)")
+                self._db.execute("CREATE TABLE IF NOT EXISTS terminal_phase (attempt_ref TEXT PRIMARY KEY, phase TEXT NOT NULL CHECK (phase IN ('preparing', 'running')))")
                 self._db.execute("PRAGMA user_version=2")
             self._version = 2
             for target in (directory, directory.parent):
@@ -330,6 +331,18 @@ class TerminalOutbox:
         self._reservations.discard(key)
 
     @_storage_boundary
+    def observe_phase(self, command):
+        with self._db:
+            self._db.execute("INSERT INTO terminal_phase VALUES (?, ?) ON CONFLICT(attempt_ref) DO UPDATE SET phase=excluded.phase",
+                (command.execution_attempt_ref, command.phase.value))
+
+    @_storage_boundary
+    def reporting_phase(self, attempt_ref):
+        from magnet_provider.attempt_progress import AttemptProgressPhase
+        row = self._db.execute("SELECT phase FROM terminal_phase WHERE attempt_ref=?", (attempt_ref,)).fetchone()
+        return None if row is None else AttemptProgressPhase(row[0])
+
+    @_storage_boundary
     def hold(self, key, *, stop_read_recovery=False):
         self._reject_archived_mutation(key)
         with self._db:
@@ -501,6 +514,10 @@ class DurableTerminalClient:
     """Composition attaches storage; API transport and receipt parsers stay owners."""
     def __init__(self, client, outbox: TerminalOutbox):
         self.client, self.terminal_outbox = client, outbox
+
+    async def report_attempt_progress(self, command, /):
+        self.terminal_outbox.observe_phase(command)
+        return await self.client.report_attempt_progress(command)
 
     def __getattr__(self, name):
         return getattr(self.client, name)

@@ -24,6 +24,7 @@ import magnet_provider.provider_attempt_recovery as _attempt_recovery
 from magnet_provider.terminal_outbox import TerminalOutbox, TerminalOutboxError, DurableTerminalClient
 from magnet_provider.terminal_delivery import deliver_terminal_command
 from magnet_provider.terminal_reconciliation import reconcile_terminal_command
+from magnet_provider.terminal_conditions import publish_terminal_condition
 import magnet_provider.provider_events as _events
 from magnet_provider.run_outcome import (
     is_terminal_delivery_uncertainty, is_terminal_reconciliation_evidence,
@@ -178,6 +179,7 @@ async def _run_provider_lifecycle(
             attempt_ownership.claim(key)
         for key, command, state in records:
             if state == "held":
+                await publish_terminal_condition(provider_client, key, command, "held")
                 raise TerminalOutboxError("Startup work admission is stopped. " + terminal_outbox.describe(key))
             async def retry():
                 return not await call_provider_pace(pace, status_board.stop_event, configured.shared.attempt_reconciliation.poll_interval_seconds)

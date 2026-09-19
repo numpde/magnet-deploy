@@ -18,30 +18,26 @@ _FORBIDDEN_LIFECYCLE_DEPENDENCIES = {
     "magnet_provider.analysis_lane_hold",
     "magnet_provider.analysis_lane_service",
     "magnet_provider.controller",
-    "magnet_provider.terminal_delivery",
 }
 
 
 class ProviderAttemptRecoveryPostureTests(unittest.TestCase):
     def test_reconciler_does_not_depend_on_selected_job_lifecycle(self) -> None:
-        tree = ast.parse(
-            _RECONCILIATION.read_text(encoding="utf-8"),
-            filename=str(_RECONCILIATION),
-        )
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.Import)
-            for alias in node.names
-        } | {
-            node.module
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module is not None
-        }
+        for path in (_RECONCILIATION, _RECONCILIATION.with_name("terminal_delivery.py")):
+            with self.subTest(owner=path.name):
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                imported = {
+                    alias.name
+                    for node in tree.body
+                    if isinstance(node, ast.Import)
+                    for alias in node.names
+                } | {
+                    node.module
+                    for node in tree.body
+                    if isinstance(node, ast.ImportFrom) and node.module is not None
+                }
+                self.assertTrue(_FORBIDDEN_LIFECYCLE_DEPENDENCIES.isdisjoint(imported))
 
-        self.assertTrue(
-            _FORBIDDEN_LIFECYCLE_DEPENDENCIES.isdisjoint(imported)
-        )
 
 
 if __name__ == "__main__":

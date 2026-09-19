@@ -23,6 +23,7 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.terminal_outbox import DurableTerminalClient
+from magnet_provider.terminal_conditions import publish_terminal_condition
 
 
 TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
@@ -414,12 +415,17 @@ async def deliver_terminal_command(
               if type(provider_client) is DurableTerminalClient else None)
     if outbox is not None:
         outbox.retain(provider_attempt_key, command)
+    async def wait_with_condition():
+        retry = await wait_before_redelivery()
+        if retry is True and outbox is not None:
+            await publish_terminal_condition(provider_client, provider_attempt_key, command, "retrying")
+        return retry
     try:
         outcome = await _deliver_terminal_command(
             command, event_logging=event_logging,
             provider_attempt_key=provider_attempt_key,
             provider_client=provider_client,
-            wait_before_redelivery=wait_before_redelivery,
+            wait_before_redelivery=wait_with_condition,
             prior_uncertainty=False if outbox is None else outbox.prior_uncertainty(provider_attempt_key),
             before_send=None if outbox is None else lambda: outbox.begin_send(provider_attempt_key),
             observe_send=None if outbox is None else lambda result: outbox.observe_send(provider_attempt_key, result),
@@ -429,9 +435,13 @@ async def deliver_terminal_command(
     except _run_outcome.FatalRunError:
         if outbox is not None:
             outbox.hold(provider_attempt_key)
+            if outbox.recovery_context(provider_attempt_key)[0] == "held":
+                await publish_terminal_condition(provider_client, provider_attempt_key, command, "held")
         raise
     if outbox is not None:
         if (type(outcome) not in {AttemptCompleteReceipt, AttemptFailReceipt}
                 and not _run_outcome.is_terminal_delivery_uncertainty(outcome)):
             outbox.hold(provider_attempt_key)
+            if outbox.recovery_context(provider_attempt_key)[0] == "held":
+                await publish_terminal_condition(provider_client, provider_attempt_key, command, "held")
     return outcome

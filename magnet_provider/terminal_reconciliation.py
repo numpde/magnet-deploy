@@ -6,6 +6,7 @@ from magnet_provider.provider_events import TerminalReportRetained
 from magnet_provider.attempt_read import parse_attempt_read_response, AttemptReadError
 from magnet_provider.terminal_outbox import DurableTerminalClient, TerminalOutboxError
 from magnet_provider.terminal_delivery import TerminalCommand
+from magnet_provider.terminal_conditions import publish_terminal_condition
 
 
 async def reconcile_terminal_command(
@@ -19,6 +20,7 @@ async def reconcile_terminal_command(
         return
     if job_ref is None:
         outbox.hold(provider_attempt_key, stop_read_recovery=True)
+        await publish_terminal_condition(provider_client, provider_attempt_key, command, "held")
         raise TerminalOutboxError("Retained conflict has no Job binding for safe state reconciliation; exact report remains held")
     while True:
         outcome = await provider_client.read_execution_attempt(command.execution_attempt_ref)
@@ -29,7 +31,9 @@ async def reconcile_terminal_command(
             except AttemptReadError:
                 pass
             else:
-                return outbox.observe_snapshot(provider_attempt_key, command, outcome)
+                snapshot = outbox.observe_snapshot(provider_attempt_key, command, outcome)
+                await publish_terminal_condition(provider_client, provider_attempt_key, command, "held")
+                return snapshot
         ProviderEventLogging.load().emit(TerminalReportRetained(description=
             outbox.describe(provider_attempt_key) + " Current API state could not be verified; only the state read will retry."))
         retry = await wait_before_read()
@@ -37,3 +41,4 @@ async def reconcile_terminal_command(
             raise TerminalOutboxError("Terminal read recovery pacing returned an invalid decision")
         if not retry:
             return
+        await publish_terminal_condition(provider_client, provider_attempt_key, command, "reconciling")

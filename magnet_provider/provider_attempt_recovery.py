@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from magnet_provider.terminal_outbox import DurableTerminalClient
 from magnet_provider.terminal_reconciliation import reconcile_terminal_command
+from magnet_provider.terminal_delivery import deliver_terminal_command
 
 import asyncio
 from collections.abc import Callable
@@ -50,7 +51,7 @@ from magnet_provider.provider_status import (
     ProviderAttemptReconciliationStatusBoard,
     require_provider_attempt_reconciliation_status_board,
 )
-from magnet_provider.run_outcome import FatalRunError
+from magnet_provider.run_outcome import FatalRunError, is_terminal_delivery_uncertainty
 
 
 _FAILURE_CODE = "provider_execution_interrupted"
@@ -328,11 +329,7 @@ async def _send_abandoned_attempt(
     report_recovered: Callable[[str], None],
 ) -> None:
     while not stop_event.is_set():
-        if type(provider_client) is DurableTerminalClient:
-            provider_client.terminal_outbox.begin_send(item.provider_attempt_key)
         outcome = await provider_client.fail_attempt(command)
-        if type(provider_client) is DurableTerminalClient:
-            provider_client.terminal_outbox.observe_send(item.provider_attempt_key, outcome)
         if type(outcome) is bytes:
             try:
                 receipt = parse_attempt_fail_response(outcome, command=command)
@@ -344,8 +341,6 @@ async def _send_abandoned_attempt(
                 raise FatalRunError(
                     f"attempt_reconciliation_fail_drift:{error.reason}"
                 ) from None
-            if type(provider_client) is DurableTerminalClient:
-                provider_client.terminal_outbox.confirm(item.provider_attempt_key, command, outcome)
             ProviderEventLogging.load().emit(
                 _events.AttemptFailed(
                     provider_attempt_key=item.provider_attempt_key,
@@ -365,12 +360,6 @@ async def _send_abandoned_attempt(
                 f"attempt_reconciliation_fail:{outcome.reason.value}"
             )
         if type(outcome) is _provider_protocol.ExecutionAttemptConflict:
-            if type(provider_client) is DurableTerminalClient:
-                async def retry_read():
-                    return not await call_provider_pace(pace, stop_event, retry_interval)
-                await reconcile_terminal_command(command, provider_attempt_key=item.provider_attempt_key,
-                                                 provider_client=provider_client, wait_before_read=retry_read)
-                return None
             snapshot = await _read_current_attempt(
                 item,
                 provider_client=provider_client,
@@ -410,15 +399,25 @@ async def _send_abandoned_attempt(
 
 async def _fail_abandoned_attempt(item, command, **kwargs):
     client = kwargs["provider_client"]
-    outbox = client.terminal_outbox if type(client) is DurableTerminalClient else None
-    if outbox is not None:
-        outbox.retain(item.provider_attempt_key, command)
-        outbox.bind_job(item.provider_attempt_key, item.job_ref)
-    try:
-        await _send_abandoned_attempt(item, command, **kwargs)
-    except FatalRunError:
-        if outbox is not None:
-            outbox.hold(item.provider_attempt_key)
-        raise
-    if outbox is not None and outbox.retains(item.provider_attempt_key):
-        outbox.hold(item.provider_attempt_key)
+    if type(client) is not DurableTerminalClient:
+        return await _send_abandoned_attempt(item, command, **kwargs)
+    outbox = client.terminal_outbox
+    outbox.retain(item.provider_attempt_key, command)
+    outbox.bind_job(item.provider_attempt_key, item.job_ref)
+    async def retry_read():
+        return not await call_provider_pace(kwargs["pace"], kwargs["stop_event"], kwargs["retry_interval"])
+    async def retry_terminal():
+        kwargs["report_unavailable"]("attempt_fail")
+        return await retry_read()
+    if kwargs["stop_event"].is_set():
+        raise _ReconciliationStopped
+    outcome = await deliver_terminal_command(command, event_logging=ProviderEventLogging.load(),
+        provider_attempt_key=item.provider_attempt_key, provider_client=client,
+        wait_before_redelivery=retry_terminal)
+    if is_terminal_delivery_uncertainty(outcome):
+        raise _ReconciliationStopped
+    await reconcile_terminal_command(command, provider_attempt_key=item.provider_attempt_key,
+        provider_client=client, wait_before_read=retry_read)
+    if kwargs["stop_event"].is_set():
+        raise _ReconciliationStopped
+    kwargs["report_recovered"]("attempt_fail")

@@ -1,0 +1,39 @@
+Terminal reporting observations
+
+API 27614dc63b20f90446a974da4d1be14327d7f706 owns the condition codes and
+human catalog; notes/151_provider_reporting_conditions_20260919.txt in that
+repository owns the cross-provider design. Both shared failure interpretation
+and Magnet request/success projections use that pin; generated artifacts have
+maintained write/check lanes.
+
+Normal native progress records its intended preparing/running phase before I/O
+in optional terminal_phase metadata keyed by the validated Attempt reference.
+The table is separate from immutable terminal and archived-original envelopes:
+existing archive selections, exact command bytes and digest validation remain
+unchanged. Opening older writable journals creates an empty table; missing phase
+remains unknown and is explained to ops rather than guessed. Phase persists even
+when a process stops before retaining its interruption report.
+
+Exact terminal delivery goes first. One disposable condition follows an eligible
+failed recovery step. An affirmative native pacing decision permits retrying;
+an affirmative read-recovery pacing decision permits reconciling. A held journal
+permits held at the transition and once at startup before stopping admission.
+Verified closed read snapshots and canonical not-found evidence suppress stale
+conditions. Failed, conflicting, malformed or accepted progress does not mutate
+the terminal record, resolve its uncertainty, authorize replay, or retire it.
+No second durable progress queue exists. Transport timeout remains bounded by
+the native HTTP client. Process cancellation is not swallowed.
+
+Ops logs distinguish API acceptance of an observation from confirmation of the
+terminal report. Total disconnection cannot communicate local facts to the user;
+the approved GUI explains its no-report observation limit. API/GUI integration
+proof remains required separately from local container checks.
+
+The durable abandoned-Attempt interruption report uses the same exact terminal
+delivery and conflict-reconciliation owner as live execution and startup. Its
+native stop/pacing callbacks still control automation. It no longer maintains
+a second durable-send implementation. Nondurable adapter tests retain their
+existing fallback behavior.
+The architecture check now applies the controller/lane dependency prohibition to
+both recovery and terminal delivery. Generic exact-command delivery is shared;
+selected-Job lifecycle ownership remains outside continual reconciliation.
