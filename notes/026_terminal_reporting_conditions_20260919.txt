@@ -1,6 +1,6 @@
 Terminal reporting observations
 
-API 27614dc63b20f90446a974da4d1be14327d7f706 owns the condition codes and
+API 27c8b94075961ffb057f1ad28e5d52e9f991acd6 owns the condition codes and
 human catalog; notes/151_provider_reporting_conditions_20260919.txt in that
 repository owns the cross-provider design. Both shared failure interpretation
 and Magnet request/success projections use that pin; generated artifacts have

@@ -16,7 +16,7 @@ override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-
 override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := 27614dc63b20f90446a974da4d1be14327d7f706
+override NMR_API_V1_REVISION := 27c8b94075961ffb057f1ad28e5d52e9f991acd6
 override INSTALLED_TEST_TARGETS := check/container-posture test/unit test/contract test/integration
 export TEST_BASE_IMAGE IMAGE_PLATFORM
 
