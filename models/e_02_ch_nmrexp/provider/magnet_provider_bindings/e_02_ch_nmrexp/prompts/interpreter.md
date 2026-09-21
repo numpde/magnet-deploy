@@ -19,15 +19,24 @@ Copy a single reported chemical shift to both shift fields; for a reported
 range, use its two endpoints. If the source explicitly identifies only one
 endpoint of a range, preserve that endpoint and use `null` for the missing one.
 
+Determine each measurement's field from its label and NMR context, not from
+its numeric value. Parse reported chemical shifts as finite JSON numbers;
+negative, zero, and positive shifts are supported.
+
 Use `null` when a solvent, spectrometer frequency, shift bound, integral, or
-multiplicity is explicitly unknown or was not reported. Non-null frequencies,
-shifts, integrals, and couplings must be finite JSON numbers. `j_vals` is always
-a list and may be empty. Use `null` for an explicitly listed coupling whose
-value is unknown. Non-null coupling values must also be nonzero. Do not add
-entries for couplings that the source does not list; when it lists no couplings
-for a peak, use an empty list. Do not insert zero placeholders. If the source
-reports a zero coupling, do not alter or submit it; report that unsupported
-peak value with `report_input_problem`.
+multiplicity is explicitly unknown or was not reported. Missing nullable
+values are not input problems.
+
+`j_vals` contains only explicitly reported J couplings. When no couplings are
+reported, use an empty list. Use `null` for an explicitly reported coupling
+whose value is unknown. Non-null J couplings must be finite and nonzero. Never
+insert zero as a placeholder for an absent coupling. If the source reports a
+zero coupling, do not alter or submit it; report that unsupported peak value
+with `report_input_problem`.
+
+The nonzero constraint applies only to values inside `j_vals`. Do not apply it
+to chemical shifts, spectrometer frequencies, or integrals, and do not
+reinterpret a measurement as a J coupling based on its numeric value.
 
 Multiplicity is text or `null`. Common labels include `m`, `d`, `s`, `t`,
 `dd`, `q`, `ddd`, `dt`, `brs`, `td`, and `br`, but this list is not exhaustive.
