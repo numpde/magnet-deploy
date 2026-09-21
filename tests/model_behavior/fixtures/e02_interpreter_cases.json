@@ -1,0 +1,143 @@
+{
+  "fixture_version": 1,
+  "purpose": "Qualify that E02 classifies signed chemical shifts independently from its nonzero J-coupling constraint.",
+  "cases": [
+    {
+      "id": "negative_zero_shift",
+      "class": "normative",
+      "expect": {
+        "action": "submit_interpretation",
+        "max_turns": 1
+      },
+      "expected_interpretation": {
+        "atom_inventory": [
+          {
+            "atomic_number": 6,
+            "isotope": 0,
+            "formal_charge": 0,
+            "count": 5
+          },
+          {
+            "atomic_number": 14,
+            "isotope": 0,
+            "formal_charge": 0,
+            "count": 1
+          }
+        ],
+        "nmr": {
+          "1H": {
+            "solvent": "CDCl3",
+            "mhz": 600.0,
+            "peaks": [
+              {"shift_lo": 0.0, "shift_hi": 0.0, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 1.0, "shift_hi": 1.0, "integral": null, "j_vals": [], "multiplicity": null}
+            ]
+          },
+          "13C": {
+            "solvent": "CDCl3",
+            "mhz": 151.0,
+            "peaks": [
+              {"shift_lo": 19.09, "shift_hi": 19.09, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": -0.0, "shift_hi": -0.0, "integral": null, "j_vals": [], "multiplicity": null}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "zero_shift",
+      "class": "normative",
+      "expect": {
+        "action": "submit_interpretation",
+        "max_turns": 1
+      },
+      "expected_interpretation": {
+        "atom_inventory": [
+          {
+            "atomic_number": 6,
+            "isotope": 0,
+            "formal_charge": 0,
+            "count": 5
+          },
+          {
+            "atomic_number": 14,
+            "isotope": 0,
+            "formal_charge": 0,
+            "count": 1
+          }
+        ],
+        "nmr": {
+          "1H": {
+            "solvent": "CDCl3",
+            "mhz": 600.0,
+            "peaks": [
+              {"shift_lo": 0.0, "shift_hi": 0.0, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 1.0, "shift_hi": 1.0, "integral": null, "j_vals": [], "multiplicity": null}
+            ]
+          },
+          "13C": {
+            "solvent": "CDCl3",
+            "mhz": 151.0,
+            "peaks": [
+              {"shift_lo": 19.09, "shift_hi": 19.09, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 0.0, "shift_hi": 0.0, "integral": null, "j_vals": [], "multiplicity": null}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "signed_shifts",
+      "class": "normative",
+      "expect": {
+        "action": "submit_interpretation",
+        "max_turns": 1
+      },
+      "expected_interpretation": {
+        "atom_inventory": [
+          {
+            "atomic_number": 6,
+            "isotope": 0,
+            "formal_charge": 0,
+            "count": 5
+          },
+          {
+            "atomic_number": 14,
+            "isotope": 0,
+            "formal_charge": 0,
+            "count": 1
+          }
+        ],
+        "nmr": {
+          "1H": {
+            "solvent": "CDCl3",
+            "mhz": 600.0,
+            "peaks": [
+              {"shift_lo": 0.0, "shift_hi": 0.0, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 0.80, "shift_hi": 0.80, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 1.00, "shift_hi": 1.00, "integral": null, "j_vals": [], "multiplicity": null}
+            ]
+          },
+          "13C": {
+            "solvent": "CDCl3",
+            "mhz": 151.0,
+            "peaks": [
+              {"shift_lo": -2.00, "shift_hi": -2.00, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 7.00, "shift_hi": 7.00, "integral": null, "j_vals": [], "multiplicity": null},
+              {"shift_lo": 15.00, "shift_hi": 15.00, "integral": null, "j_vals": [], "multiplicity": null}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "zero_j_coupling",
+      "class": "unsupported",
+      "expect": {
+        "action": "report_input_problem",
+        "max_turns": 1,
+        "reported_problem_reason": "zero_j_coupling"
+      }
+    }
+  ]
+}

@@ -47,8 +47,10 @@ override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
 override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
 override INTERPRETER_MOLECULE_INPUT := $(value MOLECULE)
+override INTERPRETER_MOLECULE_INPUT_ORIGIN := $(origin MOLECULE)
 override INTERPRETER_CASE_INPUT := $(value CASE)
 override INTERPRETER_MODE_INPUT := $(value MODE)
+override INTERPRETER_MODE_INPUT_ORIGIN := $(origin MODE)
 override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT := $(value SHOW_MODEL_OUTPUT)
 override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
 override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
@@ -73,7 +75,8 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_LOCALHOST
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT
-export INTERPRETER_MOLECULE_INPUT INTERPRETER_CASE_INPUT INTERPRETER_MODE_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT
+export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_CASE_INPUT
+export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
@@ -86,7 +89,7 @@ export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: provider/deployment/journal/archive-closed provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
+.PHONY: provider/deployment/journal/archive-closed provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
 
 help:
 	@printf '%s\n' \
@@ -210,13 +213,15 @@ help:
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
-		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [REPEATS=1]' \
-		'       [MOLECULE=<fixture-id> [CASE=<case-id>]] [MODE=all|normal|forced_repair]' \
+		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02] [REPEATS=1]' \
+		'       E01: [MOLECULE=<fixture-id> [CASE=<case-id>]] [MODE=all|normal|forced_repair]' \
+		'       E02: [CASE=<case-id>]' \
 		'       [SHOW_MODEL_OUTPUT=0|1]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
-		'                                Evaluate every configured model independently against the measured 1H fixture.' \
+		'                                Evaluate every configured model independently against the selected implementation fixture.' \
 		'                                This lane is potentially billable and is excluded from make test and CI.' \
-		'  Example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d" REPEATS=1' \
+		'  E01 example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d" REPEATS=1' \
+		'  E02 example: IMPLEMENTATION=e02 CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e02/openai-chat-completions.d" REPEATS=1' \
 		'' \
 		'Provider dependency lock (networked; also reused by the test image):' \
 		'  make provider/lock/check      Resolve and byte-check requirements.lock without checkout writes.' \
@@ -253,6 +258,8 @@ help:
 		'  make check/provider-credential-install Verify host credential installation semantics.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
+		'  make check/interpreter-model-behavior' \
+		'                                Verify E01/E02 live-lane selection without credentials, network, or billable calls.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
@@ -485,9 +492,18 @@ check/runner-selector:
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi
 
+check/interpreter-model-behavior:
+	@repository_checks/check-interpreter-model-behavior.sh
+
 interpreter/model-behavior:
 	@$(NON_ROOT_GUARD); \
 	. scripts/operator-input.sh; \
+	implementation=e01; \
+	if [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		implementation="$${IMPLEMENTATION_INPUT:-}"; \
+	elif [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'IMPLEMENTATION must be set on the make command line.' >&2; exit 2; \
+	fi; \
 	config_dir=''; \
 	resolve_operator_input config_dir CONFIG_DIR \
 		"$${INTERPRETER_CONFIG_DIR_INPUT_ORIGIN:-}" "$${INTERPRETER_CONFIG_DIR_INPUT:-}"; \
@@ -496,6 +512,9 @@ interpreter/model-behavior:
 	case_id="$${INTERPRETER_CASE_INPUT:-}"; \
 	mode="$${INTERPRETER_MODE_INPUT:-all}"; \
 	show_model_output="$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT:-0}"; \
+	if [[ "$$implementation" != e01 && "$$implementation" != e02 ]]; then \
+		printf '%s\n' 'IMPLEMENTATION must be e01 or e02.' >&2; exit 2; \
+	fi; \
 	if [[ "$$config_dir" != /* || ! -d "$$config_dir" ]]; then \
 		printf '%s\n' 'Cannot run interpreter model behavior: CONFIG_DIR is not an existing absolute directory.' 'Pass CONFIG_DIR=/absolute/path/to/interpreter-config and retry.' >&2; exit 2; \
 	fi; \
@@ -505,8 +524,11 @@ interpreter/model-behavior:
 	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
 		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
 	fi; \
-	if [[ -n "$$case_id" && -z "$$molecule" ]]; then \
+	if [[ "$$implementation" == e01 && -n "$$case_id" && -z "$$molecule" ]]; then \
 		printf '%s\n' 'CASE requires MOLECULE.' >&2; exit 2; \
+	fi; \
+	if [[ "$$implementation" == e02 && "$${INTERPRETER_MOLECULE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'MOLECULE is supported only for IMPLEMENTATION=e01.' >&2; exit 2; \
 	fi; \
 	if [[ -n "$$molecule" && ! "$$molecule" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
 		printf '%s\n' 'MOLECULE must be a fixture ID.' >&2; exit 2; \
@@ -514,8 +536,11 @@ interpreter/model-behavior:
 	if [[ -n "$$case_id" && ! "$$case_id" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
 		printf '%s\n' 'CASE must be a fixture ID.' >&2; exit 2; \
 	fi; \
-	if [[ "$$mode" != all && "$$mode" != normal && "$$mode" != forced_repair ]]; then \
+	if [[ "$$implementation" == e01 && "$$mode" != all && "$$mode" != normal && "$$mode" != forced_repair ]]; then \
 		printf '%s\n' 'MODE must be all, normal, or forced_repair.' >&2; exit 2; \
+	fi; \
+	if [[ "$$implementation" == e02 && "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'MODE is supported only for IMPLEMENTATION=e01.' >&2; exit 2; \
 	fi; \
 	if [[ "$$show_model_output" != 0 && "$$show_model_output" != 1 ]]; then \
 		printf '%s\n' 'SHOW_MODEL_OUTPUT must be 0 or 1.' >&2; exit 2; \
@@ -523,8 +548,14 @@ interpreter/model-behavior:
 	$(MAKE) --no-print-directory check/test-image; \
 	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
 	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
-	model_behavior_args=(--config-dir /run/interpreter-config --repeats "$$repeats" --mode "$$mode"); \
-	if [[ -n "$$molecule" ]]; then model_behavior_args+=(--molecule "$$molecule"); fi; \
+	model_behavior_args=(--config-dir /run/interpreter-config --repeats "$$repeats"); \
+	if [[ "$$implementation" == e01 ]]; then \
+		model_behavior_runner=/test-suites/model_behavior/run_e01_interpreter.py; \
+		model_behavior_args+=(--mode "$$mode"); \
+		if [[ -n "$$molecule" ]]; then model_behavior_args+=(--molecule "$$molecule"); fi; \
+	else \
+		model_behavior_runner=/test-suites/model_behavior/run_e02_interpreter.py; \
+	fi; \
 	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
 	if [[ "$$show_model_output" == 1 ]]; then model_behavior_args+=(--show-model-output); fi; \
 	docker run --rm --init --network host --read-only \
@@ -534,10 +565,10 @@ interpreter/model-behavior:
 		--tmpfs /tmp:size=32m,mode=1777,noexec,nosuid,nodev \
 		--mount "type=bind,src=$$config_dir,dst=/run/interpreter-config,readonly" \
 		--entrypoint python "$$image" -P \
-		/test-suites/model_behavior/run_e01_interpreter.py \
+		"$$model_behavior_runner" \
 		"$${model_behavior_args[@]}"
 
-test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS)
+test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 # The shared client records current API and interpreter revisions separately
 # from the historical upstream-contract projection.

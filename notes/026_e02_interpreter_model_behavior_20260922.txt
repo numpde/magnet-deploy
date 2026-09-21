@@ -1,0 +1,32 @@
+E02 interpreter model-behavior qualification
+==============================================
+
+Status: opt-in signed-shift regression lane implemented; release thresholds
+remain open
+Date: 2026-09-22
+Related E01 lane: notes/009_e01_interpreter_model_behavior_20260717.txt
+
+
+Purpose and boundary
+--------------------
+
+The E02 fixture qualifies a real configured interpreter against the field
+boundary that separates chemical shifts from J couplings. It covers negative
+zero, zero, negative and explicitly positive shifts, plus one explicitly
+reported zero J coupling as the rejection control.
+
+The lane uses the production E02 prompt, tool schemas, typed constructor,
+generic interpreter, and OpenAI-compatible transport. It does not submit an API
+Job or invoke an E02 generation runner. It is credentialed, networked,
+potentially billable, excluded from `make test`, and selected with:
+
+    make interpreter/model-behavior IMPLEMENTATION=e02 \
+        CONFIG_DIR=/absolute/path/to/e02/openai-chat-completions.d REPEATS=1
+
+The source texts and expected typed interpretations live under
+`tests/model_behavior/fixtures/e02_interpreter_cases*`. These are synthetic
+parser-boundary fixtures, not proprietary spectra or scientific validation
+examples. The negative-zero case proves that the source value is accepted and
+placed as a numeric zero shift; JSON numeric equality does not prove retention
+of its decimal spelling or sign bit. One repetition is a live observation, not
+a release threshold or a determinism claim.
