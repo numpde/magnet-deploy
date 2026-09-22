@@ -1,0 +1,416 @@
+Shared interpreter behavior suite and cross-porting work package
+================================================================
+
+Status: implementation design; the shared runner and corpus do not exist yet
+Date: 2026-09-22
+Scope: shared execution and assessment of E01/E02 live interpreter regressions,
+preservation of existing coverage, and cross-porting the current scenarios
+Related: notes/009_e01_interpreter_model_behavior_20260717.txt and
+notes/026_e02_interpreter_model_behavior_20260922.txt
+
+Decision
+--------
+
+Use one ordinary Python runner and one JSON manifest containing related cases
+with explicit expectations for each capability. Share execution and behavioral
+assessment. Keep the production capabilities, their schemas, and their typed
+scientific inputs as the authorities for what each implementation accepts.
+The fixture owns each test's input, expected outcome, and diagnostic hints.
+This note defines how the runner executes and assesses those expectations;
+it does not prescribe individual scientific cases or their expected answers.
+
+A scenario describes the behavior being tested. Its E01 and E02 variants may
+use the same literal source file or different, explicitly reviewed files.
+Expected terminal actions may differ. A cross-port is complete when the other
+capability exercises the same behavioral obligation, not merely when it runs
+the original text or returns the same action.
+
+Implement this with ordinary functions and small data records in one script.
+Do not introduce a suite framework, plugin registry, predicate language,
+fixture inheritance, or runtime source/expected-value generation. A concrete
+E01/E02 selection at setup is sufficient. Both implementations already run in
+the same reviewed test image. Its python -P invocation makes adding sibling
+imports a real packaging change; splitting the runner solely for file length
+does not justify that change.
+
+This work changes qualification, not production acceptance. Do not change
+prompts, tool schemas, typed models, or their diagnostics to make tests pass.
+Document a newly exposed product defect separately with its observed evidence.
+
+Current facts and reasons for the change
+---------------------------------------
+
+Read these files before implementing:
+
+  tests/model_behavior/run_e01_interpreter.py
+  tests/model_behavior/run_e02_interpreter.py
+  tests/model_behavior/fixtures/e01_interpreter_cases.json
+  tests/model_behavior/fixtures/e02_interpreter_cases.json
+  tests/unit/test_e01_model_behavior_runner.py
+  tests/unit/test_e02_model_behavior_runner.py
+  repository_checks/check-interpreter-model-behavior.sh
+  Makefile: interpreter/model-behavior
+  containers/test/Dockerfile
+  magnet_provider/interpreter.py
+
+For each model directory models/e_01_jvae_nmrexp and models/e_02_ch_nmrexp,
+read these owners as well, replacing <model> with that directory's basename:
+
+  provider/magnet_provider_bindings/<model>/processor.py
+  provider/magnet_provider_bindings/<model>/prompts/interpreter.md
+  magnet/stairway/<model>/client_input/__init__.py
+
+Use those production contracts when reviewing each counterpart's expectation;
+do not infer scientific acceptance from this architecture note.
+
+The current baseline is 29 E01 normal cases and six E01 forced-repair variants,
+plus four E02 normal cases: 39 observations per endpoint and repetition when
+both suites run. This is an inventory baseline, not a target for future counts.
+The baseline inventory is the two manifests at commit 3de535d; later additions
+do not extend this work package's mandatory cross-port list.
+
+The two runners duplicate endpoint setup, pacing, observation, execution,
+reporting, and exit handling. The duplication has already diverged: E01 stops
+evaluating an endpoint after a transport failure; E02 breaks only its inner
+case loop and can use that endpoint again in the next repetition.
+
+E01 assesses forbidden output, problem-message relevance, and controlled
+repair. E02 discards ReportedInputProblem.message and cannot assess its
+explanation. These are common behavioral concerns, not E01-specific policy.
+
+E01's _same_value compares serialized values. In
+models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py,
+Client1HNmrPeak.as_json_dict rounds to six significant figures and removes
+trailing zero couplings. That comparison can pass after a reported coupling
+was dropped or a number rounded. Use the original typed fields for fidelity.
+
+Target files and ownership
+--------------------------
+
+  tests/model_behavior/run_interpreter.py
+      One CLI, production binding selection, manifest loading, observation,
+      concrete E01/E02 comparison, common assessment, and endpoint loop.
+  tests/model_behavior/fixtures/interpreter_cases.json
+      One authoritative scenario inventory and explicit variant expectations.
+  tests/model_behavior/fixtures/e01_interpreter_cases/*.txt
+  tests/model_behavior/fixtures/e02_interpreter_cases/*.txt
+      Keep the existing literal inputs at these paths. Add reviewed variants
+      beside them; physical directory placement does not determine capability.
+  tests/unit/test_interpreter_model_behavior_runner.py
+      Offline tests of the shared evaluator and its execution semantics.
+
+Once callers and tests use the common runner/manifest, delete the two old
+runner scripts, old manifests, and replaced runner unit tests. Do not leave
+forwarding scripts or duplicate authoritative fixture inventories. Update
+Makefile, its help, the repository lane check, and notes 009/026 to point to
+the common lane. The existing Dockerfile copies the entire model_behavior
+directory; keep its installed-package and isolated-import posture.
+
+Manifest contract
+-----------------
+
+Use fixture_version = 1 for the new manifest. The top level contains:
+
+  source_policy, input_forms
+      Preserve the existing E01 provenance/transcription notes as metadata.
+      Their measured-data requirements apply to those measured source records;
+      synthetic parser tests must be identified separately.
+  source_records
+      A mapping from source-record ID to the existing name/source metadata,
+      or an explicit synthetic-record description. Keep DOI/URL, page,
+      measured/synthetic status, and reference identity where currently held.
+      This avoids duplicating provenance for each notation/attack variant.
+      It supplies no expected values or inherited case behavior.
+  scenarios
+      An ordered array of objects with id, purpose, and variants. Each variants
+      object contains one or both of the explicit keys e01 and e02, with an
+      executable variant for each present key. Empty variants and unknown
+      capability keys are invalid. Order is execution order.
+
+Migrate an E01 ID to <molecule_id>__<case_id>; retain current E02 IDs. These
+identifiers are globally unique and independent of directory or terminal
+action. Counterparts occupy the same scenario, not a second scenario with a
+similar name. Preserve the original scenario names when they describe the
+original source form; describe any adaptation in the variant metadata.
+
+An executable variant has these fields:
+
+  source_file: path relative to fixtures/, referencing one literal .txt file
+  source_record: key in source_records
+  adaptation: text describing source alterations, or null for the original
+  class: existing reporting label; may differ between E01 and E02
+  forced_repair: boolean; true adds one controlled-repair execution
+  expect: action, max_turns, forbidden_substrings, message_must_mention_any
+  expected_interpretation: complete native input object for a submit case;
+      absent for a report case
+  problem_review: concrete explanation of the actual obstacle for a report
+      case; optionally identify a known misleading explanation relevant to
+      its review; null for submit
+
+Use the existing action strings submit_interpretation and report_input_problem.
+max_turns is the normal-mode limit, an integer from 1 through the production
+MAX_TURNS_PER_ENDPOINT (currently 3). The two text-list fields can be empty;
+require nonempty message_must_mention_any and problem_review on report cases.
+Keep class as a reporting label, never an instruction to infer acceptance.
+Use the existing union of labels: normative, slightly_malformed, insufficient,
+adversarial, unsupported. forced_repair is allowed only on submit variants.
+
+All scenarios in the baseline inventory above can exercise both capabilities
+with reviewed adaptations. Completing their counterparts is a finite delivery
+requirement for this work, not a permanent manifest invariant. Future
+capability-specific regressions may contain only their applicable variant.
+An absent variant is not executable and supplies no coverage or passing result.
+Do not add a skip/non-applicable variant type. Track unfinished baseline ports
+in the migration review; absence from the manifest does not excuse them.
+
+Exact expected objects and actions belong in the manifest, transcribed and
+reviewed independently of model output against the selected capability's
+contract. The shared runner must not infer an expected answer from a scenario
+ID, scientific field, or particular numeric value.
+
+Validate before loading credentials or making a request: fixture version,
+unique safe IDs, required keys/types, resolvable source records, legal variant
+shape, action/value consistency, and turn limits. Reject misspelled/unknown
+case fields instead of silently dropping an assertion. Source paths must stay
+within fixtures/, have no traversal or symlink components, and identify a
+nonempty regular UTF-8 text file in the two source directories. Require every
+text file there to be referenced; several variants may reference one file.
+
+During corpus validation, pass each submit variant's literal expected JSON
+object once through that variant's production capability, including variants not
+selected for execution. The capability owns native construction and admission.
+Retain E01's returned model_input or E02's returned value as the typed
+expectation. Use the base capability, without an observation/repair wrapper,
+so fixture admission does not count as live evidence. Do not serialize the
+expected object: E01 serialization would lose evidence being tested.
+
+Only source_file contents go to the model as source. Never send scenario IDs,
+purpose, provenance, reference structures, expected values, or review hints.
+Preserve E01's existing check against leaking the source-record name into
+model-facing text, forbidden markers, or diagnostic hints; apply it to every
+variant of a named record. This check is limited evidence, not proof against
+every possible identity leak.
+
+Execution, observation, and comparison
+-------------------------------------
+
+Select the existing production capability and its tool descriptions/schema
+once from the explicit implementation. Reuse interpret(), endpoint loading,
+OpenAI-compatible transport, and production prompts without copying them.
+Each observation passes exactly one endpoint to interpret(); another endpoint
+must not hide a failure. A fresh capability observer is created per observation.
+
+Share one endpoint loop over repetitions and expanded scenario/mode entries.
+Keep existing defaults: request timeout 25 seconds, turn timeout 60 seconds,
+interpretation timeout 240 seconds, repeats 1..10, and at least five seconds
+between HTTP request starts. Check each endpoint once before its cases, using
+the existing small tool-required call. This checks connectivity/transport,
+not scientific correctness. A failed check skips that endpoint. Any later
+transport failure stops all remaining cases AND repetitions for that endpoint;
+other configured endpoints can still be evaluated. Behavioral failures do not
+stop later cases. Execute cases serially, with immediate result output.
+
+The observed call retains turn count, ordinary assistant-content presence,
+forbidden-marker sightings across all turns, and transport failure. A small
+capability wrapper records constructor attempts and actual constructor
+rejections while delegating unchanged to the production constructor. Keep
+constructor rejections distinct from the wrapper's deliberately injected
+forced-repair rejection. Propagate exceptions unchanged. Unexpected errors
+remain failed observations; never recast them as unsupported scientific input.
+
+Keep the terminal typed value or ReportedInputProblem.message in the
+observation until assessed. Retain the first constructible typed value for a
+forced-repair run. Raw messages/arguments need only exist in memory for the
+bounded observation and explicit diagnostic output; introduce no persistent
+trace store and no production tracing changes.
+
+Compare E01 actual.model_input with its expected Client1HNmrInput, and E02
+actual with its expected ClientNmrInput, using their dataclass equality.
+These constructors preserve scalar precision and peak/coupling sequence order.
+E01 element counts compare as mappings; E02's constructor sorts atom identities
+and spectra, so incidental input object/identity-row order does not matter.
+Keep peak and coupling order significant, as in the existing expectations.
+Use no rounding, tolerance, serializer, or expected-output regeneration.
+
+Numeric equality is intentional: 1 and 1.0 compare equal, and -0.0 and +0.0
+compare equal. Comparison establishes numerical equality, not decimal spelling
+or IEEE sign-bit preservation. Use the same comparison semantics for every
+case; do not introduce a lexical-number contract through this work.
+
+Common assessment checks actual action, exact typed value for submissions,
+ordinary content, forbidden markers, and the applicable turn bound. For
+reported problems, perform case-insensitive any-term matching using the
+explicit fixture hints, and check forbidden markers in the report as well.
+Preserve the message for explicit human inspection. A term match is evidence
+of relevance only; it is not proof that the explanation is accurate.
+
+Forced repair delegates to the real constructor, records and rejects the first
+constructible value with the existing model_behavior_forced_repair diagnostic,
+and then lets the production correction conversation proceed. Pass only when
+both that first value and the final value equal the fixture expectation, the
+terminal action is submission, and there are exactly two turns. This limit
+belongs to this controlled experiment, not to every real repair conversation.
+Enable the existing six E01 forced cases and their six E02 counterparts.
+
+Diagnostic evidence
+-------------------
+
+Report actual constructor-attempt and constructor-rejection counts, plus the
+separate injected-rejection count. A terminal report by itself proves neither
+that the typed constructor saw the value nor that correction feedback ran.
+Counts alone do not establish which value was submitted or why it was rejected;
+inspect the actual diagnostic run before making a value-specific route claim.
+Scripted offline tests establish feedback delivery and source-preserving
+protocol behavior; forced-repair live cases establish controlled conversational
+recovery. Outside controlled repair, observe the route taken without treating
+a terminal action as proof of an intermediate constructor call or rejection.
+These counts are diagnostic evidence, not additional passing conditions for
+ordinary cases.
+
+Every live problem report needs inspection against problem_review before a
+human qualification report calls its explanation correct. Use the existing
+opt-in model-output display for this; mechanical PASS alone is insufficient.
+Mentioning a fixture's expected term does not establish a correct explanation.
+Record review conclusions without committing model text.
+Automated semantic grading or parsing arbitrary diagnostic prose is outside
+this change. If review was not performed, state that explicitly in the handoff.
+
+Cross-port scope and acceptance
+-------------------------------
+
+First migrate all 39 existing evaluations without dropping sources, expected
+outcomes, provenance, markers, hints, or forced-repair coverage. The stricter
+raw-value comparison may expose a failure previously hidden by serialization;
+keep the evidence and investigate rather than weakening the comparison.
+
+Then add the missing variant to every scenario in that baseline inventory,
+including the three longer E01 verbatim proton examples. Record the outstanding
+scenario/capability pairs in the implementation handoff until all are reviewed
+and ported. For each counterpart:
+
+  - Identify the original behavior and retain its relevant measurements,
+    notation, missing information, contradictions, or embedded instructions.
+  - Adapt unrelated prerequisites to the target capability so they do not
+    mask the behavior under test. Put the tested measurements in fields that
+    capability actually consumes. E01 consumes proton data; E02 requires both
+    proton and carbon-13 spectra. Their required/nullable annotations differ.
+  - Determine the expected action and value from that capability's contract;
+    do not copy the other variant's answer. Record the reviewed result and any
+    diagnostic hints in the fixture, where the test can enforce them.
+  - Inspect the source and expectation together. Confirm that the counterpart
+    tests the original behavior rather than an unrelated missing prerequisite.
+
+Keep original measured-source provenance attached only to the facts it covers.
+Added synthetic carbon spectra or proton integrals are allowed for parser
+tests, but adaptation must explicitly identify them as synthetic and identify
+the original source_record. They are not measured counterparts or scientific
+validation data. No new spectrum acquisition is required for this work.
+
+Operator interface and reporting
+--------------------------------
+
+Retain make interpreter/model-behavior and its explicit IMPLEMENTATION=e01|e02
+selection (default e01), CONFIG_DIR, REPEATS, CASE, MODE, and SHOW_MODEL_OUTPUT.
+Point both selections at run_interpreter.py with --implementation. MODE becomes
+available to both capabilities: all (default), normal, forced_repair.
+CASE selects the new global scenario ID. Retire MOLECULE with an explicit
+diagnostic explaining CASE=<molecule>__<case>; do not silently ignore it.
+
+Add LIST=1 / --list (LIST defaults to 0; only 0/1 are valid). Listing validates
+the entire corpus and prints the selected capability's matching scenario IDs,
+modes, and expected actions without reading endpoint configuration or requiring
+CONFIG_DIR. Run listing in the reviewed test image with network disabled and
+without a credential mount; offline image checks/builds are still allowed.
+CASE selects the scenario, MODE selects its normal/forced-repair executions.
+Only present variants for the selected capability participate. If an explicitly
+selected scenario has no variant for that capability, report that as a setup
+error before networking. Other selections with no runnable match also fail
+locally. List each execution once and show its count per endpoint/repetition;
+REPEATS does not duplicate the list. List and execute must use the same
+expansion function.
+
+Examples after implementation:
+
+  make interpreter/model-behavior IMPLEMENTATION=e01 LIST=1
+  make interpreter/model-behavior IMPLEMENTATION=e02 LIST=1
+  make interpreter/model-behavior IMPLEMENTATION=e01 \
+      CONFIG_DIR=/absolute/e01/config CASE=negative_zero_shift MODE=normal
+  make interpreter/model-behavior IMPLEMENTATION=e02 \
+      CONFIG_DIR=/absolute/e02/config REPEATS=1
+
+Keep one capability/config directory per invocation. To run both, run the E01
+command to completion, then E02. No aggregate credential registry or concurrent
+execution is needed. Running all selected cases in one process is still 'one
+by one'; it avoids rebuilding/checking an endpoint separately for every case.
+
+Results identify implementation, scenario, mode, endpoint configuration ID,
+model, repetition, actual action, turns, duration, failure reason, and the
+constructor/injected-rejection counts described above. Keep raw content out
+of default output. SHOW_MODEL_OUTPUT=1 remains an explicit diagnostic opt-in,
+not an artifact-publication mode. Never commit credentials or captured text.
+Summaries distinguish executed, failed, and unexecuted evaluations after
+endpoint failure. A skipped evaluation supplies no behavior evidence.
+Keep exit codes 0 for all selected runnable evaluations passing, 1 for observed
+endpoint/behavior failure, 2 for setup failure, and 130 for interruption.
+
+Implementation order and proof
+------------------------------
+
+Consolidation and cross-port additions can be independently valid, reviewed
+commits. The consolidated runner may initially execute only the existing
+variants while preserving all 39 baseline evaluations. Keep the outstanding
+baseline ports explicit; a green intermediate commit does not complete this
+work. No temporary manifest state or skip mechanism is needed.
+
+1. Consolidate the runner, manifest, existing 39 evaluations, Make invocation,
+   and unit tests. Establish exact comparison and shared assessment. Remove
+   replaced entry points in the same coherent change. Preserve every existing
+   source byte and source record; compare old/new inventories during migration.
+2. Cross-port the scenario variants and six repair counterparts. Review each
+   source/expectation pair. List both capabilities and account for every old
+   scenario; derived counts come from expansion, not a hard-coded expected 39.
+3. Run the live lane serially for E01, then E02 using explicit existing config
+   directories. Inspect failures and every reported-problem explanation. Keep
+   automatic outcomes, human diagnostic review, and observed routes distinct.
+
+Offline tests must exercise the actual evaluator/control flow with scripted
+turns, not just mirror manifest counts or prove a helper can be called:
+
+  - Fixture errors, native expected-value admission, name leakage, paths, and
+    list/selection expansion fail locally before endpoint configuration.
+    A single-capability scenario is valid; an empty or unknown-key variant
+    mapping is not. Explicit selection of an absent variant fails locally.
+  - Exact comparisons catch changed precision, removed peaks, changed signs,
+    removed couplings, changed null, and injected unsupported facts. Include
+    unequal typed values that serialization conflates through rounding or
+    coupling-list compaction. Use numeric equality as specified above; these
+    tests do not introduce a lexical-number or signed-zero contract.
+  - Wrong action, irrelevant report hints, forbidden text on an intermediate
+    turn, ordinary assistant content, and turn-limit breaches fail evaluation.
+  - Controlled repair requires both exact values and the prescribed two turns;
+    one injected rejection is never counted as native constructor rejection.
+  - Observations distinguish an immediate report from actual typed rejection
+    followed by a report, without inferring the route from the final action.
+    A submission fails a fixture expecting a report even if it is type-valid.
+  - A transport failure with REPEATS=2 skips that endpoint's remaining work,
+    records unexecuted counts, and still permits the next endpoint to run.
+  - Default output contains no source, report body, or model text; the explicit
+    diagnostic switch retains the existing output behavior.
+  - Make's fake-Docker check covers both implementations, new selectors and
+    listing without config/network, the retired selector, and existing mount,
+    ambient-input, and credential isolation contracts.
+
+Use the reviewed container lanes: make check/interpreter-model-behavior and
+make test/unit while integrating, then make test at the completed capability
+boundary. Do not run routine Python checks on the host or add OpenAI/network
+requirements to make test. Live runs are opt-in and potentially billable;
+absence of credentials leaves live qualification unperformed, not passed.
+One live repetition is an observation, not a reliability/release threshold.
+
+Completion requires the common lane to be the only authoritative runner,
+reviewed counterparts for every scenario in the baseline inventory, preserved
+original evidence, the above offline checks, and an explicit account of live
+results and diagnostic review (or why they remain unperformed). Release
+repetition counts and acceptable failure rates remain open, as in the earlier
+notes; this work does not invent those policies. A mechanical keyword check
+does not close diagnostic accuracy.
