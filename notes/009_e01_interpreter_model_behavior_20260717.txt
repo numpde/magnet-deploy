@@ -1,8 +1,8 @@
 E01 interpreter model-behavior qualification
 ==============================================
 
-Status: opt-in lane implemented; fixture drafted; independent scientific review
-and credentialed real-model observations remain open
+Status: incorporated into the shared E01/E02 opt-in lane; independent review
+of measured records, credentialed observations, and thresholds remain open
 Date: 2026-07-17
 Interpreter transport: notes/008_openai_chat_interpreter_transport_20260717.txt
 Generic tool contract: notes/006_generic_interpreter_tool_wiring_20260716.txt
@@ -16,10 +16,10 @@ from deterministic repository verification. `make test` remains offline and
 model-independent. The new lane observes the current endpoint, model, prompts,
 and service behavior; it is opt-in, potentially billable, and excluded from CI.
 
-The evaluation is E01-specific because its examples and expected typed values
-are E01 facts. It reuses the production generic interpreter and OpenAI-compatible
-transport. It must not introduce another production parser, schema, prompt, or
-request path.
+E01 expectations remain E01 facts, but execution and assessment are shared
+with E02. The lane reuses the production capability, generic interpreter, and
+OpenAI-compatible transport. It introduces no production parser, schema,
+prompt, or request path. See note 027 for the shared-suite contract.
 
 Existing unit tests prove transport and orchestration with scripted assistant
 turns. This lane supplies the missing evidence: whether real models interpret
@@ -30,12 +30,11 @@ instructions, and recover through the real correction conversation.
 Fixture authority
 -----------------
 
-One committed JSON manifest under `tests/model_behavior/fixtures/` owns the
-molecule metadata, source provenance, authoritative expected
-`Client1HNmrInput` values, and expected case behavior. Each case's literal
-model-facing input is a plain-text file in the adjacent
-`e01_interpreter_cases/` directory. The manifest's molecule and case IDs bind
-that file deterministically; inputs are never generated or mutated at runtime.
+The committed `tests/model_behavior/fixtures/interpreter_cases.json` manifest
+owns shared scenario IDs and explicit E01/E02 variants. Each E01 variant owns
+its authoritative expected `Client1HNmrInput` or reported-problem expectation
+and references one literal input under `e01_interpreter_cases/` or
+`e02_interpreter_cases/`. Inputs are never generated or mutated at runtime.
 
 Molecule identity is hidden evaluator metadata. Model-facing text and review
 hints must not name or otherwise disclose the structure answer.
@@ -46,11 +45,13 @@ values are still accepted only through the existing
 `Client1HNmrInput.from_json_dict` constructor; the fixture format is test data,
 not a second E01 contract.
 
-Every base spectrum must be positively verified as measured 1H data and must
-provide the formula, solvent, MHz, and admitted peak facts without invention.
-Calculated spectra, 13C records, mutable search results, and records missing a
-required fact are inadmissible. nmrshiftdb2 is the preferred first source
-because it publishes peer-reviewed spectra and peak lists as open content:
+Every measured source record must be positively verified as measured 1H data
+and must provide the formula, solvent, MHz, and admitted peak facts without
+invention. Calculated spectra, 13C records, mutable search results, and records
+missing a required fact are inadmissible as measured-source authority.
+Synthetic parser cases and explicitly documented cross-port adaptations are a
+separate fixture class. nmrshiftdb2 is the preferred first source because it
+publishes peer-reviewed spectra and peak lists as open content:
 
 - https://nmrshiftdb.nmr.uni-koeln.de/nmrshiftdbhtml/t1.html
 - https://nmrshiftdb.nmr.uni-koeln.de/api-docs/
@@ -66,8 +67,14 @@ Execution
 The operator surface is one explicit lane:
 
     make interpreter/model-behavior \
+      IMPLEMENTATION=e01 \
       CONFIG_DIR=~/repos/magnet-deploy/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d \
       REPEATS=1
+
+List the selected E01 evaluations without configuration, credentials, or
+network access with:
+
+    make interpreter/model-behavior IMPLEMENTATION=e01 LIST=1
 
 `CONFIG_DIR` is an existing absolute directory on the host running Make. The
 lane validates that host path and mounts it read-only as
@@ -114,17 +121,18 @@ accepted turn, exceeded turn bounds, or cross-endpoint masking are failures.
 Malformed-but-recoverable cases report eventual exactness and first-turn rate
 separately; repair never earns credit for a wrong accepted value.
 
-Output contains only safe aggregates: configuration ID, model, repetition,
-molecule and case IDs, terminal action, turn count, duration, and failure reason.
-It excludes URLs, tokens, prompts, source text, assistant/tool content, and the
-model-authored public message.
+Default output contains only safe aggregates: configuration ID, model,
+repetition, scenario ID, class, mode, terminal action, constructor evidence,
+turn count, duration, and failure reason. `SHOW_MODEL_OUTPUT=1` explicitly adds
+the bounded assistant messages for diagnostic review. Model output can echo
+prompt or source content, so operators must handle that diagnostic stream
+accordingly. The harness itself prints no configuration secrets and persists
+no model output.
 
 
 Open decisions
 --------------
 
-- Select and independently review the measured 1H records in the fixture.
-- Decide after a smoke run whether reported-problem utility needs a mechanical
-  term check or initial human review.
+- Independently review the measured 1H source records and their projections.
 - Set qualification repetition counts and release thresholds only after the
   first multi-model observations.

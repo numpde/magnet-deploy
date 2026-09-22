@@ -1,0 +1,3 @@
+A sample with molecular formula C3H6O was measured in CDCl3. One unassigned 1H peak appears at 2.17 ppm and integrates to 6 H; multiplicity and couplings were not reported.
+
+13C NMR (101 MHz, CDCl3) δ 10.00.

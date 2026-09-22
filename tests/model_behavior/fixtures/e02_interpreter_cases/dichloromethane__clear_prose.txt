@@ -1,0 +1,3 @@
+CH2Cl2. Unassigned 1H NMR in CDCl3 at 300.1 MHz: 5.30 ppm, 2 H. No multiplicity or J coupling was reported.
+
+13C NMR (101 MHz, CDCl3) δ 10.00.

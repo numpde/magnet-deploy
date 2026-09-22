@@ -1,0 +1,3 @@
+Molecular formula C3H7Br. Unassigned 1H NMR in CDCl3 at 60 MHz: 1.05 ppm (3 H), 1.72 ppm (2 H), 3.40 ppm (2 H). Multiplicities and J couplings were not reported.
+
+13C NMR (101 MHz, CDCl3) δ 10.00.

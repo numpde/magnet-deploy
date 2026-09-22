@@ -46,12 +46,17 @@ override PROVIDER_LOCALHOST := 0
 override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
 override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
+override INTERPRETER_REPEATS_INPUT_ORIGIN := $(origin REPEATS)
 override INTERPRETER_MOLECULE_INPUT := $(value MOLECULE)
 override INTERPRETER_MOLECULE_INPUT_ORIGIN := $(origin MOLECULE)
 override INTERPRETER_CASE_INPUT := $(value CASE)
+override INTERPRETER_CASE_INPUT_ORIGIN := $(origin CASE)
 override INTERPRETER_MODE_INPUT := $(value MODE)
 override INTERPRETER_MODE_INPUT_ORIGIN := $(origin MODE)
 override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT := $(value SHOW_MODEL_OUTPUT)
+override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN := $(origin SHOW_MODEL_OUTPUT)
+override INTERPRETER_LIST_INPUT := $(value LIST)
+override INTERPRETER_LIST_INPUT_ORIGIN := $(origin LIST)
 override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
 override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT := $(value NMR_API_V1_CANDIDATE_REVISION)
@@ -67,16 +72,17 @@ override E02_CONFIG_INPUT := $(value E02_CONFIG)
 override E02_CONFIG_INPUT_ORIGIN := $(origin E02_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_LOCALHOST
-export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT
-export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_CASE_INPUT
-export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT
+export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
+export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_CASE_INPUT INTERPRETER_CASE_INPUT_ORIGIN
+export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN
+export INTERPRETER_LIST_INPUT INTERPRETER_LIST_INPUT_ORIGIN
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
@@ -214,12 +220,12 @@ help:
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02] [REPEATS=1]' \
-		'       E01: [MOLECULE=<fixture-id> [CASE=<case-id>]] [MODE=all|normal|forced_repair]' \
-		'       E02: [CASE=<case-id>]' \
-		'       [SHOW_MODEL_OUTPUT=0|1]' \
+		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
-		'                                Evaluate every configured model independently against the selected implementation fixture.' \
+		'                                Evaluate every configured model independently against the selected implementation variants.' \
 		'                                This lane is potentially billable and is excluded from make test and CI.' \
+		'  make interpreter/model-behavior IMPLEMENTATION=e01 LIST=1' \
+		'                                List selected evaluations offline, without CONFIG_DIR or credentials.' \
 		'  E01 example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d" REPEATS=1' \
 		'  E02 example: IMPLEMENTATION=e02 CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e02/openai-chat-completions.d" REPEATS=1' \
 		'' \
@@ -504,60 +510,83 @@ interpreter/model-behavior:
 	elif [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
 		printf '%s\n' 'IMPLEMENTATION must be set on the make command line.' >&2; exit 2; \
 	fi; \
-	config_dir=''; \
-	resolve_operator_input config_dir CONFIG_DIR \
-		"$${INTERPRETER_CONFIG_DIR_INPUT_ORIGIN:-}" "$${INTERPRETER_CONFIG_DIR_INPUT:-}"; \
-	repeats="$${INTERPRETER_REPEATS_INPUT:-1}"; \
-	molecule="$${INTERPRETER_MOLECULE_INPUT:-}"; \
-	case_id="$${INTERPRETER_CASE_INPUT:-}"; \
-	mode="$${INTERPRETER_MODE_INPUT:-all}"; \
-	show_model_output="$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT:-0}"; \
+	repeats=1; \
+	if [[ "$${INTERPRETER_REPEATS_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		repeats="$${INTERPRETER_REPEATS_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_REPEATS_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'REPEATS must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	case_id=''; \
+	if [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		case_id="$${INTERPRETER_CASE_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'CASE must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	mode=all; \
+	if [[ "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		mode="$${INTERPRETER_MODE_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'MODE must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	show_model_output=0; \
+	if [[ "$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		show_model_output="$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'SHOW_MODEL_OUTPUT must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	list=0; \
+	if [[ "$${INTERPRETER_LIST_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		list="$${INTERPRETER_LIST_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_LIST_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'LIST must be set on the make command line.' >&2; exit 2; \
+	fi; \
 	if [[ "$$implementation" != e01 && "$$implementation" != e02 ]]; then \
 		printf '%s\n' 'IMPLEMENTATION must be e01 or e02.' >&2; exit 2; \
 	fi; \
+	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
+		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
+	fi; \
+	if [[ "$${INTERPRETER_MOLECULE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'MOLECULE has been retired; select an E01 scenario with CASE=<molecule>__<case>.' >&2; exit 2; \
+	fi; \
+	if [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" == 'command line' && ! "$$case_id" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
+		printf '%s\n' 'CASE must be a scenario ID.' >&2; exit 2; \
+	fi; \
+	if [[ "$$mode" != all && "$$mode" != normal && "$$mode" != forced_repair ]]; then \
+		printf '%s\n' 'MODE must be all, normal, or forced_repair.' >&2; exit 2; \
+	fi; \
+	if [[ "$$show_model_output" != 0 && "$$show_model_output" != 1 ]]; then \
+		printf '%s\n' 'SHOW_MODEL_OUTPUT must be 0 or 1.' >&2; exit 2; \
+	fi; \
+	if [[ "$$list" != 0 && "$$list" != 1 ]]; then \
+		printf '%s\n' 'LIST must be 0 or 1.' >&2; exit 2; \
+	fi; \
+	$(MAKE) --no-print-directory check/test-image; \
+	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
+	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
+	model_behavior_args=(--implementation "$$implementation" --mode "$$mode" --repeats "$$repeats"); \
+	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
+	if [[ "$$show_model_output" == 1 ]]; then model_behavior_args+=(--show-model-output); fi; \
+	if [[ "$$list" == 1 ]]; then \
+		docker run --rm --init --network none --read-only \
+			--user "$$(id -u):$$(id -g)" --cap-drop ALL \
+			--security-opt no-new-privileges:true --pids-limit 64 \
+			--cpus 1 --memory 256m --memory-swap 256m \
+			--tmpfs /tmp:size=32m,mode=1777,noexec,nosuid,nodev \
+			--entrypoint python "$$image" -P \
+			/test-suites/model_behavior/run_interpreter.py \
+			"$${model_behavior_args[@]}" --list; \
+		exit; \
+	fi; \
+	config_dir=''; \
+	resolve_operator_input config_dir CONFIG_DIR \
+		"$${INTERPRETER_CONFIG_DIR_INPUT_ORIGIN:-}" "$${INTERPRETER_CONFIG_DIR_INPUT:-}"; \
 	if [[ "$$config_dir" != /* || ! -d "$$config_dir" ]]; then \
 		printf '%s\n' 'Cannot run interpreter model behavior: CONFIG_DIR is not an existing absolute directory.' 'Pass CONFIG_DIR=/absolute/path/to/interpreter-config and retry.' >&2; exit 2; \
 	fi; \
 	if [[ "$$config_dir" == *:* || "$$config_dir" == *,* || "$$config_dir" == *$$'\n'* ]]; then \
 		printf '%s\n' "Cannot mount interpreter CONFIG_DIR: its path contains ':', ',' or a newline." 'Select an existing absolute directory without those characters and retry.' >&2; exit 2; \
 	fi; \
-	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
-		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
-	fi; \
-	if [[ "$$implementation" == e01 && -n "$$case_id" && -z "$$molecule" ]]; then \
-		printf '%s\n' 'CASE requires MOLECULE.' >&2; exit 2; \
-	fi; \
-	if [[ "$$implementation" == e02 && "$${INTERPRETER_MOLECULE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'MOLECULE is supported only for IMPLEMENTATION=e01.' >&2; exit 2; \
-	fi; \
-	if [[ -n "$$molecule" && ! "$$molecule" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
-		printf '%s\n' 'MOLECULE must be a fixture ID.' >&2; exit 2; \
-	fi; \
-	if [[ -n "$$case_id" && ! "$$case_id" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
-		printf '%s\n' 'CASE must be a fixture ID.' >&2; exit 2; \
-	fi; \
-	if [[ "$$implementation" == e01 && "$$mode" != all && "$$mode" != normal && "$$mode" != forced_repair ]]; then \
-		printf '%s\n' 'MODE must be all, normal, or forced_repair.' >&2; exit 2; \
-	fi; \
-	if [[ "$$implementation" == e02 && "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'MODE is supported only for IMPLEMENTATION=e01.' >&2; exit 2; \
-	fi; \
-	if [[ "$$show_model_output" != 0 && "$$show_model_output" != 1 ]]; then \
-		printf '%s\n' 'SHOW_MODEL_OUTPUT must be 0 or 1.' >&2; exit 2; \
-	fi; \
-	$(MAKE) --no-print-directory check/test-image; \
-	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
-	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
-	model_behavior_args=(--config-dir /run/interpreter-config --repeats "$$repeats"); \
-	if [[ "$$implementation" == e01 ]]; then \
-		model_behavior_runner=/test-suites/model_behavior/run_e01_interpreter.py; \
-		model_behavior_args+=(--mode "$$mode"); \
-		if [[ -n "$$molecule" ]]; then model_behavior_args+=(--molecule "$$molecule"); fi; \
-	else \
-		model_behavior_runner=/test-suites/model_behavior/run_e02_interpreter.py; \
-	fi; \
-	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
-	if [[ "$$show_model_output" == 1 ]]; then model_behavior_args+=(--show-model-output); fi; \
 	docker run --rm --init --network host --read-only \
 		--user "$$(id -u):$$(id -g)" --cap-drop ALL \
 		--security-opt no-new-privileges:true --pids-limit 64 \
@@ -565,7 +594,8 @@ interpreter/model-behavior:
 		--tmpfs /tmp:size=32m,mode=1777,noexec,nosuid,nodev \
 		--mount "type=bind,src=$$config_dir,dst=/run/interpreter-config,readonly" \
 		--entrypoint python "$$image" -P \
-		"$$model_behavior_runner" \
+		/test-suites/model_behavior/run_interpreter.py \
+		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
 test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)

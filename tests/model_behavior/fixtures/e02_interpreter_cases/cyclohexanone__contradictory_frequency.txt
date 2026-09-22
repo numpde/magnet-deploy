@@ -1,0 +1,3 @@
+C6H10O, 1H NMR in D2O. Header: 500 MHz. Notes: spectrum acquired at 400 MHz. Peaks: 2.378 ppm (4 H), 1.856 ppm (4 H), 1.707 ppm (2 H); multiplicities and J not reported.
+
+13C NMR (101 MHz, D2O) δ 10.00.

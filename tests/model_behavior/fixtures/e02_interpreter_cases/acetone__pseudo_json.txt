@@ -1,0 +1,5 @@
+```
+{'formula': 'C3H6O', 'solvent': 'CDCl3', 'frequency_mhz': '300.1', 'peaks': [{'shift_ppm': '2.17', 'integral': '6', 'multiplicity': null, 'j_hz': [],}],}
+```
+
+13C NMR (101 MHz, CDCl3) δ 10.00.

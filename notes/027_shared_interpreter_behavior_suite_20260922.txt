@@ -1,7 +1,8 @@
 Shared interpreter behavior suite and cross-porting work package
 ================================================================
 
-Status: implementation design; the shared runner and corpus do not exist yet
+Status: implemented shared runner, corpus, offline tests, and operator lane;
+credentialed observations remain runtime evidence
 Date: 2026-09-22
 Scope: shared execution and assessment of E01/E02 live interpreter regressions,
 preservation of existing coverage, and cross-porting the current scenarios
@@ -40,7 +41,8 @@ Document a newly exposed product defect separately with its observed evidence.
 Current facts and reasons for the change
 ---------------------------------------
 
-Read these files before implementing:
+The design inventory was taken from these baseline files at commit 3de535d;
+they were deleted when their content moved into the shared suite:
 
   tests/model_behavior/run_e01_interpreter.py
   tests/model_behavior/run_e02_interpreter.py
@@ -48,6 +50,9 @@ Read these files before implementing:
   tests/model_behavior/fixtures/e02_interpreter_cases.json
   tests/unit/test_e01_model_behavior_runner.py
   tests/unit/test_e02_model_behavior_runner.py
+
+Current reviewers should read the shared runner, manifest, unit test, operator
+check, and Make target named under Target files and ownership below.
   repository_checks/check-interpreter-model-behavior.sh
   Makefile: interpreter/model-behavior
   containers/test/Dockerfile

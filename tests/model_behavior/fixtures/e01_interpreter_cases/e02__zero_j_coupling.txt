@@ -1,0 +1,2 @@
+Molecular formula: C2H6O.
+1H NMR (600 MHz, CDCl3) δ 3.65 (1 H, J = 0.0 Hz), 2.10 (2 H), 1.20 (3 H).

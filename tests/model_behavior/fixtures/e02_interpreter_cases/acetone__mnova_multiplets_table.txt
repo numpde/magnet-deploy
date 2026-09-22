@@ -1,0 +1,7 @@
+Molecular formula: C3H6O
+1H NMR (300.1 MHz, CDCl3)
+
+Name	Shift	Range	H's	Integral	Class	J's
+1	2.170	2.170 .. 2.170	6	6.00		
+
+13C NMR (101 MHz, CDCl3) δ 10.00.

@@ -8,19 +8,22 @@ mkdir -p "$temporary_root/bin" "$temporary_root/interpreter-config"
 cp "$repo_root/repository_checks/fixtures/fake-interpreter-lane-docker.sh" \
     "$temporary_root/bin/docker"
 chmod 755 "$temporary_root/bin/docker"
-unset IMPLEMENTATION MODE MOLECULE
+unset IMPLEMENTATION MODE MOLECULE CASE REPEATS SHOW_MODEL_OUTPUT LIST
 
 docker_log="$temporary_root/docker.log"
 diagnostic="$temporary_root/diagnostic"
 fake_image=magnet-deploy/python-unit-test:local
 
-run_lane() {
+run_make() {
     make --no-print-directory -C "$repo_root" \
         interpreter/model-behavior \
-        "CONFIG_DIR=$temporary_root/interpreter-config" \
         "PATH=$temporary_root/bin:$PATH" \
         "FAKE_DOCKER_LOG=$docker_log" \
         "FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$fake_image" "$@"
+}
+
+run_lane() {
+    run_make "CONFIG_DIR=$temporary_root/interpreter-config" "$@"
 }
 
 assert_last_command_contains() {
@@ -35,16 +38,31 @@ assert_last_command_contains() {
 
 run_lane
 assert_last_command_contains \
-    /test-suites/model_behavior/run_e01_interpreter.py
+    /test-suites/model_behavior/run_interpreter.py
+assert_last_command_contains '--implementation e01'
 assert_last_command_contains '--mode all'
+assert_last_command_contains '--network host'
+assert_last_command_contains 'dst=/run/interpreter-config,readonly'
 
 : > "$docker_log"
 run_lane IMPLEMENTATION=e02
 assert_last_command_contains \
-    /test-suites/model_behavior/run_e02_interpreter.py
+    /test-suites/model_behavior/run_interpreter.py
+assert_last_command_contains '--implementation e02'
+assert_last_command_contains '--mode all'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
-if tail -n 1 "$docker_log" | grep -Eq -- '--mode|--molecule'; then
-    printf '%s\n' 'E02 interpreter lane received an E01-only selector.' >&2
+
+: > "$docker_log"
+run_make IMPLEMENTATION=e02 LIST=1 CASE=zero_j_coupling MODE=normal
+assert_last_command_contains \
+    /test-suites/model_behavior/run_interpreter.py
+assert_last_command_contains '--implementation e02'
+assert_last_command_contains '--case zero_j_coupling'
+assert_last_command_contains '--mode normal'
+assert_last_command_contains '--network none'
+assert_last_command_contains '--list'
+if tail -n 1 "$docker_log" | grep -Fq -- '/run/interpreter-config'; then
+    printf '%s\n' 'LIST=1 unexpectedly mounted interpreter credentials.' >&2
     exit 2
 fi
 
@@ -56,8 +74,9 @@ fi
 grep -Fq 'IMPLEMENTATION must be set on the make command line.' "$diagnostic"
 [[ ! -s "$docker_log" ]]
 
-for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MODE=all' \
-    'IMPLEMENTATION=e02 MOLECULE='; do
+for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MOLECULE=' \
+    'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \
+    'CASE=../escape'; do
     : > "$docker_log"
     read -r -a arguments <<< "$rejected"
     if run_lane "${arguments[@]}" > /dev/null 2> "$diagnostic"; then
@@ -66,3 +85,11 @@ for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MODE=all' \
     fi
     [[ ! -s "$docker_log" ]]
 done
+
+: > "$docker_log"
+if LIST=1 run_lane > /dev/null 2> "$diagnostic"; then
+    printf '%s\n' 'ambient LIST unexpectedly selected an offline suite' >&2
+    exit 2
+fi
+grep -Fq 'LIST must be set on the make command line.' "$diagnostic"
+[[ ! -s "$docker_log" ]]
