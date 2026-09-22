@@ -134,7 +134,7 @@ class ClientNmrPeak:
             _require_finite_number_or_none(value, name="J coupling")
         if any(value == 0 for value in self.j_vals if value is not None):
             raise ValueError(
-                "omit absent trailing J couplings instead of supplying zero, but "
+                "J coupling values must be nonzero or None, but "
                 f"j_vals = {_describe_value(self.j_vals)}"
             )
         _require_text(self.multiplicity, name="multiplicity", allow_none=True)

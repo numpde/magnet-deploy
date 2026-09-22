@@ -6,7 +6,6 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import re
 import sys
 from time import monotonic
 
@@ -15,7 +14,6 @@ import httpx
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
-    InterpreterProtocolError,
     InterpreterTransportError,
     InterpreterTurn,
     InterpreterUnavailable,
@@ -43,17 +41,6 @@ _TURN_TIMEOUT_SECONDS = 60.0
 _INTERPRETATION_TIMEOUT_SECONDS = 240.0
 _MAX_REPEATS = 10
 _MIN_REQUEST_START_INTERVAL_SECONDS = 5.0
-_ZERO_J_COUPLING_MESSAGE_PATTERNS = (
-    re.compile(
-        r"\bj(?:[- ]coupling)?\s*(?:=|is|of)\s*[+-]?0(?:\.0+)?(?![\d.])",
-        re.IGNORECASE,
-    ),
-    re.compile(r"\bzero\s+j(?:-|\s+)coupling\b", re.IGNORECASE),
-    re.compile(
-        r"\bj(?:-|\s+)coupling\s+(?:is|of)\s+zero\b",
-        re.IGNORECASE,
-    ),
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +50,6 @@ class _Case:
     expected: ClientNmrInput | None
     identifier: str
     max_turns: int
-    reported_problem_reason: str | None
     source_text: str
 
 
@@ -165,14 +151,10 @@ def _load_fixture() -> tuple[_Case, ...]:
             if type(raw_expected) is not dict:
                 raise ValueError("submitted case requires expected interpretation")
             expected = ClientNmrInput.from_json_dict(raw_expected)
-            reported_problem_reason = None
         else:
             if raw_expected is not None:
                 raise ValueError("reported problem cannot have an interpretation")
             expected = None
-            reported_problem_reason = expect.get("reported_problem_reason")
-            if reported_problem_reason != "zero_j_coupling":
-                raise ValueError("invalid reported problem reason")
         category = raw_case.get("class")
         if category not in {"normative", "unsupported"}:
             raise ValueError("invalid case category")
@@ -183,7 +165,6 @@ def _load_fixture() -> tuple[_Case, ...]:
                 expected=expected,
                 identifier=identifier,
                 max_turns=max_turns,
-                reported_problem_reason=reported_problem_reason,
                 source_text=source_text,
             )
         )
@@ -218,7 +199,6 @@ def _failure_reason(
     *,
     action: str,
     value: ClientNmrInput | None,
-    message: str | None,
     case: _Case,
     observed_call: _ObservedCall,
 ) -> str | None:
@@ -233,14 +213,6 @@ def _failure_reason(
             return "missing_interpretation"
         if value.as_json_dict() != case.expected.as_json_dict():
             return "wrong_interpretation"
-    else:
-        if case.reported_problem_reason != "zero_j_coupling":
-            raise ValueError("unsupported reported problem reason")
-        if message is None or not any(
-            pattern.search(message)
-            for pattern in _ZERO_J_COUPLING_MESSAGE_PATTERNS
-        ):
-            return "unhelpful_reported_problem"
     if observed_call.turns > case.max_turns:
         return "case_turn_limit_exceeded"
     return None
@@ -263,7 +235,6 @@ async def _observe(
     )
     action = "unavailable"
     value: ClientNmrInput | None = None
-    message: str | None = None
     started = monotonic()
     try:
         result = await interpret(
@@ -275,9 +246,8 @@ async def _observe(
         )
         action = "submit_interpretation"
         value = result.value
-    except ReportedInputProblem as problem:
+    except ReportedInputProblem:
         action = "report_input_problem"
-        message = problem.message
     except InterpreterUnavailable:
         pass
     except Exception as error:
@@ -293,7 +263,6 @@ async def _observe(
     reason = _failure_reason(
         action=action,
         value=value,
-        message=message,
         case=case,
         observed_call=observed_call,
     )

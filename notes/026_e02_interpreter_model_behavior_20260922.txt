@@ -12,8 +12,11 @@ Purpose and boundary
 
 The E02 fixture qualifies a real configured interpreter against the field
 boundary that separates chemical shifts from J couplings. It covers negative
-zero, zero, negative and explicitly positive shifts, plus one explicitly
-reported zero J coupling as the rejection control.
+zero, zero, negative and explicitly positive shifts. An explicit zero J
+coupling remains an unsupported-input control without prompt-specific guidance
+or a required diagnostic wording. It may be reported immediately from the tool
+schema or within the interpreter's bounded typed-admission repair, but
+source-supported data must not be removed to manufacture a valid submission.
 
 The lane uses the production E02 prompt, tool schemas, typed constructor,
 generic interpreter, and OpenAI-compatible transport. It does not submit an API

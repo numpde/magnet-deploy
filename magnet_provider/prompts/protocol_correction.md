@@ -9,7 +9,9 @@ application's rejection. If the source still supports a complete value, call
 its parameter schema exactly. Check every argument's JSON type as well as its
 value; for example, a quoted numeric value is a string, not a number. Correct
 any mismatch. If the previous submitted value already follows those
-instructions, submit it unchanged. Do not replace missing information with
-guesses.
+instructions, submit it unchanged. Never remove or change a source-supported
+value merely to make it fit the submission schema. When a source-supported
+value cannot be represented by that schema, call `report_input_problem` and
+identify that value. Do not replace missing information with guesses.
 
 Call exactly one supplied function. Do not emit an ordinary assistant answer.

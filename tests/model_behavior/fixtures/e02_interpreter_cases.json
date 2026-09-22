@@ -1,6 +1,6 @@
 {
   "fixture_version": 1,
-  "purpose": "Qualify that E02 classifies signed chemical shifts independently from its nonzero J-coupling constraint.",
+  "purpose": "Qualify E02 extraction of reported chemical-shift numbers.",
   "cases": [
     {
       "id": "negative_zero_shift",
@@ -135,8 +135,7 @@
       "class": "unsupported",
       "expect": {
         "action": "report_input_problem",
-        "max_turns": 1,
-        "reported_problem_reason": "zero_j_coupling"
+        "max_turns": 3
       }
     }
   ]

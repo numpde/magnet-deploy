@@ -312,6 +312,21 @@ class InterpretationCapabilityTests(unittest.TestCase):
             REQUIRED_NUCLEI,
         )
 
+    def test_zero_j_coupling_is_protocol_evidence(self) -> None:
+        value = _semantic_input()
+        value["nmr"]["1H"]["peaks"][0]["j_vals"] = [0.0]
+
+        with self.assertRaises(InterpreterProtocolError) as raised:
+            InterpretationCapability().construct_interpretation(value)
+
+        expected = (
+            "J coupling values must be nonzero or None, but "
+            "j_vals = [0.0] (type=list)"
+        )
+        self.assertEqual(raised.exception.reason, expected)
+        self.assertEqual(str(raised.exception), expected)
+        self.assertIsNone(raised.exception.__cause__)
+
     def test_missing_required_spectrum_is_protocol_evidence(self) -> None:
         for missing in REQUIRED_NUCLEI:
             value = _semantic_input()
