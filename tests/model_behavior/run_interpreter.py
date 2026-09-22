@@ -569,13 +569,18 @@ async def _observe(
     value: object | None = None
     message: str | None = None
     started = monotonic()
+    report_endpoint_failure = (
+        ProviderEventLogging.load().emit
+        if show_model_output
+        else lambda _event: None
+    )
     try:
         result = await interpret(
             source_text=variant.source_text,
             capability=observed_capability,
             endpoints=(observed_endpoint,),
             interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
-            report_endpoint_failure=ProviderEventLogging.load().emit,
+            report_endpoint_failure=report_endpoint_failure,
         )
         action = "submit_interpretation"
         value = result.value
@@ -811,7 +816,18 @@ def _arguments() -> argparse.Namespace:
         default="all",
     )
     parser.add_argument("--repeats", type=int, default=1)
-    parser.add_argument("--show-model-output", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument(
+        "--show-model-output",
+        dest="show_model_output",
+        action="store_true",
+    )
+    output.add_argument(
+        "--hide-model-output",
+        dest="show_model_output",
+        action="store_false",
+    )
+    parser.set_defaults(show_model_output=True)
     parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
     if not 1 <= arguments.repeats <= _MAX_REPEATS:

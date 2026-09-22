@@ -598,6 +598,74 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             [self.runner.json.dumps(assistant_message, ensure_ascii=False)],
         )
 
+    def test_command_line_defaults_to_model_output_with_explicit_quiet_mode(
+        self,
+    ) -> None:
+        base_arguments = [
+            str(RUNNER_PATH),
+            "--implementation",
+            "e01",
+            "--config-dir",
+            "/fixture",
+        ]
+        with patch.object(sys, "argv", base_arguments):
+            self.assertTrue(self.runner._arguments().show_model_output)
+        with patch.object(sys, "argv", [*base_arguments, "--hide-model-output"]):
+            self.assertFalse(self.runner._arguments().show_model_output)
+
+    def test_quiet_mode_suppresses_endpoint_diagnostics(self) -> None:
+        scenarios = {
+            scenario.identifier: scenario for scenario in self.runner._load_corpus()
+        }
+        variant = scenarios["acetone__clear_prose"].variants["e01"]
+        expected = variant.expected
+        self.assertIsNotNone(expected)
+        value = self.runner.E01InterpretationCapability().construct_interpretation(
+            expected.as_json_dict()
+        )
+        evaluation = self.runner._Evaluation(mode="normal", variant=variant)
+        endpoint = self.runner.InterpreterEndpoint("fixture", "model", AsyncMock())
+        events = []
+
+        async def interpret_with_diagnostic(*, report_endpoint_failure, **_kwargs):
+            report_endpoint_failure("MODEL_DIAGNOSTIC_SENTINEL")
+            return SimpleNamespace(value=value)
+
+        loaded_logging = SimpleNamespace(emit=events.append)
+        with (
+            patch.object(
+                self.runner,
+                "interpret",
+                side_effect=interpret_with_diagnostic,
+            ),
+            patch.object(
+                self.runner.ProviderEventLogging,
+                "load",
+                return_value=loaded_logging,
+            ) as load_logging,
+        ):
+            quiet = asyncio.run(
+                self.runner._observe(
+                    endpoint=endpoint,
+                    evaluation=evaluation,
+                    binding=self.runner._binding("e01"),
+                    show_model_output=False,
+                )
+            )
+            verbose = asyncio.run(
+                self.runner._observe(
+                    endpoint=endpoint,
+                    evaluation=evaluation,
+                    binding=self.runner._binding("e01"),
+                    show_model_output=True,
+                )
+            )
+
+        self.assertTrue(quiet.passed)
+        self.assertTrue(verbose.passed)
+        load_logging.assert_called_once_with()
+        self.assertEqual(events, ["MODEL_DIAGNOSTIC_SENTINEL"])
+
     def test_transport_failure_retires_only_its_endpoint(self) -> None:
         scenarios = self.runner._load_corpus()
         evaluations = self.runner._select_evaluations(

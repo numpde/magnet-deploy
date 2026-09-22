@@ -222,6 +222,7 @@ help:
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02] [REPEATS=1]' \
 		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
+		'                                Model turns and endpoint diagnostics are shown by default; use SHOW_MODEL_OUTPUT=0 for quiet output.' \
 		'                                Evaluate every configured model independently against the selected implementation variants.' \
 		'                                This lane is potentially billable and is excluded from make test and CI.' \
 		'  make interpreter/model-behavior IMPLEMENTATION=e01 LIST=1' \
@@ -528,7 +529,7 @@ interpreter/model-behavior:
 	elif [[ "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
 		printf '%s\n' 'MODE must be set on the make command line.' >&2; exit 2; \
 	fi; \
-	show_model_output=0; \
+	show_model_output=1; \
 	if [[ "$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
 		show_model_output="$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT:-}"; \
 	elif [[ "$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
@@ -566,7 +567,11 @@ interpreter/model-behavior:
 	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
 	model_behavior_args=(--implementation "$$implementation" --mode "$$mode" --repeats "$$repeats"); \
 	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
-	if [[ "$$show_model_output" == 1 ]]; then model_behavior_args+=(--show-model-output); fi; \
+	if [[ "$$show_model_output" == 1 ]]; then \
+		model_behavior_args+=(--show-model-output); \
+	else \
+		model_behavior_args+=(--hide-model-output); \
+	fi; \
 	if [[ "$$list" == 1 ]]; then \
 		docker run --rm --init --network none --read-only \
 			--user "$$(id -u):$$(id -g)" --cap-drop ALL \

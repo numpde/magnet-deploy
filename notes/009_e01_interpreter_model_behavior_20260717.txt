@@ -121,13 +121,14 @@ accepted turn, exceeded turn bounds, or cross-endpoint masking are failures.
 Malformed-but-recoverable cases report eventual exactness and first-turn rate
 separately; repair never earns credit for a wrong accepted value.
 
-Default output contains only safe aggregates: configuration ID, model,
-repetition, scenario ID, class, mode, terminal action, constructor evidence,
-turn count, duration, and failure reason. `SHOW_MODEL_OUTPUT=1` explicitly adds
-the bounded assistant messages for diagnostic review. Model output can echo
-prompt or source content, so operators must handle that diagnostic stream
-accordingly. The harness itself prints no configuration secrets and persists
-no model output.
+Default output is diagnostic: configuration ID, model, repetition, scenario ID,
+class, mode, terminal action, constructor evidence, turn count, duration,
+failure reason, bounded assistant messages, and endpoint diagnostics. Model
+output can echo prompt or source content, so operators must
+handle that diagnostic stream accordingly. `SHOW_MODEL_OUTPUT=0` explicitly
+suppresses assistant messages and endpoint diagnostics when a quiet run is
+needed. The harness itself prints no configuration secrets and persists no
+model output.
 
 
 Open decisions

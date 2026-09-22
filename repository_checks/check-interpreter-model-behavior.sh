@@ -41,6 +41,7 @@ assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e01'
 assert_last_command_contains '--mode all'
+assert_last_command_contains '--show-model-output'
 assert_last_command_contains '--network host'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
 
@@ -50,7 +51,16 @@ assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e02'
 assert_last_command_contains '--mode all'
+assert_last_command_contains '--show-model-output'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
+
+: > "$docker_log"
+run_lane SHOW_MODEL_OUTPUT=0
+assert_last_command_contains '--hide-model-output'
+if tail -n 1 "$docker_log" | grep -Fq -- '--show-model-output'; then
+    printf '%s\n' 'quiet interpreter lane unexpectedly enabled model output.' >&2
+    exit 2
+fi
 
 : > "$docker_log"
 run_make IMPLEMENTATION=e02 LIST=1 CASE=zero_j_coupling MODE=normal

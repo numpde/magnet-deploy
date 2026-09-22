@@ -273,8 +273,8 @@ These counts are diagnostic evidence, not additional passing conditions for
 ordinary cases.
 
 Every live problem report needs inspection against problem_review before a
-human qualification report calls its explanation correct. Use the existing
-opt-in model-output display for this; mechanical PASS alone is insufficient.
+human qualification report calls its explanation correct. Model-output display
+is the default for this reason; mechanical PASS alone is insufficient.
 Mentioning a fixture's expected term does not establish a correct explanation.
 Record review conclusions without committing model text.
 Automated semantic grading or parsing arbitrary diagnostic prose is outside
@@ -350,9 +350,11 @@ by one'; it avoids rebuilding/checking an endpoint separately for every case.
 
 Results identify implementation, scenario, mode, endpoint configuration ID,
 model, repetition, actual action, turns, duration, failure reason, and the
-constructor/injected-rejection counts described above. Keep raw content out
-of default output. SHOW_MODEL_OUTPUT=1 remains an explicit diagnostic opt-in,
-not an artifact-publication mode. Never commit credentials or captured text.
+constructor/injected-rejection counts described above. Default output includes
+the bounded assistant messages and endpoint diagnostics needed to understand
+failures. SHOW_MODEL_OUTPUT=0 is the explicit quiet mode and suppresses both
+channels; neither setting is an artifact-publication mode. Never commit
+credentials or captured text.
 Summaries distinguish executed, failed, and unexecuted evaluations after
 endpoint failure. A skipped evaluation supplies no behavior evidence.
 Keep exit codes 0 for all selected runnable evaluations passing, 1 for observed
@@ -399,8 +401,9 @@ turns, not just mirror manifest counts or prove a helper can be called:
     A submission fails a fixture expecting a report even if it is type-valid.
   - A transport failure with REPEATS=2 skips that endpoint's remaining work,
     records unexecuted counts, and still permits the next endpoint to run.
-  - Default output contains no source, report body, or model text; the explicit
-    diagnostic switch retains the existing output behavior.
+  - Default output includes bounded model turns and endpoint diagnostics;
+    SHOW_MODEL_OUTPUT=0 suppresses source, report body, model text, and endpoint
+    diagnostics through the same output-selection boundary.
   - Make's fake-Docker check covers both implementations, new selectors and
     listing without config/network, the retired selector, and existing mount,
     ambient-input, and credential isolation contracts.
