@@ -1,0 +1,7 @@
+model,implementation,executed,passed,failed,median_duration_ms,total_duration_ms,endpoint_check_failures,unexecuted
+luna,e01,39,36,3,5187,243692,0,0
+luna,e02,39,25,14,5169,215219,0,0
+ministral-14b-latest,e02,39,12,27,5859,240968,0,0
+mistral-large-latest,e01,39,31,8,5323,261393,0,0
+mistral-large-latest,e02,39,31,8,5110,264691,0,0
+mistral-small-latest,e02,39,3,36,5022,195266,0,0
