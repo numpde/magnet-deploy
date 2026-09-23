@@ -137,5 +137,11 @@ Transcript publication
 
 The reviewed conversation-level transcripts, invariant tool schemas, raw
 harness records, aggregate CSV, and explicitly unscored interrupted observation
-are published separately from main. This section will name the exact branch and
-path after that branch is created and pushed.
+are published separately from main:
+
+    branch: evidence/interpreter-model-comparison-20260923
+    commit: 3f0992f
+    path: notes/artifacts/028_interpreter_model_comparison_20260923/
+
+The evidence branch is intentionally not merged into main. The commit identity
+provides an immutable reference if the branch later advances.
