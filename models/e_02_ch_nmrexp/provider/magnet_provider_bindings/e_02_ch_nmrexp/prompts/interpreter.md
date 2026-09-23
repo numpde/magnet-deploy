@@ -24,6 +24,7 @@ preserve that endpoint and use `null` for the missing one.
 
 Use the reported labels and NMR context to map each measurement to its
 corresponding schema field.
+Note: peak intensity does not equal peak integral.
 
 Use `null` when a solvent, spectrometer frequency, shift bound, integral, or
 multiplicity is explicitly unknown or was not reported. `j_vals` is always a
