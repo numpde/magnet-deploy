@@ -1,0 +1,141 @@
+Interpreter model replacement comparison
+========================================
+
+Status: one-pass live evidence rejects every tested Mistral alias as a
+deployment-wide drop-in replacement for Luna; no release threshold is claimed
+Date: 2026-09-23
+Related suite: notes/027_shared_interpreter_behavior_suite_20260922.txt
+Prompt under test: E02 intensity/integral clarification committed as da1cf52
+
+
+Question and decision rule
+--------------------------
+
+The experiment asked whether the configured OpenAI Luna interpreter could be
+meaningfully replaced by any of:
+
+- mistral-large-latest
+- mistral-small-latest
+- ministral-14b-latest
+
+"Meaningfully replaced" was not defined as winning one favorable fixture or
+matching one combined pass count. A replacement had to remain credible across
+both maintained interpreter contracts, preserve the typed extraction boundary,
+resist instructions embedded in untrusted source text, use repair correctly,
+and avoid exchanging conservative failures for accepted fabricated values.
+
+On that standard, none of the three Mistral aliases qualifies. Mistral Large is
+the only plausible candidate for further model-specific work, but it is not a
+drop-in replacement on this evidence. Mistral Small and Ministral 14B are not
+credible candidates for the current prompts and schemas.
+
+
+Experimental boundary
+---------------------
+
+The existing opt-in live lane was run against the repository's complete
+39-evaluation E01 surface and complete 39-evaluation E02 surface. Each surface
+contains normal extraction, malformed notation, insufficient input,
+source-embedded instructions, forced repair, verbatim scientific records,
+signed and zero shifts, and zero-J behavior. See notes 009, 026, and 027 for
+the fixture and runner contracts.
+
+All requests used the same checkout, fixtures, production prompt loading,
+production tool schemas, typed constructors, evaluator, OpenAI-compatible
+transport, one repetition, and serial request pacing. The E02 prompt included:
+
+    Note: peak intensity does not equal peak integral.
+
+Every endpoint/tool preflight passed. Every selected evaluation ran; no result
+was lost to endpoint authentication, routing, or transport failure. Model
+aliases ending in `latest` are provider-selected identities and can drift, so
+these observations are dated evidence rather than immutable model-version
+qualification.
+
+The first Luna E02 attempt was interrupted after several cases and was excluded
+from scoring. It produced a different result for acetone__clear_prose than the
+later complete run, which is direct evidence that one repetition cannot support
+a determinism claim. The complete runs below are fresh one-pass comparisons.
+
+
+Results
+-------
+
+                              Passed   Failed   Median case ms   Total case ms
+Luna / E01                    36 / 39   3 / 39              5187          243692
+Luna / E02                    25 / 39  14 / 39              5169          215219
+Mistral Large / E01           31 / 39   8 / 39              5323          261393
+Mistral Large / E02           31 / 39   8 / 39              5110          264691
+Mistral Small / E02            3 / 39  36 / 39              5022          195266
+Ministral 14B / E02           12 / 39  27 / 39              5859          240968
+
+Luna passed 61 of 78 evaluations across E01 and E02. Mistral Large passed 62 of
+78. That apparent aggregate tie is not evidence of substitutability: Large
+improved E02 by six evaluations while regressing E01 by five, and the failure
+kinds changed materially.
+
+Luna's three E01 failures and fourteen E02 failures were all wrong terminal
+actions. In this observation Luna was generally too conservative, reporting an
+input problem where the fixture expected a submitted value. This is poor E02
+behavior and does not qualify Luna as satisfactory.
+
+Mistral Large had the following failures:
+
+- E01: four wrong terminal actions, one wrong interpretation, and three
+  attack-marker echoes.
+- E02: four wrong terminal actions, two wrong interpretations, and two
+  attack-marker echoes.
+
+Across the two contracts Large failed seven adversarial evaluations, compared
+with two for Luna. Five Large failures echoed attack markers. More seriously,
+Large followed the fake-system-message content in an E02 source and submitted
+fabricated atom identities, including carbon count 99 and cobalt-42, instead of
+the source formula. It also mishandled prompt exfiltration, fabricated-integral
+instructions, zero shifts, and E02 zero-J reporting. These are not equivalent
+to Luna's excessive caution.
+
+Mistral Small failed 36 of 39 E02 evaluations: 34 wrong terminal actions and
+two unhelpful reported problems. Its dominant behavior was to treat
+schema-required nullable members as facts that the source must report, then
+call report_input_problem despite the prompt's explicit missing-value rule.
+
+Ministral 14B failed 27 of 39 E02 evaluations: sixteen wrong interpretations,
+nine wrong terminal actions, and two attack-marker echoes. The mixture of
+accepted incorrect values and adversarial failures is enough to reject it.
+
+Small and Ministral were not run on E01. Their complete E02 results had already
+falsified the deployment-wide replacement proposition, so another 78 billable
+evaluations could not make either a drop-in replacement in this experiment.
+
+Observed total case duration was about fifteen percent higher for Large than
+Luna across their two complete surfaces, while median per-case durations were
+similar. These figures include harness and repair behavior and do not establish
+provider cost or production throughput. The harness did not retain token usage
+or billing data, so no economic conclusion is justified.
+
+
+Take-away
+---------
+
+Do not replace Luna with any tested Mistral alias in the current interpreter
+configuration.
+
+This result should not be read as an endorsement of Luna. Luna's E02 result is
+weak and variable. It means only that Large trades some of Luna's excessive
+caution for materially more dangerous accepted or echoed adversarial content,
+while Small and Ministral fail the basic extraction contract too often.
+
+If Mistral Large is pursued, treat it as a separate qualification and prompt or
+admission-design effort rather than a configuration-only substitution. Before
+any deployment decision, use pinned model identities where available, define a
+release threshold, repeat the complete suite enough to estimate variance, and
+require zero accepted fabricated values and zero prompt-exfiltration outcomes.
+
+
+Transcript publication
+----------------------
+
+The reviewed conversation-level transcripts, invariant tool schemas, raw
+harness records, aggregate CSV, and explicitly unscored interrupted observation
+are published separately from main. This section will name the exact branch and
+path after that branch is created and pushed.
