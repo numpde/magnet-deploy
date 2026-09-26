@@ -131,9 +131,7 @@ class E01RunnerWireTests(unittest.TestCase):
             "symbol = 'C', count = True (type=bool)"
         )
         self.assertEqual(str(raised.exception), expected)
-        self.assertIsInstance(raised.exception.__cause__, TypeError)
-        assert raised.exception.__cause__ is not None
-        self.assertEqual(str(raised.exception.__cause__), expected)
+        self.assertIsNone(raised.exception.__cause__)
 
     def test_validates_loaded_worker_readiness(self) -> None:
         self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID}))

@@ -73,9 +73,7 @@ class RunnerSessionTests(unittest.TestCase):
             decode_model_input(encoded)
         expected = "count must be an int, but value = '2' (type=str)"
         self.assertEqual(str(raised.exception), expected)
-        self.assertIsInstance(raised.exception.__cause__, TypeError)
-        assert raised.exception.__cause__ is not None
-        self.assertEqual(str(raised.exception.__cause__), expected)
+        self.assertIsNone(raised.exception.__cause__)
 
     def test_request_and_selected_response_fields_share_one_contract(self) -> None:
         request = _request()

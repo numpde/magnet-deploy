@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch, sentinel
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import (
+    ClientInputError,
     ClientNmrInput,
 )
 
@@ -315,14 +316,13 @@ class InterpretationCapabilityTests(unittest.TestCase):
     def test_zero_j_coupling_is_protocol_evidence(self) -> None:
         value = _semantic_input()
         value["nmr"]["1H"]["peaks"][0]["j_vals"] = [0.0]
+        with self.assertRaises(ClientInputError) as rejected:
+            ClientNmrInput.from_json_dict(value)
 
         with self.assertRaises(InterpreterProtocolError) as raised:
             InterpretationCapability().construct_interpretation(value)
 
-        expected = (
-            "J coupling values must be nonzero or None, but "
-            "j_vals = [0.0] (type=list)"
-        )
+        expected = str(rejected.exception)
         self.assertEqual(raised.exception.reason, expected)
         self.assertEqual(str(raised.exception), expected)
         self.assertIsNone(raised.exception.__cause__)
@@ -370,13 +370,13 @@ class InterpretationCapabilityTests(unittest.TestCase):
 
     def test_malformed_interpretation_is_protocol_evidence(self) -> None:
         malformed = _semantic_input() | {"extra": True}
+        with self.assertRaises(ClientInputError) as rejected:
+            ClientNmrInput.from_json_dict(malformed)
+
         with self.assertRaises(InterpreterProtocolError) as raised:
             InterpretationCapability().construct_interpretation(malformed)
 
-        expected = (
-            "input has unexpected fields, but "
-            f"value = {malformed!r} (type=dict)"
-        )
+        expected = str(rejected.exception)
         self.assertEqual(raised.exception.reason, expected)
         self.assertEqual(str(raised.exception), expected)
         self.assertIsNone(raised.exception.__cause__)

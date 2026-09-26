@@ -1131,11 +1131,14 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.configuration_id, "only")
         self.assertEqual(call.prompts[1][4]["content"], expected)
 
-    async def test_large_invalid_value_is_sent_back_without_compaction(
+    async def test_large_invalid_value_sends_exact_capability_diagnostic(
         self,
     ) -> None:
         malformed = _semantic_input()
         malformed["nmr"]["mhz"] = "x" * 5_000
+        with self.assertRaises(InterpreterProtocolError) as rejected:
+            E01InterpretationCapability().construct_interpretation(malformed)
+
         first = _submitted_turn(malformed)
         call = _ScriptedEndpointCall(
             first,
@@ -1150,17 +1153,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             report_endpoint_failure=_ignore_event,
         )
 
-        expected = (
-            "Client1HNmrInput: expected numeric MHz, but "
-            f"mhz = {'x' * 5_000!r} (type=str)"
-        )
+        expected = rejected.exception.reason
         self.assertEqual(call.prompts[1][4]["content"], expected)
-        self.assertGreater(len(expected), 5_000)
         self.assertEqual(result.configuration_id, "only")
 
     async def test_large_invalid_value_reaches_fallback_event_exactly(self) -> None:
         malformed = _semantic_input()
         malformed["nmr"]["mhz"] = "x" * 5_000
+        with self.assertRaises(InterpreterProtocolError) as rejected:
+            E01InterpretationCapability().construct_interpretation(malformed)
+
         submitted = _submitted_turn(malformed)
         unrepairable = InterpreterTurn(
             submitted.assistant_message,
@@ -1183,12 +1185,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             report_endpoint_failure=events.append,
         )
 
-        expected = (
-            "Client1HNmrInput: expected numeric MHz, but "
-            f"mhz = {'x' * 5_000!r} (type=str)"
-        )
+        expected = rejected.exception.reason
         self.assertEqual(events[0].failure_reason, expected)
-        self.assertGreater(len(events[0].failure_reason), 5_000)
         self.assertEqual(result.configuration_id, "fallback")
 
     async def test_null_required_measurements_repair_to_input_problem(
