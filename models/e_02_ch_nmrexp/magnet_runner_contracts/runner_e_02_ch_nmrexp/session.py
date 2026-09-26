@@ -56,8 +56,6 @@ _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
 def encode_model_input(value: ClientNmrInput) -> dict[str, JsonValue]:
     """Encode the authoritative typed input for the float-free E02 wire."""
 
-    if type(value) is not ClientNmrInput:
-        raise TypeError("value must be a ClientNmrInput")
     payload = value.as_json_dict()
     for spectrum in cast(dict[str, dict[str, object]], payload["nmr"]).values():
         spectrum["mhz"] = _encode_measurement(spectrum["mhz"])
@@ -77,15 +75,11 @@ def decode_model_input(value: JsonValue) -> ClientNmrInput:
     try:
         model_input = _require_exact_object(value, {"atom_inventory", "nmr"})
         atom_inventory = model_input["atom_inventory"]
-        if type(atom_inventory) is not list:
-            raise ValueError
         nmr = model_input["nmr"]
-        if type(nmr) is not dict or not 1 <= len(nmr) <= 2:
+        if type(nmr) is not dict:
             raise ValueError
         decoded_nmr: dict[str, object] = {}
         for nucleus, spectrum_value in nmr.items():
-            if nucleus not in ("1H", "13C"):
-                raise ValueError
             spectrum = _require_exact_object(
                 spectrum_value, {"mhz", "peaks", "solvent"}
             )
@@ -117,16 +111,14 @@ def decode_model_input(value: JsonValue) -> ClientNmrInput:
                 "peaks": decoded_peaks,
                 "solvent": spectrum["solvent"],
             }
-        return ClientNmrInput.from_json_dict(
-            {
-                "atom_inventory": atom_inventory,
-                "nmr": decoded_nmr,
-            }
-        )
-    except ClientInputError:
-        raise
+        decoded = {
+            "atom_inventory": atom_inventory,
+            "nmr": decoded_nmr,
+        }
     except (TypeError, ValueError) as error:
         raise ClientInputError(str(error)) from error
+
+    return ClientNmrInput.from_json_dict(decoded)
 
 
 def _encode_measurement(value: object) -> str | None:

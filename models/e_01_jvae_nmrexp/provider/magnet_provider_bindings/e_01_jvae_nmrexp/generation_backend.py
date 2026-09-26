@@ -9,9 +9,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +120,6 @@ class E01GenerationBackend(Protocol):
         self,
         *,
         client_input: Client1HNmrInput,
-        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> E01GenerationResult: ...
 

@@ -19,9 +19,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProce
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01ModelInputRejected,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
     E01UnixRunnerBackend,
 )
@@ -73,7 +70,6 @@ async def _check() -> None:
         )
         result = await backend.generate(
             client_input=rejected,
-            generation_intent=GenerationIntent(),
             provider_attempt_key="serve-check-rejected",
         )
         if not isinstance(result, E01ModelInputRejected):

@@ -54,8 +54,6 @@ _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
 def encode_model_input(value: Client1HNmrInput) -> dict[str, JsonValue]:
     """Encode the authoritative typed input for the float-free E01 wire."""
 
-    if type(value) is not Client1HNmrInput:
-        raise TypeError("value must be a Client1HNmrInput")
     if value.smiles is not None:
         raise RunnerSessionError("unsupported_model_input_smiles")
     return cast(dict[str, JsonValue], _encode_json_numbers(value.as_json_dict()))
@@ -100,22 +98,20 @@ def decode_model_input(value: JsonValue) -> Client1HNmrInput:
                     ),
                 }
             )
-        return Client1HNmrInput.from_json_dict(
-            {
-                "atom_counts": model_input["atom_counts"],
-                "nmr": {
-                    "mhz": _require_decimal_float(
-                        nmr["mhz"], reason="invalid_model_input"
-                    ),
-                    "peaks": decoded_peaks,
-                    "solvent": nmr["solvent"],
-                },
-            }
-        )
-    except ClientInputError:
-        raise
+        decoded = {
+            "atom_counts": model_input["atom_counts"],
+            "nmr": {
+                "mhz": _require_decimal_float(
+                    nmr["mhz"], reason="invalid_model_input"
+                ),
+                "peaks": decoded_peaks,
+                "solvent": nmr["solvent"],
+            },
+        }
     except (TypeError, ValueError) as error:
         raise ClientInputError(str(error)) from error
+
+    return Client1HNmrInput.from_json_dict(decoded)
 
 
 def _encode_json_numbers(value: object) -> JsonValue:

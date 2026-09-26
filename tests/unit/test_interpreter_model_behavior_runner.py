@@ -149,7 +149,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                 expected.as_json_dict()
             )
         )
-        self.assertEqual(exact.model_input.peaks[0].j_vals, ())
+        self.assertEqual(exact.peaks[0].j_vals, ())
         self.assertEqual(expected.peaks[0].j_vals, (0.0,))
         self.assertFalse(self.runner._same_value("e01", exact, expected))
 
@@ -163,7 +163,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             )
         )
         self.assertEqual(
-            precise_actual.model_input.as_json_dict(),
+            precise_actual.as_json_dict(),
             precise_expected.as_json_dict(),
         )
         self.assertFalse(

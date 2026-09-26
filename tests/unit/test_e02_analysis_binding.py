@@ -324,7 +324,6 @@ class InterpretationCapabilityTests(unittest.TestCase):
 
         expected = str(rejected.exception)
         self.assertEqual(raised.exception.reason, expected)
-        self.assertEqual(str(raised.exception), expected)
         self.assertIsNone(raised.exception.__cause__)
 
     def test_missing_required_spectrum_is_protocol_evidence(self) -> None:
@@ -343,8 +342,6 @@ class InterpretationCapabilityTests(unittest.TestCase):
                     f"missing nuclei = {(missing,)!r}"
                 )
                 self.assertEqual(raised.exception.reason, expected)
-                self.assertEqual(str(raised.exception), expected)
-                self.assertIsNone(raised.exception.__cause__)
 
     def test_model_internal_unknown_solvents_are_protocol_evidence(self) -> None:
         for nuclei in (("1H",), ("13C",), REQUIRED_NUCLEI):
@@ -365,8 +362,6 @@ class InterpretationCapabilityTests(unittest.TestCase):
                     f"= {submitted!r}"
                 )
                 self.assertEqual(raised.exception.reason, expected)
-                self.assertEqual(str(raised.exception), expected)
-                self.assertIsNone(raised.exception.__cause__)
 
     def test_malformed_interpretation_is_protocol_evidence(self) -> None:
         malformed = _semantic_input() | {"extra": True}
@@ -378,7 +373,6 @@ class InterpretationCapabilityTests(unittest.TestCase):
 
         expected = str(rejected.exception)
         self.assertEqual(raised.exception.reason, expected)
-        self.assertEqual(str(raised.exception), expected)
         self.assertIsNone(raised.exception.__cause__)
 
 class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):

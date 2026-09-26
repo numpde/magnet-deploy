@@ -71,12 +71,6 @@ class EmbeddedFixtureProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
-    async def test_rejects_a_non_request_carrier(self) -> None:
-        processor = EmbeddedFixtureProcessor(EmbeddedFixtureBindingConfig("result"))
-        with self.assertRaisesRegex(TypeError, "request must be an AnalysisRequest"):
-            await processor.process(object(), progress=_Progress())
-
-
 def _request(text: str) -> AnalysisRequest:
     exact = text.encode("utf-8")
     return AnalysisRequest(

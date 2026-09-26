@@ -37,7 +37,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     REPORT_INPUT_PROBLEM_DESCRIPTION as E01_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as E01_SUBMIT_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA as E01_SUBMIT_SCHEMA,
-    _E01InterpretedInput,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     InterpretationCapability as E02InterpretationCapability,
@@ -271,9 +270,9 @@ def _expected_value(implementation: str, value: object) -> object:
     capability = _binding(implementation).capability_factory()
     interpreted = capability.construct_interpretation(value)
     if implementation == "e01":
-        if type(interpreted) is not _E01InterpretedInput:
+        if type(interpreted) is not Client1HNmrInput:
             raise ValueError("E01 capability returned an unexpected value")
-        return interpreted.model_input
+        return interpreted
     if type(interpreted) is not ClientNmrInput:
         raise ValueError("E02 capability returned an unexpected value")
     return interpreted
@@ -488,9 +487,9 @@ def _same_value(
 ) -> bool:
     if implementation == "e01":
         return (
-            type(actual) is _E01InterpretedInput
+            type(actual) is Client1HNmrInput
             and type(expected) is Client1HNmrInput
-            and actual.model_input == expected
+            and actual == expected
         )
     return (
         type(actual) is ClientNmrInput

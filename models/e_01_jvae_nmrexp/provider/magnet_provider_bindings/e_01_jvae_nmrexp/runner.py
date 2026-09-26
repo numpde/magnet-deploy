@@ -9,9 +9,6 @@ from typing import cast
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
-)
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
@@ -64,13 +61,12 @@ class E01Runner:
         self,
         *,
         client_input: Client1HNmrInput,
-        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         request_id = self._take_request_id()
 
         request: dict[str, JsonValue] = {
-            "decode": _decode_policy(generation_intent),
+            "decode": _decode_policy(),
             "model_input": encode_model_input(client_input),
             "request_id": request_id,
             "return_token_ids": False,
@@ -115,8 +111,8 @@ def _seed_for(provider_attempt_key: str) -> int:
     return int.from_bytes(digest[:8], "big") & MAX_SEED
 
 
-def _decode_policy(_intent: GenerationIntent, /) -> dict[str, JsonValue]:
-    """Resolve interpreted generation intent into the complete E01 policy."""
+def _decode_policy() -> dict[str, JsonValue]:
+    """Return the complete production generation policy."""
 
     # These settings are part of this E01 implementation, not choices a
     # generic processor or caller may vary independently of the loaded model.

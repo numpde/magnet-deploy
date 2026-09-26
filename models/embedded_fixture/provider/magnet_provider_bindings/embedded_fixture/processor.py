@@ -28,8 +28,6 @@ MAX_RESULT_BYTES = 1024
 
 class EmbeddedFixtureProcessor:
     def __init__(self, config: EmbeddedFixtureBindingConfig) -> None:
-        if type(config) is not EmbeddedFixtureBindingConfig:
-            raise TypeError("config must be an EmbeddedFixtureBindingConfig")
         self._config = config
 
     @property
@@ -46,8 +44,6 @@ class EmbeddedFixtureProcessor:
         *,
         progress: AttemptProgressReporter,
     ) -> AnalysisOutcome:
-        if type(request) is not AnalysisRequest:
-            raise TypeError("request must be an AnalysisRequest")
         await progress.report(AttemptProgressPhase.PREPARING)
         if not request.job_input.specification_text.strip():
             return ClassifiedAnalysisFailure(

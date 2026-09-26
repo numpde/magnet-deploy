@@ -7,7 +7,6 @@ mutations, operational retry pacing, and terminal publication remain generic.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
@@ -33,9 +32,6 @@ import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
@@ -167,14 +163,6 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class _E01InterpretedInput:
-    """Keep scientific input distinct from intent in one interpreter result."""
-
-    model_input: Client1HNmrInput
-    generation_intent: GenerationIntent
-
-
 def _analysis_unavailability_kind(
     unavailable: InterpreterUnavailable,
 ) -> str:
@@ -195,7 +183,7 @@ class E01InterpretationCapability:
     def interpreter_prompt_path(self) -> Path:
         return _INTERPRETER_PROMPT_PATH
 
-    def construct_interpretation(self, value: object, /) -> _E01InterpretedInput:
+    def construct_interpretation(self, value: object, /) -> Client1HNmrInput:
         """Construct typed input while keeping malformed tool output repairable."""
 
         try:
@@ -224,13 +212,7 @@ class E01InterpretationCapability:
                 f"(type={type(interpretation.solvent).__name__}) is the "
                 "model-internal missing-solvent category"
             )
-        return _E01InterpretedInput(
-            model_input=interpretation,
-            # The current interpreter contract extracts scientific input only.
-            # This explicit empty value keeps that absence separate from E01's
-            # fixed decoder policy until client generation choices are defined.
-            generation_intent=GenerationIntent(),
-        )
+        return interpretation
 
 
 class E01AnalysisProcessor:
@@ -286,8 +268,6 @@ class E01AnalysisProcessor:
         model or GPU execution has begun.
         """
 
-        if type(request) is not AnalysisRequest:
-            raise TypeError("request must be an AnalysisRequest")
         # Interpretation fallback and its final route belong to one analysis
         # attempt, so both reuse the policy snapshot taken at this boundary.
         event_logging = ProviderEventLogging.load()
@@ -364,8 +344,7 @@ class E01AnalysisProcessor:
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
             generation = await self._generation_backend.generate(
-                client_input=interpreted.model_input,
-                generation_intent=interpreted.generation_intent,
+                client_input=interpreted,
                 provider_attempt_key=request.provider_attempt_key,
             )
         except E01GenerationIndeterminate:
@@ -393,9 +372,9 @@ class E01AnalysisProcessor:
             case _:
                 raise RuntimeError("unexpected generation result")
 
-    async def _admit_model_input(self, interpreted: _E01InterpretedInput) -> None:
+    async def _admit_model_input(self, interpreted: Client1HNmrInput) -> None:
         admission = await self._generation_backend.validate_model_input(
-            client_input=interpreted.model_input,
+            client_input=interpreted,
         )
         match admission:
             case None:
@@ -409,7 +388,7 @@ class E01AnalysisProcessor:
 def _generation_result(
     *,
     provider_attempt_key: str,
-    interpretation: InterpretationResult[_E01InterpretedInput],
+    interpretation: InterpretationResult[Client1HNmrInput],
     generation: E01GenerationSucceeded,
 ) -> AnalysisSucceeded:
     """Project semantic generation and interpreter provenance as E01 JSON."""

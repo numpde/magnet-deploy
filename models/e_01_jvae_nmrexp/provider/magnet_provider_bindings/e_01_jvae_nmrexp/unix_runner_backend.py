@@ -22,9 +22,6 @@ from magnet_provider.runner_session import (
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
     E01GenerationFailed,
@@ -80,14 +77,12 @@ class E01UnixRunnerBackend:
         self,
         *,
         client_input: Client1HNmrInput,
-        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> E01GenerationResult:
         try:
             outcome, response = await self._owner.use(
                 lambda runner: runner.generate(
                     client_input=client_input,
-                    generation_intent=generation_intent,
                     provider_attempt_key=provider_attempt_key,
                 )
             )

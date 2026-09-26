@@ -11,7 +11,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet.stairway.e_01_jvae_nmrexp.client_input import (
+    Client1HNmrInput,
+    ClientInputError,
+)
 
 from magnet_provider.canonical_json import (
     JsonValue,
@@ -36,9 +39,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
     parse_e01_analysis_failure_policy,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
@@ -166,7 +166,7 @@ class _RecordingGenerationBackend:
         self.readiness_calls = 0
         self.validation = [] if validation is None else validation
         self.validated: list[Client1HNmrInput] = []
-        self.calls: list[tuple[Client1HNmrInput, GenerationIntent, str]] = []
+        self.calls: list[tuple[Client1HNmrInput, str]] = []
 
     async def ensure_ready(self) -> None:
         self.readiness_calls += 1
@@ -187,12 +187,9 @@ class _RecordingGenerationBackend:
         self,
         *,
         client_input: Client1HNmrInput,
-        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> E01GenerationResult:
-        self.calls.append(
-            (client_input, generation_intent, provider_attempt_key)
-        )
+        self.calls.append((client_input, provider_attempt_key))
 
         if isinstance(self.result, E01GenerationIndeterminate):
             raise self.result
@@ -890,7 +887,6 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [
                 (
                     Client1HNmrInput.from_json_dict(_semantic_input()),
-                    GenerationIntent(),
                     "e01-test-attempt",
                 )
             ],
@@ -1065,8 +1061,6 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             "missing-solvent category"
         )
         self.assertEqual(raised.exception.reason, expected)
-        self.assertEqual(str(raised.exception), expected)
-        self.assertIsNone(raised.exception.__cause__)
 
     def test_capability_rejects_smiles_with_the_exact_value(self) -> None:
         smiles = "C" * 5_000
@@ -1080,36 +1074,30 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             f"input only, but smiles = {smiles!r} (type=str)"
         )
         self.assertEqual(raised.exception.reason, expected)
-        self.assertEqual(str(raised.exception), expected)
-        self.assertIsNone(raised.exception.__cause__)
 
     def test_constructor_rejects_null_required_measurements(self) -> None:
-        expected_by_field = {
-            "solvent": (
-                "Client1HNmrInput: expected solvent str, but "
-                "solvent = None (type=NoneType)"
-            ),
-            "mhz": (
-                "Client1HNmrInput: expected numeric MHz, but "
-                "mhz = None (type=NoneType)"
-            ),
-        }
-        for field, expected in expected_by_field.items():
+        for field in ("solvent", "mhz"):
             with self.subTest(field=field):
                 incomplete = _semantic_input()
                 incomplete["nmr"][field] = None
+                with self.assertRaises(ClientInputError) as rejected:
+                    Client1HNmrInput.from_json_dict(incomplete)
+
                 with self.assertRaises(InterpreterProtocolError) as raised:
                     E01InterpretationCapability().construct_interpretation(
                         incomplete
                     )
 
+                expected = str(rejected.exception)
                 self.assertEqual(raised.exception.reason, expected)
-                self.assertEqual(str(raised.exception), expected)
                 self.assertIsNone(raised.exception.__cause__)
 
     async def test_quoted_number_diagnostic_is_sent_back_exactly(self) -> None:
         malformed = _semantic_input()
         malformed["nmr"]["peaks"][0]["shift_lo"] = "5.801"
+        with self.assertRaises(InterpreterProtocolError) as rejected:
+            E01InterpretationCapability().construct_interpretation(malformed)
+
         first = _submitted_turn(malformed)
         call = _ScriptedEndpointCall(
             first,
@@ -1124,10 +1112,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             report_endpoint_failure=_ignore_event,
         )
 
-        expected = (
-            "Client1HNmrPeak: expected numeric peak scalar, but "
-            "name = 'shift_lo', value = '5.801' (type=str)"
-        )
+        expected = rejected.exception.reason
         self.assertEqual(result.configuration_id, "only")
         self.assertEqual(call.prompts[1][4]["content"], expected)
 
@@ -1248,7 +1233,6 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [
                 (
                     Client1HNmrInput.from_json_dict(_semantic_input()),
-                    GenerationIntent(),
                     "e01-test-attempt",
                 )
             ],

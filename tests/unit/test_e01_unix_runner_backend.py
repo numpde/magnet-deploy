@@ -12,9 +12,6 @@ from unittest.mock import AsyncMock, call, patch, sentinel
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
-from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
-    GenerationIntent,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GeneratedCandidate,
     E01GenerationFailed,
@@ -98,7 +95,6 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await backend.generate(
                 client_input=_client_input(),
-                generation_intent=GenerationIntent(),
                 provider_attempt_key="e01-test-attempt",
             )
 
@@ -236,7 +232,6 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     result = await backend.generate(
                         client_input=_client_input(),
-                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
                     self.assertIs(type(result), expected)
@@ -244,13 +239,11 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await backend.generate(
                         client_input=_client_input(),
-                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
                 await backend.ensure_ready()
                 result = await backend.generate(
                     client_input=_client_input(),
-                    generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-backend-test",
                 )
                 self.assertIs(type(result), E01GenerationSucceeded)
@@ -285,7 +278,6 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 await backend.ensure_ready()
                 result = await backend.generate(
                     client_input=_client_input(),
-                    generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-backend-test",
                 )
                 self.assertIs(type(result), E01GenerationSucceeded)
@@ -427,14 +419,12 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await backend.generate(
                         client_input=_client_input(),
-                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
                 await backend.ensure_ready()
                 generation = asyncio.create_task(
                     backend.generate(
                         client_input=_client_input(),
-                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
                 )
@@ -444,7 +434,6 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "already active"):
                     await backend.generate(
                         client_input=_client_input(),
-                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
                 with self.assertRaisesRegex(RuntimeError, "operation is active"):
@@ -530,7 +519,6 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             generation = asyncio.create_task(
                 backend.generate(
                     client_input=_client_input(),
-                    generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-backend-test",
                 )
             )

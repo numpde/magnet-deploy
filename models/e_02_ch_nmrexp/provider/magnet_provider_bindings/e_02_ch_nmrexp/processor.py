@@ -274,8 +274,6 @@ class AnalysisProcessor:
         *,
         progress: AttemptProgressReporter,
     ) -> AnalysisOutcome:
-        if type(request) is not AnalysisRequest:
-            raise TypeError("request must be an AnalysisRequest")
         event_logging = ProviderEventLogging.load()
         await progress.report(AttemptProgressPhase.PREPARING)
         try:

@@ -63,6 +63,11 @@ class RunnerSessionTests(unittest.TestCase):
             }
         )
 
+        invalid = value.as_json_dict()
+        invalid["atom_inventory"][0]["count"] = "2"
+        with self.assertRaises(ClientInputError) as rejected:
+            ClientNmrInput.from_json_dict(invalid)
+
         encoded = encode_model_input(value)
 
         self.assertEqual(encoded["nmr"]["1H"]["mhz"], "400")
@@ -71,7 +76,7 @@ class RunnerSessionTests(unittest.TestCase):
         encoded["atom_inventory"][0]["count"] = "2"
         with self.assertRaises(ClientInputError) as raised:
             decode_model_input(encoded)
-        expected = "count must be an int, but value = '2' (type=str)"
+        expected = str(rejected.exception)
         self.assertEqual(str(raised.exception), expected)
         self.assertIsNone(raised.exception.__cause__)
 

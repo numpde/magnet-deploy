@@ -234,8 +234,6 @@ async def _report_availability(
 ) -> bool:
     try:
         result = await callback(available)
-    except asyncio.CancelledError:
-        raise
     except Exception:
         raise AnalysisExecutionError(
             AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_EXCEPTION
@@ -253,8 +251,6 @@ async def _wait_before_retry(
 ) -> bool:
     try:
         result = await callback()
-    except asyncio.CancelledError:
-        raise
     except Exception:
         raise AnalysisExecutionError(
             AnalysisExecutionFailureReason.RETRY_CALLBACK_EXCEPTION
@@ -328,8 +324,6 @@ async def _execute_analysis_until_available(
                     request,
                     progress=progress,
                 )
-            except asyncio.CancelledError:
-                raise
             except _ProgressReportingError:
                 raise
             except Exception:
