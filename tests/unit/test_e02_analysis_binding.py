@@ -313,6 +313,23 @@ class InterpretationCapabilityTests(unittest.TestCase):
             REQUIRED_NUCLEI,
         )
 
+    def test_implicit_hydrogen_is_rejected_without_mutating_input(self) -> None:
+        value = _semantic_input()
+        hydrogen = {"atomic_number": 1, "isotope": 0, "formal_charge": 0, "count": 6}
+        value["atom_inventory"].append(hydrogen)
+        with self.assertRaisesRegex(InterpreterProtocolError, "hydrogen is implicit"):
+            InterpretationCapability().construct_interpretation(value)
+        self.assertEqual(value["atom_inventory"][-1], hydrogen)
+
+    def test_labelled_and_charged_hydrogen_remain_explicit(self) -> None:
+        for isotope, charge in ((1, 0), (2, 0), (3, 0), (0, 1), (0, -1)):
+            with self.subTest(isotope=isotope, charge=charge):
+                value = _semantic_input()
+                value["atom_inventory"].append({"atomic_number": 1, "isotope": isotope,
+                                                "formal_charge": charge, "count": 1})
+                result = InterpretationCapability().construct_interpretation(value)
+                self.assertEqual(result, ClientNmrInput.from_json_dict(value))
+
     def test_zero_j_coupling_is_protocol_evidence(self) -> None:
         value = _semantic_input()
         value["nmr"]["1H"]["peaks"][0]["j_vals"] = [0.0]

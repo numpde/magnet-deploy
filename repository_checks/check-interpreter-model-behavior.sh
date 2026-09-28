@@ -8,7 +8,7 @@ mkdir -p "$temporary_root/bin" "$temporary_root/interpreter-config"
 cp "$repo_root/repository_checks/fixtures/fake-interpreter-lane-docker.sh" \
     "$temporary_root/bin/docker"
 chmod 755 "$temporary_root/bin/docker"
-unset IMPLEMENTATION MODE MOLECULE CASE REPEATS SHOW_MODEL_OUTPUT LIST
+unset IMPLEMENTATION MODE MOLECULE CASE REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
 
 docker_log="$temporary_root/docker.log"
 diagnostic="$temporary_root/diagnostic"
@@ -41,6 +41,8 @@ assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e01'
 assert_last_command_contains '--mode all'
+assert_last_command_contains '--request-timeout-seconds 25'
+assert_last_command_contains '--interpretation-timeout-seconds 240'
 assert_last_command_contains '--show-model-output'
 assert_last_command_contains '--network host'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
@@ -61,6 +63,23 @@ if tail -n 1 "$docker_log" | grep -Fq -- '--show-model-output'; then
     printf '%s\n' 'quiet interpreter lane unexpectedly enabled model output.' >&2
     exit 2
 fi
+
+: > "$docker_log"
+run_lane REQUEST_TIMEOUT_SECONDS=90 INTERPRETATION_TIMEOUT_SECONDS=600
+assert_last_command_contains '--request-timeout-seconds 90'
+assert_last_command_contains '--interpretation-timeout-seconds 600'
+
+for variable in REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS; do
+    : > "$docker_log"
+    if env "$variable=90" make --no-print-directory -C "$repo_root" \
+        interpreter/model-behavior "PATH=$temporary_root/bin:$PATH" \
+        "FAKE_DOCKER_LOG=$docker_log" > /dev/null 2> "$diagnostic"; then
+        printf '%s\n' "ambient $variable unexpectedly accepted" >&2
+        exit 2
+    fi
+    grep -Fq "$variable must be set on the make command line." "$diagnostic"
+    [[ ! -s "$docker_log" ]]
+done
 
 : > "$docker_log"
 run_make IMPLEMENTATION=e02 LIST=1 CASE=zero_j_coupling MODE=normal
@@ -86,7 +105,10 @@ grep -Fq 'IMPLEMENTATION must be set on the make command line.' "$diagnostic"
 
 for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MOLECULE=' \
     'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \
-    'CASE=../escape'; do
+    'CASE=../escape' 'REQUEST_TIMEOUT_SECONDS=0' 'REQUEST_TIMEOUT_SECONDS=301' \
+    'REQUEST_TIMEOUT_SECONDS=999999999999999999999999' 'REQUEST_TIMEOUT_SECONDS=1.5' \
+    'REQUEST_TIMEOUT_SECONDS=90 INTERPRETATION_TIMEOUT_SECONDS=100' \
+    'INTERPRETATION_TIMEOUT_SECONDS=3601'; do
     : > "$docker_log"
     read -r -a arguments <<< "$rejected"
     if run_lane "${arguments[@]}" > /dev/null 2> "$diagnostic"; then

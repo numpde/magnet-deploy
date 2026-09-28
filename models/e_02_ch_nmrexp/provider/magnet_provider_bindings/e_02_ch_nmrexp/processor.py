@@ -147,6 +147,12 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
     "properties": {
         "atom_inventory": {
             "type": "array",
+            "description": (
+                "Formula identities and counts, excluding ordinary neutral "
+                "unlabelled hydrogen (atomic_number=1, isotope=0, formal_charge=0), "
+                "which this model represents implicitly. Preserve labelled or "
+                "charged hydrogen."
+            ),
             "minItems": 1,
             "items": {
                 "type": "object",
@@ -212,6 +218,17 @@ class InterpretationCapability:
             # error as a cause would only repeat it in local tracebacks.
             raise InterpreterProtocolError(str(error)) from None
         nuclei = tuple(spectrum.nucleus for spectrum in model_input.spectra)
+        # The shared facade can represent explicit hydrogen, but this selected
+        # model's ordinary neutral hydrogen is implicit. Enforce the existing
+        # prompt contract here instead of silently accepting a wrong inventory
+        # or deleting a model-supplied value behind the interpreter's back.
+        if any(atom.atomic_number == 1 and atom.isotope == 0 and atom.formal_charge == 0
+               for atom in model_input.atom_inventory):
+            raise InterpreterProtocolError(
+                "Ordinary neutral unlabelled hydrogen is implicit in this model; "
+                "omit its atom_inventory row (atomic_number=1, isotope=0, formal_charge=0). "
+                "Preserve labelled or charged hydrogen and all other source-supported values."
+            )
         if nuclei != REQUIRED_NUCLEI:
             missing_nuclei = tuple(
                 nucleus for nucleus in REQUIRED_NUCLEI if nucleus not in nuclei

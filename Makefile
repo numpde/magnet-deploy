@@ -57,6 +57,13 @@ override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT := $(value SHOW_MODEL_OUTPUT)
 override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN := $(origin SHOW_MODEL_OUTPUT)
 override INTERPRETER_LIST_INPUT := $(value LIST)
 override INTERPRETER_LIST_INPUT_ORIGIN := $(origin LIST)
+override INTERPRETER_REQUEST_TIMEOUT_INPUT := $(value REQUEST_TIMEOUT_SECONDS)
+override INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN := $(origin REQUEST_TIMEOUT_SECONDS)
+override INTERPRETER_TOTAL_TIMEOUT_INPUT := $(value INTERPRETATION_TIMEOUT_SECONDS)
+override INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN := $(origin INTERPRETATION_TIMEOUT_SECONDS)
+unexport REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
+export INTERPRETER_REQUEST_TIMEOUT_INPUT INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN
+export INTERPRETER_TOTAL_TIMEOUT_INPUT INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN
 override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
 override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT := $(value NMR_API_V1_CANDIDATE_REVISION)
@@ -221,6 +228,7 @@ help:
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02] [REPEATS=1]' \
 		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
+		'       [REQUEST_TIMEOUT_SECONDS=25] [INTERPRETATION_TIMEOUT_SECONDS=240]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
 		'                                Model turns and endpoint diagnostics are shown by default; use SHOW_MODEL_OUTPUT=0 for quiet output.' \
 		'                                Evaluate every configured model independently against the selected implementation variants.' \
@@ -506,6 +514,23 @@ interpreter/model-behavior:
 	@$(NON_ROOT_GUARD); \
 	. scripts/operator-input.sh; \
 	implementation=e01; \
+	request_timeout=25; total_timeout=240; \
+	if [[ "$${INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		request_timeout="$${INTERPRETER_REQUEST_TIMEOUT_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'REQUEST_TIMEOUT_SECONDS must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	if [[ "$${INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		total_timeout="$${INTERPRETER_TOTAL_TIMEOUT_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'INTERPRETATION_TIMEOUT_SECONDS must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	if ! [[ "$$request_timeout" =~ ^[1-9][0-9]{0,2}$$ ]] || (( request_timeout > 300 )); then \
+		printf '%s\n' 'REQUEST_TIMEOUT_SECONDS must be an integer from 1 through 300.' >&2; exit 2; \
+	fi; \
+	if ! [[ "$$total_timeout" =~ ^[1-9][0-9]{0,3}$$ ]] || (( total_timeout > 3600 || total_timeout < 2 * request_timeout + 10 )); then \
+		printf '%s\n' 'INTERPRETATION_TIMEOUT_SECONDS must be 1..3600 and cover two requests plus 10 seconds.' >&2; exit 2; \
+	fi; \
 	if [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
 		implementation="$${IMPLEMENTATION_INPUT:-}"; \
 	elif [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
@@ -566,6 +591,7 @@ interpreter/model-behavior:
 	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
 	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
 	model_behavior_args=(--implementation "$$implementation" --mode "$$mode" --repeats "$$repeats"); \
+	model_behavior_args+=(--request-timeout-seconds "$$request_timeout" --interpretation-timeout-seconds "$$total_timeout"); \
 	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
 	if [[ "$$show_model_output" == 1 ]]; then \
 		model_behavior_args+=(--show-model-output); \

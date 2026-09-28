@@ -613,6 +613,23 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         with patch.object(sys, "argv", [*base_arguments, "--hide-model-output"]):
             self.assertFalse(self.runner._arguments().show_model_output)
 
+    def test_timeout_options_are_bounded_and_cover_retries(self) -> None:
+        base = [str(RUNNER_PATH), "--implementation", "e02", "--list"]
+        with patch.object(sys, "argv", base):
+            args = self.runner._arguments()
+        self.assertEqual((args.request_timeout_seconds, args.interpretation_timeout_seconds), (25, 240))
+        with patch.object(sys, "argv", [*base, "--request-timeout-seconds", "90",
+                                       "--interpretation-timeout-seconds", "600"]):
+            args = self.runner._arguments()
+        self.assertEqual((args.request_timeout_seconds, args.interpretation_timeout_seconds), (90, 600))
+        for request, total in [("0", "240"), ("301", "240"), ("nan", "240"),
+                               ("1.5", "240"), ("90", "189"), ("90", "3601")]:
+            with self.subTest(request=request, total=total), \
+                 patch.object(sys, "argv", [*base, "--request-timeout-seconds", request,
+                                          "--interpretation-timeout-seconds", total]), \
+                 self.assertRaises(SystemExit):
+                self.runner._arguments()
+
     def test_quiet_mode_suppresses_endpoint_diagnostics(self) -> None:
         scenarios = {
             scenario.identifier: scenario for scenario in self.runner._load_corpus()

@@ -312,6 +312,49 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.invocation.arguments, {"value": {"answer": 1}})
         self.assertNotIn("remote-secret", repr(endpoints))
 
+    async def test_reasoning_survives_a_tool_result_request(self) -> None:
+        requests = []
+        message = _completion_message("submit_interpretation", "not JSON", call_id="repair")
+        message["reasoning_content"] = "Fixture reasoning retained across repair."
+
+        async def handle(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": message}]})
+
+        async with _loaded_endpoints(handle) as endpoints:
+            endpoint = endpoints.endpoints[0]
+            first = await endpoint.call([{"role": "user", "content": "fixture"}])
+            self.assertIsNone(first.invocation)
+            await endpoint.call([first.assistant_message,
+                                 {"role": "tool", "tool_call_id": "repair", "content": "Rejected"}])
+        self.assertEqual(first.assistant_message, message)
+        self.assertEqual(requests[1]["messages"][0]["reasoning_content"], message["reasoning_content"])
+
+    async def test_optional_reasoning_rejects_non_text_values(self) -> None:
+        for value in (False, 1, [], {}):
+            with self.subTest(value=value):
+                response = _completion("submit_interpretation", {"value": {"answer": 1}})
+                response["choices"][0]["message"]["reasoning_content"] = value
+
+                async def handle(_request):
+                    return httpx.Response(200, json=response)
+
+                async with _loaded_endpoints(handle) as endpoints:
+                    with self.assertRaises(InterpreterTransportError) as caught:
+                        await endpoints.endpoints[0].call([])
+                self.assertEqual(caught.exception.reason, "invalid_response_envelope")
+
+    async def test_null_reasoning_does_not_change_the_message_contract(self) -> None:
+        response = _completion("submit_interpretation", {"value": {"answer": 1}})
+        response["choices"][0]["message"]["reasoning_content"] = None
+
+        async def handle(_request):
+            return httpx.Response(200, json=response)
+
+        async with _loaded_endpoints(handle) as endpoints:
+            turn = await endpoints.endpoints[0].call([])
+        self.assertNotIn("reasoning_content", turn.assistant_message)
+
     async def test_invalid_arguments_keep_repairable_assistant_turn(self) -> None:
         message = _completion_message(
             "submit_interpretation",

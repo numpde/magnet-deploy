@@ -52,9 +52,8 @@ _SOURCE_DIRECTORIES = {
     "e01_interpreter_cases",
     "e02_interpreter_cases",
 }
-_REQUEST_TIMEOUT_SECONDS = 25.0
-_TURN_TIMEOUT_SECONDS = 60.0
-_INTERPRETATION_TIMEOUT_SECONDS = 240.0
+_REQUEST_TIMEOUT_SECONDS = 25
+_INTERPRETATION_TIMEOUT_SECONDS = 240
 _MAX_REPEATS = 10
 _MIN_REQUEST_START_INTERVAL_SECONDS = 5.0
 _IMPLEMENTATIONS = {"e01", "e02"}
@@ -548,6 +547,7 @@ async def _observe(
     evaluation: _Evaluation,
     binding: _Binding,
     show_model_output: bool,
+    interpretation_timeout_seconds: float = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> _Observation:
     variant = evaluation.variant
     observed_call = _ObservedCall(
@@ -578,7 +578,7 @@ async def _observe(
             source_text=variant.source_text,
             capability=observed_capability,
             endpoints=(observed_endpoint,),
-            interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
+            interpretation_timeout_seconds=interpretation_timeout_seconds,
             report_endpoint_failure=report_endpoint_failure,
         )
         action = "submit_interpretation"
@@ -687,7 +687,15 @@ async def _run(
     evaluations: tuple[_Evaluation, ...],
     repeats: int,
     show_model_output: bool,
+    request_timeout_seconds: int = _REQUEST_TIMEOUT_SECONDS,
+    interpretation_timeout_seconds: int = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> int:
+    # Two HTTP attempts plus backoff/cleanup must fit inside a turn. Keep the
+    # overall interpretation budget independent so slow models stay bounded.
+    turn_timeout_seconds = 2 * request_timeout_seconds + 10
+    print("POLICY", f"request_timeout_seconds={request_timeout_seconds}",
+          f"turn_timeout_seconds={turn_timeout_seconds}",
+          f"interpretation_timeout_seconds={interpretation_timeout_seconds}", flush=True)
     next_request_start = 0.0
 
     async def pace_request(_request: httpx.Request) -> None:
@@ -713,8 +721,8 @@ async def _run(
         endpoints = bind_openai_chat_endpoints(
             load_openai_chat_endpoint_specs(config_dir),
             OpenAIChatCallPolicy(
-                request_timeout_seconds=_REQUEST_TIMEOUT_SECONDS,
-                turn_timeout_seconds=_TURN_TIMEOUT_SECONDS,
+                request_timeout_seconds=request_timeout_seconds,
+                turn_timeout_seconds=turn_timeout_seconds,
             ),
             http_client=client,
             submit_interpretation_description=binding.submit_description,
@@ -751,6 +759,7 @@ async def _run(
                     evaluation=evaluation,
                     binding=binding,
                     show_model_output=show_model_output,
+                    interpretation_timeout_seconds=interpretation_timeout_seconds,
                 )
                 executed += 1
                 if not observation.passed:
@@ -815,6 +824,8 @@ def _arguments() -> argparse.Namespace:
         default="all",
     )
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--request-timeout-seconds", type=int, default=_REQUEST_TIMEOUT_SECONDS)
+    parser.add_argument("--interpretation-timeout-seconds", type=int, default=_INTERPRETATION_TIMEOUT_SECONDS)
     output = parser.add_mutually_exclusive_group()
     output.add_argument(
         "--show-model-output",
@@ -829,6 +840,12 @@ def _arguments() -> argparse.Namespace:
     parser.set_defaults(show_model_output=True)
     parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
+    if not 1 <= arguments.request_timeout_seconds <= 300:
+        parser.error("--request-timeout-seconds must be between 1 and 300")
+    if not 1 <= arguments.interpretation_timeout_seconds <= 3600:
+        parser.error("--interpretation-timeout-seconds must be between 1 and 3600")
+    if arguments.interpretation_timeout_seconds < 2 * arguments.request_timeout_seconds + 10:
+        parser.error("interpretation timeout must cover two requests plus 10 seconds")
     if not 1 <= arguments.repeats <= _MAX_REPEATS:
         parser.error(f"--repeats must be between 1 and {_MAX_REPEATS}")
     if arguments.case is not None:
@@ -861,6 +878,8 @@ def main() -> int:
                 evaluations=evaluations,
                 repeats=arguments.repeats,
                 show_model_output=arguments.show_model_output,
+                request_timeout_seconds=arguments.request_timeout_seconds,
+                interpretation_timeout_seconds=arguments.interpretation_timeout_seconds,
             )
         )
     except KeyboardInterrupt:

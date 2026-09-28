@@ -572,6 +572,15 @@ def _parse_completion(body: bytes) -> InterpreterTurn:
         "role": "assistant",
         "content": content,
     }
+    # Some reasoning-capable providers require prior thinking on tool-result
+    # turns. The generic repair loop replays this message, so keep the optional
+    # provider field rather than silently discarding it. The response-size cap
+    # already bounds it; do not reinterpret it as ordinary assistant content.
+    reasoning = raw_message.get("reasoning_content")
+    if reasoning is not None:
+        if type(reasoning) is not str:
+            raise ValueError("reasoning_content must be text or null")
+        assistant_message["reasoning_content"] = reasoning
     raw_tool_calls = raw_message.get("tool_calls")
     if raw_tool_calls is None:
         return InterpreterTurn(assistant_message, None, ())

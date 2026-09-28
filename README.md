@@ -166,6 +166,20 @@ The model-behavior lane receives the interpreter endpoint directory as
 `CONFIG_DIR`; the production provider container mounts it read-only at
 `/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`.
 
+For slower local reasoning models, the same live-test lane accepts explicit
+request and overall interpretation budgets, for example:
+
+```sh
+make interpreter/model-behavior IMPLEMENTATION=e02 CONFIG_DIR=/private/local-model \
+    REQUEST_TIMEOUT_SECONDS=90 INTERPRETATION_TIMEOUT_SECONDS=600 SHOW_MODEL_OUTPUT=0
+```
+
+Defaults remain 25 and 240 seconds. The turn budget is twice the request budget
+plus 10 seconds, covering the transport's retry, backoff and cleanup. The total
+budget bounds the whole interpretation, including repair turns. Both options
+must be set on the Make command line; they affect qualification tests only, not
+production deployment policy. The lane prints effective budgets with results.
+
 ## Terminal lifecycle contracts
 
 Complete and fail commands are retained before sending in the private
