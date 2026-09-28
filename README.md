@@ -180,6 +180,23 @@ budget bounds the whole interpretation, including repair turns. Both options
 must be set on the Make command line; they affect qualification tests only, not
 production deployment policy. The lane prints effective budgets with results.
 
+Interpreter endpoints are tried in lexical filename order. Only files ending
+in `.toml` are active; `.toml.disabled` files are ignored. For a local primary
+and remote fallback, use an earlier filename for the local endpoint. Deployment
+startup snapshots these files, so changing their order requires redeployment.
+The interpretation deadline is shared across endpoints and repairs: budget for
+fallback as well as the primary's three possible turns. With 190-second turns,
+a 900-second aggregate leaves 330 seconds after three full primary turns.
+
+`make test/integration` deterministically checks endpoint ordering, bounded
+connection/429/timeout retries, repair exhaustion, reasoning replay, fresh
+fallback history, E02 hydrogen correction, and terminal input-problem behavior.
+It uses the real transport and interpreter with simulated HTTP responses,
+without network access or credentials. `make interpreter/model-behavior`
+separately qualifies each configured live model against the shared fixtures;
+it measures model behavior, not automatic fallback. A reported input problem
+or an incorrect answer that passes validation does not trigger fallback.
+
 ## Terminal lifecycle contracts
 
 Complete and fail commands are retained before sending in the private
