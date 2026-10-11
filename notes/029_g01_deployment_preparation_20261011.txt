@@ -693,3 +693,70 @@ artifact replacement, provider job-to-result/lifecycle and CUDA image/runtime
 proofs remain required. The failed dependency-lock rechecks above remain
 network-inconclusive. Neither this session proof nor the synthetic tests
 establish scientific accuracy or CUDA numerical repeatability.
+
+11 October: CPU same-execution native-to-wire fidelity now passes in the
+maintained runner runtime lane. The earlier assembly/proof commits ff8f265 and
+488da97 were published on g01-runner-deployment-20261011-cMevsc; the entries
+calling that candidate unpublished describe its earlier state, not its current
+publication status. The new image was built from this clean diagnostic commit:
+  Revision: d5980a175f83c275ef3b0798721ac911e742e736
+  Image: sha256:4d02fdc8ee573721e59b9c5a0541286e09aec7cbc908e70871200520bfc7c009
+  Image inputs: sha256:d8452031dbc57b06bb5905dde5182b27ab3f485575ef042c11926f93460a349b
+
+Only serve-check.compose.yml selects serve.sh --checkpoint-check. The normal
+command still runs the uninstrumented serving_worker.py. The diagnostic calls
+that original worker's main under the same shared supervisor, observing its
+original torch.load and ForwardInference.predict calls without adding another
+load or prediction. Before forwarding, it decodes every prepared frame with
+the existing wire parser. Successful prediction responses receive an independent
+comparison of all eight native result roles. All request responses (success,
+rejection or execution failure) receive request/input association and native
+rejection-classification checks. Readiness and all request responses require
+exactly one checkpoint load; each request response requires exactly one native
+call for its received request.
+An observed call outside a received request is detected at the next output,
+not universally after the final response. The current worker has no prediction
+call after its final response outside the next received request.
+
+Native numerical values are compared through Decimal(str(native_float)) against
+the decoded decimal strings; no second prediction, tolerance, binary-float
+recoding, clipping or renormalization supplies the expected result. The witness
+checks native element types and preserves correspondence, index and label values
+and ordering; native tuples become JSON arrays on the wire. The
+adapter makes one sendall attempt with the original prepared bytes; it advances
+observation state only after that call returns. A transport failure can still
+mean partial delivery and is never retried. A witness fault blocks the current
+frame and exits through the worker's sanitized unexpected-failure path, not
+owner-loss status 72 or a second model-failure response. Diagnostics expose only
+authored reasons, known field names and bounded request IDs, not scientific values.
+
+Thirteen diagnostic tests passed in a bounded offline overlay on the preceding
+immutable G01 CPU image, and passed again after the final diagnostic wording
+review. These tests use tiny native CPU inference and a mocked checkpoint load.
+They cover all eight individually wire-valid field mutations, native type and
+field-addition drift, exact-byte forwarding, malformed outbound frames,
+association/call-count/rejection faults, partial I/O, hook restoration and actual
+inherited-FD closure. Eight dependency-light composition/launcher tests passed,
+including unchanged default argv, explicit diagnostic selection and noexec-safe
+fixtures. The full offline make test lane passed. During construction the new
+image passed all 23 synthetic worker/diagnostic tests and removed both test files.
+
+make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 then passed
+against that exact image and the unchanged checkpoint/config/vocabularies.
+It served the maintained ten-request sequence, including repeated H-only,
+C-only and joint ethanol plus unknown-solvent and invalid-SMILES rejection/reuse.
+The diagnostic verified each successful frame against that same invocation's
+native result, and the separate checker received the actual forwarded frames.
+Attachment/readiness elapsed was 4.072 seconds, not measured cold-load time.
+The host required owner-close status 72, removed the disposable runner and
+session volume, and returned success. The declaration retained the combined
+2-CPU/4.25-GiB allowance and no GPU, network or credentials. Training source,
+the default provider product and the production stack were unchanged.
+
+This closes the CPU packaged wire-fidelity proof, not the complete deployment.
+Real checkpoint failure/retirement and container replacement, artifact replacement,
+provider job-to-result/recovery, CUDA image/runtime and the API-owner catalog
+decision remain outstanding. The earlier original-predictor CPU agreement and
+this same-execution projection proof are separate evidence; neither establishes
+scientific accuracy or CUDA numerical repeatability. Dependency-lock no-write
+rechecks remain network-inconclusive as recorded above.
