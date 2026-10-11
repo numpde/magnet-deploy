@@ -344,8 +344,41 @@ still open. Graph causes and RDKit parser stderr can contain raw molecular input
 they must not be copied into public replies or publishable logs. Shared training
 diagnostics remain unchanged; no public G01 worker/renderer exists yet.
 
+11 October: predictor-owned failure diagnostics are committed on the isolated branch:
+  Commit: eaecbe53850ffe232c491267a73d9bece7cc3b6e
+
+All eighteen explicit failure branches in predict.py were reviewed: twelve
+model-loading guards and six caller rejections. Five configuration messages and
+all six caller messages were revised; seven existing resource diagnostics retain
+their useful file/schema/count evidence. Conditions, exception types, ordering,
+chained causes and model computation are unchanged. Revised diagnostics identify the
+blocked loading or prediction operation and the relevant constraint without
+echoing arbitrary rejected view or solvent text.
+
+The no-carbon message now says there are no carbon atoms, matching the collator's
+atomic-number-six selection regardless of isotope. Hydrogen selection remains
+atomic number one with isotope zero or one. Synthetic deuterated water, water
+and carbon-13 methane cases check these existing eligibility rules; they do not
+establish scientific qualification or a new isotope admission policy.
+
+The expanded twenty-two-test suite produced twenty-three expected diagnostic
+assertion failures against the preceding predictor, then passed after revision.
+The wider forty-two-test suite also passed. Tests check every owned loading guard,
+all caller rejections, operation/field/constraint facts, skipped model execution
+and subsequent valid reuse. Long/control-character solvent text is absent from
+the local message for both heads, and a rejected view marker is not reflected.
+Independent source review, fresh reader teach-back of the eleven revised messages
+and reader comparison with the actual guards found no remaining material mismatch.
+
+For graph failures, only str(outer) omitting source SMILES is proved; the private
+cause remains intact. Neither full tracebacks nor RDKit stderr are sanitized by
+this change. No public worker/rendering proof or new real-checkpoint parity run
+is claimed for this wording-only slice. Graph/model internal diagnostics,
+third-party native errors and the future release/deployment/public failure paths
+remain separate audit work; this is not completion of the entire error audit.
+
 Raw JSON request shape/encoding and public diagnostic rendering, isotope
 overflow/rounding policy, enhanced-stereo group scientific admission and runtime
 output checks remain unresolved. Complete release, CPU/CUDA runner and provider
-lifecycle proofs remain outstanding. All six upstream commits remain unintegrated
+lifecycle proofs remain outstanding. All seven upstream commits remain unintegrated
 into the active training checkout; the integration preconditions still apply.
