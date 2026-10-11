@@ -1,8 +1,9 @@
 """Build a molecular graph in the configured RDKit hydrogen view.
 
 Provenance: ports F01's explicit/implicit RDKit hydrogen projection.
-Adaptation: applies AddHs or RemoveHs before shared graph conversion, keeps
-isotope IDs for the H head, and rejects unsupported categorical graph features.
+Adaptation: applies AddHs or RemoveHs before shared graph conversion and keeps
+exact isotope identity in graph features and H selection. Reject unsupported
+categories and lossy isotope encodings rather than changing their meaning.
 Projection is shared with inference so returned atom correspondence describes
 the exact molecule encoded for the model, not a separately parsed graph.
 """
@@ -14,7 +15,7 @@ from rdkit import Chem
 
 from magnet.mol.mol_graph_data import mol_to_graph
 from magnet.mol.pyg_tools import (
-    ATOM_RANGE, BOND_DIR, BOND_STEREO, BOND_TYPES, CHARGES, CHIRAL_TAGS,
+    ATOM_RANGE, ATOM_SLICE, BOND_DIR, BOND_STEREO, BOND_TYPES, CHARGES, CHIRAL_TAGS,
     DEGREES, EXPL_HS, HYBRIDIZATIONS, IMPL_HS, RADICAL_ELECTRONS, graph_dict_to_pyg_dict,
 )
 from magnet.utils.misc import Require
@@ -33,7 +34,7 @@ class UnsupportedG01BondTypeError(ValueError):
 
 
 class UnsupportedG01FeatureError(ValueError):
-    """A projected atom or bond category has no shared encoder representation."""
+    """A projected atom or bond feature cannot be retained by graph encoding."""
 
 
 def project_molecule(smiles: str, *, hydrogen_view: str) -> Chem.Mol:
@@ -98,11 +99,26 @@ def graph_from_molecule(mol: Chem.Mol, *, smiles: str) -> dict[str, np.ndarray]:
                     f"graph_from_molecule: {smiles=} bond=({source}, {target}) {feature=} {value=} "
                     f"has no shared graph-vocabulary representation",
                 )
+    isotope_dtype = np.dtype(np.int16)
+    isotope_bounds = np.iinfo(isotope_dtype)
+    isotope_ids = tuple(int(atom["isotope"]) for atom in graph["atoms"])
+    for atom_index, isotope_id in enumerate(isotope_ids):
+        if not isotope_bounds.min <= isotope_id <= isotope_bounds.max:
+            raise UnsupportedG01FeatureError(
+                f"graph_from_molecule: cannot encode isotope identity at {atom_index=}; "
+                f"{isotope_id=} is outside the integer identity array range.",
+            )
+
     payload = graph_dict_to_pyg_dict(graph)
+    for atom_index, isotope_id in enumerate(isotope_ids):
+        # Python float comparison avoids NumPy rounding the integer operand too.
+        if float(payload["x"][atom_index, ATOM_SLICE["isotope"][0]]) != isotope_id:
+            raise UnsupportedG01FeatureError(
+                f"graph_from_molecule: cannot encode isotope identity at {atom_index=}; "
+                f"the shared graph feature cannot preserve {isotope_id=} exactly.",
+            )
     payload["atom_isotope"] = np.fromiter(
-        (int(atom["isotope"]) for atom in graph["atoms"]),
-        dtype=np.int16,
-        count=len(graph["atoms"]),
+        isotope_ids, dtype=isotope_dtype, count=len(isotope_ids),
     )
     return payload
 

@@ -519,3 +519,41 @@ make check/container-posture passed 100 tests.
 Worker numeric/correspondence checks, output formatting and oversized-output
 handling remain outstanding, alongside unresolved isotope/enhanced-stereo
 scientific policy, release, CPU/CUDA runtime and provider/lifecycle proofs.
+
+11 October: the maintained source now rejects isotope identities that graph
+encoding would change or cannot store. Upstream commit
+07353ba638665794f453eb5fd81a948c7c910826 is published on the isolated
+g01-serving-deployment-20261011-c2ydCY branch; it is not integrated into the
+active training checkout. The maintained wrapper pins that commit:
+  Selected closure SHA256: 0189ecdf67965459870d2240bc76dfe1a025a2a2fc4465c1f16bdf1e472bbe47
+  Source-manifest SHA256: 0e9a9a9f8b4ce522e0b758623c1ab308693ab9b485e3e4984f3538fe38524cd5
+
+Admission checks RDKit-projected atom isotope IDs against the existing integer
+array range and the actual shared encoder's isotope feature. Earlier categorical
+rejections retain precedence. This protects encoding fidelity; it does not
+establish physical isotope validity or a scientifically qualified isotope scope.
+
+The bounded, offline temporary CPU harness passed 52 focused tests, including
+fresh-dataset rejection and predictor rejection/reuse. Against the exact prior
+builder, the new rounded-isotope regression produced its four expected subtest
+failures. Twenty-one supported fixtures retained identical graph-array bytes,
+shapes and dtypes in both hydrogen views.
+
+With the retained epoch8 checkpoint, a separate CPU probe preserved the original
+predictor's prior result fields for selected H-only, C-only and joint ethanol
+requests. Two lossy-isotope inputs were rejected before model execution, then
+the loaded instance reproduced its accepted result. That diagnostic config
+changes only the two vocabulary locators. Separately, the refreshed maintained
+source passed the cold CPU probe with the unchanged companion config and
+packaged vocabularies: one checkpoint load, repeated H/C/joint requests and
+unknown-solvent rejection/reuse. The cold probe does not test isotope rejection.
+
+Maintained write/check, installed-source checking and the default Git-backed
+check passed without integrating training source. From this repository,
+make check/container-posture passed all 100 tests. These probes do not establish
+full-training regression, scientific accuracy, a maintained runner, public
+failure privacy or GPU qualification. Enhanced-stereo group annotations survive
+in returned atom correspondence but are not encoded for the model; whether the
+public contract promises representative-graph predictions or group-aware
+predictions remains unresolved. Stereo admission is unchanged. Release,
+CPU/CUDA runtime and provider/lifecycle proofs remain outstanding.
