@@ -557,3 +557,42 @@ in returned atom correspondence but are not encoded for the model; whether the
 public contract promises representative-graph predictions or group-aware
 predictions remains unresolved. Stereo admission is unchanged. Release,
 CPU/CUDA runtime and provider/lifecycle proofs remain outstanding.
+
+11 October: the maintained predictor now refuses non-finite model output before
+argmax, softmax or result construction can hide it. All five floating prediction
+heads are checked through the model's existing dataclass; integer graph IDs are
+not numerical predictions. Failures raise ValueError, not ModelInputRejected.
+The native method does not own retirement; worker recovery remains unproved.
+Upstream commit ab26679ec41ef4a471518583f017bd204625f2bf is published on the
+isolated deployment branch and remains unintegrated into active training.
+The maintained wrapper pins that commit:
+  Selected closure SHA256: 652b5c0ffaa54de0f10e948b6e072429b6e1a5dc8619ecee647dda057911595b
+  Source-manifest SHA256: 653f339c1b04f87dc76417ecbd3aa49f7a6a6e799b3862eef9f272c8b06d4135
+
+The bounded offline CPU harness passed 54 focused tests. One new regression
+injects NaN and both infinities independently into each numerical head. All
+fifteen subtests pass with the fix. Against the exact prior predictor, all
+fifteen fail with the expected missing-rejection assertion.
+Native exception-only rendering identifies the operation, affected head and
+reason without input or tensor contents. This does not establish full-traceback,
+RDKit-stderr or public-worker privacy.
+A separate finite-extreme fixture preserves negative shifts, zero shifts/J
+values, maximum finite J candidates and extreme finite logits through the
+existing sort, softmax and label selection; no scientific clipping is added.
+
+The retained epoch8 CPU probe again matched the original predictor's prior
+result fields on selected H/C/joint ethanol requests and retained rejection/
+reuse behavior. Only its two vocabulary locators differ from the paired config.
+Separately, the maintained source cold-loaded with the unchanged config and
+packaged vocabularies, proving one checkpoint load and repeated H/C/joint plus
+unknown-solvent rejection/reuse. That cold probe does not inject numerical
+faults. Maintained write/check, default and installed-source checking passed;
+make check/container-posture passed 100 tests. CUDA synchronization cost is
+unmeasured: the guard reads up to five device scalar results per request.
+
+For this local deployment, results remain predictions for the encoded graph,
+not stereo-group ensembles. Existing AND/OR correspondence and admission are
+preserved; no group-aware or scientifically qualified prediction is promised.
+Public API catalog/selection authority remains unresolved. Release, assembled
+CPU/CUDA runner operation (including failure/retirement) and provider/lifecycle
+proofs remain required.

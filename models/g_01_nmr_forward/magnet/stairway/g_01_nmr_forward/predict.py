@@ -14,7 +14,7 @@ adapter deliberately does not depend on that vocabulary.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import torch
@@ -160,7 +160,7 @@ class ForwardInference:
         """Predict requested heads without reloading resources or checkpoint state.
 
         Caller rejection leaves the loaded model reusable. Unrelated encoding
-        and model failures propagate as execution failures.
+        and model failures, including non-finite output, propagate as execution failures.
         """
         if (value.h_solvent is not None) and (self.mult_labels is None):
             raise ModelInputRejected("ForwardInference: cannot predict hydrogen: this loaded instance is C-only.")
@@ -209,6 +209,15 @@ class ForwardInference:
 
         with torch.no_grad():
             pred = self.model(move_to_device(batch, device=self.device))
+
+        # Check floating heads before argmax or softmax can hide their numerical state.
+        for field in fields(pred):
+            tensor = getattr(pred, field.name)
+            if tensor.is_floating_point() and not torch.isfinite(tensor).all():
+                raise ValueError(
+                    f"ForwardInference: cannot return prediction: model field {field.name} "
+                    f"contains non-finite values.",
+                )
 
         h_multiplicity = ()
         if value.h_solvent is not None:
