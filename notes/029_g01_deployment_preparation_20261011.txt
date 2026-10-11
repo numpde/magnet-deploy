@@ -210,8 +210,45 @@ printed or committed. This is real-checkpoint compatibility evidence in the
 temporary E02 dependency substrate, not scientific evaluation or a G01 runner
 proof. Identity verification belongs to this probe, not the inference class.
 
-Client-usable projected-atom correspondence is the next boundary. Structural
-raw-request validation, additional graph admission and runtime output checks
-remain to be implemented. The complete release, CPU/CUDA runner and provider
-lifecycle proofs remain outstanding. Both upstream commits remain unintegrated
-into the active training checkout; the integration preconditions still apply.
+11 October: projected-atom correspondence is committed on the isolated branch:
+  Commit: ed45644dc241f6d07ee1fa2a8df6a5326a2c6373
+
+The existing training graph_from_smiles signature remains intact. Its projection
+and encoding now have separate callable owners so inference projects once and
+encodes that exact molecule. Existing atom indices and numerical result fields
+retain their meanings. The required new projected_atom_mapped_cxsmiles field
+maps number i + 1 to result atom index i, independent of reparsed atom order.
+It identifies this projected result, not original input indices or stable
+cross-request identities. Caller maps are overwritten only on a copy.
+Clients need a CXSMILES-aware, hydrogen-preserving parser. Adding this field
+intentionally changes result construction; full dataclass compatibility is not
+claimed.
+
+Scientific audit exposed a real serialization loss: the parser retained an
+enhanced AND stereo group that a plain SMILES writer omitted. Correspondence
+now uses canonical/isomeric CXSMILES with only enhanced-stereo metadata enabled;
+unrelated caller labels, properties and coordinates are excluded. Tests compare
+group types and map-addressed memberships independently of the writer, including
+AND, OR and multiple independent groups, and verify caller-label exclusion.
+The model features still omit enhanced-stereo group membership. This improves
+chemical correspondence, not group-aware prediction or mixture qualification;
+any scientific admission policy for those inputs requires separate adjudication.
+
+Twenty-three focused tests passed. Correspondence fixtures cover thirteen
+synthetic structures in both hydrogen views and H-only/C-only/joint requests,
+including rejection when a requested H head has no eligible projected atoms.
+They check mapped atom/bond identity, stereochemistry, isotope eligibility,
+source-map preservation and the identical-object projection/encoding handoff.
+An independent prechange builder exported from 70d30e8b1 produced exactly the
+same array bytes, dtypes and shapes in all twenty-six projection cases. Prior
+result fields again matched the prechange predictor on both the synthetic and
+designated real checkpoint CPU probes; the new correspondence field is checked
+separately. These selected fixtures are not exhaustive chemistry coverage or
+scientific qualification. The container driver remains temporary, not the
+finished G01 runner/proof lane.
+
+Additional graph admission, structural raw-request validation and runtime
+output checks remain to be implemented. The complete release, CPU/CUDA runner
+and provider lifecycle proofs remain outstanding. All three upstream commits
+remain unintegrated into the active training checkout; the integration
+preconditions still apply.
