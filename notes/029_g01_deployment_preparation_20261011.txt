@@ -426,3 +426,55 @@ The temporary proof harness is not the maintained deployment lane. Graph causes
 and RDKit stderr still require private handling; these native Python message
 tests do not prove public traceback safety. The wider error audit, maintained
 release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
+
+11 October: the maintained G01 source write/check lane is committed and published:
+  Deployment commit: 39aed52bfa011124789d490cd65d420764b54ef0
+  Upstream source pin: 92fefc3a2fc2fd4ee1c8e42dec348ddc4f3cf410
+  Selected closure SHA256: e007cc905b32a3ef67099807001a282b57ea2ab2427aa091201a8bfde1157b5b
+  Source-manifest SHA256: f5d855c50c80ae38cb18c203e408ddd5ad0ee332f749d71be0befbb44044d96a
+
+models/g_01_nmr_forward/ owns the E02-derived wrapper and reviewed leaf list;
+the existing shared renderer owns extraction, comparison and recoverable
+replacement. The generated tree contains twenty-five Python leaves and the
+two exact solvent/multiplicity vocabularies. It excludes the checkpoint,
+runtime config, unused legacy runtime.py and training dataset reader and raw data.
+The default test-image context admits only the new wrapper, not heavy source
+or resources. No G01 runner directory is declared; the four existing E01/E02
+CPU/CUDA target declarations remain complete and unchanged.
+
+Maintained commands:
+  make g01-closure/write [MAGNET_DIR=/absolute/checkout/path]
+  make g01-closure/check [MAGNET_DIR=/absolute/checkout/path]
+
+Both operations read the pinned Git objects, not worktree bytes. They were
+verified through the isolated checkout and through the default Magnet checkout's
+shared Git history, without modifying or integrating source into the active
+training checkout. Repeated write/check preserved identical bytes and Git
+executable intent. The installed-only check verifies the manifest identity,
+listed bytes and manifest inventory; the Git-backed check additionally proves
+exact tree and mode agreement. Wrapper-owned fetch refs now provide truthful
+missing-pin recovery guidance: main for E01/E02, the isolated topic for G01.
+These commands do not fetch automatically.
+
+Two new preflight tests join four retained publication-transaction tests. They
+check missing-revision topic guidance, missing/empty wrapper metadata, actual
+stderr facts, source-payload omission, retained publication and absence of
+attempted fetches. A separate posture test binds each wrapper's fetch ref.
+From /home/ra/repos/magnet-deploy, make test passed before the final test-only
+privacy assertion was added. After that assertion was added,
+make check/container-posture passed all hundred repository tests.
+
+Separately, a bounded one-shot CPU probe cold-loaded this exact maintained source tree and
+the retained epoch8 checkpoint with the unchanged companion config. Its relative
+vocabulary locators resolved to the packaged, hash-verified resources. The probe
+bound every imported Magnet file or namespace path to the copied package, blocked
+the training reader import, checked one checkpoint load across repeated H/C/joint
+ethanol requests, rejected an unknown solvent before model execution and proved
+subsequent reuse. Results had finite, cardinality-aligned shifts, eight sorted
+reported-J candidates and nine reported-count probabilities per returned H atom,
+plus hydrogen-preserving atom-map correspondence for the nine-atom projected
+ethanol graph. No prediction values were printed or committed.
+This is selected packaged-source compatibility, not original numerical parity,
+scientific accuracy, a maintained G01 runner, full-training regression or GPU
+qualification. Release, CPU/CUDA runner, provider/lifecycle, public API activation
+authority and public failure-rendering proofs remain required.
