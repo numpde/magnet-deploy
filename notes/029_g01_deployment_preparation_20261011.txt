@@ -1,0 +1,148 @@
+G01 deployment preparation: goal and working method
+==================================================
+
+Status: goal definition; implementation has not started.
+Date: 11 October 2026
+
+Goal
+----
+Prepare a reproducible, internally consistent deployment capability for G01
+forward NMR prediction, including its upstream inference boundary, reviewed
+release, CPU/CUDA runner targets, provider binding and local deployment/proof
+composition following E01/E02 precedent.
+Use the current-best checkpoint named in Magnet's notes as a provisional real
+serving artifact while independent training continues. A later checkpoint
+replacement must follow the same explicit, verified release operation.
+
+Preparation is complete when the real release serves documented structured
+requests through the assembled local lifecycle, its outputs agree with the
+upstream inference contract, maintained checks prove the failure and replacement
+paths, and the remaining external API activation requirements are explicit.
+An isolated mock, a build alone or a design note does not complete this goal.
+Production activation and scientific qualification are separate decisions.
+The aim is to improve the existing capability while preserving its proven
+behavior and quality. Completing a smaller preliminary deliverable does not
+substitute for the finished deployment capability.
+
+Working method
+--------------
+This specializes notes/017_mo_20260729.txt. Relevant Codex operator instructions
+and corrections were read from the September 21 and October 3 sessions, including
+their October 4-7 follow-ups. Those logs remain the audit-discussion record.
+
+1. Trace the whole existing path before changing it: caller facts, graph and
+   vocabulary interpretation, model load, outputs, wire, lifecycle, release,
+   deployment and verification. State the behavior, owner and proof for each
+   small slice; prioritize internal consistency together with precedent.
+2. Copy and edit reviewed E01/E02 files or focused hunks where meaningful.
+   Preserve applicable pipeline and lifecycle behavior, not only model code.
+   Explain concrete provenance and adaptations in place. Check every retained
+   assumption against G01; remove generation/interpreter policy without a
+   forward-prediction consumer. Do not create a framework to avoid local edits.
+3. Change one authority, fact or consumer edge at a time. An authored monoblock
+   over 15 logical lines triggers a coherence review, not mechanical splitting.
+   Name an exact expected failure and the immediate closure slice if a local
+   intermediate state is non-green. No unfinished state is usable or handed
+   off as a completed capability.
+4. Obtain independent critical audit before every decision about scope,
+   ownership, contracts, code, tests, artifacts, resources or integration, and
+   audit the integrated outcome after every edit, including comments. Related
+   named decisions may share a coherent review; none is exempt because small.
+   Give reviewers the actual artifacts and intended behavior without coaching
+   the conclusion. Challenge the premise and existing design, and require a
+   concrete improvement while preserving proven behavior. Agreement alone is
+   insufficient. Use internal teach-back to check the consumer's understanding.
+   Reconcile findings with evidence, fix confirmed issues and repeat with fresh
+   critical Luna-low review until no meaningful actionable signal remains.
+5. The coordinator owns edits, integration and adjudication. Peers investigate
+   and audit read-only. Use independent Astra/Sol-high scrutiny when scientific,
+   architectural or consequential authority questions need it. Do not turn
+   speculative review suggestions into new scope or mirrored checks.
+6. Run the narrowest maintained containerized proof first, widening when a
+   completed boundary requires it. Prove copied/adapted inference agreement,
+   not merely plausible output. Record what a check establishes and its limits.
+   Default checks need no GPU, credentials, network or interpreter service.
+7. Commit meaningful coherent audited slices with explicit paths. Preserve
+   unrelated changes and staged work. Do not push automatically. Keep durable
+   design decisions, artifact pointers and operational evidence in notes;
+   audit transcripts and teach-back remain in Codex logs.
+
+Ownership and training isolation
+-------------------------------
+Magnet owns G01 caller/result semantics and the loaded graph/model inference
+component. magnet-deploy owns reviewed source/artifact packaging, transport,
+worker lifetime, provider adaptation and local deployment composition. The NMR
+API authority owns the public AnalysisKind catalog and provider selection.
+
+Use an isolated upstream worktree for inference changes from a stated commit;
+integrate explicit reviewed paths after rechecking ongoing source changes.
+Preserve training recipes and shared training behavior, active runs, dirty
+training notes and incumbent selection; no shared-training redesign is in scope.
+Before integrating any necessary inference change in a shared file, require
+focused training-regression proof and verify that active runs do not consume the
+modified checkout bytes, including through lazy or future imports. Otherwise
+defer that path's integration. Regression checks alone do not establish source
+isolation. CPU proofs must have declared resource
+bounds that account for ongoing work. Prepare and verify CPU/CUDA targets;
+GPU runtime proofs require a verified resource window that preserves ongoing
+training. An unavailable window is an explicit outstanding proof, not permission
+to drop GPU support or declare the goal complete. No training launch, scientific
+held-out evaluation or live production replacement belongs to preparation.
+
+Provisional serving artifact
+----------------------------
+Authority: Magnet G01 notes/008_training_plateau_investigation_20261009.txt,
+entry dated 11 October 2026, 05:53 UTC, and the extended epoch8 retention record.
+The following paths are relative to src/magnet/stairway/g_01_nmr_forward/:
+
+Checkpoint:
+analysis/results/real_training/forward_packing_full/extended/checkpoints/epoch8.pt
+SHA256: a2e7de140148faa73f32bf99e63728c762917d9b9cd6ebf7ba9c1f4885c9deab
+
+Companion config:
+runs/proart/forward_packing_full_extended-20261008-184129/config.yaml
+SHA256: 4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829
+
+Both hashes were verified directly on 11 October. The config is not adjacent
+to the retained checkpoint. Preserve their explicit pairing, the original full
+training checkpoint and optimizer state. Release resources include the exact
+solvent and multiplicity vocabularies referenced by that config. Freeze source
+and resource revisions at the serving boundary; do not follow a rolling best
+checkpoint, mutate training artifacts or silently substitute calibrated state.
+
+Completion properties
+---------------------
+- Typed structured input specifies SMILES and independently requested H/C
+  solvents. At least one nucleus is requested; the loaded resources and graph
+  policy own representability. No LLM interpreter is needed for this contract.
+- Results preserve client-usable atom correspondence through RDKit hydrogen
+  projection, nucleus eligibility, isotope handling and row order. Return ppm
+  shifts, eight descending reported-J candidates in Hz, probabilities over
+  0-8 reported values and multiplicity labels with their existing meaning.
+  Do not infer coupling partners, choose a hard J count, fabricate peak groups
+  or claim calibrated probabilities or experimentally assigned-atom accuracy.
+- One boot loads the coherent model/config/vocabularies once and serves repeated
+  requests. Artifact errors prevent readiness; caller rejection keeps a valid
+  boot reusable; execution or unusable-output failure follows the established
+  worker/supervisor recovery boundary.
+- Deterministic source-closure and release write/check lanes bind exact inputs;
+  images and local compositions use those inputs. A mismatch fails before the
+  component is ready. Release publication preserves the existing recoverable
+  filesystem transaction; running components consume verified committed images,
+  not mutable checkout artifacts. No live atomic hot-swap guarantee is implied.
+- Offline contract/lifecycle proofs, real checkpoint CPU/CUDA runner proofs
+  and a checkpoint-backed provider job-to-result proof cover repeated H-only,
+  C-only and joint requests, meaningful rejections and result agreement. Default
+  checks remain GPU-free; GPU runtime verification is explicit and bounded.
+  The assembled provider path uses the agreed G01 semantic
+  contract, preserving E01/E02 behavior and existing production configuration.
+
+Open integration decisions
+--------------------------
+The exact public forward AnalysisKind and result contract require verification
+against API authority. Existing text Job transport may carry structured input,
+but that alone does not prove production catalog or provider-selection support.
+Resolve the model/runner/provider contract locally and record any required API
+change explicitly before activation; never advertise invented API support.
+Choose the smallest product/deployment composition that gives G01 a real local
+consumer without forcing it into the current production offering.
