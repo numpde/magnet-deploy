@@ -273,9 +273,32 @@ result fields again matched the original predictor on synthetic and designated
 real-checkpoint CPU probes. These selected compatibility checks are not exhaustive
 chemistry coverage, full-training regression, scientific or GPU qualification.
 
-The inference graph-atom cap is still checked after encoding. Structural
-raw-request validation, isotope overflow/rounding policy, enhanced-stereo group
-scientific admission and runtime output checks remain unresolved. Complete
-release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
-All four upstream commits remain unintegrated into the active training checkout;
+11 October: the inference encoding-size gate is committed on the isolated branch:
+  Commit: 133fd652a3e32d31278f711213239811f1262573
+
+Inference now checks the configured graph-atom cap against the projected RDKit
+molecule before graph encoding, collation or model execution. The count includes
+projected H atoms even for a C-only request. Oversize rejection now intentionally
+precedes unsupported-feature admission. RDKit parsing and hydrogen projection
+still occur first; this gate does not bound those operations. No SMILES-length
+proxy or shared dataset/training change was added in this slice.
+
+The new tests failed against the unchanged predictor at three expected assertions:
+both oversized ethanol views reached encoding, and the oversized wildcard hit
+feature rejection before the cap. With the gate moved, twenty focused tests and
+the wider thirty-three-test graph/correspondence suite passed. C-only ethanol is
+accepted at exactly nine explicit or three implicit projected atoms, despite
+having only two carbon result rows. Cap-minus-one and an implicit two-atom
+wildcard with cap one reject without encoder/model calls; the same boot then
+accepts methane. Prior result fields again matched the original predictor on
+synthetic and retained epoch8 CPU probes, including H-only/C-only/joint requests.
+The real-checkpoint probe also checked repeated calls and rejection/reuse.
+These remain selected checks in the temporary bounded E02 substrate, not a
+maintained G01 runner proof, full-training regression or scientific qualification.
+
+Structural raw-request validation, isotope overflow/rounding policy,
+enhanced-stereo group scientific admission and runtime output checks remain
+unresolved. Complete release, CPU/CUDA runner and provider lifecycle proofs
+remain outstanding. All five upstream commits remain unintegrated into the active
+training checkout;
 the integration preconditions still apply.
