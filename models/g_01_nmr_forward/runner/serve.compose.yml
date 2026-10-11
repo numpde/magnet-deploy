@@ -1,0 +1,44 @@
+# Network-isolated runner half of one named deployment. The shared tmpfs is its
+# only provider channel; the supervisor binds each worker boot to one attached
+# provider session.
+services:
+  runner-g01:
+    image: "${G01_RUNNER_IMAGE_REF:?set G01_RUNNER_IMAGE_REF through make}"
+    pull_policy: never
+    # The supervisor deliberately exits after owner loss or a failed boot.
+    # Docker, rather than an inner restart loop, publishes the next listener.
+    restart: unless-stopped
+    stop_grace_period: 20s
+    user: "65532:65532"
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    cpus: 4.0
+    mem_limit: 4g
+    memswap_limit: 4g
+    environment:
+      G01_WORKER_KILL_WAIT_SECONDS: "5"
+      G01_WORKER_TERMINATE_GRACE_SECONDS: "5"
+      OMP_NUM_THREADS: "4"
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
+    volumes:
+      - runner-session-g01:/run/magnet
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+
+volumes:
+  runner-session-g01:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=65532,gid=65532,mode=0700

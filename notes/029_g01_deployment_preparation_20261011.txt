@@ -596,3 +596,77 @@ preserved; no group-aware or scientifically qualified prediction is promised.
 Public API catalog/selection authority remains unresolved. Release, assembled
 CPU/CUDA runner operation (including failure/retirement) and provider/lifecycle
 proofs remain required.
+
+11 October: G01 forward-NMR runner assembly now has its own private worktree and
+branch, g01-runner-deployment-20261011-cMevsc, based on magnet-deploy repository
+commit f732d80. This candidate remains outside main and unpublished.
+The earlier source-only entries above describe their historical boundaries;
+they do not describe this new assembly. The assembly is not a completed serving
+capability and has not changed the default production product or API catalog.
+
+The G01 release wrapper adapts E02's input selection and reuses the unchanged
+shared checkpoint publisher and recoverable filesystem transaction. The release
+was written inside this private worktree at models/g_01_nmr_forward/runner/release/,
+then its no-write release check passed. The full retained training
+checkpoint and original companion config were copied without rewriting:
+  Checkpoint: a2e7de140148faa73f32bf99e63728c762917d9b9cd6ebf7ba9c1f4885c9deab
+  Config: 4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829
+The four-record runner/release/artifacts.sha256 manifest binds this checkpoint/
+config pair and the two native vocabularies already bound by the source closure:
+  Multiplicity: c87ab4beae53175efe667330351e9ff4342663f036d66783bc6b4480918dde5f
+  Solvent: 3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f
+The config's original relative vocabulary locators are preserved. Training-only
+data and initialization paths are metadata, not additional inference inputs.
+These checks establish artifact identity and publication consistency, not
+scientific approval or checkpoint-backed worker operation.
+
+Both target locks were genuinely generated from G01's six dependency families:
+35 packages for CPU and 54 for CUDA. Their identical Setuptools version/hash
+block supplies the Antlr build backend lock. The CUDA lock resolver container
+had no GPU grant; it did not build a CUDA runner or execute any GPU
+inference. Subsequent no-write lock rechecks failed on remote download timeouts
+(CPU xxhash wheel metadata; CUDA requests index). Neither returned a byte-drift
+verdict, so resolver reproducibility remains unverified. Pins, indexes and
+resolver deadlines were not changed to conceal those failures.
+
+The assembled worker preserves native field roles before decimal conversion,
+blocks RDKit's input-bearing stderr during serial prediction, keeps caller
+rejection reusable and exits after execution/output failure. Ten synthetic
+worker tests passed in the bounded E02 CPU dependency substrate, including
+native non-finite-head rejection, all eight field projections, pre-write UTF-8
+and frame-cap failure, partial-send closure and native-log privacy. That suite
+does not load the serving checkpoint or prove the packaged G01 supervisor.
+
+Four release test methods passed in the reviewed offline test container, with
+G01 added to the existing wrapper cases and shared transaction-failure tests.
+The host GNU Make proof passed for independent literal checkpoint/config paths,
+environment-origin rejection and unchanged release bytes, inventory, inodes,
+mtimes and modes during checking. Synthetic artifacts, not training data, supply
+that path-handling fixture. Six composition-checker test methods passed with
+seven H-index, C-index and mapped-CXSMILES drift subcases. The suite uses a
+scripted socket peer and bypasses real attachment; it covers ten-request ordering, valid-frame
+correspondence drift, terminal classification, fixed diagnostic privacy and a
+cleanup-omission negative control. It does not prove chemistry or model loading.
+
+E02's thin shared-supervisor composition, immutable image-input capture and
+source/release entrypoint verification are adapted to /opt/g01 and the private
+magnet.g01.runner.v1 identity. The normal serving declaration sets a four-CPU
+limit and a 4 GiB memory limit, not dedicated cores or observed allocations.
+The runner diagnostic declaration sets a one-CPU limit and 4 GiB with OMP/MKL
+threads set to one. Its separate dependency-light checker declares a 256 MiB limit.
+The declaration check passed for installed source/release identities, both
+locks' backend agreement and actual rendered CPU/CUDA restart policies. Config
+rendering with a dummy GPU UUID grants no device and proves no live posture.
+
+The next required boundary is the actual G01 image and checkpoint-backed runner
+session, followed by comparison of every transmitted field with the native
+result from that same calculation, failed-worker retirement and container
+replacement, artifact replacement and provider job-to-result proofs. Numerical repeatability
+is not inferred from structurally valid frames or assumed bitwise on CUDA.
+Original-predictor CPU agreement was already established in preceding entries;
+packaged wire fidelity remains a separate proof. CUDA image construction,
+runtime resource admission and GPU inference
+proofs remain outstanding. This work did not edit active training source or
+start or replace the production stack.
+The complete offline make test lane passed for this candidate; this does not
+establish checkpoint-backed G01 runtime or provider composition.

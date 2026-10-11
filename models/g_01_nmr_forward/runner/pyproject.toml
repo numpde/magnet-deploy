@@ -1,0 +1,17 @@
+[project]
+name = "magnet-g-01-nmr-forward-runner"
+version = "0"
+requires-python = "==3.12.*"
+dependencies = [
+    # Exact dependencies exercised by the copied inference closure. These are
+    # reviewed candidates until each target image passes its production-shaped check.
+    "inclusive==0.0.2",
+    "numpy==2.3.5",
+    "omegaconf==2.3.0",
+    "rdkit==2026.3.2",
+    "torch-geometric==2.7.0",
+]
+
+[dependency-groups]
+cpu-x86_64 = ["torch==2.12.0+cpu"]
+cuda13-x86_64 = ["torch==2.12.0+cu130"]

@@ -137,6 +137,7 @@ COPY --chown=65532:65532 scripts/operator-git.sh /reviewed-root/scripts/operator
 COPY --chown=65532:65532 scripts/render-checkpoint-release.sh /reviewed-root/scripts/render-checkpoint-release.sh
 COPY --chown=65532:65532 models/e_01_jvae_nmrexp/render_release.sh /reviewed-root/models/e_01_jvae_nmrexp/render_release.sh
 COPY --chown=65532:65532 models/e_02_ch_nmrexp/render_release.sh /reviewed-root/models/e_02_ch_nmrexp/render_release.sh
+COPY --chown=65532:65532 models/g_01_nmr_forward/render_release.sh /reviewed-root/models/g_01_nmr_forward/render_release.sh
 COPY --chown=65532:65532 scripts/render-magnet-closure.sh /reviewed-root/scripts/render-magnet-closure.sh
 COPY --chown=65532:65532 scripts/provider-secret-access.sh /reviewed-root/scripts/provider-secret-access.sh
 COPY --chown=65532:65532 scripts/local-image-reference.sh /reviewed-root/scripts/local-image-reference.sh

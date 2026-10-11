@@ -1,0 +1,213 @@
+"""Prove G01 checker framing and control flow with scripted session frames.
+
+The attachment helper is replaced with a socket pair: readiness, endpoint trust,
+chemistry, checkpoint loading and supervisor lifetime are not established here.
+Shell probes establish pre-execution diagnostics, not artifact verification.
+"""
+
+from contextlib import redirect_stdout
+from importlib.util import module_from_spec, spec_from_file_location
+import io
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import threading
+import traceback
+import unittest
+from unittest.mock import patch
+
+from magnet_provider.runner_session import RunnerSessionClosed, abandon_runner_socket
+from magnet_runner_contracts.runner_g_01_nmr_forward import session
+
+
+_RUNNER = Path("/reviewed-root/models/g_01_nmr_forward/runner")
+_PRIVATE = "private-prediction-or-diagnostic-marker"
+_SPEC = spec_from_file_location("g01_composition_checker", _RUNNER / "serve_check.py")
+_CHECKER = module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_CHECKER)
+
+
+class G01RunnerCompositionTests(unittest.TestCase):
+    def test_one_session_sends_all_ten_inputs_and_closes(self) -> None:
+        requests, output = self._run_main()
+        baseline = [
+            {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": None},
+            {"smiles": "CCO", "h_solvent": None, "c_solvent": "DMSO-d6"},
+            {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"},
+        ]
+        self.assertEqual([request["request_id"] for request in requests], list(range(1, 11)))
+        self.assertEqual([request["model_input"] for request in requests], [
+            *baseline, *baseline,
+            {"smiles": "CCO", "h_solvent": "not-in-loaded-vocabulary", "c_solvent": None},
+            baseline[-1],
+            {"smiles": "not-a-valid-smiles", "h_solvent": "CDCl3", "c_solvent": None},
+            baseline[-1],
+        ])
+        self.assertIn("attachment/readiness elapsed", output)
+        self.assertIn("rejection and reuse OK", output)
+
+    def test_valid_correspondence_drift_fails_without_success_or_private_output(self) -> None:
+        for request_id, field, replacement in (
+            (3, "h_atom_indices", [2]),
+            (3, "c_atom_indices", [2]),
+            (3, "projected_atom_mapped_cxsmiles", _PRIVATE + "-changed"),
+            (4, "h_atom_indices", [2]),
+            (4, "projected_atom_mapped_cxsmiles", _PRIVATE + "-changed"),
+            (5, "c_atom_indices", [2]),
+            (5, "projected_atom_mapped_cxsmiles", _PRIVATE + "-changed"),
+        ):
+            with self.subTest(request_id=request_id, field=field), self.assertRaises(AssertionError) as caught:
+                self._run_main(change_at=(request_id, field, replacement))
+            self.assertIn("atom correspondence", str(caught.exception))
+            self.assertNotIn(_PRIVATE, "".join(traceback.format_exception(caught.exception)))
+
+    def test_execution_failure_is_not_success_or_loaded_rejection(self) -> None:
+        for request_id in (1, 7):
+            with self.subTest(request_id=request_id), self.assertRaises(AssertionError) as caught:
+                self._run_main(fail_at=request_id)
+            message = "".join(traceback.format_exception(caught.exception))
+            self.assertIn(f"request {request_id}", message)
+            self.assertNotIn(_PRIVATE, message)
+
+    def test_cleanup_omission_is_not_hidden_by_fixture_cleanup(self) -> None:
+        with patch.object(_CHECKER, "abandon_runner_socket", return_value=None):
+            with self.assertRaises(AssertionError) as caught:
+                self._run_main()
+        self.assertIn("checker did not close", str(caught.exception))
+
+    def _run_main(self, *, change_at=None, fail_at=None):
+        """Run real frames and retain independent foreground/peer failures."""
+
+        client, server = socket.socketpair()
+        client.settimeout(5)
+        server.settimeout(5)
+        requests = []
+        peer_failures = []
+        peer_closed = threading.Event()
+        output = io.StringIO()
+
+        def peer():
+            try:
+                with server:
+                    while True:
+                        try:
+                            request = session.receive_document(server)
+                        except RunnerSessionClosed:
+                            peer_closed.set()
+                            return
+                        session.validate_predict_request(request)
+                        requests.append(request)
+                        response = _response(request, fail=request["request_id"] == fail_at)
+                        if change_at is not None and request["request_id"] == change_at[0]:
+                            response["result"][change_at[1]] = change_at[2]
+                        # Faults must reach checker-owned branches, not fail the
+                        # shared wire validator before correspondence checking.
+                        session.validate_predict_response(response, request)
+                        session.send_document(server, response)
+            except BaseException as error:
+                peer_failures.append(error)
+
+        thread = threading.Thread(target=peer, daemon=True)
+        thread.start()
+        failures = []
+        try:
+            with patch.object(_CHECKER, "open_ready_runner_session", return_value=client) as opened:
+                with redirect_stdout(output):
+                    _CHECKER.main()
+                opened.assert_called_once()
+        except BaseException as error:
+            failures.append(error)
+        finally:
+            foreground_failed = bool(failures)
+            if client.fileno() != -1:
+                failures.append(AssertionError("G01 checker did not close its owner socket before returning."))
+            abandon_runner_socket(client)
+            thread.join(6)
+            if thread.is_alive():
+                try:
+                    server.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                thread.join(1)
+            abandon_runner_socket(server)
+            if thread.is_alive():
+                failures.append(AssertionError("G01 scripted peer did not stop after session closure."))
+            failures.extend(peer_failures)
+            if not peer_closed.is_set():
+                failures.append(AssertionError("G01 checker did not signal owner closure to its scripted peer."))
+        if failures:
+            if foreground_failed:
+                self.assertNotIn("rejection and reuse OK", output.getvalue())
+            self.assertNotIn(_PRIVATE, output.getvalue())
+            if len(failures) == 1:
+                raise failures[0]
+            raise BaseExceptionGroup("G01 checker and scripted peer failures", failures)
+        self.assertEqual(client.fileno(), -1)
+        return requests, output.getvalue()
+
+
+def _response(request, *, fail):
+    """Supply structurally valid fixtures without pretending to do inference."""
+
+    request_id = request["request_id"]
+    if fail or request_id in (7, 9):
+        return {
+            "schema_id": session.PREDICT_FAILED_SCHEMA_ID if fail else session.PREDICT_REJECTED_SCHEMA_ID,
+            "request_id": request_id, "diagnostic": _PRIVATE,
+        }
+    value = request["model_input"]
+    h = value["h_solvent"] is not None
+    c = value["c_solvent"] is not None
+    return {
+        "schema_id": session.PREDICT_RESPONSE_SCHEMA_ID,
+        "request_id": request_id,
+        "result": {
+            "projected_atom_mapped_cxsmiles": _PRIVATE,
+            "h_atom_indices": [1] if h else [],
+            "h_shifts_ppm": ["1"] if h else [],
+            "h_reported_j_candidates_hz": [["1"] * 8] if h else [],
+            "h_reported_j_count_probabilities": [["0"] * 9] if h else [],
+            "h_multiplicity": ["s"] if h else [],
+            "c_atom_indices": [0] if c else [],
+            "c_shifts_ppm": ["1"] if c else [],
+        },
+    }
+
+
+class G01RunnerShellDiagnosticsTests(unittest.TestCase):
+    def test_device_and_each_budget_stop_before_python_execution(self) -> None:
+        for environment, fact in (
+            ({"G01_DEVICE": _PRIVATE}, "G01_DEVICE"),
+            ({"G01_DEVICE": "cpu"}, "G01_WORKER_TERMINATE_GRACE_SECONDS"),
+            ({"G01_DEVICE": "cpu", "G01_WORKER_TERMINATE_GRACE_SECONDS": "5"}, "G01_WORKER_KILL_WAIT_SECONDS"),
+        ):
+            with self.subTest(fact=fact):
+                result = subprocess.run(
+                    ["/bin/sh", str(_RUNNER / "serve.sh")], env=environment,
+                    capture_output=True, text=True, check=False, timeout=5,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Cannot start G01 runner", result.stderr)
+                self.assertIn(fact, result.stderr)
+                self.assertNotIn(_PRIVATE, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_missing_component_prevents_the_supplied_command(self) -> None:
+        self.assertFalse(Path("/opt/g01").exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "command-entered"
+            result = subprocess.run(
+                ["/bin/sh", str(_RUNNER / "runner-entrypoint.sh"), "/usr/bin/touch", str(marker)],
+                env={"PATH": os.defpath}, capture_output=True, text=True, check=False, timeout=5,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Cannot start G01 runner", result.stderr)
+            self.assertIn("/opt/g01", result.stderr)
+            self.assertIn("directory", result.stderr)
+            self.assertFalse(marker.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,4 @@
+c87ab4beae53175efe667330351e9ff4342663f036d66783bc6b4480918dde5f  magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json
+3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f  magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json
+a2e7de140148faa73f32bf99e63728c762917d9b9cd6ebf7ba9c1f4885c9deab  runner/release/checkpoint.pt
+4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829  runner/release/config.yaml

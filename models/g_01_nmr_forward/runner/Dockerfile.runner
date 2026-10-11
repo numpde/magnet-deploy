@@ -1,0 +1,99 @@
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+# Adapt E02's immutable component build to G01's native prediction worker. The
+# runtime image contains model code, verified artifact manifests, and the
+# private-session worker; it needs no network access after construction.
+FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
+# CUDA user-space libraries belong to the selected lock; the host contributes
+# only the device and compatible driver. Both targets therefore share one base.
+FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+
+RUN groupadd --gid 65532 magnet \
+    && useradd --uid 65532 --gid 65532 --home-dir /nonexistent \
+        --shell /usr/sbin/nologin --no-create-home magnet
+
+ARG RUNNER_TARGET
+RUN printf '%s\n' "$RUNNER_TARGET" | grep -Eq '^[a-z0-9][a-z0-9_-]*$'
+COPY models/g_01_nmr_forward/runner/build-requirements.lock /tmp/build-requirements.lock
+COPY models/g_01_nmr_forward/runner/targets/${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock
+
+# The generated target lock owns package indexes as well as exact hashes. The
+# installer must not recreate a target-to-index mapping beside that authority.
+# Antlr 4.9.3 is the lock's sole sdist; its exact build backend is installed
+# first so the source exception cannot fetch an unconstrained backend.
+# Limit package download parallelism on weak builder links. The shared cache
+# reuses hash-verified artifacts across target builds; its lock favors safe
+# reuse over uncommon concurrent CPU/CUDA builds. Daemon GC owns its lifetime.
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
+    --mount=type=cache,id=magnet-deploy-g01-runner-uv,target=/root/.cache/uv,sharing=locked \
+    export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
+    uv pip install \
+        --system \
+        --no-deps \
+        --require-hashes \
+        --only-binary=:all: \
+        --no-python-downloads \
+        -r /tmp/build-requirements.lock \
+    && uv pip install \
+        --system \
+        --no-deps \
+        --require-hashes \
+        --only-binary=:all: \
+        --no-binary=antlr4-python3-runtime \
+        --no-build-isolation-package=antlr4-python3-runtime \
+        --no-python-downloads \
+        -r /tmp/requirements.lock \
+    && uv pip check --system \
+    && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
+
+WORKDIR /opt/g01
+COPY --chown=0:0 models/g_01_nmr_forward/magnet/ magnet/
+COPY --chown=0:0 models/g_01_nmr_forward/magnet_runner_contracts/ magnet_runner_contracts/
+COPY --chown=0:0 magnet_provider/ magnet_provider/
+COPY --chown=0:0 models/g_01_nmr_forward/runner/release/ runner/release/
+# Keep dependency locks out of the runtime tree. The build context contains
+# only the selected target's lock, at the path consumed above.
+COPY --chown=0:0 \
+    models/g_01_nmr_forward/magnet-closure.sha256 \
+    ./
+COPY --chown=0:0 \
+    models/g_01_nmr_forward/runner/owner_session_supervisor.py \
+    models/g_01_nmr_forward/runner/runner-entrypoint.sh \
+    models/g_01_nmr_forward/runner/serve.sh \
+    models/g_01_nmr_forward/runner/serving_worker.py \
+    models/g_01_nmr_forward/runner/test_serving_worker.py \
+    runner/
+# Bound diagnostic library threads during the synthetic tests; this is not a
+# builder cgroup limit and does not reduce the normal serving declaration.
+RUN OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B -m unittest runner.test_serving_worker \
+    && rm runner/test_serving_worker.py
+RUN test -z "$(find /opt/g01 -xdev ! -type d ! -type f -print -quit)" \
+    && find /opt/g01 -xdev -type d -exec chmod 0555 {} + \
+    && find /opt/g01 -xdev -type f -exec chmod 0444 {} + \
+    && chmod 0555 runner/runner-entrypoint.sh runner/serve.sh
+
+ARG SOURCE_REVISION
+ARG IMAGE_INPUT_ID
+ARG RUNNER_REF
+ARG RUNNER_CONTRACT_ID
+RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
+    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
+    && printf '%s\n' "$RUNNER_REF" | grep -Eq '^[a-z0-9][a-z0-9_]{0,127}$' \
+    && test "${#RUNNER_CONTRACT_ID}" -le 128 \
+    && printf '%s\n' "$RUNNER_CONTRACT_ID" | grep -Eq '^[a-z][a-z0-9]*([._-][a-z0-9]+)*$'
+LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
+LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
+LABEL io.magnet.runner.ref="$RUNNER_REF"
+LABEL io.magnet.runner.contract-id="$RUNNER_CONTRACT_ID"
+LABEL io.magnet.runner.target="$RUNNER_TARGET"
+
+ENV HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/opt/g01 \
+    PYTHONUNBUFFERED=1 \
+    XDG_CACHE_HOME=/tmp/cache
+
+# Torch calls getpwuid() while deriving its cache path. This fixed non-root UID
+# also matches the ownership Compose assigns to the private runner-session tmpfs.
+USER 65532:65532
+ENTRYPOINT ["/opt/g01/runner/runner-entrypoint.sh"]
+CMD ["/opt/g01/runner/serve.sh"]

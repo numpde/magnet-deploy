@@ -87,6 +87,7 @@ models/*
 models/*/*
 !models/e_01_jvae_nmrexp/render_release.sh
 !models/e_02_ch_nmrexp/render_release.sh
+!models/g_01_nmr_forward/render_release.sh
 !models/*/runner/
 models/*/runner/*
 !models/*/provider/

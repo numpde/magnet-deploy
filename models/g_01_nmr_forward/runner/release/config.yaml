@@ -1,0 +1,154 @@
+run:
+  name: forward_packing_full_extended
+wandb:
+  enabled: true
+  project: nmr_forward
+  run_name: 20261008-183506--forward_packing_full_extended
+  group: forward_packing_full
+envs:
+  POLARS_MAX_THREADS: 1
+data:
+  source: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/by_smiles.parquet
+  nuc_vocab: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+  mult_vocab: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json
+  solvent_vocab: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json
+  graph_hydrogen_view: explicit
+  max_graph_atoms: 160
+  require_peak_count_match: false
+  require_peak_j_or_s: false
+  read_chunk_size: 1024
+  selection_seed: 42
+  views:
+    train:
+      partition:
+        key_col: smiles
+        seed: split-v1
+        lower: 0.0
+        upper: 0.8
+      subsample:
+        key_col: smiles
+        seed: 0
+        'n': null
+        fraction: null
+        preserve_order: true
+      transforms:
+        memoize_candidates: {}
+        select_source:
+          epoch_offset: 30
+        memoize_selected: {}
+    val:
+      partition:
+        key_col: smiles
+        seed: split-v1
+        lower: 0.8
+        upper: 0.9
+      subsample:
+        key_col: smiles
+        seed: 0
+        'n': 10000
+        fraction: null
+        preserve_order: true
+      transforms:
+        memoize_candidates: null
+        select_source: {}
+        memoize_selected: {}
+model:
+  gnn:
+    edge_in_dim: 24
+    hidden_dim: 64
+    num_layers: 4
+    dropout: 0.0625
+    do_rmsnorm_per_node: true
+    layer_readout: learned_softmax
+  solvent_vocab_size: 17
+  mult_vocab_size: 138
+objective:
+  terms:
+    h_shift:
+      kind: h_transport
+      weight: 1.0
+      ppm_scale: 1.0
+      blur: 0.05
+      iters: 50
+      clamp_value: 50.0
+    h_j_values:
+      kind: h_j_reported_values
+      weight: 0.5
+      ppm_scale: 1.0
+      hz_scale: 2.0
+      blur: 0.05
+      iters: 50
+      clamp_value: 50.0
+    h_j_count:
+      kind: h_j_reported_count
+      weight: 0.5
+      ppm_scale: 1.0
+      blur: 0.05
+      iters: 50
+      clamp_value: 50.0
+    h_mult:
+      kind: h_mult_transport
+      weight: 0.5
+      ppm_scale: 1.0
+      blur: 0.05
+      iters: 50
+      clamp_value: 50.0
+    c_shift:
+      kind: c_set
+      weight: 1.0
+      ppm_scale: 35.0
+      huber_beta: 0.1
+loader:
+  train:
+    num_workers: 0
+    pin_memory: true
+    transforms:
+      bucket:
+        key: graph_nodes
+        buffer_size: 131072
+        descending: true
+        shuffle_ties: true
+        shuffle_local_batches: true
+        max_total: 1048576
+        max_batch_size: 16384
+      batch: null
+  val:
+    num_workers: 0
+    pin_memory: true
+    transforms:
+      bucket:
+        key: graph_nodes
+        buffer_size: 131072
+        descending: true
+        shuffle_ties: false
+        shuffle_local_batches: false
+        max_total: 262144
+        max_batch_size: 8192
+      batch: null
+trainer:
+  epochs: 16
+  init_ckpt: /home/ra/repos/magnet/src/magnet/stairway/g_01_nmr_forward/runs/proart/forward_packing_full_competence-20261008-143456/checkpoints/last-epoch=0008-val_loss_avg=1.22048.pt
+  max_bad_batches: 0
+  amp: false
+  mp_context: forkserver
+  profiler: {}
+  best_metric_key: val/loss:avg
+  dag_progress_report_metrics:
+  - train/loss:avg
+  - val/loss:avg
+  h2d_nonblocking: true
+  topology:
+    workers:
+      A:
+        device: cuda:0
+      B:
+        device: cuda:1
+    phases:
+      train:
+        worker: A
+      val:
+        worker: B
+  seed: 42
+  init_ckpt_weights_only: false
+targets:
+  mode: as-available

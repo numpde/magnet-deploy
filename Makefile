@@ -77,9 +77,13 @@ override E02_CHECKPOINT_INPUT := $(value E02_CHECKPOINT)
 override E02_CHECKPOINT_INPUT_ORIGIN := $(origin E02_CHECKPOINT)
 override E02_CONFIG_INPUT := $(value E02_CONFIG)
 override E02_CONFIG_INPUT_ORIGIN := $(origin E02_CONFIG)
+override G01_CHECKPOINT_INPUT := $(value G01_CHECKPOINT)
+override G01_CHECKPOINT_INPUT_ORIGIN := $(origin G01_CHECKPOINT)
+override G01_CONFIG_INPUT := $(value G01_CONFIG)
+override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
@@ -97,12 +101,15 @@ export E01_CHECKPOINT_INPUT E01_CHECKPOINT_INPUT_ORIGIN
 export E01_CONFIG_INPUT E01_CONFIG_INPUT_ORIGIN
 export E02_CHECKPOINT_INPUT E02_CHECKPOINT_INPUT_ORIGIN
 export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
+export G01_CHECKPOINT_INPUT G01_CHECKPOINT_INPUT_ORIGIN
+export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
 .PHONY: provider/deployment/journal/archive-closed provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: g01-release/write g01-release/check check/g01-release-inputs
 
 help:
 	@printf '%s\n' \
@@ -270,6 +277,9 @@ help:
 		'                                Check copied G01 inference source and vocabularies against the pinned commit.' \
 		'  make g01-closure/write [MAGNET_DIR=/abs/path]' \
 		'                                Replace copied G01 source and its manifest; this does not start a runner.' \
+		'  make g01-release/check        Check the G01 checkpoint, config, and resources against their release manifest.' \
+		'  make g01-release/write G01_CHECKPOINT=/abs/checkpoint.pt G01_CONFIG=/abs/config.yaml' \
+		'                                Copy the explicitly paired G01 artifacts and regenerate the release manifest.' \
 		'' \
 		'Focused checks (included by make test):' \
 		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
@@ -277,6 +287,7 @@ help:
 		'  make check/provider-credential-install Verify host credential installation semantics.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
+		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
 		'  make check/interpreter-model-behavior' \
 		'                                Verify E01/E02 live-lane selection without credentials, network, or billable calls.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
@@ -468,6 +479,12 @@ e02-release/write:
 g01-closure/check g01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/g_01_nmr_forward/render_magnet_closure.sh "--$(@F)"
 
+g01-release/check:
+	@models/g_01_nmr_forward/render_release.sh --check
+
+g01-release/write:
+	@models/g_01_nmr_forward/render_release.sh --write
+
 check/container-posture: override TEST_SUITE := repository
 test/unit test/contract test/integration: override TEST_SUITE = $(@F)
 $(INSTALLED_TEST_TARGETS): check/test-image
@@ -516,6 +533,9 @@ check/runner-selector:
 
 check/interpreter-model-behavior:
 	@repository_checks/check-interpreter-model-behavior.sh
+
+check/g01-release-inputs:
+	@repository_checks/check-g01-release-inputs.sh
 
 interpreter/model-behavior:
 	@$(NON_ROOT_GUARD); \
@@ -636,7 +656,7 @@ interpreter/model-behavior:
 		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
-test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 # The shared client records current API and interpreter revisions separately
 # from the historical upstream-contract projection.

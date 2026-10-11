@@ -15,6 +15,7 @@ RENDER_RELEASE = REVIEWED_ROOT / "scripts/render-checkpoint-release.sh"
 MODEL_WRAPPERS = {
     "E01": REVIEWED_ROOT / "models/e_01_jvae_nmrexp/render_release.sh",
     "E02": REVIEWED_ROOT / "models/e_02_ch_nmrexp/render_release.sh",
+    "G01": REVIEWED_ROOT / "models/g_01_nmr_forward/render_release.sh",
 }
 
 
@@ -117,6 +118,10 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
 
                     self.assertEqual(result.returncode, 2)
                     self.assertFalse(marker.exists())
+                    if model_label == "G01":
+                        self.assertIn("Cannot write the G01 release", result.stderr)
+                        self.assertIn(f"G01_{unowned_input}", result.stderr)
+                        self.assertIn("make command line", result.stderr)
 
     def test_predecessor_cleanup_failure_keeps_the_verified_new_release(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
