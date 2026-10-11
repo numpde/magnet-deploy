@@ -385,3 +385,44 @@ overflow/rounding policy, enhanced-stereo group scientific admission and runtime
 output checks remain unresolved. Complete release, CPU/CUDA runner and provider
 lifecycle proofs remain outstanding. All seven upstream commits remain unintegrated
 into the active training checkout; the integration preconditions still apply.
+
+11 October: model-owned failure diagnostics are committed and published on
+g01-serving-deployment-20261011-c2ydCY:
+  Commit: 92fefc3a2fc2fd4ee1c8e42dec348ddc4f3cf410
+
+The twelve guard sites in model/encoder/gnn.py and model/model.py produce
+eighteen field-specific failure outcomes. Revised messages name encoder or
+predictor construction, or molecular graph encoding, and the rejected field's
+required kind, range or readout method. Graph errors report actual and required
+feature widths or index dtype. Message construction no longer renders arbitrary
+received objects, class names, huge rejected integers, unsupported readout text
+or tensor contents. Predicates, native exception classes, ordering, debug-mode
+gating and model computation are unchanged. Avoiding representation side effects
+also lets the intended validation exception surface when a rejected object's
+representation would itself fail.
+
+Six focused test methods produced sixty-eight expected assertion failures against
+the preceding source, then passed after revision. The wider forty-eight-test
+inference/admission suite passed. Tests cover exact-kind and range rejection,
+accepted constructor boundaries, hostile representations, enormous integers,
+private long/control-character readout text and graph checks before projection.
+Graph diagnostics distinguish the received width from the required width.
+Independent source review, fresh reader teach-back and comparison with the actual
+guards found no remaining material mismatch. The original training/Hydra model
+contract tests were preserved; this lightweight closure did not execute them.
+
+A containerized AST comparison with the exact parent revision, eaecbe538, found
+the two model files structurally identical after excluding only TypeError and
+ValueError constructor arguments and keywords. This proves unchanged surrounding
+structure, not message correctness or runtime parity by itself. A separate small
+synthetic CPU probe again matched the original predictor's prior result fields
+exactly for H-only, C-only and joint ethanol requests. No new real-checkpoint or
+GPU parity proof is claimed for this slice.
+
+The temporary source worktree shares /home/ra/repos/magnet/.git; its branch and
+commits are retained there and published, not stored solely in /tmp. All eight
+isolated upstream commits remain unintegrated into the active training checkout.
+The temporary proof harness is not the maintained deployment lane. Graph causes
+and RDKit stderr still require private handling; these native Python message
+tests do not prove public traceback safety. The wider error audit, maintained
+release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
