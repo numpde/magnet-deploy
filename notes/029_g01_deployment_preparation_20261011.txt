@@ -907,3 +907,47 @@ process creation. No failed connection or download is established. Remaining
 work includes WLAN staging, real installer admission proofs, final CPU/CUDA
 images, fresh Ada capacity admission and checkpoint-backed provider lifecycle
 proofs. No production activation or training/GPU operation occurred here.
+
+12 October: the CUDA-bindings metadata and wheel transfers have now completed.
+This supersedes the preceding report of approval timeouts before process creation.
+Both curl traces confirmed binding to wlp10s0 and HTTP 200 with local IP
+192.168.8.188. Metadata was 19,245 bytes; the selected CPython 3.12 x86-64
+wheel was 6,657,965 bytes. Its SHA256
+e32d08f71ebcdf00f0f41eab2eb37e8da94c8ed411cc9f7f7a019ce6b34abe3a
+matches the cuda-bindings 13.3.1 record in the unchanged G01 CUDA lock.
+Offline checks verified the partial file before publication and the read-only
+destination afterward. Publication retains the private, trusted-single-writer
+assumption; no registry response or wheel is committed.
+
+Four real uv archive-admission cases passed with fresh cache and installation
+directories, no network or index access, and one synthetic CUDA-bindings
+requirement per case. The valid wheel installed version 13.3.1; a wrong required
+hash caused explicit hash rejection and no installation; an aiohttp-only
+location could not satisfy the CUDA requirement; adding aiohttp beside the valid
+CUDA wheel still installed CUDA-bindings. Observed versions were uv 0.11.16 and
+Python 3.12.12 in immutable local image
+sha256:d9e76562d7dcff3efad0c79ff4764d94b1605ed978d478473167c76680e94f0a.
+These are single-package admission proofs, not a full 54-package lock install,
+pip check, independent uv OCI provenance, or final runner/provider proof.
+
+Build-step network denial still does not govern Docker source resolution.
+A bounded, opt-in private Make host-management check tested the existing default
+Docker builder (BuildKit v0.31.1) against an owned loopback recorder that could
+not serve images. Without source policy, the controlled base request exited 1
+with a native connection-reset failure and one recorded connection. With a
+docker-image://* DENY policy, the controlled base and external Dockerfile
+frontend each exited 1 with explicit policy rejection and zero observed
+connections through a 0.2-second post-return window. The target exited 0 after
+retiring its owned recorder; evidence was retained privately. This does not
+prove denial for other source schemes or engine-wide offline builds.
+
+The subsequent tiny local OCI test generated a valid zero-layer linux/amd64
+fixture without downloads. That same builder rejected its named context during
+metadata resolution with "unknown scheme oci-layout: not found". This did not
+reach export, so cache-only exporter support remains untested. It was neither
+a policy denial nor a timeout. Do not acquire real OCI closures for this path
+until a supported local source path is proven on the existing builder. Local
+frontend substitution also requires its own proof; warm caches do not enforce
+WLAN-only downloads. Full lock installation, final CPU/CUDA images, Ada runtime
+fidelity and checkpoint-backed provider lifecycle proofs remain outstanding.
+These checks did not allocate a GPU, modify training, or activate production.
