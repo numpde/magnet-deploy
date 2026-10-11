@@ -670,3 +670,26 @@ proofs remain outstanding. This work did not edit active training source or
 start or replace the production stack.
 The complete offline make test lane passed for this candidate; this does not
 establish checkpoint-backed G01 runtime or provider composition.
+
+11 October: the assembled CPU image and its real-checkpoint session proof passed.
+The image was built from the unchanged assembly commit:
+  Revision: ff8f265990098175868d4c6d5b425bffd8186231
+  Image: sha256:c99693699872654729ad4695968ec6e2bab74a43ec5c1bad7b9812ae35a1421e
+  Image inputs: sha256:da6ae68ef6d1fc5ded9e9ac37815d58ca9b424e192a188c4f7a5cfc1ad332fe9
+Its own locked dependencies installed and all ten synthetic worker tests passed
+during image construction. The maintained make runner/test/runtime CPU lane
+then served ten actual requests: repeated H-only, C-only and joint ethanol,
+unknown-solvent rejection/reuse and invalid-SMILES rejection/reuse. Attachment/
+readiness elapsed was 4.127 seconds, not a measurement of cold model loading.
+The host harness required owner-close status 72 and removed the disposable
+runner container and session volume after the successful probe. The composition
+declared a combined allowance of 2 CPUs and 4.25 GiB for runner and checker, with
+no network, GPU or credentials. This was not a production-stack replacement.
+
+This verified component milestone is ready for topic-branch publication, not
+main integration or full-goal completion. Every-field comparison against the
+same native calculation, injected execution-failure retirement/replacement,
+artifact replacement, provider job-to-result/lifecycle and CUDA image/runtime
+proofs remain required. The failed dependency-lock rechecks above remain
+network-inconclusive. Neither this session proof nor the synthetic tests
+establish scientific accuracy or CUDA numerical repeatability.
