@@ -993,3 +993,36 @@ and scope repository:docker/dockerfile:pull. This is not a verified root
 manifest. No token or child blob was requested. Next, validate that challenge,
 then retrieve and verify the pinned root through a separately reviewed,
 token-private authenticated request; do not proceed directly to image layers.
+
+The authenticated WLAN request then returned HTTP 200 with the original
+8,404-byte frontend root. Its SHA256 matched the pinned a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e.
+An offline checker reverified those bytes and selected exactly one linux/amd64
+image manifest, excluding the unknown/unknown attestation descriptors. Selection
+counts candidates before rejecting unsupported variants; it cannot silently
+choose one of several images. The focused offline suite passed 15 tests.
+
+The same private request lane now has literal root and child modes, sharing
+the fixed pull scope, strict WLAN binding and secret-file cleanup. Before the
+child request, it reverified the original root selection. HTTP 200 returned
+482 bytes whose size and SHA256 matched that selected descriptor:
+sha256:b5f3b260a9678e1d83d2fce86eeddf79420b79147eaba2a25986f47133d73720.
+The admitted OCI child describes this config and one gzip layer, in order:
+  config: sha256:68ebc061390d9a7d6e194f9d58309c754a53cb8b4e3b0d89593920f42f4a9da4, 1,256 bytes
+  layer:  sha256:96918c57e42509b97f10c074d80672ecdbd3bb7dcd38c1bd95960cf291207416, 11,977,434 bytes
+No config or layer bytes have been fetched or verified. Descriptor admission
+rejects alternate URLs and non-distributable media types; it is not proof of
+config platform/content, layer integrity, complete image availability or
+frontend execution.
+
+The expanded offline suite passed 18 tests. It includes a real shortened
+one-second default-SIGALRM termination test for the checker's independent
+execution bound, not a ten-second timing or container-startup retirement proof.
+Bearer credentials were supplied through private files, not argv, environment
+or traces. Removal of the two one-shot token/header files was confirmed on
+handled exits; SIGKILL/host failure cleanup and erasure of every reference are
+not claimed. Authenticated raw headers remain private, not publishable evidence.
+These are private acquisition probes, not a supported operator downloader or
+a completed G01 deployment. Next, stage and verify the original config and
+layer over WLAN with explicit redirect review, then prove real frontend
+conversion through the owned loopback registry before larger base closures.
+No GPU, training or production state was changed by these probes.
