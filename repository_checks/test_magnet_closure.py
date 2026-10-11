@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +15,50 @@ RENDER_CLOSURE = Path("/reviewed-root/scripts/render-magnet-closure.sh")
 
 
 class MagnetClosurePublicationTests(unittest.TestCase):
+    def test_missing_wrapper_fetch_hint_fails_before_changing_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = _ClosureFixture(Path(temporary))
+            fixture.publish(b"old source\n")
+            previous_manifest = fixture.source_manifest.read_bytes()
+            for value in (None, ""):
+                with self.subTest(value=value):
+                    environment = fixture.environment_for(b"new source\n")
+                    if value is None:
+                        del environment["MAGNET_CLOSURE_FETCH_REF"]
+                    else:
+                        environment["MAGNET_CLOSURE_FETCH_REF"] = value
+                    failed = fixture.run(environment)
+                    self.assertEqual(failed.returncode, 1, failed.stderr)
+                    for fact in ("MAGNET_CLOSURE_FETCH_REF", "source closure action", "model wrapper", "Git fetch ref"):
+                        self.assertIn(fact, failed.stderr)
+                    self.assertNotIn("new source", failed.stderr)
+                    self.assertEqual(fixture.installed_source.read_bytes(), b"old source\n")
+                    self.assertEqual(fixture.source_manifest.read_bytes(), previous_manifest)
+                    self.assertFalse(fixture.fetch_attempts.exists())
+
+    def test_missing_revision_uses_owned_fetch_hint_without_changing_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = _ClosureFixture(Path(temporary))
+            fixture.publish(b"old source\n")
+            previous_manifest = fixture.source_manifest.read_bytes()
+            environment = fixture.environment_for(b"new source\n")
+            environment["MAGNET_CLOSURE_FETCH_REF"] = "serving-topic"
+            environment["FAIL_REVISION_CHECK"] = "1"
+
+            failed = fixture.run(environment)
+
+            self.assertEqual(failed.returncode, 2, failed.stderr)
+            self.assertIn("Pinned magnet revision is not available", failed.stderr)
+            self.assertIn("intentionally networkless", failed.stderr)
+            self.assertIn(
+                f"git -C {shlex.quote(str(fixture.checkout))} fetch origin serving-topic",
+                failed.stderr,
+            )
+            self.assertNotIn("fetch origin main", failed.stderr)
+            self.assertFalse(fixture.fetch_attempts.exists())
+            self.assertEqual(fixture.installed_source.read_bytes(), b"old source\n")
+            self.assertEqual(fixture.source_manifest.read_bytes(), previous_manifest)
+
     def test_failed_first_install_leaves_no_partial_publication(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = _ClosureFixture(Path(temporary))
@@ -98,14 +143,22 @@ class _ClosureFixture:
             "resource.py\n", encoding="ascii"
         )
         self._git_source = root / "git-source"
+        self.fetch_attempts = root / "git-fetch-attempts"
         self.shell_environment = root / "shell-environment"
         self.shell_environment.write_text(
             "git() {\n"
+            "    for argument do\n"
+            "        if [ \"$argument\" = fetch ]; then\n"
+            "            printf 'attempted\\n' >> \"$FAKE_GIT_FETCH_ATTEMPTS\"\n"
+            "        fi\n"
+            "    done\n"
             "    [ \"$1\" = -C ] || return 2\n"
             "    shift 2\n"
             "    case \"$1 $2\" in\n"
             "    'rev-parse --git-dir') printf '.git\\n' ;;\n"
-            "    'cat-file -e') return 0 ;;\n"
+            "    'cat-file -e') [ \"${FAIL_REVISION_CHECK:-}\" != 1 ] ;;\n"
+            "    'remote get-url') printf 'https://example.invalid/magnet.git\\n' ;;\n"
+            "    'rev-parse --is-shallow-repository') printf 'false\\n' ;;\n"
             "    'ls-tree --full-tree')\n"
             "        printf '100644 blob fixture-oid\\tsrc/magnet/resource.py\\n'\n"
             "        ;;\n"
@@ -163,9 +216,11 @@ class _ClosureFixture:
                 "BASH_ENV": str(self.shell_environment),
                 "CLOSURE_DESTINATION": str(self.destination),
                 "FAKE_GIT_SOURCE": str(self._git_source),
+                "FAKE_GIT_FETCH_ATTEMPTS": str(self.fetch_attempts),
                 "MAGNET_CLOSURE_MODEL_LABEL": "fixture",
                 "MAGNET_CLOSURE_MODEL_ROOT": str(self.model_root),
                 "MAGNET_CLOSURE_REVISION": revision,
+                "MAGNET_CLOSURE_FETCH_REF": "main",
                 "MAGNET_CLOSURE_EXPECTED_SHA256": hashlib.sha256(
                     closure
                 ).hexdigest(),

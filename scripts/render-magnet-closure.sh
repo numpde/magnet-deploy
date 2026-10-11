@@ -12,6 +12,7 @@ shopt -s dotglob nullglob
 readonly MODEL_LABEL="${MAGNET_CLOSURE_MODEL_LABEL:?set MAGNET_CLOSURE_MODEL_LABEL}"
 readonly MODEL_ROOT="${MAGNET_CLOSURE_MODEL_ROOT:?set MAGNET_CLOSURE_MODEL_ROOT}"
 readonly REVISION="${MAGNET_CLOSURE_REVISION:?set MAGNET_CLOSURE_REVISION}"
+readonly FETCH_REF="${MAGNET_CLOSURE_FETCH_REF:?cannot run source closure action: the model wrapper must select its Git fetch ref}"
 readonly EXPECTED_CLOSURE_SHA256="${MAGNET_CLOSURE_EXPECTED_SHA256:?set MAGNET_CLOSURE_EXPECTED_SHA256}"
 readonly EXPECTED_SOURCE_MANIFEST_SHA256="${MAGNET_CLOSURE_EXPECTED_MANIFEST_SHA256:?set MAGNET_CLOSURE_EXPECTED_MANIFEST_SHA256}"
 readonly SOURCE_PREFIX="src/magnet"
@@ -158,7 +159,7 @@ if [[ -z ${MAGNET_DIR:-} ]]; then
 fi
 readonly MAGNET_DIR
 [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
-require_pinned_git_revision magnet "$MAGNET_DIR" "$REVISION" origin main || exit $?
+require_pinned_git_revision magnet "$MAGNET_DIR" "$REVISION" origin "$FETCH_REF" || exit $?
 render_source_manifest() {
     local closure=$1 output=$2 mode sha path
 

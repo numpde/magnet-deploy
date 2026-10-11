@@ -57,13 +57,28 @@ class OperatorGitPostureTests(unittest.TestCase):
 
         self.assertIn('source "$OPERATOR_GIT"', closure)
         self.assertIn(
-            'require_pinned_git_revision magnet "$MAGNET_DIR" "$REVISION" origin main',
+            'require_pinned_git_revision magnet "$MAGNET_DIR" "$REVISION" origin "$FETCH_REF"',
             closure,
         )
 
         raw_commit_probe = re.compile(r"cat-file\s+-e\s+[^\n]*\^\{commit\}")
         self.assertIsNone(raw_commit_probe.search(makefile))
         self.assertIsNone(raw_commit_probe.search(closure))
+
+    def test_closure_wrappers_own_the_remediation_branch(self) -> None:
+        for model, branch in (
+            ("e_01_jvae_nmrexp", "main"),
+            ("e_02_ch_nmrexp", "main"),
+            ("g_01_nmr_forward", "g01-serving-deployment-20261011-c2ydCY"),
+        ):
+            with self.subTest(model=model):
+                wrapper = _ROOT / "models" / model / "render_magnet_closure.sh"
+                refs = re.findall(
+                    r"^export MAGNET_CLOSURE_FETCH_REF=(.+)$",
+                    _read(wrapper),
+                    flags=re.MULTILINE,
+                )
+                self.assertEqual(refs, [branch])
 
 
 def _declared_local_names(declaration: str) -> tuple[str, ...]:

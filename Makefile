@@ -102,7 +102,7 @@ export E02_CONFIG_INPUT E02_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: provider/deployment/journal/archive-closed provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: provider/deployment/journal/archive-closed provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
 
 help:
 	@printf '%s\n' \
@@ -266,6 +266,10 @@ help:
 		'  make e02-release/check        Verify the committed E02 checkpoint, config, and inference resources.' \
 		'  make e02-release/write E02_CHECKPOINT=/abs/checkpoint.pt E02_CONFIG=/abs/config.yaml' \
 		'                                Replace the E02 release at stable runtime paths and regenerate its manifest.' \
+		'  make g01-closure/check [MAGNET_DIR=/abs/path]' \
+		'                                Check copied G01 inference source and vocabularies against the pinned commit.' \
+		'  make g01-closure/write [MAGNET_DIR=/abs/path]' \
+		'                                Replace copied G01 source and its manifest; this does not start a runner.' \
 		'' \
 		'Focused checks (included by make test):' \
 		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
@@ -460,6 +464,9 @@ e02-release/check:
 
 e02-release/write:
 	@models/e_02_ch_nmrexp/render_release.sh --write
+
+g01-closure/check g01-closure/write:
+	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/g_01_nmr_forward/render_magnet_closure.sh "--$(@F)"
 
 check/container-posture: override TEST_SUITE := repository
 test/unit test/contract test/integration: override TEST_SUITE = $(@F)

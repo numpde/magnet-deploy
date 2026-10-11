@@ -130,6 +130,7 @@ models/*/runner/targets/*/*
 # The operator-Git posture test reads the pinned-closure owner itself.
 !models/e_01_jvae_nmrexp/render_magnet_closure.sh
 !models/e_02_ch_nmrexp/render_magnet_closure.sh
+!models/g_01_nmr_forward/render_magnet_closure.sh
 # E01's binding consumes this dependency-light typed-input projection from the
 # pinned Magnet closure. Admit that reviewed leaf without admitting the heavy
 # model source around it; product membership separately selects its package.
