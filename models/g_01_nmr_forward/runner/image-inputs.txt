@@ -9,9 +9,11 @@ models/g_01_nmr_forward/magnet/
 models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/
 models/g_01_nmr_forward/runner/Dockerfile.runner
 models/g_01_nmr_forward/runner/build-requirements.lock
+models/g_01_nmr_forward/runner/checkpoint_check.py
 models/g_01_nmr_forward/runner/owner_session_supervisor.py
 models/g_01_nmr_forward/runner/release/
 models/g_01_nmr_forward/runner/runner-entrypoint.sh
 models/g_01_nmr_forward/runner/serve.sh
 models/g_01_nmr_forward/runner/serving_worker.py
+models/g_01_nmr_forward/runner/test_checkpoint_check.py
 models/g_01_nmr_forward/runner/test_serving_worker.py

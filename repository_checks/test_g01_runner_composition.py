@@ -177,6 +177,48 @@ def _response(request, *, fail):
 
 
 class G01RunnerShellDiagnosticsTests(unittest.TestCase):
+    def test_only_explicit_check_argument_selects_the_diagnostic_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            python = Path(temporary) / "python"
+            # Scratch is noexec in the reviewed test container. The symlink
+            # records fixed, space-free arguments using an existing executable.
+            python.symlink_to("/usr/bin/echo")
+            environment = {
+                "PATH": temporary, "G01_DEVICE": "cpu",
+                "G01_WORKER_TERMINATE_GRACE_SECONDS": "5",
+                "G01_WORKER_KILL_WAIT_SECONDS": "5",
+            }
+            for arguments, worker in (
+                ([], "serving_worker.py"),
+                (["--checkpoint-check"], "checkpoint_check.py"),
+            ):
+                with self.subTest(worker=worker):
+                    result = subprocess.run(
+                        ["/bin/sh", str(_RUNNER / "serve.sh"), *arguments],
+                        env=environment, capture_output=True, text=True,
+                        check=False, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout.split(), [
+                        "-P", "/opt/g01/runner/owner_session_supervisor.py", "5", "5",
+                        "--", "python", "-P", f"/opt/g01/runner/{worker}", "--device", "cpu",
+                    ])
+                    self.assertEqual(result.stderr, "")
+
+    def test_unknown_or_extra_launcher_arguments_stop_before_execution(self) -> None:
+        for arguments in ([_PRIVATE], ["--checkpoint-check", _PRIVATE], ["", ""]):
+            with self.subTest(argument_count=len(arguments)):
+                result = subprocess.run(
+                    ["/bin/sh", str(_RUNNER / "serve.sh"), *arguments],
+                    env={"G01_DEVICE": "cpu"}, capture_output=True, text=True,
+                    check=False, timeout=5,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("no arguments", result.stderr)
+                self.assertIn("--checkpoint-check", result.stderr)
+                self.assertNotIn(_PRIVATE, result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_device_and_each_budget_stop_before_python_execution(self) -> None:
         for environment, fact in (
             ({"G01_DEVICE": _PRIVATE}, "G01_DEVICE"),
