@@ -67,6 +67,16 @@ their October 4-7 follow-ups. Those logs remain the audit-discussion record.
    design decisions, artifact pointers and operational evidence in notes;
    audit transcripts and teach-back remain in Codex logs.
 
+Error wording is part of the delivery contract. Apply improve-user-facing-text
+and write-helpful-errors to all error-message changes in this G01 work across
+both repositories, including exceptions, logs and operator/public diagnostics.
+Trace the actual recipient, catch site and renderer; preserve failure class,
+cause, effects, retry and disclosure meaning. Require source-aware critique,
+reader teach-back for consequential or ambiguous text, and fact/privacy/rendering
+tests. The standing magnet-deploy rule is in AGENTS.md, local commit ad62d92.
+It does not change Magnet's repository-wide instructions or establish that all
+historical deployment messages have already been audited.
+
 Ownership and training isolation
 -------------------------------
 Magnet owns G01 caller/result semantics and the loaded graph/model inference
@@ -296,9 +306,46 @@ The real-checkpoint probe also checked repeated calls and rejection/reuse.
 These remain selected checks in the temporary bounded E02 substrate, not a
 maintained G01 runner proof, full-training regression or scientific qualification.
 
-Structural raw-request validation, isotope overflow/rounding policy,
-enhanced-stereo group scientific admission and runtime output checks remain
-unresolved. Complete release, CPU/CUDA runner and provider lifecycle proofs
-remain outstanding. All five upstream commits remain unintegrated into the active
-training checkout;
-the integration preconditions still apply.
+11 October: typed caller-shape validation is committed on the isolated branch:
+  Commit: 4613e63fb9a80590031515c353c28d27239493e3
+
+ForwardInput now lives in dependency-light client_input.py, following E02's
+caller-value/loaded-admission split. Its current consumer is the predictor.
+The frozen/slotted value requires built-in strings for SMILES and supplied
+solvent labels, permits None for an unrequested head, and requires at least one
+requested nucleus. It preserves strings exactly, including empty/whitespace or
+unknown labels; construction does not admit chemistry or loaded solvent support.
+The loaded predictor retains those decisions and ModelInputRejected. The absent
+nucleus request intentionally changes from a post-boot ModelInputRejected to
+construction-time ValueError; wrong field types raise TypeError. predict_one
+still boots before loaded admission for an already constructed input.
+
+Six constructor tests against the unchanged upstream class produced twenty-four
+expected failed assertions: malformed fields and absent requests were accepted.
+This is an isolated-code baseline, not a deployed incident. Seven new tests then
+passed, including a fresh process blocking prediction/model dependencies,
+independent heads, text preservation, frozen/slots and private-value-safe errors.
+The constructor messages were subsequently revised under both error/text skills;
+they name the blocked creation, relevant field/type or absent request, and reason,
+without rendering the supplied value. Tests cover hostile repr across every field.
+Fresh independent source review and reader teach-back found no material mismatch.
+The final seven tests and forty-test graph/prediction/admission suite passed.
+
+Selected synthetic and retained epoch8 CPU probes again matched prior result
+fields for H-only, C-only and joint input; the real probe also checked repetition
+and rejection/reuse. Those probes ran before the wording-only error revision;
+the forty-test suite ran after it. No graph or model computation changed in this
+slice. These are temporary bounded-substrate checks, not a maintained G01 runner,
+full-training regression, public error-rendering proof or scientific qualification.
+
+The current G01 error audit includes caller construction, loaded rejection,
+boot/resource errors and graph/model causes. Remaining message revisions are
+still open. Graph causes and RDKit parser stderr can contain raw molecular input;
+they must not be copied into public replies or publishable logs. Shared training
+diagnostics remain unchanged; no public G01 worker/renderer exists yet.
+
+Raw JSON request shape/encoding and public diagnostic rendering, isotope
+overflow/rounding policy, enhanced-stereo group scientific admission and runtime
+output checks remain unresolved. Complete release, CPU/CUDA runner and provider
+lifecycle proofs remain outstanding. All six upstream commits remain unintegrated
+into the active training checkout; the integration preconditions still apply.
