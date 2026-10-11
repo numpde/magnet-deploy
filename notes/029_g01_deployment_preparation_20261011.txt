@@ -175,6 +175,43 @@ runner proof, end-to-end prediction proof or training-regression proof.
 The probe files and worktree under /tmp may not persist. The local branch in
 /home/ra/repos/magnet retains the source commit independently of that worktree;
 it is not pushed or stored in magnet-deploy's Git history.
-No active-checkout integration, production
-change or push occurred. Load-once inference is next; the complete output,
-release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
+No active-checkout integration, production change or push occurred.
+
+11 October: reusable inference is committed on the same isolated branch:
+  Commit: 70d30e8b1ad032d83bbf15a1bfb4fa24d206c746
+
+ForwardInference follows E02's loaded-instance lifecycle while retaining G01's
+graph/model projections. One boot snapshots graph policy, solvent IDs, H labels
+and checkpoint state. Explicit C-only boots need no H vocabulary and reject H
+requests. Predicted multiplicity labels skip reserved ID zero, including the
+real vocabulary's null value. Typed caller rejection leaves the boot reusable;
+unrelated encoder/model failures propagate. The analysis runtime loader is
+unchanged; predict_one delegates to a fresh boot for each call. This adapter now
+boots before caller validation, so failure-order equivalence is not claimed.
+
+Fifteen focused tests passed, including the original three prediction tests.
+Their fixture now reads concrete model/data config without training-only Hydra
+composition. An exact prechange predictor exported from 2baa734d1 matched all
+outputs on the same synthetic CPU checkpoint for H-only, C-only and joint
+ethanol. Repeated calls, resource/config independence, boot-contract failures
+and rejection followed by reuse were also checked.
+
+The designated retained epoch8 checkpoint then passed the same exact CPU parity
+comparison using synthetic ethanol, repeated calls and rejection/reuse. The
+probe additionally checked atom/field cardinality alignment, finite outputs and
+8/9-wide J/count rows. Before pickle loading, the temporary probe verified the
+checkpoint/config hashes above and these exact resource hashes:
+  Solvent: 3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f
+  Multiplicity: c87ab4beae53175efe667330351e9ff4342663f036d66783bc6b4480918dde5f
+Only four copied artifact files were mounted read-only. The probe config changed
+only the two vocabulary locators; semantic comparison checked that no other
+config value changed. Originals remained untouched. No raw predictions were
+printed or committed. This is real-checkpoint compatibility evidence in the
+temporary E02 dependency substrate, not scientific evaluation or a G01 runner
+proof. Identity verification belongs to this probe, not the inference class.
+
+Client-usable projected-atom correspondence is the next boundary. Structural
+raw-request validation, additional graph admission and runtime output checks
+remain to be implemented. The complete release, CPU/CUDA runner and provider
+lifecycle proofs remain outstanding. Both upstream commits remain unintegrated
+into the active training checkout; the integration preconditions still apply.
