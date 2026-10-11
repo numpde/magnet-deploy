@@ -23,6 +23,23 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
 - Generated artifacts require deterministic write and no-write check lanes.
 - Use focused checks while iterating and widen only at capability boundaries.
 
+## Error messages
+
+- Apply the `improve-user-facing-text` and `write-helpful-errors` skills to every
+  new or changed human-readable error surface, including exceptions, CLI stderr,
+  logs, worker/protocol diagnostics and public errors.
+- Inspect the failing condition, owner, caller/catch site, actual renderer and
+  recipient. Name the blocked operation, show safe relevant evidence and explain
+  why it is blocked. Report effects or uncertainty only when the boundary knows
+  them; preserve exception classes, causes, protocol, retry and disclosure rules.
+- Never copy secrets, raw private input, arbitrary object representations or
+  unbounded text into publishable diagnostics. A generic public message does not
+  make a private cause or traceback safe to publish.
+- Obtain independent source-aware review and, for consequential or ambiguous
+  wording, context-isolated reader teach-back. Test important facts, privacy and
+  the rendered failure path without freezing incidental prose.
+- Do not add a generic error framework or broad catch merely to improve wording.
+
 ## Design records
 
 - Keep durable design and operational notes under `notes/`.
