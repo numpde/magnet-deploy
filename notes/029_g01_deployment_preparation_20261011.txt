@@ -1,7 +1,7 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: goal definition; implementation has not started.
+Status: implementation in progress; full deployment proofs outstanding.
 Date: 11 October 2026
 
 Goal
@@ -146,3 +146,35 @@ Resolve the model/runner/provider contract locally and record any required API
 change explicitly before activation; never advertise invented API support.
 Choose the smallest product/deployment composition that gives G01 a real local
 consumer without forcing it into the current production offering.
+
+Implementation evidence
+-----------------------
+11 October: the first upstream slice is committed locally, without integration
+into the active training checkout:
+  Base: fddfefeebadf9511c6d443450a5e7af9e8d76492
+  Commit: 2baa734d10cdbf955a375de0379e6c67200afe38
+  Branch: g01-serving-deployment-20261011-c2ydCY
+  Worktree: /tmp/magnet-g01-deployment.c2ydCY/magnet
+
+Prediction and collation now import ForwardSample from its defining module,
+data.transform_select, rather than through the training dataset reader. The
+committed fresh-process regression blocks that reader, checks shared class
+identity, graph tensor conversion, empty supervision and ordered nucleus layout.
+No model, tensor implementation or prediction semantics were changed.
+
+The new synthetic test was applied to the pinned baseline and failed specifically
+at the blocked dataset import; it passed with the two import corrections.
+A temporary host Makefile
+used the existing E02 CPU dependency image:
+sha256:8d68c132b63471764df5ddb8be77df96c2f225782fac40a1677e34576fbfd9f8
+Its read-only input was 25 explicitly exported Python leaves plus the synthetic
+test; baseline and candidate differed only in the two production imports.
+The container had no network, GPU, credentials or engine socket, and was bounded
+to one CPU and 4 GiB. This is import/collator evidence, not a maintained G01
+runner proof, end-to-end prediction proof or training-regression proof.
+The probe files and worktree under /tmp may not persist. The local branch in
+/home/ra/repos/magnet retains the source commit independently of that worktree;
+it is not pushed or stored in magnet-deploy's Git history.
+No active-checkout integration, production
+change or push occurred. Load-once inference is next; the complete output,
+release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
