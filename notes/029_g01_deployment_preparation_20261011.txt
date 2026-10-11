@@ -797,3 +797,43 @@ pending review and proof of that specific transfer; no large transfer is resumed
 merely because the interface exists. The operator also authorized spare capacity
 on local GPU1, NVIDIA RTX 2000 Ada Generation. No deployment probe has allocated
 GPU memory yet; a fresh capacity census and bounded shared-use proof remain due.
+
+11 October: the first missing locked wheel is now staged through a verified
+WLAN transfer. This is a private dependency diagnostic, not yet a maintained
+operator build lane. The already-verified G01 CPU image supplied Python 3.12.12
+and the explicitly inspected setuptools._vendor.packaging 24.2 implementation.
+Its real interpreter/platform tags selected the uniquely preferred compatible
+aiohttp 3.14.5 wheel. Registry metadata supplied candidates; the exact original
+G01 CUDA lock SHA256 d145bedda71ff7841711e8efc49474f08c1104f5c3f8c01b441db68cda1b40d0
+and the aiohttp 3.14.5 hash record within that lock authorized the selected
+bytes, not a union of unrelated package hashes. Twelve focused offline tests
+passed, including ambiguous/incompatible candidates, unsafe URLs, malformed
+JSON, partial bytes and actual CLI privacy/unchanged-input checks. The
+parser-recursion tests inject that parser fault explicitly; they do not
+establish a natural nesting threshold.
+
+The direct public wheel transfer disabled curl configuration and proxies,
+used a minimal environment, bound its socket to wlp10s0 and permitted no
+redirect or retry. The trace confirmed successful interface binding; the
+receipt reported HTTP 200, local IP 192.168.8.188 and exactly 1,919,630 bytes.
+Offline verification checked the partial file against the selected size and
+SHA256 20f085697d7e911f1f73c43ed03fafbed1e7121797e2eb5428efa80398060584.
+Publication into the owned private wheelhouse required an unused destination
+and reverified the regular, read-only destination after the same-filesystem move.
+These checks assume the private staging directory has one trusted writer; they
+are not a hostile-filesystem race proof. No wheel or registry response is committed.
+
+A new five-minute-bounded diagnostic supplied that wheel read-only through
+find-links, retaining the exact locks, shared cache, integrity flags and
+Antlr backend exception. The installer RUN denied network and set UV_OFFLINE=1.
+Build output showed cached frontend/uv layers, reused Python and lock inputs,
+and a 1.92 MB context transfer. Backend resolution took 1 ms and installation
+56 ms. The runtime resolver's reported blocker changed from aiohttp to
+cuda-bindings 13.3.1: its offline view of the first matching index contained the
+package but not that version. This is not proof of aiohttp installation,
+complete runtime resolution, pip check, index-cache repair or a final CUDA image.
+Frontend/base resolution remained outside the installer network denial.
+The build stopped with no online fallback. Next, stage the exact locked
+cuda-bindings candidate; do not weaken first-index policy or change pins to fit
+the cache. A maintained captured-wheelhouse build path and final CPU/CUDA proofs
+remain required. This work did not allocate a GPU or modify training or production.
