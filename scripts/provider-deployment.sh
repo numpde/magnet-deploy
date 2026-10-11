@@ -15,6 +15,28 @@ fail() {
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 
+# Build transport is opt-in on Make's literal command line, never ambient
+# configuration. Reject wrong origins/actions before selector or Docker effects.
+validate_runner_build_input() {
+    local name=$1 origin=$2 value=$3
+    [[ -n "$origin" && "$origin" != undefined ]] || return 0
+    [[ "$action" == runner-build ]] || fail \
+        "Cannot use $name: it is accepted only by make runner/image/build for G01."
+    [[ "$origin" == 'command line' ]] || fail \
+        "Cannot use $name from ambient or file-based configuration: supply it explicitly on the make command line."
+    [[ -n "$value" ]] || fail \
+        "Cannot begin runner image build: $name was supplied empty; omit it to use the normal default."
+    if [[ "$name" == RUNNER_BUILD_NETWORK ]]; then
+        [[ "$value" == default || "$value" == none ]] || fail \
+            'Cannot begin runner image build: RUNNER_BUILD_NETWORK must be default or none.'
+    fi
+}
+
+validate_runner_build_input RUNNER_WHEELHOUSE \
+    "${RUNNER_WHEELHOUSE_INPUT_ORIGIN:-}" "${RUNNER_WHEELHOUSE_INPUT:-}"
+validate_runner_build_input RUNNER_BUILD_NETWORK \
+    "${RUNNER_BUILD_NETWORK_INPUT_ORIGIN:-}" "${RUNNER_BUILD_NETWORK_INPUT:-}"
+
 reject_command_line_input() {
     local name=$1 origin=$2
     [[ "$origin" != 'command line' ]] ||
@@ -878,13 +900,16 @@ build_captured_image() {
     )
     local -a reference_arguments resolver_arguments
     local -a component_build_arguments=()
+    local -a transport_build_arguments=()
+    local -a pull_arguments=(--pull)
+    local wheelhouse_digest='' build_network=default
     case "$component" in
         provider)
             [[ $# -eq 0 ]] || fail \
                 'provider captured image build accepts no component coordinates'
             deadline=10m
             dockerfile=containers/provider/Dockerfile
-            rerun='make provider/image/build'
+            rerun='Rerun: make provider/image/build'
             provider_contract_inventory="$(render_provider_contract_inventory)"
             component_build_arguments=(
                 --build-arg \
@@ -898,8 +923,14 @@ build_captured_image() {
             target=$2
             deadline=6h
             dockerfile="models/$runner/runner/Dockerfile.runner"
-            rerun="make runner/image/build RUNNER=$runner TARGET=$target"
+            rerun="Rerun: make runner/image/build RUNNER=$runner TARGET=$target"
             materialize_arguments+=("$runner" "$target")
+            if [[ "$runner" == g_01_nmr_forward ]]; then
+                build_network=${RUNNER_BUILD_NETWORK_INPUT:-default}
+                if [[ -n "${RUNNER_WHEELHOUSE_INPUT:-}" || "$build_network" == none ]]; then
+                    rerun='Repeat the original command with the same wheelhouse and build-network selections.'
+                fi
+            fi
             ;;
         *) fail "unknown captured image component: $component" ;;
     esac
@@ -913,11 +944,42 @@ build_captured_image() {
         "Cannot begin $component image build: a private build context could not be created. No Docker image build was started."
     trap cleanup_image_build_context EXIT
 
+    local primary_context=$image_build_context
+    if [[ "$runner" == g_01_nmr_forward ]]; then
+        primary_context="$image_build_context/committed"
+        mkdir -m 0700 -- "$primary_context" || exit_external_failure "$?" \
+            'Cannot begin runner image build: the committed-input directory could not be created. No Docker image build was started.'
+        local wheelhouse_capture="$repo_root/scripts/runner-wheelhouse.py"
+        require_source_file "$wheelhouse_capture"
+        status=0
+        # The copy has no children. A process-group deadline waits for actual
+        # termination before the EXIT cleanup removes the outer envelope.
+        wheelhouse_digest="$(
+            timeout --signal=TERM --kill-after=30s -- 5m \
+                python3 -P -B "$wheelhouse_capture" \
+                "${RUNNER_WHEELHOUSE_INPUT:-}" "$image_build_context"
+        )" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot begin runner image build: wheel capture did not complete successfully (status $status; outer deadline five minutes). No Docker image build was started."
+        [[ "$wheelhouse_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
+            'Cannot begin runner image build: wheel capture returned a malformed transport digest. No Docker image build was started.'
+        transport_build_arguments=(
+            --build-context "runner_wheelhouse=$image_build_context/wheelhouse"
+            --build-arg "RUNNER_BUILD_NETWORK=$build_network"
+            --label "io.magnet.runner.wheelhouse-digest.v1=$wheelhouse_digest"
+            --label "io.magnet.runner.build-network=$build_network"
+        )
+        if [[ "$build_network" == none ]]; then
+            pull_arguments=(--pull=false)
+            transport_build_arguments+=(--network none)
+        fi
+    fi
+
     local input_id
     status=0
     input_id="$(
         "$image_build_inputs" materialize \
-            "${materialize_arguments[@]}" "$image_build_context"
+            "${materialize_arguments[@]}" "$primary_context"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot begin $component image build: committed $component inputs could not be captured. No Docker image build was started."
@@ -925,7 +987,7 @@ build_captured_image() {
         "Cannot begin $component image build: input capture returned a malformed identity. No Docker image build was started."
     if [[ "$component" == runner ]]; then
         read_runner_identity runner_ref runner_contract \
-            "$image_build_context" "$runner"
+            "$primary_context" "$runner"
         [[ "$runner_ref" == "$runner" ]] ||
             fail "Cannot begin runner image build: captured identity selects $runner_ref instead of $runner. No Docker image build was started."
         component_build_arguments=(
@@ -948,18 +1010,19 @@ build_captured_image() {
         "Cannot begin $component image build: the local image reference could not be derived. No Docker image build was started."
 
     status=0
-    run_bounded "$deadline" docker build --pull \
+    run_bounded "$deadline" docker build "${pull_arguments[@]}" \
         --platform "$image_platform" \
+        "${transport_build_arguments[@]}" \
         "${component_build_arguments[@]}" \
         --build-arg "SOURCE_REVISION=$revision" \
         --build-arg "IMAGE_INPUT_ID=$input_id" \
-        --file "$image_build_context/$dockerfile" \
+        --file "$primary_context/$dockerfile" \
         --tag "$image_reference" \
-        "$image_build_context" || status=$?
+        "$primary_context" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot complete $component image build: Docker did not finish successfully within outer deadline $deadline for $image_reference." \
         'The inputs-tagged image or build cache may exist locally, but its final identity was not verified.' \
-        "Rerun: $rerun"
+        "$rerun"
 
     local image_id
     resolver_arguments=("$component" "$image_reference" "$input_id")
@@ -977,6 +1040,19 @@ build_captured_image() {
         require_provider_contract_inventory \
             "$image_id" "$provider_contract_inventory"
     fi
+    if [[ "$runner" == g_01_nmr_forward ]]; then
+        local observed_transport
+        status=0
+        observed_transport="$(
+            run_bounded 60s docker image inspect --format \
+                '{{index .Config.Labels "io.magnet.runner.wheelhouse-digest.v1"}}|{{index .Config.Labels "io.magnet.runner.build-network"}}__end__' \
+                "$image_id"
+        )" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot confirm runner build provenance: Docker could not inspect the admitted immutable image. The local tag or build cache may have changed.'
+        [[ "$observed_transport" == "$wheelhouse_digest|${build_network}__end__" ]] || fail \
+            'Cannot confirm runner build provenance: the admitted image does not record the supplied wheel snapshot and build-step network mode. The local tag or build cache may have changed.'
+    fi
 
     local completed_context=$image_build_context
     image_build_context=''
@@ -987,6 +1063,10 @@ build_captured_image() {
         "The $component image was built and verified, but its captured build context could not be removed and may remain: $completed_context"
     printf 'built and verified %s image=%s revision=%s inputs=%s\n' \
         "$image_reference" "$image_id" "$revision" "$input_id"
+    if [[ "$runner" == g_01_nmr_forward ]]; then
+        printf 'runner build transport wheels=%s build-step-network=%s\n' \
+            "$wheelhouse_digest" "$build_network"
+    fi
 }
 
 build_provider_image() {
@@ -1012,6 +1092,11 @@ build_runner_image() {
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
+    if [[ "$runner" != g_01_nmr_forward && \
+        ( "${RUNNER_WHEELHOUSE_INPUT_ORIGIN:-}" == 'command line' || \
+          "${RUNNER_BUILD_NETWORK_INPUT_ORIGIN:-}" == 'command line' ) ]]; then
+        fail 'Cannot begin runner image build: wheelhouse and build-network inputs are supported only for G01. No runner input proof or Docker image build was started.'
+    fi
     local build_revision
     capture_checked_runner_revision build_revision "$runner" "$target"
     build_captured_image \

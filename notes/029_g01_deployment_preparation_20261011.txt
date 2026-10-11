@@ -837,3 +837,73 @@ The build stopped with no online fallback. Next, stage the exact locked
 cuda-bindings candidate; do not weaken first-index policy or change pins to fit
 the cache. A maintained captured-wheelhouse build path and final CPU/CUDA proofs
 remain required. This work did not allocate a GPU or modify training or production.
+
+11 October: G01 now has a maintained supplied-wheel capture interface:
+
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 \
+    RUNNER_WHEELHOUSE=/absolute/curated-directory RUNNER_BUILD_NETWORK=none
+
+Both inputs are optional and literal Make command-line selections. Other
+public operations reject them; help remains inert. A supplied empty value is
+rejected rather than treated as omission. Omitting the network input selects
+RUNNER_BUILD_NETWORK=default: ordinary builder/uv networking and forced base
+pulling. Mode none is
+the build-step restriction described below.
+Provider and non-G01 runner builds retain their previous context layout and
+Docker argv. G01 always captures a separate wheel context, empty when omitted.
+
+The existing private cleanup owner contains sibling committed/ and wheelhouse/
+directories. The first is exactly the selected Git materialization; the second
+contains only fresh copies of supplied wheel files. The transport manifest is
+outside both Docker contexts. Capture requires canonical operator-controlled
+paths, regular non-symlink files, plain ASCII .whl names and no non-owner writes.
+It bounds enumeration to 128 files and streamed bytes to 2 GiB per file and
+16 GiB total. Copied files are read-only; owner-writable private directories
+allow ordinary cleanup. This assumes one trusted operator writer, not a
+hostile-filesystem race boundary. Source permissions are not changed: capture
+does not make an already shared/readable source private. The captured
+envelope has owner-only access. Changing the source after completed capture
+cannot change the captured bytes.
+
+The manifest format is magnet.runner.wheelhouse.v1: compact sorted-key ASCII
+JSON, filename-sorted records containing filename, size and sha256, and one
+final LF included in the digest. It identifies supplied bytes, not authorized
+or consumed dependencies. Existing lock files, integrity flags, index
+configuration, Antlr source/backend exception and shared installer cache ID
+remain unchanged. find-links adds the captured wheels as available candidates;
+uv still owns package and hash admission. Wheel supplementation alone does not
+supply Antlr's original sdist or establish cache-independent reconstruction.
+
+Mode none supplies Docker --network none for build steps, sets UV_OFFLINE=1
+inside the installer RUN and avoids forced base pulling. Frontend/base source
+resolution remains outside that network denial. This is not an engine-wide
+offline guarantee. The wheel context is mounted read-only only for installation,
+not copied into the runtime image. Labels record the supplied snapshot digest
+and selected mode; post-build verification checks them on the immutable image
+ID already resolved from the inputs-tagged reference. A mismatch rejects build
+verification, but the local tag/cache may already have changed. Failure guidance
+asks the operator to repeat the original wheelhouse/network selections; it does
+not reconstruct or expose the source path.
+The input-ID algorithm is unchanged; the changed G01 Dockerfile changes its
+input-ID value and requires new final image proofs.
+
+Fifteen focused capture tests passed in the reviewed container. The host
+Git/fake-Docker fixture passed context separation, independently calculated
+manifest digests, malformed/origin/action rejection, label mismatch and partial
+capture cleanup. A shortened real GNU timeout fixture forced retirement of a
+writer that ignored TERM before cleanup; it does not prove a five-minute test
+duration. Real CLI failures include a private-marker symlink-loop regression.
+Make literal-expansion checks and the complete offline make test lane passed.
+Maintained checks are make check/image-build-inputs, make check/runner-selector
+and make check/container-posture; make test includes all three.
+An earlier restricted host invocation hit the unchanged UID-65532 ACL fixture;
+the identical same-user permission-reviewed host rerun passed.
+
+These are capture, command-wiring and regression proofs, not real BuildKit
+named-context acceptance, pinned-uv installation, a final CPU/CUDA image or
+GPU fidelity. cuda-bindings 13.3.1 remains the reported missing dependency.
+Its metadata transfer did not start: approval review timed out twice before
+process creation. No failed connection or download is established. Remaining
+work includes WLAN staging, real installer admission proofs, final CPU/CUDA
+images, fresh Ada capacity admission and checkpoint-backed provider lifecycle
+proofs. No production activation or training/GPU operation occurred here.

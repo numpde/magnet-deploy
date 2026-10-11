@@ -28,6 +28,22 @@ override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
+override RUNNER_WHEELHOUSE_INPUT := $(value RUNNER_WHEELHOUSE)
+override RUNNER_WHEELHOUSE_INPUT_ORIGIN := $(origin RUNNER_WHEELHOUSE)
+override RUNNER_BUILD_NETWORK_INPUT := $(value RUNNER_BUILD_NETWORK)
+override RUNNER_BUILD_NETWORK_INPUT_ORIGIN := $(origin RUNNER_BUILD_NETWORK)
+# Other public goals bypass the deployment dispatcher. Refuse build-only
+# selections there without inspecting or expanding their literal values.
+ifneq ($(RUNNER_WHEELHOUSE_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help runner/image/build,$(MAKECMDGOALS)),)
+$(error Cannot use RUNNER_WHEELHOUSE: select runner/image/build for G01, or help)
+endif
+endif
+ifneq ($(RUNNER_BUILD_NETWORK_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help runner/image/build,$(MAKECMDGOALS)),)
+$(error Cannot use RUNNER_BUILD_NETWORK: select runner/image/build for G01, or help)
+endif
+endif
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
 override IMPLEMENTATION_INPUT_ORIGIN := $(origin IMPLEMENTATION)
 override REPLACE_INPUT := $(value REPLACE)
@@ -83,11 +99,13 @@ override G01_CONFIG_INPUT := $(value G01_CONFIG)
 override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
+export RUNNER_WHEELHOUSE_INPUT RUNNER_WHEELHOUSE_INPUT_ORIGIN
+export RUNNER_BUILD_NETWORK_INPUT RUNNER_BUILD_NETWORK_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_LOCALHOST
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
@@ -176,6 +194,9 @@ help:
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
+		'                                G01 only: RUNNER_WHEELHOUSE=/absolute/curated-directory supplies copied wheels.' \
+		'                                RUNNER_BUILD_NETWORK=none denies installer RUN networking and enables uv offline mode.' \
+		'                                Base/frontend resolution remains outside that denial; cached sdists may still be needed.' \
 		'  make provider/deployment/config DEPLOYMENT=<name>' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
 		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
@@ -529,7 +550,26 @@ check/runner-selector:
 		'IMPLEMENTATION=$$(shell touch '"$$tmp"'/expanded)' >/dev/null; \
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
-	fi
+	fi; \
+	for input in RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK; do \
+		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
+		if $(MAKE) --no-print-directory provider/image/build "$$literal" > /dev/null 2> "$$diagnostic"; then \
+			printf '%s\n' 'A G01-only build input unexpectedly reached provider image preparation.' >&2; exit 2; \
+		fi; \
+		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
+			printf '%s\n' 'A G01-only build input was evaluated or missed its owning validation.' >&2; exit 2; \
+		fi; \
+		if $(MAKE) --no-print-directory runner/lock/check RUNNER=not_a_runner TARGET=probe "$$literal" > /dev/null 2> "$$diagnostic"; then \
+			printf '%s\n' 'A build-only selection unexpectedly reached dependency resolution.' >&2; exit 2; \
+		fi; \
+		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
+			printf '%s\n' 'A build-only selection missed validation on an unrelated public goal.' >&2; exit 2; \
+		fi; \
+		$(MAKE) --no-print-directory help "$$literal" >/dev/null 2> "$$tmp/help.stderr"; \
+		if [[ -e "$$tmp/expanded" || -s "$$tmp/help.stderr" ]]; then \
+			printf '%s\n' 'A G01-only build input changed help rendering or evaluated Make syntax.' >&2; exit 2; \
+		fi; \
+	done
 
 check/interpreter-model-behavior:
 	@repository_checks/check-interpreter-model-behavior.sh

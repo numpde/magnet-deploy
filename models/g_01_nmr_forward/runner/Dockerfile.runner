@@ -12,6 +12,7 @@ RUN groupadd --gid 65532 magnet \
         --shell /usr/sbin/nologin --no-create-home magnet
 
 ARG RUNNER_TARGET
+ARG RUNNER_BUILD_NETWORK=default
 RUN printf '%s\n' "$RUNNER_TARGET" | grep -Eq '^[a-z0-9][a-z0-9_-]*$'
 COPY models/g_01_nmr_forward/runner/build-requirements.lock /tmp/build-requirements.lock
 COPY models/g_01_nmr_forward/runner/targets/${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock
@@ -25,8 +26,12 @@ COPY models/g_01_nmr_forward/runner/targets/${RUNNER_TARGET}/requirements.lock /
 # reuse its warm artifacts without migrating uv internals. The cache lock
 # serializes installers; it does not establish trust in cached contents.
 # Daemon GC owns its lifetime.
+# Supplied wheels are a read-only transport supplement; the same original
+# locks still authorize installation. The dispatcher owns RUN network denial.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
+    --mount=from=runner_wheelhouse,target=/tmp/runner-wheelhouse,ro \
     --mount=type=cache,id=magnet-deploy-e01-runner-uv,target=/root/.cache/uv,sharing=locked \
+    case "$RUNNER_BUILD_NETWORK" in default) unset UV_OFFLINE ;; none) export UV_OFFLINE=1 ;; *) exit 2 ;; esac; \
     export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
     uv pip install \
         --system \
@@ -34,6 +39,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
         --require-hashes \
         --only-binary=:all: \
         --no-python-downloads \
+        --find-links=/tmp/runner-wheelhouse \
         -r /tmp/build-requirements.lock \
     && uv pip install \
         --system \
@@ -43,6 +49,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
         --no-binary=antlr4-python3-runtime \
         --no-build-isolation-package=antlr4-python3-runtime \
         --no-python-downloads \
+        --find-links=/tmp/runner-wheelhouse \
         -r /tmp/requirements.lock \
     && uv pip check --system \
     && rm -f /tmp/build-requirements.lock /tmp/requirements.lock

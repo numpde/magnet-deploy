@@ -24,11 +24,14 @@ mkdir -p "$fixture/scripts" "$git_template" "$test_tools"
 mkdir -m 0700 "$work/runtime"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
+export RUNNER_WHEELHOUSE_INPUT_ORIGIN=undefined RUNNER_WHEELHOUSE_INPUT=''
+export RUNNER_BUILD_NETWORK_INPUT_ORIGIN=undefined RUNNER_BUILD_NETWORK_INPUT=''
 for script in \
     image-build-inputs.sh \
     check-product-runner-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
+    runner-wheelhouse.py \
     provider-implementation-manifest.py \
     provider-secret-access.sh \
     local-image-reference.sh \
@@ -363,6 +366,8 @@ run_runner_build() {
         RUNNER_INPUT_ORIGIN='command line' \
         TARGET_INPUT=cpu \
         TARGET_INPUT_ORIGIN='command line' \
+        RUNNER_WHEELHOUSE_INPUT_ORIGIN=undefined \
+        RUNNER_BUILD_NETWORK_INPUT_ORIGIN=undefined \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
@@ -459,6 +464,211 @@ run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
     "$(<"$runner_stderr")" == \
         *'revision changed while the selected runner inputs were checked'* ]] ||
     fail 'runner build admitted a different clean revision after its input check'
+
+# Keep G01's transport fixture independent of later deliberately broken Git
+# manifests. This exercises capture and argv, not BuildKit or uv installation.
+readonly g01_fixture="$work/g01-repo"
+git clone --quiet --local --no-hardlinks "$fixture" "$g01_fixture"
+cp -a "$g01_fixture/models/test_runner" "$g01_fixture/models/g_01_nmr_forward"
+mv "$g01_fixture/models/g_01_nmr_forward/magnet_runner_contracts/runner_test_runner" \
+    "$g01_fixture/models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward"
+printf '%s\n' \
+    'RUNNER_REF = "g_01_nmr_forward"' \
+    'RUNNER_CONTRACT_ID = "fixture.g01.v1"' \
+    'RUNNER_IMAGE_ENVIRONMENT = "G01_RUNNER_IMAGE_REF"' \
+    'RUNNER_GPU_DEVICE_ENVIRONMENT = "G01_GPU_DEVICE"' \
+    > "$g01_fixture/models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py"
+printf '%s\n' \
+    models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py \
+    models/g_01_nmr_forward/runner/Dockerfile.runner \
+    models/g_01_nmr_forward/runner/common.py \
+    shared/protocol.py \
+    > "$g01_fixture/models/g_01_nmr_forward/runner/image-inputs.txt"
+git -C "$g01_fixture" add -- models/g_01_nmr_forward
+git -C "$g01_fixture" -c user.name=Fixture -c user.email=fixture@example.invalid \
+    commit --quiet -m 'add independent G01 transport fixture'
+readonly g01_revision="$(git -C "$g01_fixture" rev-parse HEAD)"
+readonly g01_id="$("$g01_fixture/scripts/image-build-inputs.sh" id runner \
+    "$g01_revision" linux/amd64 g_01_nmr_forward cpu)"
+readonly empty_wheel_digest="sha256:$(printf '%s\n' \
+    '{"files":[],"format":"magnet.runner.wheelhouse.v1"}' | sha256sum | cut -d ' ' -f1)"
+readonly supplied_wheels="$work/private supplied wheels"
+mkdir -m 0700 "$supplied_wheels"
+printf '%s' transport-fixture > "$supplied_wheels/demo-1-py3-none-any.whl"
+chmod 0644 -- "$supplied_wheels/demo-1-py3-none-any.whl"
+readonly fixture_wheel_hash="$(sha256sum "$supplied_wheels/demo-1-py3-none-any.whl" | cut -d ' ' -f1)"
+readonly supplied_wheel_digest="sha256:$(printf \
+    '{"files":[{"filename":"demo-1-py3-none-any.whl","sha256":"%s","size":17}],"format":"magnet.runner.wheelhouse.v1"}\n' \
+    "$fixture_wheel_hash" | sha256sum | cut -d ' ' -f1)"
+readonly capture_report="$work/g01-capture-report"
+
+run_g01_build() {
+    : > "$docker_log"
+    : > "$runner_check_log"
+    : > "$runner_stdout"
+    : > "$runner_stderr"
+    rm -rf -- "$capture_report"
+    mkdir -m 0700 "$capture_report"
+    set +e
+    env PATH="$test_tools:$PATH" TMPDIR="$build_tmp" \
+        IMAGE_PLATFORM=linux/amd64 \
+        RUNNER_INPUT=g_01_nmr_forward RUNNER_INPUT_ORIGIN='command line' \
+        TARGET_INPUT=cpu TARGET_INPUT_ORIGIN='command line' \
+        RUNNER_WHEELHOUSE_INPUT_ORIGIN=undefined RUNNER_WHEELHOUSE_INPUT='' \
+        RUNNER_BUILD_NETWORK_INPUT_ORIGIN=undefined RUNNER_BUILD_NETWORK_INPUT='' \
+        FAKE_DOCKER_LOG="$docker_log" FAKE_RUNNER_CHECK_LOG="$runner_check_log" \
+        FAKE_DOCKER_IMAGE_INPUT_ID="$g01_id" \
+        FAKE_DOCKER_IMAGE_REVISION="$g01_revision" \
+        FAKE_DOCKER_RUNNER_REF=g_01_nmr_forward \
+        FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.g01.v1 FAKE_DOCKER_RUNNER_TARGET=cpu \
+        FAKE_DOCKER_CAPTURE_DIR="$capture_report" \
+        FAKE_DOCKER_WHEELHOUSE_DIGEST="$empty_wheel_digest" \
+        FAKE_DOCKER_BUILD_NETWORK=default \
+        "$@" "$g01_fixture/scripts/provider-deployment.sh" runner-build \
+        > "$runner_stdout" 2> "$runner_stderr"
+    runner_build_status=$?
+    set -e
+}
+
+assert_g01_contexts() {
+    local primary="$(<"$capture_report/main.context")"
+    local wheels="$(<"$capture_report/wheel.context")"
+    [[ "$primary" == "$build_tmp/"*/committed && \
+        "$wheels" == "${primary%/*}/wheelhouse" && \
+        ! -e "${primary%/*}" && \
+        -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
+        fail 'G01 cleanup did not remove the complete private capture envelope'
+    assert_file_equals "$capture_report/main.paths" \
+        $'models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py\nmodels/g_01_nmr_forward/runner/Dockerfile.runner\nmodels/g_01_nmr_forward/runner/common.py\nmodels/g_01_nmr_forward/runner/targets/cpu/requirements.lock\nshared/protocol.py' \
+        'G01 primary context was not exactly its committed selected inputs'
+}
+
+run_g01_build
+[[ "$runner_build_status" == 0 && ! -s "$runner_stderr" && \
+    ! -s "$capture_report/wheel.paths" ]] || fail 'G01 default empty transport build failed'
+assert_g01_contexts
+assert_file_equals "$capture_report/manifest.sha256" "${empty_wheel_digest#sha256:}" \
+    'G01 default transport digest did not identify the canonical empty manifest'
+assert_file_contains "$docker_log" 'build --pull --platform linux/amd64' \
+    'G01 default did not preserve normal build network behavior'
+assert_file_excludes "$docker_log" '--network none' 'G01 default unexpectedly selected offline build steps'
+assert_file_contains "$docker_log" 'sha256:0000000000000000000000000000000000000000000000000000000000000001' \
+    'G01 provenance was not inspected on the admitted immutable image'
+
+run_g01_supplied_build() {
+    run_g01_build \
+        RUNNER_WHEELHOUSE_INPUT_ORIGIN='command line' RUNNER_WHEELHOUSE_INPUT="$supplied_wheels" \
+        RUNNER_BUILD_NETWORK_INPUT_ORIGIN='command line' RUNNER_BUILD_NETWORK_INPUT=none \
+        FAKE_DOCKER_WHEELHOUSE_DIGEST="$supplied_wheel_digest" FAKE_DOCKER_BUILD_NETWORK=none "$@"
+}
+
+run_g01_supplied_build
+[[ "$runner_build_status" == 0 && ! -s "$runner_stderr" ]] || fail 'G01 supplied offline transport build failed'
+assert_g01_contexts
+assert_file_equals "$capture_report/wheel.paths" demo-1-py3-none-any.whl \
+    'G01 named context included something other than captured wheels'
+assert_file_equals "$capture_report/wheels/demo-1-py3-none-any.whl" transport-fixture \
+    'G01 capture changed the supplied wheel bytes'
+assert_file_equals "$capture_report/manifest.sha256" "${supplied_wheel_digest#sha256:}" \
+    'G01 supplied transport digest differs from independently computed fixture evidence'
+assert_file_contains "$docker_log" 'build --pull=false --platform linux/amd64' 'G01 none forced base pulls'
+assert_file_contains "$docker_log" '--network none' 'G01 none did not deny build-step network'
+assert_file_contains "$docker_log" '--build-arg RUNNER_BUILD_NETWORK=none' 'G01 none did not select uv offline behavior'
+assert_file_contains "$docker_log" "--label io.magnet.runner.wheelhouse-digest.v1=$supplied_wheel_digest" 'G01 omitted supplied-byte provenance'
+
+run_g01_supplied_build FAKE_DOCKER_BUILD_STATUS=7
+[[ "$runner_build_status" == 7 && ! -s "$runner_stdout" ]] || fail 'G01 build failure lost its status'
+assert_g01_contexts
+assert_file_contains "$runner_stderr" 'identity was not verified' 'G01 build failure concealed possible local image effects'
+assert_file_contains "$runner_stderr" 'same wheelhouse and build-network selections' 'G01 retry hint discarded offline intent'
+assert_file_excludes "$runner_stderr" "$supplied_wheels" 'G01 retry hint exposed the private source path'
+
+run_g01_supplied_build FAKE_DOCKER_WHEELHOUSE_DIGEST="$empty_wheel_digest"
+[[ "$runner_build_status" == 2 && ! -s "$runner_stdout" ]] || fail 'G01 admitted mismatched transport labels'
+assert_g01_contexts
+assert_file_contains "$runner_stderr" 'Cannot confirm runner build provenance' 'G01 mismatch lost its blocked operation'
+assert_file_contains "$runner_stderr" 'local tag or build cache may have changed' 'G01 mismatch claimed no image effects'
+
+run_g01_supplied_build FAKE_DOCKER_BUILD_NETWORK=default
+[[ "$runner_build_status" == 2 && ! -s "$runner_stdout" ]] || fail 'G01 admitted mismatched network provenance'
+assert_g01_contexts
+
+run_g01_supplied_build RUNNER_WHEELHOUSE_INPUT="$work/PRIVATE-MISSING-WHEELHOUSE"
+[[ "$runner_build_status" == 2 && ! -s "$docker_log" && ! -s "$runner_stdout" && \
+    -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'G01 capture failure reached Docker or retained its envelope'
+assert_file_contains "$runner_stderr" 'No Docker image build was started' 'G01 capture failure misreported image effects'
+assert_file_excludes "$runner_stderr" PRIVATE-MISSING-WHEELHOUSE 'G01 capture failure exposed a private path'
+
+printf '%s' transport-fixture > "$supplied_wheels/a.whl"
+: > "$supplied_wheels/z.whl"
+chmod 0644 -- "$supplied_wheels/a.whl" "$supplied_wheels/z.whl"
+run_g01_supplied_build
+[[ "$runner_build_status" == 2 && ! -s "$docker_log" && ! -s "$runner_stdout" && \
+    -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'G01 partial capture failed to clean its envelope before handoff'
+assert_file_equals "$supplied_wheels/a.whl" transport-fixture 'G01 partial failure changed its original wheel'
+[[ ! -s "$supplied_wheels/z.whl" ]] || fail 'G01 partial failure changed its rejected original'
+rm -- "$supplied_wheels/a.whl" "$supplied_wheels/z.whl"
+
+for rejected_input in \
+    RUNNER_WHEELHOUSE_INPUT_ORIGIN=environment \
+    RUNNER_BUILD_NETWORK_INPUT_ORIGIN=environment \
+    RUNNER_BUILD_NETWORK_INPUT_ORIGIN=file \
+    RUNNER_WHEELHOUSE_INPUT= \
+    RUNNER_BUILD_NETWORK_INPUT= \
+    RUNNER_BUILD_NETWORK_INPUT=host; do
+    run_g01_supplied_build "$rejected_input"
+    [[ "$runner_build_status" == 2 && ! -s "$docker_log" && ! -s "$runner_check_log" ]] ||
+        fail 'G01 admitted an ambient, empty, or unsupported build selection'
+done
+run_runner_build RUNNER_BUILD_NETWORK_INPUT_ORIGIN='command line' RUNNER_BUILD_NETWORK_INPUT=none
+[[ "$runner_build_status" == 2 && ! -s "$docker_log" && ! -s "$runner_check_log" ]] ||
+    fail 'a non-G01 runner admitted G01-only build selections'
+run_provider_build RUNNER_WHEELHOUSE_INPUT_ORIGIN='command line' RUNNER_WHEELHOUSE_INPUT="$supplied_wheels"
+[[ "$build_status" == 2 && ! -s "$docker_log" ]] || fail 'provider build admitted runner wheel transport'
+
+# Fault injection shortens only the capture timeout and runs GNU timeout's
+# real process-group/forced-kill path. It does not prove a five-minute duration.
+readonly timeout_tools="$work/timeout-tools"
+mkdir -m 0700 "$timeout_tools"
+readonly original_capture="$work/original-runner-wheelhouse.py"
+cp -- "$source_root/scripts/runner-wheelhouse.py" "$original_capture"
+readonly capture_pid_file="$work/capture-writer.pid"
+printf '%s\n' \
+    '#!/bin/sh' \
+    'if [ "${1:-}" = --signal=TERM ] && [ "${2:-}" = --kill-after=30s ] && [ "${3:-}" = -- ] && [ "${4:-}" = 5m ] && [ "${5:-}" = python3 ] && [ "${8:-}" = "$FAKE_CAPTURE_HELPER" ]; then' \
+    '    shift 4' \
+    '    exec /usr/bin/timeout --signal=TERM --kill-after=0.1s -- 1s "$@"' \
+    'fi' \
+    'exec /usr/bin/timeout "$@"' > "$timeout_tools/timeout"
+chmod 0755 "$timeout_tools/timeout"
+printf '%s\n' \
+    'import os, pathlib, signal, sys, time' \
+    'root = pathlib.Path(sys.argv[2])' \
+    '(root / "wheelhouse").mkdir(mode=0o700)' \
+    '(root / "wheelhouse" / "partial.whl").write_bytes(b"partial")' \
+    'signal.signal(signal.SIGTERM, lambda *_: None)' \
+    'pathlib.Path(os.environ["FAKE_CAPTURE_PID_FILE"]).write_text(str(os.getpid()))' \
+    'while True: time.sleep(0.01)' > "$g01_fixture/scripts/runner-wheelhouse.py"
+git -C "$g01_fixture" add -- scripts/runner-wheelhouse.py
+git -C "$g01_fixture" -c user.name=Fixture -c user.email=fixture@example.invalid \
+    commit --quiet -m 'inject capture termination fault'
+run_g01_build PATH="$timeout_tools:$test_tools:$PATH" \
+    FAKE_CAPTURE_HELPER="$g01_fixture/scripts/runner-wheelhouse.py" \
+    FAKE_CAPTURE_PID_FILE="$capture_pid_file"
+[[ "$runner_build_status" == 137 && ! -s "$docker_log" && -s "$capture_pid_file" && \
+    -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
+    fail 'capture forced termination lost its status, reached Docker, or retained partial state'
+capture_writer_pid=$(<"$capture_pid_file")
+[[ "$capture_writer_pid" =~ ^[1-9][0-9]*$ ]] || fail 'capture fault did not record its owned writer PID'
+for poll in {1..100}; do
+    [[ -e "/proc/$capture_writer_pid" ]] || break
+    sleep 0.02
+done
+[[ ! -e "/proc/$capture_writer_pid" ]] || fail 'capture writer outlived timeout completion and envelope cleanup'
+cp -- "$original_capture" "$g01_fixture/scripts/runner-wheelhouse.py"
+git -C "$g01_fixture" add -- scripts/runner-wheelhouse.py
+git -C "$g01_fixture" -c user.name=Fixture -c user.email=fixture@example.invalid \
+    commit --quiet -m 'restore original capture helper'
 
 readonly config_stdout="$work/deployment-config.stdout"
 readonly config_stderr="$work/deployment-config.stderr"
