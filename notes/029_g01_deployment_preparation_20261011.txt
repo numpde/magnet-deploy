@@ -247,8 +247,35 @@ separately. These selected fixtures are not exhaustive chemistry coverage or
 scientific qualification. The container driver remains temporary, not the
 finished G01 runner/proof lane.
 
-Additional graph admission, structural raw-request validation and runtime
-output checks remain to be implemented. The complete release, CPU/CUDA runner
-and provider lifecycle proofs remain outstanding. All three upstream commits
-remain unintegrated into the active training checkout; the integration
-preconditions still apply.
+11 October: categorical graph admission is committed on the isolated branch:
+  Commit: 96be8a4e9d84703cdb46253a7bc8bfbb9f5794d6
+
+Shared magnet.mol.pyg_tools vocabularies remain the authority for atomic number,
+charge, chirality, explicit/implicit H, degree, hybridization, bond stereo and
+direction. Admission checks these categories before array encoding. Wildcard
+atoms previously passed with all-zero atomic-number features; they now reject.
+Existing radical and bond-type rejection precedence and dataset skip counters
+remain intact. Fresh dataset materialization fails on the new unsupported-feature
+class rather than silently expanding the skip policy. Inference translates it
+to ModelInputRejected before model execution and remains reusable after rejection.
+Its chained cause includes source SMILES and feature position/value; public
+diagnostic sanitization still belongs to the future transport boundary.
+
+Thirty-one focused tests passed, including the original three bad-input fixtures
+and dataset counter/cache behavior. Tests use concrete configuration and tiny
+JSON fixtures without Hydra composition or raw parquet. Parser-reachable cases
+and nine controlled category mutations check the admission boundaries; the
+controlled mutations are not claims of chemically valid inputs. The parsed
+charge-8 case also has eight radicals and correctly retains radical rejection
+precedence. All twenty-six supported projection cases retained exact array bytes,
+dtypes and shapes against the prechange builder exported from ed45644dc2. Prior
+result fields again matched the original predictor on synthetic and designated
+real-checkpoint CPU probes. These selected compatibility checks are not exhaustive
+chemistry coverage, full-training regression, scientific or GPU qualification.
+
+The inference graph-atom cap is still checked after encoding. Structural
+raw-request validation, isotope overflow/rounding policy, enhanced-stereo group
+scientific admission and runtime output checks remain unresolved. Complete
+release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
+All four upstream commits remain unintegrated into the active training checkout;
+the integration preconditions still apply.
