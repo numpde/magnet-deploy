@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools==79.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magnet-runner-contract-g01"
+version = "0.1.0"
+description = "Dependency-light G01 forward NMR runner contract"
+requires-python = ">=3.11"
+dependencies = ["magnet-provider-core==0.1.0"]
+
+[tool.setuptools]
+# Select the authoritative input leaf, not its heavy inference siblings.
+py-modules = ["magnet.stairway.g_01_nmr_forward.client_input"]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["magnet_runner_contracts.runner_g_01_nmr_forward"]
+namespaces = true

@@ -152,6 +152,15 @@ models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/*
 !models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/
 models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/*
 !models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py
+# The offline G01 contract tests install only the pinned input module, not the
+# heavy inference tree or its scientific resources.
+!models/g_01_nmr_forward/magnet/
+models/g_01_nmr_forward/magnet/*
+!models/g_01_nmr_forward/magnet/stairway/
+models/g_01_nmr_forward/magnet/stairway/*
+!models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/
+models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/*
+!models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py
 
 **/__pycache__
 **/*.py[cod]

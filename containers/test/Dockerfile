@@ -14,6 +14,8 @@ COPY models /build/models
 # Install the default product from its membership declaration. Stage the
 # runnerless acceptance product from only its implementation manifest and
 # provider image-input declarations, then remove its original source tree.
+# Install G01's input-wire contract for its offline unit tests; this explicit
+# test dependency does not add G01 to default-product membership.
 RUN python -B -P scripts/toml-to-bash.py strings \
         products/default/provider-deployment.toml implementation_manifests \
         > .default-implementation-manifests \
@@ -81,6 +83,7 @@ RUN python -B -P scripts/toml-to-bash.py strings \
         set -- "$@" "$stage/$project"; \
     done < .runnerless-implementation-manifests \
     && set -- "$@" /build/products/default/provider \
+        /build/models/g_01_nmr_forward \
     && cd /tmp \
     && python -m pip install --no-index --no-deps --no-build-isolation \
         "$@" \

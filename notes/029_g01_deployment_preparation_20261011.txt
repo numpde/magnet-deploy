@@ -478,3 +478,17 @@ This is selected packaged-source compatibility, not original numerical parity,
 scientific accuracy, a maintained G01 runner, full-training regression or GPU
 qualification. Release, CPU/CUDA runner, provider/lifecycle, public API activation
 authority and public failure-rendering proofs remain required.
+
+11 October: G01 now has an installed dependency-light input codec. The
+model-root package selects the ForwardInput source leaf directly, without
+packaging heavy prediction modules. The E02-derived codec requires exactly
+smiles, h_solvent and c_solvent, preserves strings and independent H/C requests,
+and delegates field rules to ForwardInput. The test image installs this contract
+explicitly for offline tests, independently of default-product membership.
+Installed-source inventory and a fresh interpreter blocking Torch, Torch
+Geometric, RDKit, OmegaConf, NumPy and Inclusive prove this input path.
+From /home/ra/repos/magnet-deploy, make test/unit passed 729 tests (including
+seven G01 tests), and make check/container-posture passed 100 tests.
+These checks do not establish request/result envelopes, a maintained G01 runner,
+provider binding/activation or checkpoint-backed lifecycle; those remain
+outstanding.
