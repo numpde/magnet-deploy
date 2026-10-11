@@ -951,3 +951,45 @@ frontend substitution also requires its own proof; warm caches do not enforce
 WLAN-only downloads. Full lock installation, final CPU/CUDA images, Ada runtime
 fidelity and checkpoint-backed provider lifecycle proofs remain outstanding.
 These checks did not allocate a GPU, modify training, or activate production.
+
+12 October: a private loopback-registry alternative passed on the same builder.
+The host Make probe served only the verified synthetic 248-byte manifest and
+103-byte config from an owned, bounded read-only listener. It could not fetch
+upstream content, authenticate, redirect or select files from request paths.
+With all Docker image sources denied except the exact loopback digest reference,
+the builder fetched both bodies and completed a cache-only build with status 0.
+Its output was build metadata, not a published runner image. The owned listener
+retired before terminal success was reported.
+
+A separate probe started a serving registry and a rejection recorder, both
+owned loopback listeners. The original reference pointed to the recorder;
+source policy rewrote only that exact reference to the serving registry,
+retaining the manifest digest. The recorder counted attempted connections but
+could not serve an image. The build succeeded, the destination received a manifest
+HEAD request, and the original recorder observed zero connections through a
+0.2-second post-return window. This reused cached image content; it did not
+repeat the manifest/config GET transfers. An unmatched reference then exited 1
+with explicit source-specific policy denial, zero original-recorder connections
+and no additional destination connections through its post-return window.
+Both owned listeners retired before terminal success. These are synthetic
+base-source transport/conversion proofs, not frontend execution, original image
+closure admission, denial of every source scheme or a final G01 build.
+
+Next, request only the pinned frontend's root manifest and authentication
+challenge directly from Docker Hub over WLAN, not through either loopback fixture.
+Validate any challenge against the fixed registry/auth
+endpoints and pull-only repository scope; keep its bearer token private and
+out of argv, environment and traces. Verify exact root bytes against the
+original digest before selecting a platform or acquiring child blobs. Real
+frontend conversion remains a separate gate before the larger Python/uv
+closures. No daemon trust, route, builder, training or production changes were
+made by these probes; no GPU was allocated.
+
+The first unauthenticated curl request subsequently returned HTTP 401 with a
+160-byte authentication response. Its trace confirmed binding to wlp10s0;
+the receipt reported local IP 192.168.8.188. The single advertised Bearer
+challenge names realm https://auth.docker.io/token, service registry.docker.io
+and scope repository:docker/dockerfile:pull. This is not a verified root
+manifest. No token or child blob was requested. Next, validate that challenge,
+then retrieve and verify the pinned root through a separately reviewed,
+token-private authenticated request; do not proceed directly to image layers.
