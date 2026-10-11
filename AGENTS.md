@@ -9,7 +9,8 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
   framework-shaped abstractions.
 - Add a file, target, dependency, container, or interface only with its first
   real consumer.
-- Preserve unrelated dirty-worktree changes. Stage and commit explicit paths.
+- Preserve unrelated dirty-worktree changes. Stage explicit paths and use
+  `git commit -- FILE...` so parallel staged work stays out of the commit.
 - Reviewed product prompt templates are code and may be committed. Never commit
   credentials, private keys, captured user prompts or model responses, raw
   proprietary scientific data, or unreviewed model artifacts.

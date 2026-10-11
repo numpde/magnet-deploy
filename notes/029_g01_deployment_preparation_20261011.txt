@@ -62,10 +62,13 @@ their October 4-7 follow-ups. Those logs remain the audit-discussion record.
    completed boundary requires it. Prove copied/adapted inference agreement,
    not merely plausible output. Record what a check establishes and its limits.
    Default checks need no GPU, credentials, network or interpreter service.
-7. Commit meaningful coherent audited slices with explicit paths. Preserve
-   unrelated changes and staged work. Do not push automatically. Keep durable
-   design decisions, artifact pointers and operational evidence in notes;
-   audit transcripts and teach-back remain in Codex logs.
+7. Commit and push meaningful, coherent, verified and audited slices under the
+   user's standing authorization. Stage explicit paths and use
+   git commit -- FILE... to exclude parallel staged work. Preserve unrelated
+   changes. Publish isolated upstream work on its topic branch without
+   integrating it into the active training checkout; never force-push. Keep
+   durable design decisions, artifact pointers and operational evidence in
+   notes; audit transcripts and teach-back remain in Codex logs.
 
 Error wording is part of the delivery contract. Apply improve-user-facing-text
 and write-helpful-errors to all error-message changes in this G01 work across
