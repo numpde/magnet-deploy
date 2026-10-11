@@ -1,3 +1,9 @@
+"""Check runner inventories, target locks and host-side publication mechanics.
+
+Installer posture checks inspect source declarations, not live cache hits or
+network/GPU behavior. Script fixtures use the reviewed Docker test double.
+"""
+
 from __future__ import annotations
 
 import json
@@ -122,6 +128,28 @@ class RunnerDeclarationTests(unittest.TestCase):
                     self.assertLessEqual(common.items(), locked.items())
                     self.assertLessEqual(selected.items(), locked.items())
                     _assert_target_posture(self, target_root, runner, target)
+
+    def test_shared_installer_cache_canaries_reject_isolation_and_lost_controls(self) -> None:
+        dockerfile = next(
+            text for root in _declarations()
+            if "uv pip install" in (text := (root / "Dockerfile.runner").read_text(encoding="utf-8"))
+        )
+        for before, after in (
+            ("id=magnet-deploy-e01-runner-uv", "id=isolated-runner-uv"),
+            ("sharing=locked", "sharing=shared"),
+            ("UV_LINK_MODE=copy", "UV_LINK_MODE=hardlink"),
+        ):
+            with self.subTest(control=before), self.assertRaises(AssertionError):
+                _assert_shared_uv_cache(self, dockerfile.replace(before, after))
+
+    def test_shared_cache_allows_one_install_and_an_unrelated_cache(self) -> None:
+        dockerfile = """\
+RUN --mount=type=cache,id=magnet-deploy-e01-runner-uv,target=/root/.cache/uv,sharing=locked \\
+    --mount=type=cache,id=other-build-state,target=/tmp/build-state \\
+    export UV_LINK_MODE=copy; \\
+    uv pip install --system --require-hashes -r /tmp/requirements.lock
+"""
+        _assert_shared_uv_cache(self, dockerfile)
 
     def test_selector_script_rejects_invalid_values_before_docker(self) -> None:
         runner_root = _declarations()[0]
@@ -478,6 +506,24 @@ def _assert_runner_posture(
         any((runner_root / "targets").glob("*/Dockerfile.runner*")),
         "target runtime Dockerfiles duplicate the runner-wide image mechanics",
     )
+    # Other runner technologies need not use uv. Those that do must retain
+    # the common installer cache without changing their selected lock policy.
+    if "uv pip install" in dockerfile:
+        _assert_shared_uv_cache(case, dockerfile)
+
+
+def _assert_shared_uv_cache(case: unittest.TestCase, dockerfile: str) -> None:
+    """Check shared uv cache declarations, not each runner's installer policy."""
+
+    mounts = [
+        mount for mount in re.findall(r"--mount=type=cache,[^\s\\]+", dockerfile)
+        if "target=/root/.cache/uv" in mount.split(",")
+    ]
+    case.assertEqual(mounts, [
+        "--mount=type=cache,id=magnet-deploy-e01-runner-uv,"
+        "target=/root/.cache/uv,sharing=locked",
+    ])
+    case.assertIn("UV_LINK_MODE=copy", dockerfile)
 
 
 def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:

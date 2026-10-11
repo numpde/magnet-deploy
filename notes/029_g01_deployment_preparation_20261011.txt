@@ -760,3 +760,40 @@ decision remain outstanding. The earlier original-predictor CPU agreement and
 this same-execution projection proof are separate evidence; neither establishes
 scientific accuracy or CUDA numerical repeatability. Dependency-lock no-write
 rechecks remain network-inconclusive as recorded above.
+
+11 October: runner installer cache sharing is now configured across E01, E02
+and G01. Each runner and target retains its own dependency/index/hash authority,
+source and release closure, and runner-scoped image identity. Dockerfile changes
+produce new image-input IDs; they do not replace existing production images.
+E02 and G01 now use the historical magnet-deploy-e01-runner-uv cache ID to reuse
+E01's existing installer state on the same builder, without merging uv internals
+or copying installed packages. Cache contents remain subject to builder GC.
+Locked cache access serializes installers; it is not proof of cache integrity.
+The pinned Python/uv bases remain identical across these runners, allowing
+existing base layers to be reused without substituting a whole runner image.
+Eleven focused runner-lock tests and the full offline make test lane passed.
+The new source canaries cover shared cache configuration, including an ordinary
+one-install uv consumer with unrelated cache state; they do not prove live hits.
+
+The selected builder reported 5.301 GB for the E01 installer cache. A separate
+no-GPU diagnostic, bounded by a five-minute deadline, used the exact G01 CUDA
+lock and unchanged backend lock against that cache. Its installer RUN denied
+network and set UV_OFFLINE=1;
+frontend/base resolution was outside that denial. Build output confirmed cached
+Python, uv and frontend layers. Setuptools 78.1.0 was reused (1 ms resolution,
+88 ms installation), then the runtime dependency resolver stopped because
+aiohttp 3.14.5 was absent from its offline view. Runtime installation and pip
+check did not complete. This establishes backend reuse and incomplete cache
+coverage, not a completed G01 CUDA image or GPU proof. No dependency download
+or online fallback occurred in this diagnostic.
+
+The earlier ordinary CUDA build was explicitly canceled after the operator
+required WLAN for large downloads: the local default route used USB Ethernet,
+not wlp10s0. Only the verified owned build client was signaled; BuildKit reported
+CANCELED/context canceled. This was not expiry of its six-hour deadline. No
+global routes, production services or training processes were changed. Missing
+locked artifacts will be staged using the socket-bound WLAN curl precedent,
+pending review and proof of that specific transfer; no large transfer is resumed
+merely because the interface exists. The operator also authorized spare capacity
+on local GPU1, NVIDIA RTX 2000 Ada Generation. No deployment probe has allocated
+GPU memory yet; a fresh capacity census and bounded shared-use proof remain due.

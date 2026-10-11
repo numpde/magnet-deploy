@@ -20,11 +20,13 @@ COPY models/g_01_nmr_forward/runner/targets/${RUNNER_TARGET}/requirements.lock /
 # installer must not recreate a target-to-index mapping beside that authority.
 # Antlr 4.9.3 is the lock's sole sdist; its exact build backend is installed
 # first so the source exception cannot fetch an unconstrained backend.
-# Limit package download parallelism on weak builder links. The shared cache
-# reuses hash-verified artifacts across target builds; its lock favors safe
-# reuse over uncommon concurrent CPU/CUDA builds. Daemon GC owns its lifetime.
+# Share disposable installer state across runners and targets; each selected
+# lock still owns dependencies and hashes. Retain E01's historical cache ID to
+# reuse its warm artifacts without migrating uv internals. The cache lock
+# serializes installers; it does not establish trust in cached contents.
+# Daemon GC owns its lifetime.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
-    --mount=type=cache,id=magnet-deploy-g01-runner-uv,target=/root/.cache/uv,sharing=locked \
+    --mount=type=cache,id=magnet-deploy-e01-runner-uv,target=/root/.cache/uv,sharing=locked \
     export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
     uv pip install \
         --system \
