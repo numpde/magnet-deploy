@@ -492,3 +492,30 @@ seven G01 tests), and make check/container-posture passed 100 tests.
 These checks do not establish request/result envelopes, a maintained G01 runner,
 provider binding/activation or checkpoint-backed lifecycle; those remain
 outstanding.
+
+11 October: the installed G01 contract now validates readiness and one
+correlated prediction operation over shared runner-session mechanics. Exact
+request/success/diagnostic envelopes preserve the authoritative input and all
+eight ForwardResult fields. Requested H/C collections are nonempty and aligned;
+unrequested collections are empty. H rows contain eight reported-J candidates
+and nine reported-count probabilities. Numbers use canonical fixed-decimal
+strings; validation checks spelling without binary-float conversion or
+scientific-usability guarantees.
+
+The one-MiB limit bounds wire bodies and received frame-body allocation, not
+outbound serialization or model work. A synthetic 160-H-row extreme-decimal
+fixture exceeds E02's frame capacity and passes the real send/receive helpers;
+it proves transport capacity, not chemical correspondence or graph admission.
+Synthetic socket-pair exchanges through generic RunnerSession cover
+success-rejection-success, protocol-fault retirement and execution-failure
+classification. Generic classification alone does not establish model-owner
+retirement or loaded-worker reuse.
+
+Diagnostic checks enforce the shared nonempty UTF-8, no-NUL and 1,024-character
+contract, not privacy or general control filtering. From this repository,
+make test/unit passed 741 tests, including 19 G01 tests, and
+make check/container-posture passed 100 tests.
+
+Worker numeric/correspondence checks, output formatting and oversized-output
+handling remain outstanding, alongside unresolved isotope/enhanced-stereo
+scientific policy, release, CPU/CUDA runtime and provider/lifecycle proofs.
