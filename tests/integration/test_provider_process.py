@@ -143,6 +143,25 @@ _SIGNING_IDENTITY = ProviderSigningIdentity(
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
+    def test_journal_archive_uses_same_dispatch_for_default_and_g01(self) -> None:
+        """Prove PRODUCT/argument routing, not an authenticated API archive."""
+
+        g01_product = runpy.run_path(
+            "/reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py"
+        )["PRODUCT"]
+        archive_options = [
+            "--provider-attempt-key", "key", "--execution-attempt-ref", "attempt",
+            "--record-digest", "digest", "--reason", "investigated closure",
+            "--maximum-shutdown-drain-seconds", "330",
+        ]
+        for product in (PRODUCT, g01_product):
+            for arguments in ([], archive_options):
+                with self.subTest(product=product.product_id, count=len(arguments)), patch(
+                    "magnet_provider.journal_archive.main", return_value=7
+                ) as archive:
+                    self.assertEqual(main(product, ["journal-archive-closed", *arguments]), 7)
+                    archive.assert_called_once_with(product, arguments)
+
     def test_inspect_config_identity_uses_actual_product_without_activation(self) -> None:
         """Check core dispatch and real declarations, not an installed G01 CLI."""
 

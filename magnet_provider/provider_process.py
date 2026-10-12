@@ -611,7 +611,7 @@ def _usage(program_name: str) -> int:
         f"usage: {program_name} "
         "((run | validate-startup) PROVIDER_TOML "
         "--maximum-shutdown-drain-seconds SECONDS | "
-        "inspect-config-identity PROVIDER_TOML | healthcheck | status)",
+        "inspect-config-identity PROVIDER_TOML | journal-archive-closed OPTIONS | healthcheck | status)",
         file=sys.stderr,
     )
     return 2
@@ -677,6 +677,11 @@ def main(
 ) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     match arguments:
+        case ["journal-archive-closed", *archive_arguments]:
+            # The archive module imports startup helpers here; defer its import
+            # until dispatch to avoid a module-initialization cycle.
+            from magnet_provider.journal_archive import main as archive_journal
+            return archive_journal(product, archive_arguments)
         case ["inspect-config-identity", config_path]:
             return _inspect_config_identity(product, Path(config_path))
         case ["healthcheck"]:

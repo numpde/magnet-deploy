@@ -1,8 +1,8 @@
 """Run the local G01 product through the existing provider process boundary.
 
-Copy the default product's process/inventory seam, without its unused journal
-archive command. The installed inventory must agree with the captured image's
-selected declaration before that image can be admitted.
+Copy the default product's process/inventory seam. The shared dispatcher owns
+process and journal commands for this installed product. Its inventory must
+agree with the captured image's selected declaration before admission.
 """
 
 import sys

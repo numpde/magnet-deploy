@@ -886,6 +886,17 @@ The installer still selects the default image until product resolution is wired;
 named init/config/up/status/journal and matching G01 config remain unfinished.
 The pinned epoch8 release and training files were not changed.
 
+Journal recovery keeps the existing command rather than dropping it for G01.
+The shared provider_process.main dispatcher now forwards journal-archive-closed
+to journal_archive.main with the installed PRODUCT and unchanged option suffix.
+The default wrapper's duplicate dispatch was removed; G01 uses the same path.
+The import stays local because the archive module imports shared startup helpers.
+The 195 integration tests passed, including default/G01 dispatch routing with
+empty and required-option argument lists. The routing test substitutes the
+archive handler: it does not contact the API or archive a journal obligation.
+Named host G01 image selection and an actual authenticated archive are not
+established by this check. The existing archive implementation was not changed.
+
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
 CPU provider output-failure and host-orchestrated same-image recovery now pass;
