@@ -19,7 +19,7 @@ from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import AttemptProgressPhase, AttemptProgressReporter
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.runner_session import (
-    RunnerRequestIndeterminate, RunnerSessionClosed, RunnerSessionError,
+    RunnerRequestIndeterminate, RunnerSessionClosed,
     RunnerTerminalOutcome, abandon_runner_socket, open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
@@ -118,7 +118,7 @@ class AnalysisProcessor:
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
             outcome, response = await self._owner.use(lambda runner: runner.predict(value))
-        except (RunnerRequestIndeterminate, RunnerSessionError):
+        except RunnerRequestIndeterminate:
             return AnalysisIndeterminate()
         match outcome:
             case RunnerTerminalOutcome.REQUEST_REJECTED:

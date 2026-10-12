@@ -71,32 +71,43 @@ Evidence:
   models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.toml
   magnet_provider/analysis_contract.py: AnalysisFailurePolicy.resolve
 
-2. Protocol defects treated as uncertain outcomes: confirmed departure
----------------------------------------------------------------------
-G01 catches RunnerSessionError together with RunnerRequestIndeterminate and
-returns AnalysisIndeterminate. E02 catches only RunnerRequestIndeterminate at
+2. Protocol defects treated as uncertain outcomes: source correction verified
+---------------------------------------------------------------------------
+At the baseline, G01 caught RunnerSessionError together with
+RunnerRequestIndeterminate and returned AnalysisIndeterminate.
+E02 catches only RunnerRequestIndeterminate at
 the corresponding prediction/generation boundary.
 
-For example, a complete reply carrying the wrong request ID becomes recovery
+At the baseline, a complete reply carrying the wrong request ID became recovery
 pending in G01. Under E02's handling, the protocol defect reaches the generic
-processor-failure path. G01's broad catch also covers local request-preparation
-errors before transmission. Its invalid-reply test explicitly preserves this
-different behavior.
+processor-failure path. G01's broad catch also covered local request-preparation
+errors before transmission. Its invalid-reply test explicitly preserved this
+different behavior at the baseline.
 
 The shared session distinguishes transport ambiguity from a complete invalid
 response, although both retire the affected stream. Forward prediction does
-not itself justify erasing that distinction. Reconcile G01's catch with the
-existing failure owner; retain no-replay behavior for actual transport ambiguity.
+not itself justify erasing that distinction. The required correction was to
+use the existing failure owner and retain no-replay behavior for transport ambiguity.
 This does not mean a malformed response authorizes retry or proves success.
+
+Correction: G01 now catches only RunnerRequestIndeterminate. A complete invalid
+reply reaches the existing processor-fault handler: analysis_execution.py maps
+it to PROCESSOR_EXCEPTION, and controller.py reports analysis_processor_exception.
+This does not establish model failure or guarantee an API terminal receipt.
+The regression test proves that the invalid stream closes after one request;
+lost-reply and timeout tests retain their uncertain outcome and no-replay checks.
+All 782 installed-package unit tests passed. The changed G01 provider image still
+needs runtime proof; runner artifacts are unchanged by this correction.
 
 Evidence:
   models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py
     AnalysisProcessor.process
   tests/unit/test_g01_provider_processor.py
-    test_invalid_reply_cannot_certify_success_or_retry
+    test_invalid_reply_is_a_protocol_fault_without_retry
   models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/unix_runner_backend.py
     UnixRunnerBackend.generate
   magnet_provider/runner_session.py: _exchange_prepared_runner_request
+  magnet_provider/analysis_execution.py: _execute_analysis_until_available
   magnet_provider/controller.py: AnalysisIndeterminate -> AttemptRecoveryPending
 
 3. Journal recovery command: dispatch omission corrected

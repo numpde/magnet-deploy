@@ -22,7 +22,9 @@ from magnet_provider.analysis_contract import (
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.job_input import VerifiedJobInput
-from magnet_provider.runner_session import RunnerSessionClosed, abandon_runner_socket
+from magnet_provider.runner_session import (
+    RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
+)
 from magnet_provider.text_provenance import UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward import processor
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor
@@ -161,10 +163,10 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
-    async def test_invalid_reply_cannot_certify_success_or_retry(self):
+    async def test_invalid_reply_is_a_protocol_fault_without_retry(self):
         self.reply = lambda request: {**_response(request), "request_id": 91}
-        result, _ = await self._process()
-        self.assertIsInstance(result, AnalysisIndeterminate)
+        with self.assertRaises(RunnerSessionError):
+            await self._process()
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
