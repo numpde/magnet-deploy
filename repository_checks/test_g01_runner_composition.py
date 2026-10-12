@@ -64,19 +64,27 @@ class G01RunnerCompositionTests(unittest.TestCase):
                 lines = (_RUNNER / filename).read_text(encoding="utf-8").splitlines()
                 self.assertIn(mount, {line.strip() for line in lines})
 
-    def test_one_session_sends_all_ten_inputs_and_closes(self) -> None:
+    def test_one_session_sends_all_eighteen_inputs_and_closes(self) -> None:
         requests, output = self._run_main()
         baseline = [
             {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": None},
             {"smiles": "CCO", "h_solvent": None, "c_solvent": "DMSO-d6"},
             {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"},
         ]
-        self.assertEqual([request["request_id"] for request in requests], list(range(1, 11)))
+        self.assertEqual([request["request_id"] for request in requests], list(range(1, 19)))
         self.assertEqual([request["model_input"] for request in requests], [
             *baseline, *baseline,
-            {"smiles": "CCO", "h_solvent": "not-in-loaded-vocabulary", "c_solvent": None},
+            {"smiles": "CCO", "h_solvent": "private-g01-runtime-rejection-marker-h-solvent", "c_solvent": None},
             baseline[-1],
-            {"smiles": "not-a-valid-smiles", "h_solvent": "CDCl3", "c_solvent": None},
+            {"smiles": "private-g01-runtime-rejection-marker-smiles", "h_solvent": "CDCl3", "c_solvent": None},
+            baseline[-1],
+            {"smiles": "CCO", "h_solvent": None, "c_solvent": "private-g01-runtime-rejection-marker-c-solvent"},
+            baseline[-1],
+            {"smiles": "C" * 161, "h_solvent": "CDCl3", "c_solvent": None},
+            baseline[-1],
+            {"smiles": "[2H]O[2H]", "h_solvent": "CDCl3", "c_solvent": None},
+            baseline[-1],
+            {"smiles": "N", "h_solvent": None, "c_solvent": "DMSO-d6"},
             baseline[-1],
         ])
         self.assertIn("attachment/readiness elapsed", output)
@@ -91,6 +99,7 @@ class G01RunnerCompositionTests(unittest.TestCase):
             (4, "projected_atom_mapped_cxsmiles", _PRIVATE + "-changed"),
             (5, "c_atom_indices", [2]),
             (5, "projected_atom_mapped_cxsmiles", _PRIVATE + "-changed"),
+            (18, "h_atom_indices", [2]),
         ):
             with self.subTest(request_id=request_id, field=field), self.assertRaises(AssertionError) as caught:
                 self._run_main(change_at=(request_id, field, replacement))
@@ -111,7 +120,25 @@ class G01RunnerCompositionTests(unittest.TestCase):
                 self._run_main()
         self.assertIn("checker did not close", str(caught.exception))
 
-    def _run_main(self, *, change_at=None, fail_at=None):
+    def test_incomplete_wrong_limit_or_private_rejection_cannot_certify_the_native_reason(self) -> None:
+        for request_id, diagnostic in (
+            (7, "Cannot predict NMR properties."),
+            (7, "h_solvent does not identify a supported single solvent: "
+                "private-g01-runtime-rejection-marker"),
+            (13, "ForwardInference: cannot predict: graph_atoms=485 exceeds "
+                 "self.max_graph_atoms after hydrogen projection."),
+            (13, "ForwardInference: cannot predict: graph_atoms=485 exceeds "
+                 "self.max_graph_atoms=400 after hydrogen projection."),
+            (13, "ForwardInference: cannot predict: graph_atoms=485 exceeds "
+                 "self.max_graph_atoms=1600 after hydrogen projection."),
+        ):
+            with self.subTest(request_id=request_id), self.assertRaises(AssertionError) as caught:
+                self._run_main(rejection_at=(request_id, diagnostic))
+            message = "".join(traceback.format_exception(caught.exception))
+            self.assertIn("terminal rejection", message)
+            self.assertNotIn("private-g01-runtime-rejection-marker", message)
+
+    def _run_main(self, *, change_at=None, fail_at=None, rejection_at=None):
         """Run real frames and retain independent foreground/peer failures."""
 
         client, server = socket.socketpair()
@@ -134,6 +161,8 @@ class G01RunnerCompositionTests(unittest.TestCase):
                         session.validate_predict_request(request)
                         requests.append(request)
                         response = _response(request, fail=request["request_id"] == fail_at)
+                        if rejection_at is not None and request["request_id"] == rejection_at[0]:
+                            response["diagnostic"] = rejection_at[1]
                         if change_at is not None and request["request_id"] == change_at[0]:
                             response["result"][change_at[1]] = change_at[2]
                         # Faults must reach checker-owned branches, not fail the
@@ -186,10 +215,14 @@ def _response(request, *, fail):
     """Supply structurally valid fixtures without pretending to do inference."""
 
     request_id = request["request_id"]
-    if fail or request_id in (7, 9):
+    if fail or request_id in (7, 9, 11, 13, 15, 17):
         reasons = {
             7: "ForwardInference: cannot predict: h_solvent does not identify a supported single solvent.",
             9: "ForwardInference: cannot predict: the molecular input could not be projected or encoded for this model.",
+            11: "ForwardInference: cannot predict: c_solvent does not identify a supported single solvent.",
+            13: "ForwardInference: cannot predict: graph_atoms=485 exceeds self.max_graph_atoms=160 after hydrogen projection.",
+            15: "ForwardInference: cannot predict hydrogen: after hydrogen projection there are no eligible 1H atoms.",
+            17: "ForwardInference: cannot predict carbon: after hydrogen projection there are no carbon atoms.",
         }
         return {
             "schema_id": session.PREDICT_FAILED_SCHEMA_ID if fail else session.PREDICT_REJECTED_SCHEMA_ID,

@@ -3,8 +3,8 @@
 Adapt E02's dependency-light probe for independent H/C prediction requests,
 rejection and reuse. Atom correspondence must remain stable; numerical parity
 and CUDA repeatability are separate proofs, not inferred from valid frames.
-Failure policy resolution is checked locally; terminal API bytes and HTTP
-delivery are not exercised. This probe reads the reviewed in-tree config
+Failure reasons are checked in rendered Attempt-fail command bytes. No command
+is sent and no API receipt is observed. This probe reads the reviewed in-tree config
 example, not IMPLEMENTATION.prepare's installed absolute operator document,
 and does not run AnalysisLaneService or publish provider hello.
 """
@@ -22,13 +22,18 @@ from magnet_provider.analysis_contract import (
     AnalysisFailed, AnalysisFailurePolicy, AnalysisOutcome, AnalysisRequest,
     AnalysisSucceeded, ClassifiedAnalysisFailure,
 )
+from magnet_provider.attempt_outcome import prepare_attempt_fail
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
+from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.text_provenance import UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION, prepare_binding
 from magnet_provider_bindings.g_01_nmr_forward.binding_config_v1 import parse_binding_config_v1
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import encode_model_input
+
+
+_PRIVATE = "private-g01-runtime-rejection-marker"
 
 
 def main() -> None:
@@ -86,16 +91,33 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
         _require_correspondence(repeated, baseline, request_id=index)
 
     request_id = 2 * len(inputs) + 1
-    for rejected, reason in (
-        (ForwardInput("CCO", "not-in-loaded-vocabulary", None), "h_solvent does not identify a supported single solvent"),
-        (ForwardInput("not-a-valid-smiles", "CDCl3", None), "molecular input could not be projected or encoded"),
+    for rejected, reason_facts in (
+        (ForwardInput("CCO", _PRIVATE + "-h-solvent", None), ("h_solvent does not identify a supported single solvent",)),
+        (ForwardInput(_PRIVATE + "-smiles", "CDCl3", None), ("molecular input could not be projected or encoded",)),
+        (ForwardInput("CCO", None, _PRIVATE + "-c-solvent"), ("c_solvent does not identify a supported single solvent",)),
+        # Carbon count alone exceeds the reviewed release's 160-atom limit;
+        # native hydrogen projection may increase it further.
+        (ForwardInput("C" * 161, "CDCl3", None), ("exceeds", "max_graph_atoms=160 ", "after hydrogen projection")),
+        (ForwardInput("[2H]O[2H]", "CDCl3", None), ("no eligible 1H atoms",)),
+        (ForwardInput("N", None, "DMSO-d6"), ("no carbon atoms",)),
     ):
         outcome = await _exchange(processor, failure_policy, rejected, request_id=request_id)
         if not isinstance(outcome, ClassifiedAnalysisFailure) or outcome.kind != "model_input_rejected":
             raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: loaded input rejection was not returned.")
         publication = failure_policy.resolve(outcome)
-        if reason not in publication.failure_message or rejected.smiles in publication.failure_message:
-            raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: the admitted rejection reason was lost or molecular input was disclosed.")
+        command = prepare_attempt_fail(
+            execution_attempt_ref=f"execution_attempt:sha256:{request_id:064x}",
+            failure_code=publication.failure_code, failure_message=publication.failure_message,
+        )
+        rendered = cast(dict[str, JsonValue], parse_canonical_json_bytes(command.canonical_body))
+        message = cast(str, rendered["failure_message"])
+        if (
+            rendered["failure_code"] != "input_rejected"
+            or not all(fact in message for fact in reason_facts)
+            or len(message) > MAX_FAILURE_MESSAGE_CHARS
+            or _PRIVATE.encode("ascii") in command.canonical_body
+        ):
+            raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: the terminal rejection lost its bounded reason or disclosed private input.")
         request_id += 1
         reused = await _predict(processor, failure_policy, inputs[-1], request_id=request_id)
         _require_correspondence(reused, joint, request_id=request_id)
