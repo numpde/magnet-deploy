@@ -178,9 +178,9 @@ Source and release
 Magnet's isolated branch is g01-serving-deployment-20261011-c2ydCY, pinned at
 ab26679ec41ef4a471518583f017bd204625f2bf by
 models/g_01_nmr_forward/render_magnet_closure.sh. It remains unintegrated into
-active training. The deployment assembly is on isolated branch
-g01-runner-deployment-20261011-cMevsc, worktree
-/tmp/magnet-g01-runner.cMevsc/deploy; main and production are unchanged.
+active training. The deployment assembly is on topic branch
+g01-runner-deployment-20261011-cMevsc in the main checkout,
+/home/ra/repos/magnet-deploy; the main branch and production are unchanged.
 Temporary worktrees/probes may disappear; committed topic history remains in
 the owning repositories.
 
