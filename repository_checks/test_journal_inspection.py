@@ -1,11 +1,123 @@
 """Exercise offline deployment inspection admission with a controlled Docker boundary."""
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path('/reviewed-root')
+
+
+class JournalReaderSelectionTests(unittest.TestCase):
+    """Exercise Bash selection with real metadata, not Git/image/volume access."""
+
+    def run_selection(self, root, **inputs):
+        source = (ROOT / 'scripts/provider-deployment.sh').read_text()
+        body = source.split('\ninspect_deployment_journal() {', 1)[1].split('\nrun_deployment_down() {', 1)[0]
+        setup = r'''
+set -euo pipefail
+repo_root=$1
+source "$2/scripts/operator-input.sh"
+source "$2/scripts/provider-product-admission.sh"
+action=journal-inspect
+deployment_project_prefix=fixture
+IMAGE_PLATFORM=linux/amd64
+image_build_inputs=fixture_image_inputs
+local_image_reference="$2/scripts/local-image-reference.sh"
+image_identity_resolver=fixture_image_identity
+fail() { printf '%s\n' "$@" >&2; exit 2; }
+resolve_observed_deployment() { printf -v "$1" '%s' saved; }
+acquire_runtime_lock() { :; }
+require_source_executable() { :; }
+require_source_file() { :; }
+read_preview_revision() { printf -v "$1" '%040d' 1; }
+if [[ -n "${SELECT_TARGET_STATUS:-}" ]]; then
+    read_deployment_product() { return "$SELECT_TARGET_STATUS"; }
+fi
+fixture_image_inputs() {
+    printf 'input %s\n' "$*" >> "$repo_root/calls"
+    printf 'sha256:%064d\n' 2
+}
+fixture_image_identity() {
+    printf 'image %s\n' "$*" >> "$repo_root/calls"
+    [[ "${FAIL_IMAGE:-0}" != 1 ]] || return 2
+    printf 'sha256:%064d\n' 3
+}
+python3() {
+    if [[ "${3:-}" == "$repo_root/scripts/provider-journal-inspect.py" ]]; then
+        printf 'reader %s\n' "$*" >> "$repo_root/calls"
+    else
+        command python3 "$@"
+    fi
+}
+'''
+        return subprocess.run(
+            ['bash', '-c', setup + '\ninspect_deployment_journal() {' + body + '\ninspect_deployment_journal',
+             'bash', str(root), str(ROOT)],
+            env={'PATH': os.environ['PATH']} | inputs,
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_saved_and_explicit_reader_choices_never_default_or_change_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/toml-to-bash.py').write_bytes((ROOT / 'scripts/toml-to-bash.py').read_bytes())
+            for product in ('default', 'g01_local'):
+                declaration = root / 'products' / product / 'provider-deployment.toml'
+                declaration.parent.mkdir(parents=True)
+                declaration.write_text(f'product_id = "{product}"\n')
+            targets = root / 'config/deployments/saved/deployment.toml'
+            targets.parent.mkdir(parents=True)
+            cases = (
+                ('g01_local', {}, 0, 'g01_local'),
+                ('default', {}, 0, 'default'),
+                ('g01_local', {'READER_PRODUCT_INPUT': 'default', 'READER_PRODUCT_INPUT_ORIGIN': 'command line'}, 0, 'default'),
+                ('damaged', {}, 2, None),
+                (None, {'READER_PRODUCT_INPUT': 'g01_local', 'READER_PRODUCT_INPUT_ORIGIN': 'command line'}, 0, 'g01_local'),
+                ('damaged', {'READER_PRODUCT_INPUT': 'g01_local', 'READER_PRODUCT_INPUT_ORIGIN': 'command line'}, 0, 'g01_local'),
+                (None, {'READER_PRODUCT_INPUT': 'missing', 'READER_PRODUCT_INPUT_ORIGIN': 'command line'}, 2, None),
+                (None, {'READER_PRODUCT_INPUT': '', 'READER_PRODUCT_INPUT_ORIGIN': 'command line'}, 2, None),
+                (None, {'SELECT_TARGET_STATUS': '130'}, 130, None),
+                (None, {'SELECT_TARGET_STATUS': '143'}, 143, None),
+                ('g01_local', {'FAIL_IMAGE': '1'}, 2, 'g01_local'),
+            )
+            for product, inputs, expected_status, selected in cases:
+                with self.subTest(product=product, inputs=inputs):
+                    (root / 'calls').unlink(missing_ok=True)
+                    if product is None:
+                        targets.unlink(missing_ok=True)
+                    elif product == 'damaged':
+                        targets.write_text('not TOML')
+                    else:
+                        targets.write_text(f'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "{product}"\n')
+                    retained = targets.read_bytes() if targets.exists() else None
+                    result = self.run_selection(root, **inputs)
+                    self.assertEqual(result.returncode, expected_status, result.stderr)
+                    self.assertEqual(targets.read_bytes() if targets.exists() else None, retained)
+                    calls = (root / 'calls').read_text().splitlines() if (root / 'calls').exists() else []
+                    if selected is None:
+                        self.assertEqual(calls, [])
+                    else:
+                        self.assertEqual(len(calls), 3 if expected_status == 0 else 2)
+                        self.assertTrue(calls[0].endswith(' linux/amd64 ' + selected), calls)
+                    if product == 'damaged' and not inputs:
+                        self.assertIn('READER_PRODUCT=<product>', result.stderr)
+
+    def test_reader_input_rejects_ambient_and_effectful_actions_before_dispatch(self):
+        for action, origin in (('journal-inspect', 'environment'), ('journal-archive-closed', 'command line'), ('up', 'command line')):
+            with self.subTest(action=action, origin=origin):
+                result = subprocess.run(
+                    ['bash', str(ROOT / 'scripts/provider-deployment.sh'), action],
+                    env={'PATH': os.environ['PATH'], 'READER_PRODUCT_INPUT': 'g01_local', 'READER_PRODUCT_INPUT_ORIGIN': origin},
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, '')
+                self.assertIn('reader' if origin == 'environment' else 'READER_PRODUCT', result.stderr)
 
 
 class JournalInspectionTests(unittest.TestCase):

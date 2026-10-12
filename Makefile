@@ -26,6 +26,13 @@ override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
+override READER_PRODUCT_INPUT := $(value READER_PRODUCT)
+override READER_PRODUCT_INPUT_ORIGIN := $(origin READER_PRODUCT)
+ifneq ($(READER_PRODUCT_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help provider/deployment/journal/inspect,$(MAKECMDGOALS)),)
+$(error Cannot use READER_PRODUCT: select provider/deployment/journal/inspect or help; it selects only an offline read-only reader image)
+endif
+endif
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
 ifneq ($(filter-out help provider/image/build provider/test/runtime provider/deployment/init,$(MAKECMDGOALS)),)
 $(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
@@ -120,12 +127,13 @@ override G01_CONFIG_INPUT := $(value G01_CONFIG)
 override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
+export READER_PRODUCT_INPUT READER_PRODUCT_INPUT_ORIGIN
 export RUNNER_WHEELHOUSE_INPUT RUNNER_WHEELHOUSE_INPUT_ORIGIN
 export RUNNER_BUILD_NETWORK_INPUT RUNNER_BUILD_NETWORK_INPUT_ORIGIN
 export IMAGE_BUILD_INTERFACE_INPUT IMAGE_BUILD_INTERFACE_INPUT_ORIGIN
@@ -257,6 +265,9 @@ help:
 		'                                Set [server_a].origin in config/deployments/<name>/provider.toml to the intended URL.' \
 		'                                This modifier neither rewrites nor probes that endpoint.' \
 		'  make provider/deployment/journal/inspect DEPLOYMENT=<name>' \
+		'                                Use a current provider image selected by deployment.toml; inspect the stopped deployment offline and read-only.' \
+		'                                READER_PRODUCT=<product> explicitly selects a reader package, including when targets are damaged.' \
+		'                                It does not change deployment identity or authorize archival; no default-image fallback.' \
 		'  make provider/deployment/journal/archive-closed DEPLOYMENT=<name> PROVIDER_ATTEMPT_KEY=<key> EXECUTION_ATTEMPT_REF=<ref> RECORD_DIGEST=<digest> REASON=<reason>' \
 		'  make provider/deployment/status DEPLOYMENT=<name>' \
 		'                                Show provider identity, each implementation runner, checkout, retained volumes, then lifecycle.' \
@@ -618,26 +629,35 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi; \
-	for input in RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION PRODUCT; do \
+	for input in RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION PRODUCT READER_PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		if [[ "$$input" == IMAGE_BUILD_INTERFACE ]]; then expected='Cannot begin the image build'; fi; \
 		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
 		if $(MAKE) --no-print-directory provider/image/build "$$literal" > /dev/null 2> "$$diagnostic"; then \
-			printf '%s\n' 'An invalid build input unexpectedly reached provider image preparation.' >&2; exit 2; \
+			printf '%s\n' 'An invalid operation input unexpectedly reached provider image preparation.' >&2; exit 2; \
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "$$expected" "$$diagnostic"; then \
 			printf '%s\n' 'A build input was evaluated or missed its owning validation.' >&2; exit 2; \
 		fi; \
 		if $(MAKE) --no-print-directory runner/lock/check RUNNER=not_a_runner TARGET=probe "$$literal" > /dev/null 2> "$$diagnostic"; then \
-			printf '%s\n' 'A build-only selection unexpectedly reached dependency resolution.' >&2; exit 2; \
+			printf '%s\n' 'A restricted operation input unexpectedly reached dependency resolution.' >&2; exit 2; \
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
-			printf '%s\n' 'A build-only selection missed validation on an unrelated public goal.' >&2; exit 2; \
+			printf '%s\n' 'A restricted operation input missed validation on an unrelated public goal.' >&2; exit 2; \
 		fi; \
 		$(MAKE) --no-print-directory help "$$literal" >/dev/null 2> "$$tmp/help.stderr"; \
 		if [[ -e "$$tmp/expanded" || -s "$$tmp/help.stderr" ]]; then \
-			printf '%s\n' 'A G01-only build input changed help rendering or evaluated Make syntax.' >&2; exit 2; \
+			printf '%s\n' 'An operation input changed help rendering or evaluated Make syntax.' >&2; exit 2; \
+		fi; \
+		if [[ "$$input" == READER_PRODUCT ]]; then \
+			mkdir -m 0700 "$$tmp/runtime"; \
+			if XDG_RUNTIME_DIR="$$tmp/runtime" $(MAKE) --no-print-directory provider/deployment/journal/inspect DEPLOYMENT=selector-probe "$$literal" >/dev/null 2> "$$diagnostic"; then \
+				printf '%s\n' 'An invalid reader product unexpectedly reached journal inspection.' >&2; exit 2; \
+			fi; \
+			if [[ -e "$$tmp/expanded" ]] || ! grep -Fq 'Cannot select a provider product' "$$diagnostic"; then \
+				printf '%s\n' 'Journal inspection evaluated Make syntax or missed reader-product admission.' >&2; exit 2; \
+			fi; \
 		fi; \
 		if [[ "$$input" == OPERATION ]]; then \
 			if $(MAKE) --no-print-directory image-build/reconcile "$$literal" >/dev/null 2> "$$diagnostic"; then \

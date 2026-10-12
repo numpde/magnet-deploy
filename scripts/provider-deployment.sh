@@ -15,6 +15,13 @@ fail() {
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 
+if [[ -n "${READER_PRODUCT_INPUT_ORIGIN:-}" && "${READER_PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
+    [[ "$action" == journal-inspect ]] || fail \
+        'Cannot use READER_PRODUCT: it is accepted only by provider/deployment/journal/inspect, not archival or deployment changes.'
+    [[ "${READER_PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
+        'Cannot select the journal reader from ambient or file-based configuration: supply READER_PRODUCT explicitly on the make command line.'
+fi
+
 # Product selection initializes a deployment or selects a build/proof package;
 # product-dependent named operations read their persisted targets instead.
 # Refuse ambient selection and wrong actions before source or engine effects.
@@ -3781,9 +3788,21 @@ inspect_deployment_journal() {
     require_source_file "$repo_root/scripts/provider-journal-inspect.py"
     require_source_file "$repo_root/magnet_provider/inspection_document.py"
     read_preview_revision revision
-    local inspection_product=default
-    if [[ "$action" == journal-archive-closed ]]; then
-        inspection_product="$(read_deployment_product "$repo_root" "$deployment")" || return
+    local inspection_product
+    if [[ "$action" == journal-inspect && "${READER_PRODUCT_INPUT_ORIGIN:-}" == 'command line' ]]; then
+        # This package supplies the generic offline reader, not PRODUCT policy
+        # or API authority. Explicit recovery must not depend on damaged targets.
+        inspection_product="$(admit_provider_product "$repo_root" "${READER_PRODUCT_INPUT:-}")" || return
+        printf 'Using read-only journal reader package %s; deployment product identity is unchanged.\n' \
+            "$inspection_product" >&2
+    else
+        inspection_product="$(read_deployment_product "$repo_root" "$deployment")" || {
+            local selection_status=$?
+            (( selection_status != 130 && selection_status != 143 )) || return "$selection_status"
+            [[ "$action" != journal-inspect ]] || printf '%s\n' \
+                'Cannot select a journal reader from saved targets. Restore deployment.toml or supply READER_PRODUCT=<product> for an existing current reader image; this permits read-only inspection only.' >&2
+            return "$selection_status"
+        }
     fi
     input_id="$("$image_build_inputs" id provider "$revision" "$IMAGE_PLATFORM" "$inspection_product")" || return
     image_ref="$("$local_image_reference" provider "$input_id")" || return

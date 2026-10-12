@@ -908,8 +908,22 @@ The 207 repository checks and 196 integration tests passed, including G01 init,
 partial/template mismatch refusal, saved-product status/log routing and actual
 G01 policy parsing of its config example. These offline checks do not prove
 native named up, artifact replacement or authenticated journal archival.
-Plain read-only journal inspection remains target-independent but requires the
-current default provider image; G01-only reader availability remains a gate.
+Read-only journal inspection now selects a current image for the product named
+by saved targets, rather than requiring the default product image. For recovery
+without usable targets, make provider/deployment/journal/inspect accepts an
+explicit READER_PRODUCT=<product>. This selects only the generic offline reader
+package, even when targets are intact; it does not change deployment identity or
+authorize archival. Without this input, missing/damaged targets fail with a
+read-only recovery hint, not an implicit default. This deliberately changes the
+old missing-target invocation: name a current reader package explicitly.
+Archive and deployment changes reject READER_PRODUCT and retain saved-product
+authority. Existing stopped-project/volume ownership, no-network and read-only
+mount checks remain in the Python inspection helper.
+The 209 repository checks and GNU Make literal-input check passed. New Bash
+selection tests execute the dispatcher with real TOML admission, but replace
+Git, image, lock and reader execution ports; separate existing helper tests
+check stopped-state admission and offline/read-only argv. These are not native
+G01 journal-inspection proofs; that runtime gate remains open.
 Public API/catalog/selection authority and scientific qualification are unchanged.
 
 Journal recovery keeps the existing command rather than dropping it for G01.
