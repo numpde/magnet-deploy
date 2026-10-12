@@ -15,6 +15,21 @@ fail() {
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 
+# Product selection changes the captured package, not an existing deployment.
+# Refuse ambient selection and wrong actions before source or engine effects.
+provider_product_selection=default
+if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
+    [[ "$action" == provider-build ]] || fail \
+        'Cannot use PRODUCT: select make provider/image/build; deployment operations still use the default product.'
+    [[ "${PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
+        'Cannot select the provider product from ambient or file-based configuration: supply PRODUCT explicitly on the make command line.'
+    case "${PRODUCT_INPUT:-}" in
+        default|g01_local) provider_product_selection=$PRODUCT_INPUT ;;
+        *) fail 'Cannot begin provider image build: PRODUCT must be default or g01_local. No input capture or Docker operation was started.' ;;
+    esac
+fi
+readonly provider_product_selection
+
 if [[ -n "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN:-}" && "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN}" != undefined ]]; then
     [[ "$action" == provider-build || "$action" == runner-build ]] || fail \
         'Cannot use IMAGE_BUILD_INTERFACE: select provider/image/build or runner/image/build.'
@@ -177,7 +192,7 @@ readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
-readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
+readonly provider_product_deployment="$repo_root/products/$provider_product_selection/provider-deployment.toml"
 readonly provider_targets_example="${provider_product_deployment%/*}/deployment.toml.example"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
 readonly implementation_manifest_reader="$repo_root/scripts/provider-implementation-manifest.py"
@@ -942,6 +957,7 @@ build_captured_image() {
             dockerfile=containers/provider/Dockerfile
             rerun='Rerun: make provider/image/build'
             provider_contract_inventory="$(render_provider_contract_inventory)"
+            materialize_arguments+=("$provider_product_selection")
             component_build_arguments=(
                 --build-arg \
                 "PROVIDER_CONTRACT_INVENTORY=$provider_contract_inventory"

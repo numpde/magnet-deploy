@@ -24,6 +24,13 @@ export TEST_BASE_IMAGE IMAGE_PLATFORM
 # once; operation owners validate them before using them as paths or selectors.
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
+override PRODUCT_INPUT := $(value PRODUCT)
+override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
+ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help provider/image/build,$(MAKECMDGOALS)),)
+$(error Cannot use PRODUCT: select provider/image/build or help; deployment operations still use the default product)
+endif
+endif
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
@@ -113,11 +120,12 @@ override G01_CONFIG_INPUT := $(value G01_CONFIG)
 override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
+export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
 export RUNNER_WHEELHOUSE_INPUT RUNNER_WHEELHOUSE_INPUT_ORIGIN
 export RUNNER_BUILD_NETWORK_INPUT RUNNER_BUILD_NETWORK_INPUT_ORIGIN
 export IMAGE_BUILD_INTERFACE_INPUT IMAGE_BUILD_INTERFACE_INPUT_ORIGIN
@@ -206,6 +214,9 @@ help:
 		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
 		'  make provider/image/build' \
 		'                                Build the provider from its exact committed image inputs.' \
+		'                                PRODUCT=default (also used when omitted) or PRODUCT=g01_local selects its package.' \
+		'                                g01_local is a local forward-NMR fixture, not a public API kind or deployment activation.' \
+		'                                PRODUCT is build-only; existing deployment and provider proof commands still use default.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
@@ -213,7 +224,7 @@ help:
 		'                                G01 only: RUNNER_WHEELHOUSE=/absolute/curated-directory supplies copied wheels.' \
 		'                                RUNNER_BUILD_NETWORK=none denies installer RUN networking and enables uv offline mode.' \
 		'                                Base/frontend resolution remains outside that denial; cached sdists may still be needed.' \
-		'  Both image builds prompt for system routing or a host network interface when omitted.' \
+		'  If IMAGE_BUILD_INTERFACE is omitted, either image build prompts once: choose system or a host interface.' \
 		'  Unattended builds require IMAGE_BUILD_INTERFACE=system or IMAGE_BUILD_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative build HTTP/DNS through that device; it is not an egress firewall.' \
 		'  Named-interface builds require private state/image-build.toml with schema_id="magnet.image-build.v1"' \
@@ -582,10 +593,11 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi; \
-	for input in RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION; do \
+	for input in RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		if [[ "$$input" == IMAGE_BUILD_INTERFACE ]]; then expected='Cannot begin the image build'; fi; \
+		if [[ "$$input" == PRODUCT ]]; then expected='Cannot begin provider image build'; fi; \
 		if $(MAKE) --no-print-directory provider/image/build "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid build input unexpectedly reached provider image preparation.' >&2; exit 2; \
 		fi; \

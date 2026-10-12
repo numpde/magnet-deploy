@@ -27,6 +27,7 @@ export GIT_CONFIG_GLOBAL=/dev/null
 export RUNNER_WHEELHOUSE_INPUT_ORIGIN=undefined RUNNER_WHEELHOUSE_INPUT=''
 export RUNNER_BUILD_NETWORK_INPUT_ORIGIN=undefined RUNNER_BUILD_NETWORK_INPUT=''
 export IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT=''
+export PRODUCT_INPUT_ORIGIN=undefined PRODUCT_INPUT=''
 for script in \
     image-build-inputs.sh \
     check-product-runner-inputs.sh \
@@ -215,6 +216,66 @@ assert_context_paths "$work/provider-initial" \
     provider/process.py \
     shared/protocol.py
 cp "$work/actual-paths" "$work/provider-singleton-paths"
+
+# The second real product must change only its selected closure, not the
+# default identity. Capture actual lightweight G01 declarations/packages;
+# inference and artifact canaries must remain outside the builder context.
+mkdir -p "$fixture/products/g01_local" "$fixture/models/g_01_nmr_forward/provider" \
+    "$fixture/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward"
+cp -a -- "$source_root/products/g01_local/." "$fixture/products/g01_local/"
+cp -a -- "$source_root/models/g_01_nmr_forward/magnet_runner_contracts" \
+    "$fixture/models/g_01_nmr_forward/"
+cp -a -- "$source_root/models/g_01_nmr_forward/provider/magnet_provider_bindings" \
+    "$fixture/models/g_01_nmr_forward/provider/"
+for file in deployment.toml image-inputs.txt; do
+    cp -- "$source_root/models/g_01_nmr_forward/provider/$file" \
+        "$fixture/models/g_01_nmr_forward/provider/$file"
+done
+cp -- "$source_root/models/g_01_nmr_forward/pyproject.toml" \
+    "$fixture/models/g_01_nmr_forward/pyproject.toml"
+cp -- "$source_root/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py" \
+    "$fixture/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/"
+write_fixture models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/inference_canary.py $'NOT_PROVIDER_INPUT=1\n'
+write_fixture models/g_01_nmr_forward/runner/release/checkpoint_canary.pt $'NOT_PROVIDER_INPUT\n'
+revision=$(commit_fixture 'add independent G01 local product')
+[[ "$(input_id "$revision" provider)" == "$provider_id" && \
+    "$(input_id "$revision" provider default)" == "$provider_id" ]] ||
+    fail 'adding or explicitly selecting G01 changed the default provider input identity'
+g01_provider_id=$(input_id "$revision" provider g01_local)
+[[ "$g01_provider_id" != "$provider_id" ]] || fail 'G01 selection reused the default provider identity'
+mkdir "$work/provider-explicit-default" "$work/provider-g01"
+"$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
+    linux/amd64 default "$work/provider-explicit-default" >/dev/null
+diff -qr "$work/provider-initial" "$work/provider-explicit-default" ||
+    fail 'explicit default selection changed the captured files or bytes'
+"$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
+    linux/amd64 g01_local "$work/provider-g01" >/dev/null
+assert_context_paths "$work/provider-g01" 'G01 provider context differs from its lightweight installed closure' \
+    containers/provider/Dockerfile \
+    models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py \
+    models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py \
+    models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/session.py \
+    models/g_01_nmr_forward/provider/deployment.toml \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.toml \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding_config_v1.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/identity.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/runner.py \
+    models/g_01_nmr_forward/pyproject.toml \
+    products/g01_local/provider-deployment.toml \
+    products/g01_local/provider/magnet_provider_products/g01_local/__init__.py \
+    products/g01_local/provider/magnet_provider_products/g01_local/command.py \
+    products/g01_local/provider/pyproject.toml \
+    provider/process.py \
+    shared/protocol.py
+for product in '' '../default' 'missing_product' 'bad__key'; do
+    if input_id "$revision" provider "$product" > /dev/null 2> "$work/product-rejection"; then
+        fail 'malformed or unavailable committed product declaration was accepted'
+    fi
+done
 printf '\n# unselected fixture drift\n' >> \
     "$fixture/models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/processor.py"
 revision=$(commit_fixture 'change unselected embedded fixture binding')
@@ -284,6 +345,38 @@ assert_captured_context_removed() {
         -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
         fail "image build context was not removed: $context"
 }
+
+for product_input in \
+    'PRODUCT_INPUT_ORIGIN=environment' \
+    'PRODUCT_INPUT_ORIGIN=file' \
+    'PRODUCT_INPUT=' \
+    'PRODUCT_INPUT=../default' \
+    'PRODUCT_INPUT=unknown'; do
+    run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=default "$product_input"
+    [[ "$build_status" == 2 && ! -s "$docker_log" && \
+        -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
+        fail 'invalid PRODUCT selection reached source capture or Docker effects'
+done
+g01_inventory='{"implementations":[{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"g01_local"}'
+for product_action in config down provider-check runner-build; do
+    : > "$docker_log"
+    if env PATH="$test_tools:$PATH" FAKE_DOCKER_LOG="$docker_log" \
+        PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
+        "$fixture/scripts/provider-deployment.sh" "$product_action" \
+        > "$build_stdout" 2> "$build_stderr"; then
+        fail 'a build-only PRODUCT reached an unrelated dispatcher action'
+    fi
+    [[ ! -s "$docker_log" && "$(<"$build_stderr")" == *'Cannot use PRODUCT'* ]] ||
+        fail 'wrong-action PRODUCT rejection missed its owner or reached Docker effects'
+done
+run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
+    FAKE_DOCKER_IMAGE_INPUT_ID="$g01_provider_id" \
+    FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$g01_inventory"
+[[ "$build_status" == 0 && ! -s "$build_stderr" && \
+    "$(head -n1 "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$g01_inventory"* && \
+    "$(<"$build_stdout")" == *"inputs=$g01_provider_id" ]] ||
+    fail 'G01 product image build did not use its captured identity and declared inventory build argument'
+assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
 
 # Worktree movement after immutable capture cannot revoke a verified build.
 for invalid_choice in \
@@ -501,6 +594,9 @@ run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
 # manifests. This exercises capture and argv, not BuildKit or uv installation.
 readonly g01_fixture="$work/g01-repo"
 git clone --quiet --local --no-hardlinks "$fixture" "$g01_fixture"
+# Keep the real provider-input fixture separate from this synthetic runner;
+# both deliberately exercise the canonical G01 runner path.
+mv -- "$g01_fixture/models/g_01_nmr_forward" "$g01_fixture/unselected-g01-provider"
 cp -a "$g01_fixture/models/test_runner" "$g01_fixture/models/g_01_nmr_forward"
 mv "$g01_fixture/models/g_01_nmr_forward/magnet_runner_contracts/runner_test_runner" \
     "$g01_fixture/models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward"
@@ -516,7 +612,7 @@ printf '%s\n' \
     models/g_01_nmr_forward/runner/common.py \
     shared/protocol.py \
     > "$g01_fixture/models/g_01_nmr_forward/runner/image-inputs.txt"
-git -C "$g01_fixture" add -- models/g_01_nmr_forward
+git -C "$g01_fixture" add -- models/g_01_nmr_forward unselected-g01-provider
 git -C "$g01_fixture" -c user.name=Fixture -c user.email=fixture@example.invalid \
     commit --quiet -m 'add independent G01 transport fixture'
 readonly g01_revision="$(git -C "$g01_fixture" rev-parse HEAD)"

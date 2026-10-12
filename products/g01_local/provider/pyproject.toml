@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==79.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magnet-provider-product-g01-local"
+version = "0.1.0"
+description = "Local checkpoint-backed G01 provider product, without public catalog activation"
+requires-python = ">=3.11"
+dependencies = [
+    "magnet-provider-core==0.1.0",
+    "magnet-runner-contract-g01==0.1.0",
+]
+
+[project.scripts]
+magnet-provider-product = "magnet_provider_products.g01_local.command:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["magnet_provider_products.g01_local"]
+namespaces = true

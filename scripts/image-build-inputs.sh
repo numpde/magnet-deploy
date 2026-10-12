@@ -12,7 +12,7 @@ fail() {
 }
 
 [[ $# -ge 4 ]] || fail \
-    "usage: $0 id|materialize provider <revision> <platform> [destination] | id|materialize runner <revision> <platform> <runner> <target> [destination]"
+    "usage: $0 id provider <revision> <platform> [product] | materialize provider <revision> <platform> [product] <destination> | id|materialize runner <revision> <platform> <runner> <target> [destination]"
 readonly action=$1
 readonly role=$2
 readonly revision=$3
@@ -27,16 +27,21 @@ readonly platform=$4
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 component=''
 destination=''
+product_selection=default
 declare -a manifests=()
 declare -a direct_input_paths=()
 case "$role" in
     provider)
         if [[ "$action" == id ]]; then
-            [[ $# -eq 4 ]] || fail 'provider image input id accepts no additional arguments'
+            [[ $# -eq 4 || $# -eq 5 ]] || fail 'Cannot identify provider image inputs: supply revision, platform and at most one product key.'
+            [[ $# -eq 4 ]] || product_selection=$5
         else
-            [[ $# -eq 5 ]] || fail 'provider image input materialization requires one destination'
-            destination=$5
+            [[ $# -eq 5 || $# -eq 6 ]] || fail 'Cannot capture provider image inputs: supply revision, platform, an optional product key and one destination.'
+            destination=${!#}
+            [[ $# -eq 5 ]] || product_selection=$5
         fi
+        [[ "$product_selection" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#product_selection} -le 128 ]] || \
+            fail 'Cannot select provider image inputs: the product key must use 1-128 lowercase ASCII letters, digits and single separating underscores, starting with a letter.'
         component=provider
         ;;
     runner)
@@ -59,7 +64,7 @@ case "$role" in
         fail 'image input role must be provider or runner'
         ;;
 esac
-readonly component destination
+readonly component destination product_selection
 
 GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$repo_root" cat-file -e "$revision^{commit}" 2>/dev/null ||
@@ -109,7 +114,9 @@ capture_committed_regular_file() {
 }
 
 select_provider_input_manifests() {
-    local product=products/default/provider-deployment.toml member
+    # Read product membership from the same immutable revision as its packages;
+    # the public dispatcher owns which product keys operators may select.
+    local product="products/$product_selection/provider-deployment.toml" member
     capture_committed_regular_file "$product" "$work/provider-product.toml" || return
     python3 -B -P "$repo_root/scripts/toml-to-bash.py" strings \
         "$work/provider-product.toml" implementation_manifests \

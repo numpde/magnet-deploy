@@ -534,6 +534,24 @@ Reasons for this host-specific posture and exact primary references:
 
 Remaining delivery gates
 ------------------------
+The maintained image builder now selects a local G01 provider package with:
+  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+PRODUCT is a literal command-line choice accepted only for image builds;
+omission still selects default, and existing deployment/proof commands remain
+default-only. This does not activate a service or authorize a public API kind.
+products/g01_local/provider-deployment.toml owns the single G01 membership.
+scripts/image-build-inputs.sh captures that declaration and its lightweight
+provider closure from one committed revision; scripts/provider-deployment.sh
+passes the same selection into capture and contract inventory. The unchanged
+containers/provider/Dockerfile compares inventory with the installed product.
+The package retains g01_local_runtime_fixture and the generic process/policy
+boundary copied from products/default/provider; it needs no interpreter keys.
+G01's provider image inputs exclude checkpoint/inference dependencies, other
+bindings and other products. Default identity and context bytes are unchanged
+when G01 is added or default is selected explicitly. Native G01 provider-image
+construction and installed-package verification remain pending; this source
+slice alone does not prove a provider Job or terminal result.
+
 These are closure obligations, not a mandatory serial schedule. CPU and CUDA
 image construction and same-execution runner fidelity are proved above. Next
 assemble the local provider path and prove its failure/recovery behavior;
