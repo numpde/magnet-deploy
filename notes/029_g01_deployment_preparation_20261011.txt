@@ -760,7 +760,7 @@ campaigns sequentially after the peer refactor. Independent project/init label
 queries were empty after each. Twelve focused peer/journal tests, 204 repository
 posture checks, source/capture/selector checks and shell syntax/diff checks passed.
 
-Attempt-start response-loss campaign (implementation; native proof pending):
+Attempt-start response-loss campaign:
   make provider/test/g01-start-replay
 The private peer commits one in-progress Attempt and writes an empty 502 instead
 of its start receipt. The controller allows only one ambiguous-start replay
@@ -789,7 +789,26 @@ the second Job. Handler tests verify no terminal mutation, and a concurrent thir
 start POST is rejected while the sole replay waits on the released lock. Seventeen
 focused peer tests, repository posture/selector checks and 191 installed lifecycle
 integration tests passed, including replayed-terminal starts skipping analysis.
-Shell syntax and diff checks passed. Native start-replay proof remains pending.
+Shell syntax and diff checks passed. These authored checks do not establish
+checkpoint-backed inference; the native campaign below supplies that evidence.
+
+Native attempt-start replay, 12 October: the supported command exited 0.
+  Source: 22836d6e8362d5151be4aa9f890f62c03b605b2f
+  Provider: sha256:2d96901ec6ee302a8a76cf47f14a7cf8bed83f7c687cc2d688f17ea7ce1195c2
+  CPU runner: sha256:b4a3683ad305a3e8d92d1c5c26e20a306d7c230f0bbb77ff3815b09959c88da9
+  Fixture: sha256:3783b006af82ea4d80191291de62089f83bbc890e802d4053b7c4d9e1414d571
+  Project: magnet-deploy-dcc899b3a9b9-provider-525a95bd6916-check
+The host observed the committed-start 502 and held sole replay, verified zero
+runner requests, and released the start receipt. The peer accepted unchanged
+request bytes with fresh signature headers/nonce and returned the same in-progress
+Attempt with replayed=true. After the first actual H/C prediction and completion
+receipt, the host verified one request before releasing the second Job. The final
+count was two; fixture/provider exited 0 and runner owner-loss exited 72. Both
+predictions used one runner boot; there was no process replacement. Independent
+project-label container, volume, network and initializer-label queries were empty
+after automatic cleanup. Provider/CPU runner images were unchanged. This proves
+the one-replay response-loss path, not start-journal durability, cryptographic
+signature verification, repeated start outages or scientific qualification.
 
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
@@ -801,9 +820,9 @@ Actual dependencies and resource bounds still apply.
    same-image replacement passed in the CPU provider campaign. Refresh the final
    CUDA image and runtime evidence; automatic restart is not established here.
 2. Nominal checkpoint-backed delivery, loaded rejection, assembled CPU output-
-   failure/recovery and persisted terminal-completion 502/process-loss replay
-   passed. Attempt-start 502/replay remains a separate gate; receipt sending
-   alone is not receipt persistence.
+   failure/recovery, attempt-start 502/exact replay and persisted terminal-
+   completion 502/process-loss replay passed. Start receipt sending alone is not
+   start receipt persistence; the terminal campaign supplies its own journal proof.
 3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
 4. Verify public diagnostic privacy for the remaining failure branches and
