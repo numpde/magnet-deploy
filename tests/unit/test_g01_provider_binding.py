@@ -1,4 +1,4 @@
-"""Prove the installed G01 fixture binding, not public API activation.
+"""Prove the installed G01 forward binding, not public API activation.
 
 Copy embedded-fixture declaration checks and E01/E02 configuration precedent.
 Native terminal/hello preparation proves serialized copy and disclosure limits;
@@ -102,7 +102,7 @@ class G01BindingLifetimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(prepared.activate_owner(owner), owner)
             self.assertEqual(set(os.listdir("/proc/self/fd")), descriptors)
             self.assertEqual(set(threading.enumerate()), threads)
-            self.assertEqual(owner.analysis_kind_ref, "g01_local_runtime_fixture")
+            self.assertEqual(owner.analysis_kind_ref, "peaks_from_mol")
         finally:
             await owner.aclose()
 
@@ -148,7 +148,7 @@ class G01BindingPublicationTests(unittest.TestCase):
         implementation = binding.IMPLEMENTATION
         self.assertEqual(distribution("magnet-runner-contract-g01").version, "0.1.0")
         self.assertEqual(implementation.identity.implementation_ref, "g01")
-        self.assertEqual(implementation.identity.analysis_kind_ref, "g01_local_runtime_fixture")
+        self.assertEqual(implementation.identity.analysis_kind_ref, "peaks_from_mol")
         self.assertEqual(implementation.runner_requirement.runner_ref, RUNNER_REF)
         self.assertEqual(implementation.runner_requirement.runner_contract_id, RUNNER_CONTRACT_ID)
         self.assertEqual(implementation.result_schema_id, "magnet.g01.prediction_observation.v1")
@@ -234,20 +234,22 @@ class G01BindingPublicationTests(unittest.TestCase):
                 else:
                     self.fail("Malformed configuration did not block binding preparation.")
 
-    def test_packaged_hello_renders_the_local_fixture_within_the_native_limit(self):
+    def test_packaged_hello_renders_the_forward_offering_within_the_native_limit(self):
         description = binding.IMPLEMENTATION.hello_description_path.read_text(encoding="utf-8")
         self.assertLessEqual(len(description), MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS)
-        offering = ProviderHelloAnalysisOffering("g01_local_runtime_fixture", description)
+        offering = ProviderHelloAnalysisOffering(
+            binding.IMPLEMENTATION.identity.analysis_kind_ref, description,
+        )
         command = prepare_provider_hello(
             provider_ref="provider:g01-local-fixture", display_name="G01 local fixture",
             description="Local binding preparation check.", analysis_offerings=(offering,),
         )
         document = parse_canonical_json_bytes(command.canonical_body)
         self.assertEqual(document["analysis_offerings"], [{
-            "analysis_kind_ref": "g01_local_runtime_fixture", "description": description,
+            "analysis_kind_ref": "peaks_from_mol", "description": description,
         }])
-        self.assertIn("local deployment fixture", description)
-        self.assertIn("not an offering in the public", description)
+        self.assertIn("not experimental measurements", description)
+        self.assertIn("simulated spectra", description)
 
 
 if __name__ == "__main__":

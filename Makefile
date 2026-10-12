@@ -213,7 +213,7 @@ help:
 		'  make provider/image/build' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT=default (also used when omitted) or PRODUCT=g01_local selects its package.' \
-		'                                g01_local is a local forward-NMR fixture, not a public API kind or deployment activation.' \
+		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
 		'                                Config, up, status, runner logs, credential install and journal archive read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \

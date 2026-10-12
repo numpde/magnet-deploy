@@ -3,7 +3,7 @@
 E02 supplies the serial runner lifetime precedent, not its LLM interpretation
 or generation policy. Generic provider code still owns Attempt effects and
 publication policy. A caller-supplied catalog key does not establish public
-API support; the checkpoint checker uses a local fixture key only.
+API support.
 """
 
 from __future__ import annotations

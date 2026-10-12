@@ -2,7 +2,7 @@ G01 deployment preparation: goal and working method
 ==================================================
 
 Status: native rejection and replacement CPU/CUDA image proofs completed; public API integration incomplete and its live proof deferred. Scientific qualification remains separate.
-Updated: 12 October 2026
+Updated: 13 October 2026
 
 The user expanded the task to include public analysis-kind registration,
 discovery, selection and execution. Completion of the original local goal
@@ -161,15 +161,30 @@ Completion properties
 
 Open integration decisions
 --------------------------
-The exact public forward AnalysisKind and result contract require verification
-against API authority. Existing text Job transport may carry structured input,
-but that alone does not prove production catalog or provider-selection support.
-Resolve the model/runner/provider contract locally and record any required API
-change explicitly before activation; never advertise invented API support.
-Choose the smallest product/deployment composition that gives G01 a real local
-consumer without forcing it into the current production offering.
+The G01 binding is prepared against the user's tentative peaks_from_mol catalog
+contract. The local API draft at /home/ra/repos/nmr-api-v1 is migration
+nmr_api/security/persistence/migrations/0030_seed_peaks_from_mol_analysis_kind.py,
+based on 67bfc195d32cc48863015266c5c22a3857b6c7cc. It freezes the name
+"1H and/or 13C NMR property prediction from molecular structure", seeds an active
+row without granting access, rejects conflicting catalog facts and preserves the
+identity on reversal. Its seed/discovery tests and source were independently
+reviewed, but PostgreSQL execution remains pending. This is not an installed or
+observed production catalog row.
 
-Current delivery state (12 October)
+Existing Job text transport carries the reviewed structured-input codec locally;
+no new chemistry transport schema is added. API-side catalog installation,
+explicit project entitlement, provider discovery/selection and live execution
+remain separate requirements. Live workflow and all credential/project discovery
+are deferred. Naming the key in the binding does not activate a provider, change
+an existing deployment or reinterpret old fixture/journal evidence.
+
+API operators install the catalog migration and explicitly enable the kind for
+a Project. Project clients authorized for the respective public operations
+perform discovery, submit Jobs and manage provider selection; the selected
+provider runs predictions and reports Attempt outcomes. These responsibilities
+do not establish permissions, deployment activation or live execution.
+
+Current delivery state (13 October)
 ----------------------------------
 The full deployment is not ready. Preserve the requirements above; prioritize
 the end-to-end capability. Each supporting change must satisfy a named delivery
@@ -558,8 +573,11 @@ scripts/image-build-inputs.sh captures that declaration and its lightweight
 provider closure from one committed revision; scripts/provider-deployment.sh
 passes the same selection into capture and contract inventory. The unchanged
 containers/provider/Dockerfile compares inventory with the installed product.
-The package retains g01_local_runtime_fixture and the generic process/policy
-boundary copied from products/default/provider; it needs no interpreter keys.
+The original d4c603b package used g01_local_runtime_fixture. The current binding
+uses peaks_from_mol against the proposed API catalog contract, retaining the
+generic process/policy boundary copied from products/default/provider; it needs
+no interpreter keys. This binding change requires a new G01 provider image;
+earlier provider runtime evidence remains evidence for its earlier image.
 G01's provider image inputs exclude checkpoint/inference dependencies, other
 bindings and other products. Default identity and context bytes are unchanged
 when G01 is added or default is selected explicitly.

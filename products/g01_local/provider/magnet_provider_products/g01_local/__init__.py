@@ -1,8 +1,8 @@
-"""Select G01 for a local provider without claiming a public API kind.
+"""Select G01's prepared forward offering for a local provider.
 
-The generic process/policy boundary follows products/default/provider. G01's
-binding retains g01_local_runtime_fixture until the API catalog owner admits a
-public forward-NMR kind; building this package does not activate a deployment.
+The generic process/policy boundary follows products/default/provider. The
+binding uses the proposed API catalog contract; building this package does not
+install a catalog row, grant project access or activate a deployment.
 """
 
 from magnet_provider.provider_product import ProviderProduct

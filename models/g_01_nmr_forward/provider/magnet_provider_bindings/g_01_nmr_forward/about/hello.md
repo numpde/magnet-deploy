@@ -6,5 +6,4 @@ Results include shifts in ppm for eligible atoms. For each eligible hydrogen
 atom, results also include eight reported-J candidates in Hz, probabilities
 for 0–8 reported J values and a multiplicity label. Candidates are not established
 couplings or assigned coupling partners; probabilities are not claimed to be
-calibrated. This is a local deployment fixture, not an offering in the public
-API catalog.
+calibrated. Predictions are not experimental measurements or simulated spectra.

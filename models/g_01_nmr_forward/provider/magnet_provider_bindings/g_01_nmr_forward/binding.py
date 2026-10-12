@@ -1,4 +1,4 @@
-"""Declare G01's local-fixture binding and resource-free activation plan.
+"""Declare G01's forward-prediction binding and resource-free activation plan.
 
 Copy the declaration/document seam from
 models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py,
