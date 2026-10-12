@@ -1072,3 +1072,44 @@ original selected Python/uv closures, wire the proven source restrictions into
 the maintained build path, and complete full lock installation, final CPU/CUDA
 images and checkpoint-backed runner/provider/GPU/lifecycle proofs. No GPU,
 training or production state was changed by these probes.
+
+Python and uv root/child metadata have now been acquired and verified over
+WLAN, without changing the runner's source pins. Each anonymous root request
+first returned HTTP 401. Offline comparison admitted only the fixed registry,
+authentication realm/service and repository pull scope before requesting an
+anonymous token. Docker Hub and GHCR used separate private captures and tokens;
+no login credential, token sharing, redirect or response-derived endpoint was
+used. Their generated token/header files were confirmed removed on handled
+completion; raw authenticated response headers remain private.
+
+The shared checker now has two fixed routing profiles. The owning runner
+Dockerfile, not a copied digest table, supplies each current root pin. It must
+contain exactly one canonical FROM candidate for the recognized reference;
+malformed duplicates cannot disappear during digest/stage validation. Final
+admission re-reads that source and the original root. This follows the admitted
+source's current digest rather than independently enforcing an historical pin.
+There is no arbitrary digest, repository, realm or URL override.
+
+Verified original Linux/amd64 metadata:
+  Python root: sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c, 9,131 bytes
+  Python child: sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301, 1,752 bytes
+  uv root: sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d, 2,196 bytes
+  uv child: sha256:265d074d08ed8080bc578087ca68a8e94611f9c7be671d40e18b3d3b1ad0dad4, 669 bytes
+Each root selected exactly one Linux/amd64 image manifest. Each fetched child
+matched its selected descriptor and admitted an ordered OCI config/layer graph
+without alternate URLs or non-distributable layers. Python describes a
+5,676-byte config and four gzip layers; uv describes a 1,300-byte config and
+two gzip layers. Their six compressed-layer descriptors total 70,465,715 bytes;
+this is not a measured transfer total. No Python/uv config or layer bytes have
+yet been acquired or verified; the frontend closure was acquired earlier.
+
+The expanded offline metadata suite passed 29 tests, retaining the frontend
+cases and adding source-pin, challenge, root/child and drift coverage. Six
+offline registry protocol regressions also passed; the live frontend-conversion
+proof was not rerun in this slice. These remain private acquisition probes,
+not the maintained operator build interface. Next, admit each config and its
+DiffID list, then acquire and verify every selected layer over WLAN with
+recipient-specific redirect review. Docker's CDN permission does not extend
+to an unobserved GHCR destination. Full builds, runtime/provider/GPU proofs
+and the rest of the active deployment goal remain outstanding. No GPU,
+training or production state was changed by this metadata work.
