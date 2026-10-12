@@ -264,7 +264,35 @@ installed adaptation, scripted socket lifecycle and checker composition.
 Scripted peers establish no checkpoint inference. Final checkpoint-backed
 verification, API job/terminal delivery, provider deployment composition and
 live recovery remain outstanding.
-A failure-publication policy and provider deployment consumer are not yet declared.
+The binding/configuration and fixed failure policy are being integrated, with
+the checkpoint checker as their first consumer; their final tests and real
+checkpoint proof remain outstanding. No provider deployment consumer exists.
+The checker reads provider/g01.toml.example directly, not the installed absolute
+operator document; it resolves failures locally without preparing terminal API
+bytes, running AnalysisLaneService, publishing hello or delivering HTTP.
+
+Binding reasoning and owning references (paths relative to the repository):
+- G01 binding.py copies the declaration/document seam from
+  models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py.
+  magnet_provider/analysis_implementation.py:prepare_document_analysis_implementation
+  owns bounded regular-file capture; the G01 parser owns configuration meaning.
+- magnet_provider/analysis_lane_service.py:AnalysisLaneService.activate records
+  the owner before activation. G01 AnalysisProcessor already owns interrupt/close;
+  SingleRunnerBootOwner._open acquires the wakeup pipe and submits attachment
+  later, at readiness. A second runtime owner would mirror that lifetime.
+  processor.py:AnalysisProcessor.__init__ links the exact CPython 3.11.15/3.12.12
+  executor sources; worker threads start on submit, not construction.
+- E02 binding_policy.py:RunnerPolicy owns the copied 45-second startup ceiling.
+  G01 processor.py:_open_runner_boot constructs Runner after READY; the binding
+  validates request deadlines earlier to reject bad configuration before attaching.
+- For G01's fixed rules,
+  magnet_provider/analysis_contract.py:AnalysisFailurePolicy.resolve selects a
+  code/message pair. controller.py:_run_one_lifecycle passes it to
+  attempt_outcome.py:prepare_attempt_fail, which retains canonical terminal bytes
+  for delivery. controller.py:_deliver_terminal_command_with_conflict_confirmation
+  delegates delivery to terminal_delivery.py:deliver_terminal_command.
+  G01 admits no reported-message forwarding or local-only rules:
+  arbitrary runner diagnostics must not become public copy or recovery policy.
 
 Runner evidence
 ---------------
@@ -321,8 +349,13 @@ original sdist or establish cache-independent reconstruction.
 
 Mode none denies installer RUN networking, sets UV_OFFLINE=1 and avoids forced
 pulls; it does not deny frontend/base source resolution. Large downloads must
-use WLAN wlp10s0, not the USB default route. No route, builder or daemon-trust
-change is authorized. Full real installer/image proof remains required.
+use WLAN wlp10s0, not the USB default route. The maintained rootless path is now
+authorized, not yet implemented or proved: one generic Make interface choice,
+host-local interface/AppArmor settings, original pins and process sandbox,
+owned reusable cache, and builder/proxy retirement per operation. Standard
+tooling replaces private registry/source conversions. No global route,
+daemon-trust or host-policy change, privileged fallback or sandbox removal is
+authorized. Full installer/image/export/runtime proof remains required.
 
 The shared cache lacks some exact CUDA dependencies. aiohttp 3.14.5 and
 cuda-bindings 13.3.1 wheels were staged over WLAN against original lock hashes.
@@ -330,22 +363,45 @@ Pinned uv installed the latter offline: single-package admission, not full lock
 installation or pip check. No-write dependency-lock rechecks timed out remotely
 and remain inconclusive, not verified drift or permission to change pins/indexes.
 
-Private acquisition evidence, not an operator build interface:
-- The original pinned frontend root/child/config/gzip layer was verified,
-  including gzip EOF/CRC and config DiffID agreement. Existing BuildKit solved
-  FROM scratch through exact loopback source conversion with cached content.
-  Only a root HEAD was witnessed, not cold blob serving. An unmatched Docker-
-  image reference was denied; other schemes/global network denial are unproved.
-- Original Python/uv roots and unique Linux/amd64 children match owning
-  Dockerfile pins; their config/layer descriptors are admitted, not blob bytes.
-  Config discovery returned HTTP 307 to production.cloudfront.docker.com for
-  Python and pkg-containers.githubusercontent.com for uv; neither was followed.
-  An earlier Python token request timed out in DNS before its authenticated
-  registry request; the explicit retry completed discovery. Generated token/
-  header files were removed on handled exits; raw headers remain private.
-Following a redirect requires recipient-specific review; do not follow
-automatically or forward registry bearer credentials. Docker CDN admission
-does not authorize the GHCR destination.
+Rootless feasibility evidence, 12 October (not the maintained build lane):
+An uncached RUN using the unchanged G01 frontend/Python/uv pins completed with
+uv 0.11.16 and Python 3.12.12. BuildKit v0.31.1 reported native snapshotting and
+sandbox process mode; nested UID/GID maps and effective 2 CPU/4 GiB/no swap/512
+PID limits were checked. The existing rootlesskit AppArmor profile was observed
+as rootlesskit (unconfined); seccomp/systempaths exceptions and host networking
+remained explicit.
+No privileged mode, host mount, engine socket or published control port was
+used. This does not establish hostile-code containment; Docker control retains
+host-root authority. Exact owned containers and service cgroups were removed;
+imported image caches and private Buildx metadata were intentionally retained.
+
+Official BuildKit image identities admitted through native registry tooling:
+  Root: sha256:946cf909534b789c9b84af75e6d4f8cb23c3b9cb387daec5ba0f4878a3e4647c
+  amd64 child: sha256:f5a131a50b4dd414d1847904603d0f19a28ddd413f43a703c5c657196ca429a0
+  Podman/Docker image ID: sha256:6b413ba85e10b089cf15193fad13ffa5f34b70174b208b630218e59f8084f31c
+The retry sources remain private under /tmp/g01-rootless-retry.fJAlEo/:
+  runtime.sh SHA256: 9fab92a0e5a4ca25ba226fb2b8abf7afbaf9b7857561945cd2fa9e37d3b58fa1
+  cleanup-runtime.sh SHA256: afa571a1f63ec608ea81f608be66069abfd78b380380c446e64e5fbb7a4e5298
+  context/Dockerfile SHA256: 1ccc92d33f07c371cb47202af0afa770903c67274c2bd6d75e3daff0ee69a298
+This cache-only version RUN does not prove installer traffic routing, complete
+locked installation/pip check, image export/load or a usable CPU/CUDA G01 image.
+Private captures are not committed. Earlier source-conversion probe chronology
+remains in Git d091903 and Codex logs, not a supported operator interface.
+
+Reasons for this host-specific posture and exact primary references:
+- BuildKit's Docker rootless guidance explains unshare/mount and per-RUN /proc
+  needs and the risks of disabling process sandboxing; the proof kept it enabled.
+  https://github.com/moby/buildkit/blob/v0.31.1/docs/rootless.md#L58-L94
+- Ubuntu distinguishes a named unconfined-mode profile granting user namespaces
+  from the literal unconfined label. The proof selected existing policy rather
+  than disabling the host restriction; this is not a portable profile guarantee.
+  https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions
+- Buildx's docker-container driver bootstraps a privileged container; a rootless
+  image name does not remove that grant. The remote driver instead attached to
+  the already-admitted exact container through Docker exec, without a host port.
+  https://github.com/docker/buildx/blob/v0.35.0/driver/docker-container/driver.go#L82-L120
+  https://github.com/docker/buildx/blob/v0.35.0/driver/remote/driver.go#L96-L104
+  https://github.com/moby/buildkit/blob/v0.31.1/client/connhelper/dockercontainer/dockercontainer.go#L23-L31
 
 Remaining delivery gates
 ------------------------
