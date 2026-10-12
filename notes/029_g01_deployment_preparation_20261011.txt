@@ -725,6 +725,13 @@ duplicated. The operator journal reader's all-project-stopped guard stays intact
 because the proof keeps its API peer alive. Captured bodies, signatures, nonces
 and raw participant logs are not printed. This is process-loss terminal replay,
 not attempt-start replay, power-loss/torn-write durability or artifact replacement.
+The first native attempt reached the 502/process-loss barriers, then stopped:
+Compose config had omitted the inactive journal-check profile from its snapshot.
+The render now explicitly includes that profile only during terminal-replay config;
+the frozen service keeps its profile so ordinary up still skips it. A read-only
+native Compose projection verified this separation; the focused fake-engine test
+checks the production render argv, not Compose's profile semantics. The failed
+campaign cleaned its disposable project. Native replay completion remains pending.
 
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local

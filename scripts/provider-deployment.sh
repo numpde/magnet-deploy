@@ -1617,6 +1617,17 @@ verify_g01_prediction_count() {
         "Cannot complete G01 terminal replay proof: the exact runner recorded $count prediction requests; expected $expected. Captured logs were not published."
 }
 
+render_provider_proof_compose() {
+    local scenario=$1 project=$2
+    shift 2
+    local -a profiles=()
+    # config filters inactive profiles. Include the reader in the snapshot,
+    # retaining its opt-in profile so normal up still does not start it.
+    [[ "$scenario" != g01-terminal-replay ]] || profiles=(--profile journal-check)
+    run_bounded 60s docker compose -p "$project" \
+        --project-directory "$repo_root" "$@" "${profiles[@]}" config
+}
+
 run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
@@ -2030,9 +2041,7 @@ run_provider_check() (
     local rendered_composition
     status=0
     rendered_composition="$(
-        run_bounded 60s docker compose -p "$project" \
-            --project-directory "$repo_root" \
-            "${compose_files[@]}" config
+        render_provider_proof_compose "$scenario" "$project" "${compose_files[@]}"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: Docker Compose could not render the disposable topology. No provider or runner service was started.'

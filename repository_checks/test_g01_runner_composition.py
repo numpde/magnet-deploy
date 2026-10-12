@@ -211,6 +211,30 @@ def _response(request, *, fail):
 
 
 class G01RunnerShellDiagnosticsTests(unittest.TestCase):
+    def test_terminal_replay_render_keeps_the_opt_in_journal_reader(self) -> None:
+        """Check the actual render argv; native Compose owns profile projection."""
+
+        source = Path("/reviewed-root/scripts/provider-deployment.sh").read_text(encoding="utf-8")
+        match = re.search(r"^render_provider_proof_compose\(\) \{\n.*?^\}", source, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match)
+        script = 'repo_root=/reviewed-root\nrun_bounded() { shift; "$@"; }\n' + match.group() + '\nrender_provider_proof_compose "$SCENARIO" proof-project -f /proof.yml'
+        topology = "services:\n  journal-check:\n    profiles: [journal-check]\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            for scenario, profiled in (("nominal", False), ("g01-recovery", False), ("g01-terminal-replay", True)):
+                with self.subTest(scenario=scenario):
+                    log = Path(temporary) / scenario
+                    result = subprocess.run(["/bin/bash", "-c", script], env={
+                        "PATH": "/test-tools:/usr/bin:/bin", "SCENARIO": scenario,
+                        "FAKE_DOCKER_LOG": str(log), "FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT": topology,
+                    }, capture_output=True, text=True, check=False, timeout=5)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, topology)
+                    self.assertEqual(result.stderr, "")
+                    command = log.read_text(encoding="utf-8").strip()
+                    self.assertEqual("--profile journal-check" in command, profiled)
+                    self.assertTrue(command.endswith(" config"))
+                    self.assertIn("-p proof-project --project-directory /reviewed-root -f /proof.yml", command)
+
     def test_terminal_replay_prediction_count_gate_does_not_publish_logs(self) -> None:
         source = Path("/reviewed-root/scripts/provider-deployment.sh").read_text(encoding="utf-8")
         match = re.search(r"^verify_g01_prediction_count\(\) \{\n.*?^\}", source, re.MULTILINE | re.DOTALL)
