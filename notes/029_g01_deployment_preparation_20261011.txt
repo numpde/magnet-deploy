@@ -628,7 +628,7 @@ The identifiers above record this run, not durable deployment configuration.
 Execution/output failure, restart/recovery, other public failure branches and
 explicit artifact replacement remain unproved by this nominal scenario.
 
-Opt-in same-image recovery campaign (native completion still pending):
+Opt-in same-image recovery campaign:
   make provider/test/g01-recovery
 This fixed command selects g01_local internally; PRODUCT is not an input. Build
 its provider image and the current G01 CPU runner image first. It reuses the
@@ -637,7 +637,8 @@ Both full compositions are frozen before start. The first alone selects
 runner/projection_failure_check.py through serve.sh --projection-failure-check.
 Its scoped serving_worker._result_document hook checks an exact ForwardResult
 after the original checkpoint-backed predictor returns, then raises a private
-sentinel. The production worker owns the fixed failed frame and exit 70.
+sentinel. The production worker sends the fixed failed frame. Container retirement
+may be worker exit 70 or supervisor owner-loss 72, as detailed below.
 
 The peer accepts only the fixed runner_execution_failed policy. Job 2 stays
 hidden until that receipt is sent and the host removes replacement.hold. Before
@@ -648,7 +649,37 @@ serve.sh command. Job 2 must then produce a real joint H/C prediction. Existing
 drain/owner-loss checks still require provider 0 and replacement runner 72.
 Participant logs are captured privately for bounded sentinel checks; recovery
 failure cleanup does not print them. This campaign proves container replacement,
-not terminal journal persistence, API 502 replay or changed-artifact replacement.
+not automatic Docker restart, terminal journal persistence, API 502 replay or
+changed-artifact replacement.
+
+Native CPU recovery, 12 October: the supported command exited 0.
+  Source: 04133b2cbdd3762dd5d866e012a9b4d2e4e80e7a
+  Runner inputs: sha256:39eb157ead5c2c41455b6d76bd38651074fbc2a9cc731987ac099ec6e0cf74f5
+  Runner image: sha256:b4a3683ad305a3e8d92d1c5c26e20a306d7c230f0bbb77ff3815b09959c88da9
+  Runner build source: ad048273289dc51f728576b315ca03a658a53f4e
+  Provider: sha256:2d96901ec6ee302a8a76cf47f14a7cf8bed83f7c687cc2d688f17ea7ce1195c2
+  Fixture: sha256:ac67dba1f22e79216b507051a5d716ad45bf646bf872dddf911c5c096b138182
+  Project: magnet-deploy-dcc899b3a9b9-provider-525a95bd6916-check
+  First runner: 5a2eb6dcf30629c02edd73a82fe4047e23093b79d64103bd3299f899309228b9
+  Replacement: ad6e50f3f0fc093e8e3c63203bdf098ee798da4f423fc17f249ec54245e38fc1
+The exact first container exited 72 with the required native-prediction-returned,
+projection-failure and supervisor owner-loss events, and without the private
+sentinel in its bounded logs. This observed owner-driven retirement, not worker
+exit 70. The fixed runner_execution_failed receipt barrier then passed. The host
+verified the distinct replacement's same immutable image, normal command and
+running state before releasing Job 2. The peer accepted its real joint H/C
+prediction and a later empty feed; fixture 0, provider 0 and replacement owner-loss
+72 were required. Bounded provider/replacement logs contained no private sentinel.
+The shared cleanup removed the private fixture and project state; separate native
+project/fixture-init label queries found no containers, volumes or network.
+These identifiers record a run, not deployment configuration or scientific proof.
+
+The CPU build's first attempt encountered a registry 502 while acquiring pinned
+BuildKit, before a builder existed. Operation 0ee232f994d835acafc8fe64934d0c4b has
+no_builder retirement, cleanup-complete and stop_joined receipts. One unchanged
+WLAN-bound retry built the image above, including the synthetic diagnostic tests;
+no code, routing or manual reconciliation change was needed. Seven offline peer
+tests, source/capture/selector checks and 202 container-posture tests passed.
 
 The first native campaign stopped because its original proof assertion required
 container exit 70 but observed 72. Its logs were not inspected before that check,
@@ -663,16 +694,18 @@ no sleep, production behavior change or journal claim was introduced. The failed
 campaign cleaned its project; independent container/volume/network queries were
 empty. Synthetic tests cover both accepted combinations and evidence denials.
 
-These are closure obligations, not a mandatory serial schedule. CPU and CUDA
-image construction and same-execution runner fidelity are proved above. Next
-assemble the local provider path and prove its failure/recovery behavior;
-actual dependencies and resource bounds still apply.
+These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
+image construction and same-execution runner fidelity are proved above. The local
+CPU provider output-failure and host-orchestrated same-image recovery now pass;
+final CUDA image refresh after diagnostic source changes remains outstanding.
+Actual dependencies and resource bounds still apply.
 
-1. Exercise real checkpoint execution/output failure, worker retirement,
-   restart and new-container replacement beyond the passing runner scenarios.
-2. Prove execution/output failure and recovery at the assembled provider
-   boundary. Nominal checkpoint-backed job-to-result and loaded rejection
-   passed; terminal journal persistence/recovery remains a separate proof.
+1. Real checkpoint output failure, terminal retirement and distinct-container
+   same-image replacement passed in the CPU provider campaign. Refresh the final
+   CUDA image and runtime evidence; automatic restart is not established here.
+2. Nominal checkpoint-backed delivery, loaded rejection and assembled CPU output-
+   failure/recovery passed. Prove terminal journal persistence/recovery and API
+   502 replay separately; receipt sending is not receipt persistence.
 3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
 4. Verify public diagnostic privacy for the remaining failure branches and
