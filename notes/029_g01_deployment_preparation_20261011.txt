@@ -1,7 +1,7 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: native rejection proofs completed; wheelhouse retirement under qualification; public API integration incomplete and its live proof deferred. Scientific qualification remains separate.
+Status: native rejection and replacement CPU/CUDA image proofs completed; public API integration incomplete and its live proof deferred. Scientific qualification remains separate.
 Updated: 12 October 2026
 
 The user expanded the task to include public analysis-kind registration,
@@ -1307,6 +1307,44 @@ make check/image-build-inputs, make test/unit and make check/container-posture
 (195 repository tests; the retired capture-specific tests were removed).
 The Git/CLI fixture lane used host UID ACL support outside the UID-limited
 sandbox, with fake Docker and synthetic inputs; admission was not relaxed.
-New CPU/CUDA build and eighteen-request runtime qualification is required
-before this retirement is reported as fully proved. Live API workflow and
-credential/project discovery remain deferred.
+The replacement CPU/CUDA builds and eighteen-request runtime proofs below
+qualify this retirement. Live API workflow and credential/project discovery
+remain deferred.
+
+Replacement image qualification at 2de1bbb, 12 October 2026
+---------------------------------------------------------
+Source revision: 2de1bbbebcdbed4e39a826eb4916100bde3868d3.
+Both replacement builds used the maintained runner/image/build command with
+IMAGE_BUILD_INTERFACE=wlp10s0, sequentially through the shared builder lease.
+Their immutable image IDs and revision/input labels were independently inspected:
+  CPU runner: sha256:7a8b04b8e3e2c33c33ebc3d00f266e58bbc942f3f0edd5e1340e1d0fde1d4bb7
+  CPU inputs: sha256:1cb88d4a8103d8679447b8017bd0928bd529953772f0a8db538811807a76a3f5
+  CUDA runner: sha256:e2504c72105a14ecf454a42a4ee0a0ac7938c9721f36d696180681e26d428aa2
+  CUDA inputs: sha256:f5019db35cf2dee9d7fbc26cd402771b21c4cbe32f60d7856ed9e9d2476a5aa2
+Both runner/test/runtime commands passed the eighteen-request native scenario
+described above. CPU readiness took 4.156 seconds; CUDA readiness took 4.511
+seconds on GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. Ada had 7327 MiB free and
+0% utilization immediately before and after the CUDA proof; these snapshots
+are not continuous monitoring or proof of training non-interference.
+
+The first CPU build stopped before builder creation. Skopeo reported Bad Gateway
+while acquiring the pinned builder; the local interface-bound proxy logged a
+device-bound OSError. This does not establish a registry failure or its cause.
+Matching no-builder retirement, cleanup and stop/join receipts remain with the
+failed operation state/image-builds/operation.5f7ba01283fc3bb90bf6708fc57bf349.
+One independently reviewed retry with identical inputs and WLAN selection
+succeeded; no route, pin, daemon policy or source change was used to recover.
+
+Successful build commands completed proof-gated capture/operation disposal;
+their deleted receipts were not independently reread. After both builds, an
+exact cache/owner-label engine query found no remaining builder container, and
+the shared cache directory held its lease but no fence. Exact Compose-project
+container, volume and network queries found no residue for either disposable
+runtime proof. These observations establish scoped cleanup at inspection time,
+not absence of all host residue. Prior images and production state were retained.
+
+The canonical provider input owner at 2de1bbb returned the unchanged G01 input
+sha256:674cadf917475314ffbff2006802fd8d292cfb87aee6f59c6990b10d23265186.
+That establishes unchanged provider inputs, not a new provider runtime proof.
+Native rejection/rendering proof limits above remain unchanged. This checkpoint
+does not establish public API integration or scientific qualification.

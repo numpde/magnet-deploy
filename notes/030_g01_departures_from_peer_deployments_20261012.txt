@@ -254,7 +254,9 @@ traffic through an operator-selected host interface without changing default
 host routing. WLAN is the ProArt example, not a general requirement or default.
 Keep locks, pins, Antlr handling and shared installer cache unchanged; reject
 retired options without evaluating them. Note 029 records owners, the
-requirement reasoning and the pending new CPU/CUDA artifact qualification.
+requirement reasoning and the completed replacement CPU/CUDA build and
+eighteen-request runtime qualification at 2de1bbb. Public API integration and
+scientific qualification remain separate and unproved.
 
 Shared behavior and justified differences
 ----------------------------------------
