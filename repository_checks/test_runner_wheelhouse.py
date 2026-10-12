@@ -43,13 +43,12 @@ class RunnerWheelhouseTests(unittest.TestCase):
         ]
         expected = (json.dumps({"files": records, "format": "magnet.runner.wheelhouse.v1"}, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
         self.assertEqual(self.capture(), "sha256:" + hashlib.sha256(expected).hexdigest())
-        self.assertEqual((self.envelope / "wheelhouse-manifest").read_bytes(), expected)
+        self.assertEqual([path.name for path in self.envelope.iterdir()], ["wheelhouse"])
         captured = self.envelope / "wheelhouse"
         self.assertEqual(sorted(path.name for path in captured.iterdir()), [record["filename"] for record in records])
         self.assertEqual(captured.stat().st_mode & 0o777, 0o700)
         for record in records:
             self.assertEqual((captured / record["filename"]).stat().st_mode & 0o777, 0o444)
-        self.assertEqual((self.envelope / "wheelhouse-manifest").stat().st_mode & 0o777, 0o444)
 
     def test_source_mutation_after_capture_cannot_change_supplied_bytes(self) -> None:
         original = self.source / "one.whl"
@@ -59,7 +58,9 @@ class RunnerWheelhouseTests(unittest.TestCase):
         original.write_bytes(b"replacement")
         self.assertEqual(original.stat().st_mode, mode)
         self.assertEqual((self.envelope / "wheelhouse/one.whl").read_bytes(), b"original")
-        self.assertEqual(digest, "sha256:" + hashlib.sha256((self.envelope / "wheelhouse-manifest").read_bytes()).hexdigest())
+        repeated = self.root / "recapture"
+        repeated.mkdir(mode=0o700)
+        self.assertEqual(digest, wheelhouse.capture(str(self.envelope / "wheelhouse"), str(repeated)))
 
     def test_paths_and_enumeration_order_do_not_change_digest(self) -> None:
         (self.source / "b.whl").write_bytes(b"b")
@@ -80,7 +81,6 @@ class RunnerWheelhouseTests(unittest.TestCase):
     def test_omitted_source_has_canonical_empty_manifest(self) -> None:
         expected = b'{"files":[],"format":"magnet.runner.wheelhouse.v1"}\n'
         self.assertEqual(wheelhouse.capture("", str(self.envelope)), "sha256:" + hashlib.sha256(expected).hexdigest())
-        self.assertEqual((self.envelope / "wheelhouse-manifest").read_bytes(), expected)
         self.assertEqual(list((self.envelope / "wheelhouse").iterdir()), [])
 
     def test_noncanonical_and_symbolic_paths_are_rejected(self) -> None:
@@ -152,7 +152,7 @@ class RunnerWheelhouseTests(unittest.TestCase):
             with self.assertRaisesRegex(wheelhouse.CaptureRejected, "total at most"):
                 self.capture()
         self.assertEqual((self.envelope / "wheelhouse/a.whl").read_bytes(), b"1234")
-        self.assertFalse((self.envelope / "wheelhouse-manifest").exists())
+        self.assertFalse((self.envelope / "wheelhouse/b.whl").exists())
         self.assertEqual((self.source / "b.whl").read_bytes(), b"567")
 
     def test_stream_growth_hits_actual_byte_bound(self) -> None:
@@ -183,7 +183,6 @@ class RunnerWheelhouseTests(unittest.TestCase):
             with self.assertRaisesRegex(wheelhouse.CaptureRejected, "growth exceeded"):
                 self.capture()
         self.assertLessEqual((self.envelope / "wheelhouse/one.whl").stat().st_size, 4)
-        self.assertFalse((self.envelope / "wheelhouse-manifest").exists())
 
     def test_open_descriptor_type_and_ownership_are_authoritative(self) -> None:
         original = self.source / "one.whl"
@@ -202,7 +201,7 @@ class RunnerWheelhouseTests(unittest.TestCase):
 
     def test_capture_destinations_are_fresh(self) -> None:
         self.capture()
-        with self.assertRaisesRegex(wheelhouse.CaptureRejected, "unused"):
+        with self.assertRaisesRegex(wheelhouse.CaptureRejected, "destination already exists"):
             self.capture()
 
     def test_real_cli_filesystem_failure_is_private_and_actionable(self) -> None:

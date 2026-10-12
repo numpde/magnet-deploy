@@ -547,7 +547,7 @@ run_g01_build
 [[ "$runner_build_status" == 0 && ! -s "$runner_stderr" && \
     ! -s "$capture_report/wheel.paths" ]] || fail 'G01 default empty transport build failed'
 assert_g01_contexts
-assert_file_equals "$capture_report/manifest.sha256" "${empty_wheel_digest#sha256:}" \
+assert_file_contains "$docker_log" "--label io.magnet.runner.wheelhouse-digest.v1=$empty_wheel_digest" \
     'G01 default transport digest did not identify the canonical empty manifest'
 assert_file_contains "$docker_log" 'build --pull --platform linux/amd64' \
     'G01 default did not preserve normal build network behavior'
@@ -569,8 +569,6 @@ assert_file_equals "$capture_report/wheel.paths" demo-1-py3-none-any.whl \
     'G01 named context included something other than captured wheels'
 assert_file_equals "$capture_report/wheels/demo-1-py3-none-any.whl" transport-fixture \
     'G01 capture changed the supplied wheel bytes'
-assert_file_equals "$capture_report/manifest.sha256" "${supplied_wheel_digest#sha256:}" \
-    'G01 supplied transport digest differs from independently computed fixture evidence'
 assert_file_contains "$docker_log" 'build --pull=false --platform linux/amd64' 'G01 none forced base pulls'
 assert_file_contains "$docker_log" '--network none' 'G01 none did not deny build-step network'
 assert_file_contains "$docker_log" '--build-arg RUNNER_BUILD_NETWORK=none' 'G01 none did not select uv offline behavior'

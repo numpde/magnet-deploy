@@ -94,7 +94,6 @@ if [ "${1:-}" = build ]; then
         find "$captured_wheelhouse" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort > "$FAKE_DOCKER_CAPTURE_DIR/wheel.paths"
         printf '%s\n' "$captured_main" > "$FAKE_DOCKER_CAPTURE_DIR/main.context"
         printf '%s\n' "$captured_wheelhouse" > "$FAKE_DOCKER_CAPTURE_DIR/wheel.context"
-        sha256sum "${captured_wheelhouse%/*}/wheelhouse-manifest" | cut -d ' ' -f1 > "$FAKE_DOCKER_CAPTURE_DIR/manifest.sha256"
         mkdir "$FAKE_DOCKER_CAPTURE_DIR/wheels"
         cp -a "$captured_wheelhouse/." "$FAKE_DOCKER_CAPTURE_DIR/wheels/"
     fi

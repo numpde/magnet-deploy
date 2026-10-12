@@ -124,16 +124,13 @@ def capture(source: str, envelope: str) -> str:
 
 An empty source deliberately supplies no wheels. The canonical manifest is
 sorted-key, compact ASCII JSON with filename-sorted records and one final LF;
-its digest includes that LF. It lives outside both Docker build contexts.
+its digest includes that LF. Only the digest is returned; no manifest is stored.
 """
     root = _controlled_directory(envelope)
     selected = _controlled_directory(source) if source else None
     names = _wheel_names(selected) if selected is not None else []
     destination = root / "wheelhouse"
-    manifest_path = root / "wheelhouse-manifest"
     try:
-        if manifest_path.exists() or manifest_path.is_symlink():
-            raise CaptureRejected("the capture manifest destination must be unused")
         destination.mkdir(mode=0o700)
     except OSError as error:
         raise _filesystem_failure("preparing the capture", error) from None
@@ -149,12 +146,6 @@ its digest includes that LF. It lives outside both Docker build contexts.
             sort_keys=True, separators=(",", ":"), ensure_ascii=True,
         ) + "\n"
     ).encode("ascii")
-    try:
-        with manifest_path.open("xb") as output:
-            output.write(manifest)
-        manifest_path.chmod(0o444)
-    except OSError as error:
-        raise _filesystem_failure("finalizing the transport manifest", error) from None
     return "sha256:" + hashlib.sha256(manifest).hexdigest()
 
 
