@@ -607,8 +607,26 @@ fake HTTP streams, including failed receipt write and private-message echo.
 They passed after correcting a required condition_code=None test argument;
 the other 762 unit tests passed in the initial full run. These tests do not
 perform model inference or provider HTTPS. Capture/selector checks and 201
-container-posture tests passed. Native assembled G01 execution remains pending
-until the clean committed composition is run successfully.
+container-posture tests passed.
+
+Native nominal provider proof, 12 October:
+  Source: 4870e67abd2144e4cf8e1fcd088cbbf9426b87a5
+  Provider: sha256:2d96901ec6ee302a8a76cf47f14a7cf8bed83f7c687cc2d688f17ea7ce1195c2
+  Fixture: sha256:225bbc68d341faa030174c7b180aa128015ca1174699e7019707862f5a13fe3d
+  Project: magnet-deploy-dcc899b3a9b9-provider-525a95bd6916-check
+The supported command exited 0 with the prebuilt G01 product and one CPU runner.
+The caller admitted exact immutable images, and the peer accepted exact G01
+hello, the real checkpoint-backed prediction, fixed loaded-model rejection and
+a later empty signed unattempted-Job feed. The public failure contained neither
+the private marker nor a substituted runner message. The caller then required
+provider exit 0 and runner owner-loss exit 72. These are CPU execution and
+protocol-delivery observations, not scientific validation or journal evidence.
+The shared lifecycle removed the private fixture and disposable containers,
+terminal/session volumes and network. Separate native label queries found no
+remaining project containers, volumes, network or fixture-init container.
+The identifiers above record this run, not durable deployment configuration.
+Execution/output failure, restart/recovery, other public failure branches and
+explicit artifact replacement remain unproved by this nominal scenario.
 
 These are closure obligations, not a mandatory serial schedule. CPU and CUDA
 image construction and same-execution runner fidelity are proved above. Next
@@ -617,12 +635,12 @@ actual dependencies and resource bounds still apply.
 
 1. Exercise real checkpoint execution/output failure, worker retirement,
    restart and new-container replacement beyond the passing runner scenarios.
-2. Run the assembled nominal G01 provider proof from the clean committed
-   composition to prove checkpoint-backed job-to-result and loaded rejection;
-   then prove execution/output failure and recovery at the provider boundary.
+2. Prove execution/output failure and recovery at the assembled provider
+   boundary. Nominal checkpoint-backed job-to-result and loaded rejection
+   passed; terminal journal persistence/recovery remains a separate proof.
 3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
-4. Verify public diagnostic privacy at the assembled provider boundary and
+4. Verify public diagnostic privacy for the remaining failure branches and
    record API-owner prerequisites for forward AnalysisKind/catalog/selection.
    Structured text transport alone does not establish public forward support.
 Cache-independent offline reconstruction and CUDA numerical repeatability are
