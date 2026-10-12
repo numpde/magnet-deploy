@@ -33,7 +33,9 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
-      - runner-session-g01:/run/magnet
+      # One volume exposes the worker's /run/magnet/runner.sock at the binding's
+      # provider-side path; READY still owns loaded-model admission, not Compose.
+      - runner-session-g01:/run/magnet/implementations/g01
     entrypoint:
       - python
       - -P

@@ -1,0 +1,8 @@
+# The 45-second ceiling follows E02 binding_policy.RunnerPolicy; no interpreter.
+# Preserve serve_check._main's 45/180 budgets from deployment commit 0645376,
+# not a measured inference-time guarantee. Both deadlines are in seconds.
+schema_id = "magnet.provider.binding.g01.config.v1"
+
+[runner]
+startup_timeout_seconds = 45
+request_timeout_seconds = 180

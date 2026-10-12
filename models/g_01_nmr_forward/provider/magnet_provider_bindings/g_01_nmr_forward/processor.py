@@ -23,6 +23,7 @@ from magnet_provider.runner_session import (
     RunnerTerminalOutcome, abandon_runner_socket, open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import FailureKind
 from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
     MAX_FRAME_BYTES, decode_model_input, encode_model_input, validate_ready_document,
@@ -112,7 +113,7 @@ class AnalysisProcessor:
             # the decoded input's exact wire representation before prediction transmission.
             canonical_json_bytes(encode_model_input(value))
         except (TypeError, ValueError, RecursionError):
-            return ClassifiedAnalysisFailure("provider_input_rejected")
+            return ClassifiedAnalysisFailure(FailureKind.PROVIDER_INPUT_REJECTED.value)
 
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
@@ -121,9 +122,9 @@ class AnalysisProcessor:
             return AnalysisIndeterminate()
         match outcome:
             case RunnerTerminalOutcome.REQUEST_REJECTED:
-                return ClassifiedAnalysisFailure("model_input_rejected")
+                return ClassifiedAnalysisFailure(FailureKind.MODEL_INPUT_REJECTED.value)
             case RunnerTerminalOutcome.EXECUTION_FAILED:
-                return ClassifiedAnalysisFailure("runner_execution_failed")
+                return ClassifiedAnalysisFailure(FailureKind.RUNNER_EXECUTION_FAILED.value)
             case RunnerTerminalOutcome.SUCCEEDED:
                 document: dict[str, JsonValue] = {
                     "schema_id": RESULT_SCHEMA_ID,
@@ -133,7 +134,7 @@ class AnalysisProcessor:
                 }
                 result = canonical_json_bytes(document)
                 if len(result) > MAX_RESULT_BYTES:
-                    return ClassifiedAnalysisFailure("result_too_large")
+                    return ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value)
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, result)
         raise AssertionError("Cannot classify G01 prediction: the runner outcome is not closed.")
 

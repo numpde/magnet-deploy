@@ -15,9 +15,11 @@ import subprocess
 import tempfile
 import threading
 import traceback
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from magnet_provider.analysis_runtime import PreparedRuntimeActivation
 from magnet_provider.runner_session import RunnerSessionClosed, abandon_runner_socket
 from magnet_provider_bindings.g_01_nmr_forward import processor as _PROCESSOR
 from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
@@ -32,6 +34,33 @@ _SPEC.loader.exec_module(_CHECKER)
 
 
 class G01RunnerCompositionTests(unittest.TestCase):
+    def test_activation_failure_closes_the_constructed_owner(self) -> None:
+        """Fail before readiness; the checker still awaits its original owner."""
+
+        owner = SimpleNamespace(aclose=AsyncMock())
+        failure = RuntimeError("scripted activation failure")
+        activation = Mock(side_effect=failure)
+        prepared = PreparedRuntimeActivation(
+            construct_owner=Mock(return_value=owner), activate_owner=activation,
+        )
+        with patch.object(_CHECKER, "prepare_binding", return_value=prepared):
+            with self.assertRaises(RuntimeError) as caught:
+                _CHECKER.main()
+        self.assertIs(caught.exception, failure)
+        activation.assert_called_once_with(owner)
+        owner.aclose.assert_awaited_once()
+
+    def test_declared_volume_exposes_the_worker_socket_at_the_binding_path(self) -> None:
+        """Check literal wiring, not Compose merging or endpoint readiness."""
+
+        for filename, mount in (
+            ("serve.compose.yml", "- runner-session-g01:/run/magnet"),
+            ("serve-check.compose.yml", "- runner-session-g01:/run/magnet/implementations/g01"),
+        ):
+            with self.subTest(filename=filename):
+                lines = (_RUNNER / filename).read_text(encoding="utf-8").splitlines()
+                self.assertIn(mount, {line.strip() for line in lines})
+
     def test_one_session_sends_all_ten_inputs_and_closes(self) -> None:
         requests, output = self._run_main()
         baseline = [

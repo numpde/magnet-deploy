@@ -1,0 +1,17 @@
+# Fixed-only publication is intentional: runner text can contain private input.
+# analysis_failure_policy.py owns the complete classification/field contract.
+[failures.provider_input_rejected]
+failure_code = "input_rejected"
+failure_message = "Cannot predict NMR properties: provide a JSON object containing exactly smiles, h_solvent and c_solvent. SMILES must be a string. Each solvent must be a string or null, and at least one solvent must be a string."
+
+[failures.model_input_rejected]
+failure_code = "input_rejected"
+failure_message = "Cannot predict the requested nuclei with the loaded model: the molecular structure, solvent selection or requested nucleus is not supported."
+
+[failures.runner_execution_failed]
+failure_code = "runner_execution_failed"
+failure_message = "The prediction failed during model execution or result handling. No usable prediction was returned."
+
+[failures.result_too_large]
+failure_code = "result_too_large"
+failure_message = "The prediction cannot be returned: the complete result exceeds the provider result-size limit."

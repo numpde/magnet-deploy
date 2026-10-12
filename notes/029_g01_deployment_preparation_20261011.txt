@@ -257,16 +257,14 @@ Loaded input rejection keeps the runner session reusable; execution failure
 retires it. Lost or invalid replies remain indeterminate without replay.
 Received diagnostics are not forwarded.
 
-The checkpoint checker now consumes this processor using an explicitly local
-fixture catalog key; this does not establish public G01 support. make test/unit
-passed 751 tests and make check/container-posture passed 125 tests, including
-installed adaptation, scripted socket lifecycle and checker composition.
-Scripted peers establish no checkpoint inference. Final checkpoint-backed
-verification, API job/terminal delivery, provider deployment composition and
-live recovery remain outstanding.
-The binding/configuration and fixed failure policy are being integrated, with
-the checkpoint checker as their first consumer; their final tests and real
-checkpoint proof remain outstanding. No provider deployment consumer exists.
+The checkpoint checker consumes the prepared binding using an explicitly local
+fixture catalog key; this does not establish public G01 support. The installed
+binding declaration and configuration parser, packaged policy/hello description,
+owner lifetime, native-reader/parser composition and offline terminal/hello
+preparation checks passed: make test/unit ran 762 tests and
+make check/container-posture ran 127. Scripted peers establish no checkpoint
+inference. Final checkpoint-backed verification, API job/terminal delivery,
+provider product/deployment composition and live recovery remain outstanding.
 The checker reads provider/g01.toml.example directly, not the installed absolute
 operator document; it resolves failures locally without preparing terminal API
 bytes, running AnalysisLaneService, publishing hello or delivering HTTP.
@@ -418,7 +416,7 @@ and resource bounds still apply.
 3. Admit a fresh bounded Ada GPU window preserving training, then prove actual
    CUDA runtime and upstream/same-execution fidelity. No G01 GPU allocation or
    CUDA numerical repeatability is established.
-4. Add the real provider binding and local product/deployment composition;
+4. Assemble the local provider product/deployment around the installed binding;
    prove checkpoint-backed job-to-result, rejection, failure and recovery.
 5. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.

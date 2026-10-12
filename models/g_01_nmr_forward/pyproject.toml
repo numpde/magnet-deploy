@@ -21,3 +21,9 @@ include = [
     "magnet_provider_bindings.g_01_nmr_forward",
 ]
 namespaces = true
+
+[tool.setuptools.package-data]
+"magnet_provider_bindings.g_01_nmr_forward" = [
+    "about/*.md",
+    "analysis_failure_policy.toml",
+]
