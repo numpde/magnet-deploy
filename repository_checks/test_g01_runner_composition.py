@@ -211,6 +211,36 @@ def _response(request, *, fail):
 
 
 class G01RunnerShellDiagnosticsTests(unittest.TestCase):
+    def test_g01_failure_cleanup_never_publishes_participant_logs(self) -> None:
+        """Exercise the actual cleanup guard, not the engine or model failure."""
+
+        source = Path("/reviewed-root/scripts/provider-deployment.sh").read_text(encoding="utf-8")
+        cleanup = source.split("    finish_provider_check() {", 1)[1].split("    trap finish_provider_check EXIT", 1)[0]
+        start = cleanup.index("# A failed disclosure assertion must not publish the raw")
+        match = re.search(r'^\s+if \[\[.*?^\s+fi$', cleanup[start:], re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match)
+        script = (
+            'provider_product_selection="$PRODUCT"\nscenario="$SCENARIO"\n'
+            'runner_services=(runner-g01)\nevidence_status=0\n'
+            'run_provider_check_compose() { printf "log-command:%s\\n" "$*" >&2; printf "%s\\n" "$PRIVATE" >&2; }\n'
+            + match.group()
+        )
+        for product, scenario, published in (
+            ("g01_local", "nominal", False), ("g01_local", "g01-recovery", False),
+            ("g01_local", "g01-terminal-replay", False), ("g01_local", "g01-start-replay", False),
+            ("g01_local", "unlisted-proof", False), ("default", "nominal", True),
+        ):
+            with self.subTest(product=product, scenario=scenario):
+                result = subprocess.run(["/bin/bash", "-c", script], env={
+                    "PRODUCT": product, "SCENARIO": scenario, "PRIVATE": _PRIVATE,
+                }, capture_output=True, text=True, check=False, timeout=5)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, (
+                    "log-command:60s logs --no-color --tail 80 fixture provider runner-g01\n" + _PRIVATE + "\n"
+                    if published else ""
+                ))
+
     def test_terminal_replay_render_keeps_the_opt_in_journal_reader(self) -> None:
         """Check the actual render argv; native Compose owns profile projection."""
 

@@ -1818,9 +1818,10 @@ run_provider_check() (
                     fi
                     evidence_status=0
                     # A failed disclosure assertion must not publish the raw
-                    # evidence it just detected. Recovery keeps state/cleanup
-                    # diagnostics, but captures participant logs only privately.
-                    if [[ "$scenario" != g01-recovery && "$scenario" != g01-terminal-replay && "$scenario" != g01-start-replay ]]; then
+                    # evidence it just detected. G01 product proofs keep logs
+                    # private and retain service-state/cleanup diagnostics;
+                    # default-product bounded log diagnostics are unchanged.
+                    if [[ "$provider_product_selection" != g01_local ]]; then
                         run_provider_check_compose 60s logs --no-color --tail 80 \
                             fixture provider "${runner_services[@]}" >&2 || \
                             evidence_status=$?

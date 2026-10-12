@@ -810,6 +810,14 @@ after automatic cleanup. Provider/CPU runner images were unchanged. This proves
 the one-replay response-loss path, not start-journal durability, cryptographic
 signature verification, repeated start outages or scientific qualification.
 
+G01 provider-proof failure cleanup now withholds raw fixture/provider/runner logs
+for every G01 scenario, including nominal loaded-rejection. Default-product
+bounded failure logs remain unchanged. A regression executes the actual cleanup
+guard with a private sentinel across named/unlisted G01 scenarios and default
+nominal; all 205 repository checks, shell syntax and diff checks passed. This
+proves that shell branch, not a native disclosure fault or privacy of every
+service/log surface. The broader diagnostic-privacy gate remains open.
+
 Final CUDA image/runtime refresh, 12 October:
   Source: e102515f34cb7a166c2cec53ef6abfd145ad5599
   Input: sha256:7b069f302bfe4cbf31544edd4dcfda7ffd9f795d3f60c01ccd8e573531749a91
