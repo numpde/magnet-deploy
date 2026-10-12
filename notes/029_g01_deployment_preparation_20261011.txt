@@ -964,6 +964,34 @@ and the existing Make lifecycle. Reachability must be proved before inference.
 Artifact-only old-to-epoch8 commits must retain current operator code and one
 stable private proof checkout, keeping the main epoch8 release/training intact.
 No maintained named-runtime automation or native operator proof is claimed yet.
+The first native transport preflight observed nmr.localhost resolving to
+172.17.0.1, matching the host's docker0 address. On this Docker 29.6.1 engine,
+the separately owned internal-network peer accepted the requested host binding,
+but NetworkSettings.Ports["8443/tcp"] was null: no host port was installed.
+Admission therefore stopped before a TLS client, HTTP exchange or inference.
+The exact ownership-validated peer and both empty owned networks were removed;
+final proof-root label queries found none. The 0700 run-local material remains
+under /tmp/magnet-g01-named-replacement.pLWkWX. No wider network fallback was
+used for that trial.
+A separately approved ordinary-bridge experiment then established the route.
+This matches the operator's ordinary Compose project bridge and host-gateway
+overlay, but grants otherwise-unneeded outbound connectivity to the trusted
+fixture; it is not an internal-network or hostile-code isolation claim. Only
+the exact fixture script and generated server TLS directory are mounted
+read-only: the peer receives no provider signing credential or writable source.
+Live image/network/mount/posture admission found 172.17.0.1:32768 -> 8443.
+A client on a distinct owned ordinary bridge verified the private CA and
+nmr.localhost hostname with a five-second TLS connection timeout, exit 0.
+Its sole bind was the public CA. No HTTP exchange, API authority, inference,
+named Make up or artifact replacement was proved by this transport check.
+The exited client and its ownership-validated empty network were removed.
+The private peer remains intentionally for the named operator proof:
+container f720eabf95035e0635f4b92be5cdf03dfcf6b8f43e4028fa7455814912bc403b,
+network 2999b67ac25ca9ec70c6cefe60ca0e2b9a09f58e9bae1ccf57c4a4b8f51eb20a,
+image b3146be0c7c9c0e7c6b5bd4973bc3eda3ccffeb1ba4fcc5312fe44aaaf96f7e1.
+After the named proof, the coordinator will revalidate labels, proof-root and
+attachments, then remove those exact peer resources. That teardown must preserve
+unrelated resources and the private diagnostic material.
 
 Journal recovery keeps the existing command rather than dropping it for G01.
 The shared provider_process.main dispatcher now forwards journal-archive-closed
