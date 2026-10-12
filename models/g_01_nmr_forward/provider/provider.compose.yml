@@ -1,0 +1,22 @@
+# Contribute G01's loaded-model channel and binding document, without interpreter secrets.
+# Copy the E02 peer/session seam; READY, not Compose startup, admits inference.
+services:
+  provider:
+    depends_on:
+      runner-g01:
+        condition: service_started
+    volumes:
+      - runner-session-g01:/run/magnet/implementations/g01
+      - type: bind
+        source: "${G01_BINDING_CONFIG_PATH:?set G01_BINDING_CONFIG_PATH through make}"
+        target: /run/config/magnet-provider/implementations/g01.toml
+        read_only: true
+
+  runner-g01:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+
+volumes:
+  runner-session-g01:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

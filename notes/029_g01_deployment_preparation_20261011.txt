@@ -536,9 +536,10 @@ Remaining delivery gates
 ------------------------
 The maintained image builder now selects a local G01 provider package with:
   make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
-PRODUCT is a literal command-line choice accepted only for image builds;
-omission still selects default, and existing deployment/proof commands remain
-default-only. This does not activate a service or authorize a public API kind.
+PRODUCT is a literal command-line choice for image builds and the nominal
+provider proof. Omission still selects default; deployment and interpreter-
+resilience commands remain default-only. Selecting G01 does not activate a
+production deployment or authorize a public API kind.
 products/g01_local/provider-deployment.toml owns the single G01 membership.
 scripts/image-build-inputs.sh captures that declaration and its lightweight
 provider closure from one committed revision; scripts/provider-deployment.sh
@@ -575,7 +576,39 @@ The probe exited 0; exact owned-container removal and native inventory verified
 both probe and builder absence. No credentials or live deployment were used.
 This proves a built, installed local provider product, not a provider Job or
 terminal result. Host capture/selector checks and 201 offline container-posture
-tests passed; the product-owned HTTPS job/rejection proof is the next consumer.
+tests passed.
+
+The assembled local proof now has a supported entrypoint:
+  make provider/test/runtime PRODUCT=g01_local
+products/g01_local/provider/proof/provider_process_fixture.py copies the default
+product's ephemeral trust and canonical API-exchange seams, without its OpenAI
+peer. The shared run_provider_check in scripts/provider-deployment.sh still owns
+init, host ACLs, immutable image admission, frozen composition and teardown.
+models/g_01_nmr_forward/provider/provider.compose.yml contributes only the G01
+binding document and private session; the product's deployment.toml.example
+selects CPU. No interpreter key is generated or mounted. The fixture image
+already installs the G01 binding; copying the peer does not install a second
+product console command. The provider uses its actual G01 product image.
+
+Two authored Jobs exercise joint ethanol prediction and a typed invalid SMILES
+containing a private marker. The peer requires exact G01 hello, Preparing/
+Running snapshots, canonical correlated complete/fail requests and the fixed
+loaded-rejection message without the marker. Peer responses model feed,
+inventory and point-read state through terminal commits. Response writes must succeed before
+receipt_sent; a later signed empty unattempted-Job feed establishes quiescence.
+The attempted-Job feed is traversed only at startup, so requiring it again would
+hang (magnet_provider/analysis_lane_service.py:352-405). This is wire/process
+evidence, not journal persistence, cryptographic verification or recovery.
+The host additionally requires clean provider drain and runner owner-loss exit.
+
+  make check/g01-provider-peer
+Five offline tests exercise the peer's actual canonical writes and state with
+fake HTTP streams, including failed receipt write and private-message echo.
+They passed after correcting a required condition_code=None test argument;
+the other 762 unit tests passed in the initial full run. These tests do not
+perform model inference or provider HTTPS. Capture/selector checks and 201
+container-posture tests passed. Native assembled G01 execution remains pending
+until the clean committed composition is run successfully.
 
 These are closure obligations, not a mandatory serial schedule. CPU and CUDA
 image construction and same-execution runner fidelity are proved above. Next
@@ -584,8 +617,9 @@ actual dependencies and resource bounds still apply.
 
 1. Exercise real checkpoint execution/output failure, worker retirement,
    restart and new-container replacement beyond the passing runner scenarios.
-2. Assemble the local provider product/deployment around the installed binding;
-   prove checkpoint-backed job-to-result, rejection, failure and recovery.
+2. Run the assembled nominal G01 provider proof from the clean committed
+   composition to prove checkpoint-backed job-to-result and loaded rejection;
+   then prove execution/output failure and recovery at the provider boundary.
 3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
 4. Verify public diagnostic privacy at the assembled provider boundary and

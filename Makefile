@@ -27,8 +27,8 @@ override TARGET_INPUT := $(value TARGET)
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/image/build,$(MAKECMDGOALS)),)
-$(error Cannot use PRODUCT: select provider/image/build or help; deployment operations still use the default product)
+ifneq ($(filter-out help provider/image/build provider/test/runtime,$(MAKECMDGOALS)),)
+$(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime or help; deployment operations still use the default product)
 endif
 endif
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
@@ -216,7 +216,7 @@ help:
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT=default (also used when omitted) or PRODUCT=g01_local selects its package.' \
 		'                                g01_local is a local forward-NMR fixture, not a public API kind or deployment activation.' \
-		'                                PRODUCT is build-only; existing deployment and provider proof commands still use default.' \
+		'                                PRODUCT also selects provider/test/runtime; deployment operations still use default.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
@@ -264,10 +264,12 @@ help:
 		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/test/runtime' \
-		'                                Start every default-product lane, then complete one E01 Job in an isolated project.' \
-		'                                Uses every default-product runner target from products/default/deployment.toml.example.' \
+		'  make provider/test/runtime [PRODUCT=default|g01_local]' \
+		'                                default starts its reviewed lanes and completes one E01 Job in an isolated project.' \
+		'                                Targets come from the selected products/<product>/deployment.toml.example.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
+		'                                g01_local checks provider HTTPS delivery of a CPU prediction and loaded-model rejection.' \
+		'                                No interpreter; uses its built local-product image and CPU runner.' \
 		'  make provider/test/resilience' \
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
@@ -348,6 +350,7 @@ help:
 		'  make check/interpreter-model-behavior' \
 		'                                Verify E01/E02 live-lane selection without credentials, network, or billable calls.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
+		'  make check/g01-provider-peer  Check private G01 peer protocol/state assertions offline; no model execution.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
 		'  make test/integration         Run fake-backed lifecycle tests.'
@@ -427,7 +430,7 @@ provider/image/build runner/image/build provider/deployment/config/localhost pro
 # Runtime proofs share the reviewed probe image prerequisite, then each action
 # selects its campaign. The runner proof freezes one prebuilt runner identity;
 # provider proofs exercise HTTPS to a run-local peer and UDS to every runner
-# selected by the default product's reviewed deployment targets.
+# selected by that product's reviewed deployment targets.
 runner/test/runtime provider/test/runtime provider/test/resilience: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
@@ -549,6 +552,10 @@ g01-release/write:
 	@models/g_01_nmr_forward/render_release.sh --write
 
 check/container-posture: override TEST_SUITE := repository
+.PHONY: check/g01-provider-peer
+check/g01-provider-peer: check/test-image
+	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/unit --pattern test_g01_provider_process_fixture.py
+
 test/unit test/contract test/integration: override TEST_SUITE = $(@F)
 $(INSTALLED_TEST_TARGETS): check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) \
@@ -597,7 +604,7 @@ check/runner-selector:
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		if [[ "$$input" == IMAGE_BUILD_INTERFACE ]]; then expected='Cannot begin the image build'; fi; \
-		if [[ "$$input" == PRODUCT ]]; then expected='Cannot begin provider image build'; fi; \
+		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
 		if $(MAKE) --no-print-directory provider/image/build "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid build input unexpectedly reached provider image preparation.' >&2; exit 2; \
 		fi; \

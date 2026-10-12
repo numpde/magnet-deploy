@@ -1,0 +1,25 @@
+# Only the fake HTTPS API is a peer; G01 has no interpreter listener or key.
+services:
+  fixture:
+    entrypoint:
+      - python
+      - -P
+      - /reviewed-root/products/g01_local/provider/proof/provider_process_fixture.py
+    command: [serve, /fixture]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -P
+        - /reviewed-root/products/g01_local/provider/proof/provider_process_fixture.py
+        - healthcheck
+      interval: 1s
+      timeout: 3s
+      retries: 10
+
+  runner-g01:
+    # Serial diagnostic requests need no production-capacity CPU grant.
+    cpus: 1.0
+    environment:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"

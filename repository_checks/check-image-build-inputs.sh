@@ -358,13 +358,13 @@ for product_input in \
         fail 'invalid PRODUCT selection reached source capture or Docker effects'
 done
 g01_inventory='{"implementations":[{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"g01_local"}'
-for product_action in config down provider-check runner-build; do
+for product_action in config down provider-interpreter-outage-check runner-build; do
     : > "$docker_log"
     if env PATH="$test_tools:$PATH" FAKE_DOCKER_LOG="$docker_log" \
         PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
         "$fixture/scripts/provider-deployment.sh" "$product_action" \
         > "$build_stdout" 2> "$build_stderr"; then
-        fail 'a build-only PRODUCT reached an unrelated dispatcher action'
+        fail 'PRODUCT reached an unrelated deployment, resilience or runner action'
     fi
     [[ ! -s "$docker_log" && "$(<"$build_stderr")" == *'Cannot use PRODUCT'* ]] ||
         fail 'wrong-action PRODUCT rejection missed its owner or reached Docker effects'

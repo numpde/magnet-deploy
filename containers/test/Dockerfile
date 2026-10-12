@@ -155,6 +155,9 @@ COPY --chown=65532:65532 products/default/provider-deployment.toml /reviewed-roo
 COPY --chown=65532:65532 products/default/provider/pyproject.toml /reviewed-root/products/default/provider/pyproject.toml
 COPY --chown=65532:65532 products/default/provider/proof /reviewed-root/products/default/provider/proof
 COPY --chown=65532:65532 products/default/deployment.toml.example /reviewed-root/products/default/deployment.toml.example
+COPY --chown=65532:65532 products/g01_local/provider-deployment.toml /reviewed-root/products/g01_local/provider-deployment.toml
+COPY --chown=65532:65532 products/g01_local/deployment.toml.example /reviewed-root/products/g01_local/deployment.toml.example
+COPY --chown=65532:65532 products/g01_local/provider/proof /reviewed-root/products/g01_local/provider/proof
 COPY --chown=65532:65532 models /reviewed-root/models
 
 USER 65532:65532

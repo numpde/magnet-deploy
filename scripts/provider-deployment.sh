@@ -15,17 +15,17 @@ fail() {
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 
-# Product selection changes the captured package, not an existing deployment.
+# Product selection changes the captured package or disposable proof, not an existing deployment.
 # Refuse ambient selection and wrong actions before source or engine effects.
 provider_product_selection=default
 if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
-    [[ "$action" == provider-build ]] || fail \
-        'Cannot use PRODUCT: select make provider/image/build; deployment operations still use the default product.'
+    [[ "$action" == provider-build || "$action" == provider-check ]] || fail \
+        'Cannot use PRODUCT: select make provider/image/build or provider/test/runtime; deployment operations still use the default product.'
     [[ "${PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
         'Cannot select the provider product from ambient or file-based configuration: supply PRODUCT explicitly on the make command line.'
     case "${PRODUCT_INPUT:-}" in
         default|g01_local) provider_product_selection=$PRODUCT_INPUT ;;
-        *) fail 'Cannot begin provider image build: PRODUCT must be default or g01_local. No input capture or Docker operation was started.' ;;
+        *) fail 'Cannot select a provider product: PRODUCT must be default or g01_local. No input capture or Docker operation was started.' ;;
     esac
 fi
 readonly provider_product_selection
@@ -208,7 +208,7 @@ readonly provider_maximum_shutdown_drain_seconds=330
 readonly provider_validation_operation=provider-startup-validation
 readonly provider_fixture_init_operation=provider-proof-fixture-init
 
-readonly product_proof_root="$repo_root/products/default/provider/proof"
+readonly product_proof_root="$repo_root/products/$provider_product_selection/provider/proof"
 readonly product_check_compose="$product_proof_root/provider-check.compose.yml"
 provider_product_id=
 
@@ -955,7 +955,7 @@ build_captured_image() {
                 'provider captured image build accepts no component coordinates'
             deadline=10m
             dockerfile=containers/provider/Dockerfile
-            rerun='Rerun: make provider/image/build'
+            rerun="Rerun: make provider/image/build PRODUCT=$provider_product_selection IMAGE_BUILD_INTERFACE=$build_interface"
             provider_contract_inventory="$(render_provider_contract_inventory)"
             materialize_arguments+=("$provider_product_selection")
             component_build_arguments=(
@@ -1579,14 +1579,14 @@ append_provider_proof_binding() {
     files+=(-f "$contribution")
 }
 
-run_default_provider_check() (
+run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
     local scenario=$1
     [[ "$scenario" == nominal || "$scenario" == interpreter-outage ]] ||
         fail "unknown provider proof scenario: $scenario"
     local -r interpreter_outage_observation_seconds=120
-    local -r proof_fixture=/reviewed-root/products/default/provider/proof/provider_process_fixture.py
+    local -r proof_fixture="/reviewed-root/products/$provider_product_selection/provider/proof/provider_process_fixture.py"
 
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
@@ -1615,7 +1615,7 @@ run_default_provider_check() (
     local provider_input_id
     status=0
     provider_input_id="$(
-        "$image_build_inputs" id provider "$revision" "$image_platform"
+        "$image_build_inputs" id provider "$revision" "$image_platform" "$provider_product_selection"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: committed provider inputs could not be identified. No disposable service was started.'
@@ -1627,7 +1627,7 @@ run_default_provider_check() (
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: the required provider image is not ready locally. No disposable service was started.' \
-        'Build it with: make provider/image/build'
+        "Build it with: make provider/image/build PRODUCT=$provider_product_selection"
     local provider_contract_inventory
     provider_contract_inventory="$(render_provider_contract_inventory)"
     require_provider_contract_inventory \
@@ -3707,9 +3707,9 @@ case "$action" in
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;
-    provider-check) run_default_provider_check nominal ;;
+    provider-check) run_provider_check nominal ;;
     provider-interpreter-outage-check) \
-        run_default_provider_check interpreter-outage ;;
+        run_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;

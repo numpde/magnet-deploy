@@ -84,6 +84,16 @@ products/default/*
 !products/default/provider/magnet_provider_products/default/
 !products/default/provider/magnet_provider_products/default/*.py
 !products/default/provider/pyproject.toml
+!products/g01_local/
+products/g01_local/*
+!products/g01_local/provider-deployment.toml
+!products/g01_local/deployment.toml.example
+!products/g01_local/provider/
+products/g01_local/provider/*
+!products/g01_local/provider/proof/
+products/g01_local/provider/proof/*
+!products/g01_local/provider/proof/*.py
+!products/g01_local/provider/proof/provider-check.compose.yml
 !models/
 models/*
 !models/*/
