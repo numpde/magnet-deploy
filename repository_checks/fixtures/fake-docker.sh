@@ -291,7 +291,7 @@ if [ "${1:-}" = compose ]; then
 fi
 
 case " $* " in
-    *" run "*"/provider.toml:ro"*" /inspect.py "*)
+    *" run "*"/provider.toml:ro"*"--entrypoint magnet-provider-product "*" inspect-config-identity /provider.toml "*)
         if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
             exit "$FAKE_DOCKER_RUN_STATUS"
         fi

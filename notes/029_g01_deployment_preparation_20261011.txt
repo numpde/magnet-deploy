@@ -861,6 +861,31 @@ reconfigured. This refresh includes the scoped output-fault diagnostic source;
 it does not establish CPU/CUDA equivalence, automatic restart or scientific
 qualification. The assembled provider recovery proof remains the CPU campaign.
 
+Named-deployment integration (in progress; reuse the existing lifecycle):
+The persisted deployment.toml product_id must select the product declaration,
+provider image/inventory and implementation targets. Only init needs a fresh
+explicit product choice; existing named operations must not introduce a second
+PRODUCT selector. Init must publish matching product-specific config/targets.
+Replacement must reuse the existing freeze, validate-before-stop, drain,
+reconcile and readiness flow, not a separate G01 restart subsystem. Proof-only
+restart overrides do not change the deployed unless-stopped policy.
+
+The config-inspection seam now follows that boundary: the credential installer
+invokes magnet-provider-product inspect-config-identity /provider.toml in its
+selected image, instead of mounting a helper that imports the default product.
+Shared process dispatch validates a bounded regular config through the wrapper's
+actual PRODUCT, returning only profile/provider/credential identity fields.
+File/policy TypeError or ValueError failures return 2; other exceptions return 1. Neither
+prints raw config, paths or exception causes. The obsolete default-only helper
+was removed. Tests accept valid TOML at exactly 64 KiB and reject it at +1 byte.
+The 194 integration tests, credential transaction check and 205 repository checks
+passed. Integration tests exercise core dispatch with installed default policy
+and the checked-in G01 declaration; the host transaction uses fake Docker. These
+are not native installed G01-command or named G01 credential-install proofs.
+The installer still selects the default image until product resolution is wired;
+named init/config/up/status/journal and matching G01 config remain unfinished.
+The pinned epoch8 release and training files were not changed.
+
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
 CPU provider output-failure and host-orchestrated same-image recovery now pass;
@@ -879,6 +904,10 @@ Actual dependencies and resource bounds still apply.
 4. Named G01-owned diagnostic-privacy contracts passed the review above. Record
    API-owner prerequisites for forward AnalysisKind/catalog/selection separately.
    Structured text transport alone does not establish public forward support.
+5. Complete and prove the named G01 deployment product seam above, including
+   local installation of an already-issued credential, default preservation and
+   product/config/image drift rejection before effects. Public activation stays
+   separate; this work must reuse the existing deployment lifecycle.
 Cache-independent offline reconstruction and CUDA numerical repeatability are
 not established by the completed build/runtime proofs.
 

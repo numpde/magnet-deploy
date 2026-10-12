@@ -22,7 +22,6 @@ fixture_bin="$work/bin"
 mkdir -p "$checkout/scripts" "$fixture_bin"
 for name in \
     image-build-inputs.sh \
-    inspect-provider-config.py \
     inspect-provider-credential.py \
     operator-input.sh \
     provider-credential-install.sh \

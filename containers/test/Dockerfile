@@ -156,6 +156,7 @@ COPY --chown=65532:65532 products/default/provider/pyproject.toml /reviewed-root
 COPY --chown=65532:65532 products/default/provider/proof /reviewed-root/products/default/provider/proof
 COPY --chown=65532:65532 products/default/deployment.toml.example /reviewed-root/products/default/deployment.toml.example
 COPY --chown=65532:65532 products/g01_local/provider-deployment.toml /reviewed-root/products/g01_local/provider-deployment.toml
+COPY --chown=65532:65532 products/g01_local/provider/magnet_provider_products/g01_local/__init__.py /reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py
 COPY --chown=65532:65532 products/g01_local/deployment.toml.example /reviewed-root/products/g01_local/deployment.toml.example
 COPY --chown=65532:65532 products/g01_local/provider/proof /reviewed-root/products/g01_local/provider/proof
 COPY --chown=65532:65532 models /reviewed-root/models

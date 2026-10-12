@@ -543,6 +543,31 @@ def _open_server_http_client(
     )
 
 
+def _inspect_config_identity(product: ProviderProduct, path: Path) -> int:
+    """Inspect with the installed product's rules, without activating runtimes."""
+
+    try:
+        raw = read_bounded_regular_file(path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES)
+        identity = product.configure(raw).signing_identity
+    except (TypeError, ValueError):
+        print(
+            f"Cannot inspect signing identity for product {product.product_id}: "
+            f"the configuration must be a readable regular file of at most {PROVIDER_CONFIG_MAX_BYTES} bytes "
+            "and satisfy this product's configuration rules. No identity was returned.",
+            file=sys.stderr,
+        )
+        return 2
+    except Exception:
+        print(
+            f"Cannot inspect signing identity for product {product.product_id}: "
+            "an unexpected error prevented configuration validation. No identity was returned.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"{identity.profile}\t{identity.provider_ref}\t{identity.credential_ref}")
+    return 0
+
+
 def _load_config(
     product: ProviderProduct,
     path: Path,
@@ -585,7 +610,8 @@ def _usage(program_name: str) -> int:
     print(
         f"usage: {program_name} "
         "((run | validate-startup) PROVIDER_TOML "
-        "--maximum-shutdown-drain-seconds SECONDS | healthcheck | status)",
+        "--maximum-shutdown-drain-seconds SECONDS | "
+        "inspect-config-identity PROVIDER_TOML | healthcheck | status)",
         file=sys.stderr,
     )
     return 2
@@ -651,6 +677,8 @@ def main(
 ) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     match arguments:
+        case ["inspect-config-identity", config_path]:
+            return _inspect_config_identity(product, Path(config_path))
         case ["healthcheck"]:
             try:
                 status_value = read_provider_status(STATUS_PATH)

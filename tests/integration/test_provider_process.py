@@ -12,7 +12,9 @@ from datetime import UTC, datetime
 import io
 import json
 import logging
+import os
 from pathlib import Path
+import runpy
 import signal
 import subprocess
 import sys
@@ -69,6 +71,7 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
 )
 from magnet_provider.provider_process import (
+    PROVIDER_CONFIG_MAX_BYTES,
     _StartupValidationError,
     _configure_process_logging,
     _load_config,
@@ -140,6 +143,86 @@ _SIGNING_IDENTITY = ProviderSigningIdentity(
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
+    def test_inspect_config_identity_uses_actual_product_without_activation(self) -> None:
+        """Check core dispatch and real declarations, not an installed G01 CLI."""
+
+        g01_product = runpy.run_path(
+            "/reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py"
+        )["PRODUCT"]
+        g01_config = _CONFIG.partition("[implementations.e02]")[0].replace(
+            'product_id = "default"', 'product_id = "g01_local"'
+        ).replace("implementations.e01", "implementations.g01")
+        at_limit = _CONFIG + " " * (PROVIDER_CONFIG_MAX_BYTES - len(_CONFIG.encode("utf-8")))
+        self.assertEqual(len(at_limit.encode("utf-8")), PROVIDER_CONFIG_MAX_BYTES)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            for product, raw in ((PRODUCT, _CONFIG), (PRODUCT, at_limit), (g01_product, g01_config)):
+                with self.subTest(product=product.product_id, size=len(raw.encode("utf-8"))):
+                    path.write_text(raw, encoding="utf-8")
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with patch("sys.stdout", stdout), patch("sys.stderr", stderr), patch(
+                        "magnet_provider.provider_process._run_provider"
+                    ) as run, patch("magnet_provider.provider_process._validate_startup") as validate:
+                        result = main(product, ["inspect-config-identity", str(path)])
+                    self.assertEqual(result, 0)
+                    self.assertEqual(stdout.getvalue(), "run\tprovider:nmr-core\tcredential:run-nmr-core-ed25519\n")
+                    self.assertEqual(stderr.getvalue(), "")
+                    run.assert_not_called()
+                    validate.assert_not_called()
+
+    def test_inspect_config_identity_rejects_files_and_policy_without_private_text(self) -> None:
+        private = "private-configuration-marker"
+        over_limit = _CONFIG + " " * (PROVIDER_CONFIG_MAX_BYTES + 1 - len(_CONFIG.encode("utf-8")))
+        self.assertEqual(len(over_limit.encode("utf-8")), PROVIDER_CONFIG_MAX_BYTES + 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = root / "valid.toml"
+            valid.write_text(_CONFIG, encoding="utf-8")
+            link = root / "link.toml"
+            link.symlink_to(valid)
+            fifo = root / "fifo.toml"
+            os.mkfifo(fifo)
+            bad = root / "bad.toml"
+            cases = (
+                (root / "missing", None), (root, None), (link, None), (fifo, None),
+                (bad, over_limit), (bad, private),
+                (bad, _CONFIG.replace("drain_timeout_seconds = 330", f'drain_timeout_seconds = "{private}"')),
+                (bad, _CONFIG.replace('product_id = "default"', 'product_id = "g01_local"')),
+            )
+            for path, raw in cases:
+                with self.subTest(path=path.name, size=None if raw is None else len(raw)):
+                    if raw is not None:
+                        path.write_text(raw, encoding="utf-8")
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
+                        result = main(PRODUCT, ["inspect-config-identity", str(path)])
+                    self.assertEqual(result, 2)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn("Cannot inspect signing identity", stderr.getvalue())
+                    self.assertIn("default", stderr.getvalue())
+                    self.assertIn("No identity was returned", stderr.getvalue())
+                    self.assertNotIn(private, stderr.getvalue())
+                    self.assertNotIn(str(root), stderr.getvalue())
+
+    def test_inspect_config_identity_distinguishes_policy_rejection_from_runtime_failure(self) -> None:
+        private = "private-configuration-cause"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_text(_CONFIG, encoding="utf-8")
+            for error, expected in (
+                (TypeError(private), 2), (ValueError(private), 2),
+                (RuntimeError(private), 1), (OSError(private), 1),
+            ):
+                with self.subTest(error=type(error).__name__), patch.object(ProviderProduct, "configure", side_effect=error):
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
+                        result = main(PRODUCT, ["inspect-config-identity", str(path)])
+                    self.assertEqual(result, expected)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertNotIn(private, stderr.getvalue())
+                    self.assertNotIn("Traceback", stderr.getvalue())
+                    self.assertIn("No identity was returned", stderr.getvalue())
+
     def test_startup_stages_are_open_but_log_safe(self) -> None:
         future = _StartupValidationError(
             stage="future_stage",

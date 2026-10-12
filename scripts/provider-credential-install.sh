@@ -152,10 +152,9 @@ inspect_provider_config() {
             --pids-limit 32 --memory 128m --memory-swap 128m \
             --tmpfs /tmp:size=8m,mode=1777,noexec,nosuid,nodev \
             --env PYTHONDONTWRITEBYTECODE=1 \
-            --volume "$repo_root/scripts/inspect-provider-config.py:/inspect.py:ro" \
             --volume "$provider_config:/provider.toml:ro" \
-            --entrypoint python "$parser_image" \
-            -P /inspect.py
+            --entrypoint magnet-provider-product "$parser_image" \
+            inspect-config-identity /provider.toml
     )"
     inspection_status=$?
     set -e
