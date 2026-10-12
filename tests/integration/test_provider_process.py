@@ -189,6 +189,17 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     run.assert_not_called()
                     validate.assert_not_called()
 
+    def test_g01_deployment_example_uses_actual_product_policy(self) -> None:
+        """Validate the scaffold through G01 policy without activating a runtime."""
+        product = runpy.run_path(
+            "/reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py"
+        )["PRODUCT"]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
+            status = main(product, ["inspect-config-identity", "/reviewed-root/products/g01_local/provider.toml.example"])
+        self.assertEqual(status, 0, stderr.getvalue())
+        self.assertEqual(stdout.getvalue(), "run\tprovider:replace-with-provider\tcredential:replace-with-provider-ed25519\n")
+
     def test_inspect_config_identity_rejects_files_and_policy_without_private_text(self) -> None:
         private = "private-configuration-marker"
         over_limit = _CONFIG + " " * (PROVIDER_CONFIG_MAX_BYTES + 1 - len(_CONFIG.encode("utf-8")))

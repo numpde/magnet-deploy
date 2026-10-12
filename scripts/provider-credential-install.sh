@@ -14,7 +14,8 @@ fail() {
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly operator_input="$repo_root/scripts/operator-input.sh"
 readonly secret_access="$repo_root/scripts/provider-secret-access.sh"
-for library in "$operator_input" "$secret_access"; do
+readonly product_admission="$repo_root/scripts/provider-product-admission.sh"
+for library in "$operator_input" "$secret_access" "$product_admission"; do
     [[ -f "$library" && ! -L "$library" ]] ||
         fail "expected a regular non-symlink operator library: $library"
 done
@@ -22,6 +23,8 @@ done
 source "$operator_input"
 # shellcheck source=scripts/provider-secret-access.sh
 source "$secret_access"
+# shellcheck source=scripts/provider-product-admission.sh
+source "$product_admission"
 
 deployment_inventory="$(list_initialized_deployments "$repo_root")" || exit $?
 deployment_choices=()
@@ -39,6 +42,7 @@ resolve_operator_input deployment DEPLOYMENT \
     "${deployment_choices[@]}" || exit $?
 require_initialized_deployment "$repo_root" "$deployment" || exit $?
 readonly provider_config="$repo_root/config/deployments/$deployment/provider.toml"
+readonly deployment_targets="$repo_root/config/deployments/$deployment/deployment.toml"
 replace=0
 if [[ "${REPLACE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     [[ "${REPLACE_INPUT:-}" == 1 ]] || fail 'REPLACE must be 1 when supplied'
@@ -82,6 +86,24 @@ provider_secret_lock_directory "$destination_directory" secret_lock_fd ||
     fail "provider secret operation is busy: $deployment"
 readonly secret_lock_fd
 
+stage='' targets_snapshot=''
+cleanup_stage() {
+    rm -f -- "$stage" "$targets_snapshot"
+}
+trap cleanup_stage EXIT
+# Parse and hash the same private bytes: targets are ignored operator state,
+# and a clean Git revision cannot bind the chosen product to those bytes.
+[[ -f "$deployment_targets" && ! -L "$deployment_targets" && \
+    "$(realpath -e -- "$deployment_targets")" == "$deployment_targets" ]] ||
+    fail 'Cannot install a provider credential: deployment.toml is not a regular non-symlink file. No deployment credential was changed.'
+targets_snapshot="$(mktemp "$destination_directory/.provider.targets.tmp.XXXXXX")"
+cp -- "$deployment_targets" "$targets_snapshot"
+targets_digest="$(sha256sum < "$targets_snapshot")" ||
+    fail 'Cannot inspect deployment target selection: SHA-256 calculation failed. No deployment credential was changed.'
+readonly targets_digest
+provider_product_id="$(read_provider_product_targets "$repo_root" "$targets_snapshot")" || exit $?
+readonly provider_product_id
+
 require_owner_only_credential() {
     [[ "$(stat -Lc '%u %a' -- "$1")" == "$operator_uid 600" ]] ||
         fail 'installed provider credential must be operator-owned mode 0600'
@@ -101,7 +123,7 @@ readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
 provider_input_id="$(
-    "$image_build_inputs" id provider "$revision" "$image_platform"
+    "$image_build_inputs" id provider "$revision" "$image_platform" "$provider_product_id"
 )"
 provider_image_ref="$(
     "$local_image_reference" provider "$provider_input_id"
@@ -120,7 +142,7 @@ case "$parser_status" in
     130|143) exit "$parser_status" ;;
     *) fail \
         'Cannot select the current provider image for credential validation.' \
-        'Build it first with: make provider/image/build' ;;
+        "Build it first with: make provider/image/build PRODUCT=$provider_product_id" ;;
 esac
 readonly parser_image
 
@@ -227,8 +249,6 @@ selected_identity="$(inspect_credential "$selected_source")"
     'API-issued credential identity does not match deployment provider.toml.' \
     'No deployment credential was changed.'
 stage="$(mktemp "$destination_directory/.provider.signing.private.json.tmp.XXXXXX")"
-cleanup_stage() { rm -f -- "$stage"; }
-trap cleanup_stage EXIT
 chmod 0600 "$stage"
 cp -- "$selected_source" "$stage"
 chmod 0600 "$stage"
@@ -263,8 +283,15 @@ require_unchanged_checkout
 [[ "$(inspect_provider_config)" == "$configured_identity" ]] || fail \
     'Deployment provider.toml changed during credential inspection.' \
     'No deployment credential was changed; rerun with the current configuration.'
+[[ -f "$deployment_targets" && ! -L "$deployment_targets" ]] || fail \
+    'Deployment target selection is no longer a regular non-symlink file.' \
+    'No deployment credential was changed; restore the saved selection before retrying.'
+observed_targets_digest="$(sha256sum < "$deployment_targets")" || fail \
+    'Cannot confirm deployment target selection: SHA-256 calculation failed. No deployment credential was changed.'
+[[ "$observed_targets_digest" == "$targets_digest" ]] || fail \
+    'Deployment target selection changed during credential inspection.' \
+    'No deployment credential was changed; rerun with the current target selection.'
 mv -fT -- "$stage" "$destination"
-trap - EXIT
 require_owner_only_credential "$destination"
 printf 'Installed provider credential for DEPLOYMENT=%s: profile=%s provider=%s credential=%s\n' \
     "$deployment" "$profile" "$provider_ref" "$credential_ref"

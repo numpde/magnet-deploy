@@ -1,0 +1,59 @@
+# Copy the shared default process policy, with only the G01 forward-NMR lane.
+# This scaffold does not create an API catalog entry or select this provider.
+schema_id = "magnet.provider.process.config.v1-5"
+product_id = "g01_local"
+
+[signing_identity]
+profile = "run"
+provider_ref = "provider:replace-with-provider"
+credential_ref = "credential:replace-with-provider-ed25519"
+
+[server_a]
+origin = "https://api.example.test"
+http_io_timeout_seconds = 30
+# Use the localhost deployment modifier to mount a local API's CA here.
+# tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"
+
+[shutdown]
+# Preserve the shared deployment's bounded drain and owner-cleanup budget.
+drain_timeout_seconds = 330
+
+[hello]
+display_name = "Magnet G01 forward-NMR provider"
+description = """G01 predicts proton and/or carbon-13 NMR properties from molecular SMILES.
+Each requested nucleus has its own supported solvent label. An atom index i
+corresponds to map number i+1 in the returned projected CXSMILES, not to an
+original-input index; use CXSMILES-aware parsing that preserves hydrogens.
+Results include shifts in ppm for eligible atoms. For each eligible hydrogen
+atom, results also include eight reported-J candidates in Hz, probabilities
+for 0–8 reported J values and a multiplicity label. Candidates are not established
+couplings or assigned coupling partners; probabilities are not claimed to be
+calibrated. This is a local deployment fixture, not an offering in the public
+API catalog."""
+publication_interval_seconds = 3600
+
+[attempt_reconciliation]
+# Interrupted-work reconciliation retries API outages without blocking lanes.
+poll_interval_seconds = 12
+
+[implementations.g01]
+operational_poll_interval_seconds = 5
+
+[implementations.g01.run_generation]
+# Set the actual release generation and eligibility window before deployment;
+# the example date is not approval to process older jobs.
+id = "replace-with-release-generation"
+not_before = 2026-10-12T00:00:00Z
+# not_after = 2026-11-12T00:00:00Z
+
+[implementations.g01.feed]
+page_size = 50
+maximum_pages = 20
+
+[implementations.g01.attempt_observation]
+maximum_gap_seconds = 45
+
+[implementations.g01.analysis_unavailable]
+# Retry only when the processor authorizes the same immutable request again.
+initial_retry_interval_seconds = 5
+maximum_retry_interval_seconds = 60

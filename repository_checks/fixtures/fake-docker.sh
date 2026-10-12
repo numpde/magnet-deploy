@@ -292,6 +292,9 @@ fi
 
 case " $* " in
     *" run "*"/provider.toml:ro"*"--entrypoint magnet-provider-product "*" inspect-config-identity /provider.toml "*)
+        if [ -n "${FAKE_CONFIG_TARGETS_MUTATION_FILE:-}" ]; then
+            printf '\n# fixture target changed during inspection\n' >> "$FAKE_CONFIG_TARGETS_MUTATION_FILE"
+        fi
         if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
             exit "$FAKE_DOCKER_RUN_STATUS"
         fi

@@ -861,7 +861,7 @@ reconfigured. This refresh includes the scoped output-fault diagnostic source;
 it does not establish CPU/CUDA equivalence, automatic restart or scientific
 qualification. The assembled provider recovery proof remains the CPU campaign.
 
-Named-deployment integration (in progress; reuse the existing lifecycle):
+Named-deployment integration (offline wiring; native proof pending):
 The persisted deployment.toml product_id must select the product declaration,
 provider image/inventory and implementation targets. Only init needs a fresh
 explicit product choice; existing named operations must not introduce a second
@@ -882,9 +882,35 @@ The 194 integration tests, credential transaction check and 205 repository check
 passed. Integration tests exercise core dispatch with installed default policy
 and the checked-in G01 declaration; the host transaction uses fake Docker. These
 are not native installed G01-command or named G01 credential-install proofs.
-The installer still selects the default image until product resolution is wired;
-named init/config/up/status/journal and matching G01 config remain unfinished.
+Those inspection-only proofs preceded the named-product wiring below.
 The pinned epoch8 release and training files were not changed.
+
+The host now reads persisted deployment.toml product_id for config, up, status,
+runner logs, credential validation and journal archive image selection. The
+shared provider-product-admission.sh checks target schema and the matching
+repository product declaration. A fresh PRODUCT is accepted only by
+provider/deployment/init, provider/image/build and provider/test/runtime;
+down and provider logs remain usable without target metadata. Init copies the
+declaration-owned config example and existing target/binding examples, rejecting
+foreign template or retained config/target products before the first write.
+The default config example is unchanged; G01's example contains only its lane.
+Config preview reuses its existing rendering and image-input selection. Up
+reuses image/inventory and frozen-bundle validation, then the existing
+drain/reconcile/readiness flow; no separate replacement lifecycle was added.
+
+Credential installation admits and hashes one private target snapshot under the
+existing secret-directory lock, then checks the live target digest immediately
+before atomic publication. A hash failure or a digest mismatch observed at the
+pre-publication check prevents publication. The host credential transaction
+check uses real Git and fake Docker;
+it passed default/G01 input selection, target drift and hash-failure refusal.
+The 207 repository checks and 196 integration tests passed, including G01 init,
+partial/template mismatch refusal, saved-product status/log routing and actual
+G01 policy parsing of its config example. These offline checks do not prove
+native named up, artifact replacement or authenticated journal archival.
+Plain read-only journal inspection remains target-independent but requires the
+current default provider image; G01-only reader availability remains a gate.
+Public API/catalog/selection authority and scientific qualification are unchanged.
 
 Journal recovery keeps the existing command rather than dropping it for G01.
 The shared provider_process.main dispatcher now forwards journal-archive-closed
@@ -895,7 +921,8 @@ The 195 integration tests passed, including default/G01 dispatch routing with
 empty and required-option argument lists. The routing test substitutes the
 archive handler: it does not contact the API or archive a journal obligation.
 Named host G01 image selection and an actual authenticated archive are not
-established by this check. The existing archive implementation was not changed.
+established by that dispatch-only check. The existing archive implementation was
+not changed; host image selection is wired above, not a native archive proof.
 
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local

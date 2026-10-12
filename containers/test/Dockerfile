@@ -144,6 +144,7 @@ COPY --chown=65532:65532 scripts/local-image-reference.sh /reviewed-root/scripts
 COPY --chown=65532:65532 scripts/resolve-image-identity.sh /reviewed-root/scripts/resolve-image-identity.sh
 COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
 COPY --chown=65532:65532 scripts/provider-deployment.sh /reviewed-root/scripts/provider-deployment.sh
+COPY --chown=65532:65532 scripts/provider-product-admission.sh /reviewed-root/scripts/provider-product-admission.sh
 COPY --chown=65532:65532 scripts/runner-wheelhouse.py /reviewed-root/scripts/runner-wheelhouse.py
 COPY --chown=65532:65532 scripts/image-build-proxy.py /reviewed-root/scripts/image-build-proxy.py
 COPY --chown=65532:65532 scripts/selected-image-build.py /reviewed-root/scripts/selected-image-build.py
@@ -158,6 +159,7 @@ COPY --chown=65532:65532 products/default/deployment.toml.example /reviewed-root
 COPY --chown=65532:65532 products/g01_local/provider-deployment.toml /reviewed-root/products/g01_local/provider-deployment.toml
 COPY --chown=65532:65532 products/g01_local/provider/magnet_provider_products/g01_local/__init__.py /reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py
 COPY --chown=65532:65532 products/g01_local/deployment.toml.example /reviewed-root/products/g01_local/deployment.toml.example
+COPY --chown=65532:65532 products/g01_local/provider.toml.example /reviewed-root/products/g01_local/provider.toml.example
 COPY --chown=65532:65532 products/g01_local/provider/proof /reviewed-root/products/g01_local/provider/proof
 COPY --chown=65532:65532 models /reviewed-root/models
 

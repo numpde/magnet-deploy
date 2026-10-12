@@ -410,7 +410,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             deployments.mkdir(parents=True)
             tools.mkdir()
-            for name in ("operator-input.sh", "provider-deployment.sh"):
+            for name in ("operator-input.sh", "provider-deployment.sh", "provider-product-admission.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
 
             docker_marker = root / "docker-called"
@@ -489,7 +489,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             root = Path(temporary_directory) / "checkout"
             scripts = root / "scripts"
             scripts.mkdir(parents=True)
-            for name in ("operator-input.sh", "provider-deployment.sh"):
+            for name in ("operator-input.sh", "provider-deployment.sh", "provider-product-admission.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
             _copy_default_product_deployment(root)
             product = root / "products/default/provider-deployment.toml"
@@ -511,7 +511,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             config.mkdir()
             (root / "secrets").mkdir()
             (config / "provider.toml.example").write_text(
-                "provider config\n", encoding="ascii"
+                'product_id = "default"\n# provider config\n', encoding="ascii"
             )
             e01_template = root / "models/e_01_jvae_nmrexp/provider"
             e01_template.mkdir(parents=True, exist_ok=True)
@@ -607,7 +607,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
             first = initialize()
             self.assertEqual(first.returncode, 0, first.stderr)
-            self.assertEqual(provider_config.read_text(), "provider config\n")
+            self.assertEqual(provider_config.read_text(), 'product_id = "default"\n# provider config\n')
             self.assertEqual(deployment_targets.read_text(), target_example.read_text())
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(e01_config.read_text(), "E01 config\n")
@@ -625,10 +625,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertNotIn("embedded_fixture", deployment_targets.read_text())
             installed_example_state = file_state(installed_example)
 
-            provider_config.write_text("operator config\n", encoding="ascii")
+            provider_config.write_text('product_id = "default"\n# operator config\n', encoding="ascii")
             provider_config.chmod(0o664)
             provider_config_inode = provider_config.stat().st_ino
-            deployment_targets.write_text("operator targets\n", encoding="ascii")
+            operator_targets = target_example.read_text() + "# operator targets\n"
+            deployment_targets.write_text(operator_targets, encoding="ascii")
             deployment_targets.chmod(0o664)
             deployment_targets_inode = deployment_targets.stat().st_ino
             e01_config.write_text("operator E01 config\n", encoding="ascii")
@@ -651,10 +652,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             second = initialize()
             self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertEqual(provider_config.read_text(), "operator config\n")
+            self.assertEqual(provider_config.read_text(), 'product_id = "default"\n# operator config\n')
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(provider_config.stat().st_ino, provider_config_inode)
-            self.assertEqual(deployment_targets.read_text(), "operator targets\n")
+            self.assertEqual(deployment_targets.read_text(), operator_targets)
             self.assertEqual(deployment_targets.stat().st_mode & 0o777, 0o644)
             self.assertEqual(
                 deployment_targets.stat().st_ino, deployment_targets_inode
@@ -700,16 +701,154 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(file_state(installed_other_example), other_example_state)
             self.assertEqual(file_state(embedded_config), embedded_state)
 
+    def test_g01_initialization_retains_one_product_and_rejects_partial_mismatch(self) -> None:
+        """A retained config cannot acquire another product's targets or inputs."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            _copy_default_product_deployment(root)
+            for relative in (
+                "scripts/operator-input.sh", "scripts/provider-deployment.sh",
+                "products/g01_local/provider-deployment.toml",
+                "products/g01_local/deployment.toml.example",
+                "products/g01_local/provider.toml.example",
+                "models/g_01_nmr_forward/provider/deployment.toml",
+                "models/g_01_nmr_forward/provider/g01.toml.example",
+                "config/provider.toml.example",
+            ):
+                destination = root / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REVIEWED_ROOT / relative, destination)
+            (root / "secrets").mkdir()
+            environment = {
+                "PATH": os.environ["PATH"], "DEPLOYMENT_INPUT": "local-g01",
+                "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                "PRODUCT_INPUT": "g01_local", "PRODUCT_INPUT_ORIGIN": "command line",
+            }
+
+            def initialize() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["bash", str(root / "scripts/provider-deployment.sh"), "init"],
+                    env=environment, capture_output=True, text=True, check=False,
+                )
+
+            config_directory = root / "config/deployments/local-g01"
+            config_directory.mkdir(parents=True)
+            provider_config = config_directory / "provider.toml"
+            targets = config_directory / "deployment.toml"
+            foreign_config = (root / "config/provider.toml.example").read_bytes()
+            provider_config.write_bytes(foreign_config)
+            rejected = initialize()
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertIn("existing provider.toml selects a different product", rejected.stderr)
+            self.assertEqual(provider_config.read_bytes(), foreign_config)
+            self.assertFalse(targets.exists())
+            self.assertFalse((root / "secrets/deployments").exists())
+            provider_config.unlink()
+            declaration = root / "products/g01_local/provider-deployment.toml"
+            reviewed_declaration = declaration.read_text()
+            declaration.write_text(reviewed_declaration.replace(
+                "products/g01_local/provider.toml.example", "config/provider.toml.example"
+            ))
+            rejected_template = initialize()
+            self.assertEqual(rejected_template.returncode, 2, rejected_template.stderr)
+            self.assertIn("config example names a different product", rejected_template.stderr)
+            self.assertFalse(provider_config.exists())
+            self.assertFalse(targets.exists())
+            self.assertFalse((root / "secrets/deployments").exists())
+            declaration.write_text(reviewed_declaration)
+            accepted = initialize()
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            self.assertEqual(provider_config.read_bytes(), (root / "products/g01_local/provider.toml.example").read_bytes())
+            self.assertEqual(targets.read_bytes(), (root / "products/g01_local/deployment.toml.example").read_bytes())
+            self.assertEqual(set(tomllib.loads(provider_config.read_text())["implementations"]), {"g01"})
+            self.assertEqual({p.name for p in (config_directory / "implementations").iterdir()}, {"g01.toml"})
+            retained = provider_config.read_bytes(), provider_config.stat().st_ino
+            again = initialize()
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual((provider_config.read_bytes(), provider_config.stat().st_ino), retained)
+            observed_environment = environment | {
+                "PATH": f"/test-tools:{os.environ['PATH']}",
+                "PRODUCT_INPUT_ORIGIN": "undefined",
+                "FAKE_DOCKER_LOG": str(root / "docker.log"),
+            }
+            runner_id = "8" * 64
+            logs = subprocess.run(
+                ["bash", str(root / "scripts/provider-deployment.sh"), "runner-logs"],
+                env=observed_environment | {
+                    "IMPLEMENTATION_INPUT": "g01", "IMPLEMENTATION_INPUT_ORIGIN": "command line",
+                    "FAKE_DOCKER_PS_OUTPUT": f"{runner_id}\t{root}",
+                }, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(logs.returncode, 0, logs.stderr)
+            self.assertIn("label=com.docker.compose.service=runner-g01", (root / "docker.log").read_text())
+            status = subprocess.run(
+                ["bash", str(root / "scripts/provider-deployment.sh"), "status"],
+                env=observed_environment | {"FAKE_DOCKER_PS_OUTPUT": "\t".join((
+                    "service=runner-g01", "oneoff=False", "deployment=local-g01",
+                    f"id={runner_id}", f"image=sha256:{'1' * 64}",
+                    f"inputs=sha256:{'2' * 64}", f"revision={'3' * 40}",
+                    "target=cpu-x86_64", "state=exited", "status=Exited", f"checkout={root}",
+                ))}, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(status.returncode, 0, status.stderr)
+            self.assertIn("runner-g01", status.stdout)
+            self.assertNotIn("runner-e01", status.stdout)
+            targets.write_text('schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n')
+            targets.chmod(0o664)
+            mismatched_targets = targets.read_bytes(), targets.stat().st_ino, targets.stat().st_mode
+            rejected_targets = initialize()
+            self.assertEqual(rejected_targets.returncode, 2, rejected_targets.stderr)
+            self.assertEqual((targets.read_bytes(), targets.stat().st_ino, targets.stat().st_mode), mismatched_targets)
+            self.assertEqual((provider_config.read_bytes(), provider_config.stat().st_ino), retained)
+
+    def test_saved_product_admission_has_no_default_fallback_or_registry(self) -> None:
+        """Named product authority must survive additions and reject damaged state."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _copy_default_product_deployment(root)
+            shutil.copy2(REVIEWED_ROOT / "scripts/operator-input.sh", root / "scripts/operator-input.sh")
+            declaration = root / "products/next_product/provider-deployment.toml"
+            declaration.parent.mkdir(parents=True)
+            declaration.write_text('product_id = "next_product"\nimplementation_manifests = []\n')
+            _copy_named_targets(root, "saved")
+            targets = root / "config/deployments/saved/deployment.toml"
+            command = ['bash', '-c', 'source "$1/scripts/operator-input.sh"; source "$1/scripts/provider-product-admission.sh"; read_deployment_product "$1" saved', 'bash', str(root)]
+            for product, expected_status in (("default", 0), ("next_product", 0), ("missing", 2), ("../default", 2)):
+                targets.write_text(f'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "{product}"\n')
+                result = subprocess.run(command, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(result.stdout, f"{product}\n" if expected_status == 0 else "")
+            for raw in ('schema_id = "wrong"\nproduct_id = "default"\n', 'product_id = "default"\n', 'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = 1\n'):
+                targets.write_text(raw)
+                result = subprocess.run(command, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+            targets.write_text('schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "next_product"\n')
+            declaration.write_text('product_id = "default"\n')
+            mismatched = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(mismatched.returncode, 2)
+            declaration.unlink()
+            declaration.symlink_to(root / "products/default/provider-deployment.toml")
+            linked = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(linked.returncode, 2)
+            targets.unlink()
+            missing = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(missing.returncode, 2)
+            targets.symlink_to(root / "products/default/deployment.toml.example")
+            linked_targets = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(linked_targets.returncode, 2)
+
     def test_named_deployment_status_is_atomic_and_read_only(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory) / "checkout"
             scripts = root / "scripts"
             scripts.mkdir(parents=True)
-            for name in ("operator-input.sh", "provider-deployment.sh"):
+            for name in ("operator-input.sh", "provider-deployment.sh", "provider-product-admission.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
             _copy_default_product_deployment(root)
 
             deployment = "orphan-a"
+            _copy_named_targets(root, deployment)
             provider_id = "1" * 64
             runner_id = "2" * 64
             oneoff_id = "3" * 64
@@ -955,11 +1094,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             root = Path(temporary_directory) / "checkout"
             scripts = root / "scripts"
             scripts.mkdir(parents=True)
-            for name in ("operator-input.sh", "provider-deployment.sh"):
+            for name in ("operator-input.sh", "provider-deployment.sh", "provider-product-admission.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
             _copy_default_product_deployment(root)
 
             deployment = "orphan-a"
+            _copy_named_targets(root, deployment)
             project = f"magnet-deploy-provider-{deployment}"
             provider_id = "7" * 64
             runner_id = "8" * 64
@@ -1251,7 +1391,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             compose.mkdir()
             runtime_directory = Path(temporary_directory) / "runtime"
             runtime_directory.mkdir(mode=0o700)
-            for name in ("operator-input.sh", "provider-deployment.sh"):
+            for name in ("operator-input.sh", "provider-deployment.sh", "provider-product-admission.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
             shutil.copy2(
                 REVIEWED_ROOT / "compose/provider-teardown.yml",
@@ -1731,11 +1871,19 @@ def _copy_default_product_deployment(root: Path) -> None:
         *product["implementation_manifests"],
         "scripts/provider-implementation-manifest.py",
         "scripts/toml-to-bash.py",
+        "scripts/provider-product-admission.sh",
     )
     for relative in sources:
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REVIEWED_ROOT / relative, destination)
+
+
+def _copy_named_targets(root: Path, deployment: str, product: str = "default") -> None:
+    """Retain product ownership even when the provider config marker is lost."""
+    destination = root / "config/deployments" / deployment / "deployment.toml"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REVIEWED_ROOT / "products" / product / "deployment.toml.example", destination)
 
 
 def _select_two_implementation_product(root: Path) -> None:
@@ -1764,6 +1912,8 @@ def _select_runnerless_product(root: Path) -> None:
         fixture / "runnerless.toml",
         root / "products/default/provider-deployment.toml",
     )
+    declaration = root / "products/default/provider-deployment.toml"
+    declaration.write_text(declaration.read_text().replace('"runnerless_fixture"', '"default"'))
     _copy_embedded_fixture_contribution(root)
 
 

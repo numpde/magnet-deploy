@@ -1,4 +1,5 @@
 product_id = "g01_local"
+provider_config_example = "products/g01_local/provider.toml.example"
 
 implementation_manifests = [
   "models/g_01_nmr_forward/provider/deployment.toml",

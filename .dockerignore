@@ -66,6 +66,7 @@ scripts/*
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
+!scripts/provider-product-admission.sh
 !scripts/runner-wheelhouse.py
 !scripts/image-build-proxy.py
 !scripts/selected-image-build.py
@@ -88,6 +89,7 @@ products/default/*
 products/g01_local/*
 !products/g01_local/provider-deployment.toml
 !products/g01_local/deployment.toml.example
+!products/g01_local/provider.toml.example
 !products/g01_local/provider/
 products/g01_local/provider/*
 !products/g01_local/provider/magnet_provider_products/

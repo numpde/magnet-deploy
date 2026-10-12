@@ -15,15 +15,16 @@ fail() {
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 
-# Product selection changes the captured package or disposable proof, not an existing deployment.
+# Product selection initializes a deployment or selects a build/proof package;
+# product-dependent named operations read their persisted targets instead.
 # Refuse ambient selection and wrong actions before source or engine effects.
 provider_product_selection=default
 if [[ "$action" == provider-g01-recovery-check || "$action" == provider-g01-terminal-replay-check || "$action" == provider-g01-start-replay-check ]]; then
     provider_product_selection=g01_local
 fi
 if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
-    [[ "$action" == provider-build || "$action" == provider-check ]] || fail \
-        'Cannot use PRODUCT: select make provider/image/build or provider/test/runtime; deployment operations still use the default product.'
+    [[ "$action" == provider-build || "$action" == provider-check || "$action" == init ]] || fail \
+        'Cannot use PRODUCT: select provider/image/build, provider/test/runtime or provider/deployment/init. Existing deployment operations use the saved product_id.'
     [[ "${PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
         'Cannot select the provider product from ambient or file-based configuration: supply PRODUCT explicitly on the make command line.'
     case "${PRODUCT_INPUT:-}" in
@@ -190,6 +191,11 @@ require_source_file "$operator_input"
 # shellcheck source=scripts/operator-input.sh
 source "$operator_input"
 
+readonly product_admission="$repo_root/scripts/provider-product-admission.sh"
+require_source_file "$product_admission"
+# shellcheck source=scripts/provider-product-admission.sh
+source "$product_admission"
+
 readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
@@ -325,26 +331,28 @@ retain_product_implementation_manifest() {
 }
 
 load_provider_product_identity() {
-    require_source_file "$provider_product_deployment"
     require_source_file "$toml_to_bash"
-    read_toml_string provider_product_id \
-        "$provider_product_deployment" product_id || return
-    [[ "$provider_product_id" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && \
-        ${#provider_product_id} -le 128 ]] ||
-        fail 'provider product_id must be a bounded lower-snake identifier'
+    provider_product_id="$(admit_provider_product "$repo_root" "${1:-$provider_product_selection}")" || return
 }
 
 load_provider_product_declaration() {
     local -a manifests=()
-    load_provider_product_identity
+    load_provider_product_identity "${1:-$provider_product_selection}" || return
+    local declaration="$repo_root/products/$provider_product_id/provider-deployment.toml"
     read_toml_strings manifests \
-        "$provider_product_deployment" implementation_manifests || return
+        "$declaration" implementation_manifests || return
     ((${#manifests[@]} > 0)) ||
         fail 'provider product declaration is empty'
     local manifest
     for manifest in "${manifests[@]}"; do
         retain_product_implementation_manifest "$manifest"
     done
+}
+
+load_deployment_product_declaration() {
+    local selected_product
+    selected_product="$(read_deployment_product "$repo_root" "$1")" || return
+    load_provider_product_declaration "$selected_product"
 }
 
 require_target_implementation_refs() {
@@ -2915,7 +2923,7 @@ resolve_preview_provider_image() {
     local -n image_output=$1
     local revision=$2 platform=$3 input_id status=0
     input_id="$(
-        "$image_build_inputs" id provider "$revision" "$platform"
+        "$image_build_inputs" id provider "$revision" "$platform" "$provider_product_id"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot render provider deployment config: committed provider inputs could not be identified.'
@@ -2948,6 +2956,7 @@ render_deployment_config() {
     require_source_executable "$local_image_reference"
     local deployment targets localhost_ca revision provider_image
     resolve_initialized_deployment deployment || exit $?
+    load_deployment_product_declaration "$deployment" || exit $?
     targets="$repo_root/config/deployments/$deployment/deployment.toml"
     require_source_file "$targets"
     require_deployment_targets "$targets"
@@ -3275,12 +3284,12 @@ run_deployment_up() (
 
     local revision
     capture_clean_checkout_revision revision deployment-up
-    load_provider_product_declaration
+    load_deployment_product_declaration "$deployment" || exit $?
 
     local provider_input_id
     status=0
     provider_input_id="$(
-        "$image_build_inputs" id provider "$revision" "$image_platform"
+        "$image_build_inputs" id provider "$revision" "$image_platform" "$provider_product_id"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: committed provider inputs could not be identified. No existing provider was stopped.'
@@ -3295,7 +3304,7 @@ run_deployment_up() (
     fi
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: the required provider image is not ready locally. No existing provider was stopped.' \
-        'Build it with: make provider/image/build'
+        "Build it with: make provider/image/build PRODUCT=$provider_product_id"
     local provider_contract_inventory
     provider_contract_inventory="$(render_provider_contract_inventory)"
     require_provider_contract_inventory \
@@ -3659,9 +3668,17 @@ initialize_deployment() {
         "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" || exit $?
     validate_deployment_name "$deployment" || exit $?
 
-    local config_template="$repo_root/config/provider.toml.example"
-    require_source_file "$config_template"
+    local config_example config_template
     require_source_file "$provider_product_deployment"
+    read_toml_string config_example "$provider_product_deployment" provider_config_example || return
+    [[ "$config_example" != /* && "$config_example" != *..* && -n "$config_example" ]] ||
+        fail 'Cannot initialize deployment: provider_config_example must name a repository-relative file without parent traversal.'
+    config_template="$repo_root/$config_example"
+    require_source_file "$config_template"
+    local template_product
+    read_toml_string template_product "$config_template" product_id || return
+    [[ "$template_product" == "$provider_product_id" ]] ||
+        fail 'Cannot initialize deployment: the selected provider config example names a different product. No deployment files were changed.'
 
     local config_parent="$repo_root/config/deployments"
     local secret_parent="$repo_root/secrets/deployments"
@@ -3685,6 +3702,17 @@ initialize_deployment() {
     preflight_destination_file "$provider_config" 'deployment config' owner
     preflight_destination_file "$deployment_targets" \
         'deployment target selection' owner
+    # Partial initialization must not pair another product's retained config
+    # with newly published targets or implementation inputs.
+    local existing_product
+    if [[ -e "$provider_config" ]]; then
+        read_toml_string existing_product "$provider_config" product_id || return
+        [[ "$existing_product" == "$provider_product_id" ]] ||
+            fail 'Cannot initialize deployment: existing provider.toml selects a different product. No deployment files were changed.'
+    fi
+    if [[ -e "$deployment_targets" ]]; then
+        require_deployment_targets "$deployment_targets" || return
+    fi
     visit_provider_implementations with_implementation_initialization_paths \
         preflight_implementation_initialization "$config_directory" "$secret_directory"
 
@@ -3753,10 +3781,14 @@ inspect_deployment_journal() {
     require_source_file "$repo_root/scripts/provider-journal-inspect.py"
     require_source_file "$repo_root/magnet_provider/inspection_document.py"
     read_preview_revision revision
-    input_id="$("$image_build_inputs" id provider "$revision" "$IMAGE_PLATFORM")" || return
+    local inspection_product=default
+    if [[ "$action" == journal-archive-closed ]]; then
+        inspection_product="$(read_deployment_product "$repo_root" "$deployment")" || return
+    fi
+    input_id="$("$image_build_inputs" id provider "$revision" "$IMAGE_PLATFORM" "$inspection_product")" || return
     image_ref="$("$local_image_reference" provider "$input_id")" || return
     image_id="$("$image_identity_resolver" provider "$image_ref" "$input_id")" ||
-        fail 'Required inspection image is unavailable locally. Build it with: make provider/image/build'
+        fail "Required inspection image is unavailable locally. Build it with: make provider/image/build PRODUCT=$inspection_product"
     local -a archive_arguments=()
     if [[ "$action" == journal-archive-closed ]]; then
         local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
@@ -3841,6 +3873,7 @@ retain_status_runner() {
 run_deployment_status() {
     local deployment
     resolve_observed_deployment deployment
+    load_deployment_product_declaration "$deployment" || return
     local project="$deployment_project_prefix-$deployment"
     local -A runner_counts=()
     visit_runner_backed_implementations retain_status_runner \
@@ -4011,10 +4044,10 @@ suggest_log_candidates() {
 }
 
 follow_deployment_logs() {
-    local role=$1 service=$2 implementation=${3:-} deployment
+    local role=$1 service=$2 implementation=${3:-} deployment=${4:-}
     [[ "$role" == provider || "$role" == runner ]] ||
         fail "unknown provider deployment log role: $role"
-    resolve_observed_deployment deployment
+    [[ -n "$deployment" ]] || resolve_observed_deployment deployment
     local project="$deployment_project_prefix-$deployment"
     local snapshot status=0
     snapshot="$(
@@ -4068,6 +4101,9 @@ append_runner_implementation_choice() {
 }
 
 follow_runner_logs() {
+    local deployment
+    resolve_observed_deployment deployment
+    load_deployment_product_declaration "$deployment" || return
     local -a choices=()
     visit_runner_backed_implementations append_runner_implementation_choice \
         choices || return
@@ -4083,7 +4119,7 @@ follow_runner_logs() {
     (( selected == 1 )) ||
         fail 'IMPLEMENTATION must select one runner-backed provider implementation'
     implementation_runner_service service "$implementation"
-    follow_deployment_logs runner "$service" "$implementation"
+    follow_deployment_logs runner "$service" "$implementation" "$deployment"
 }
 
 list_deployments() {
@@ -4099,10 +4135,7 @@ list_deployments() {
 }
 
 case "$action" in
-    config) load_provider_product_declaration ;;
     provider-build) load_provider_product_declaration ;;
-    status) load_provider_product_declaration ;;
-    runner-logs) load_provider_product_declaration ;;
     provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check|provider-g01-start-replay-check)
         load_provider_product_proof
         ;;
