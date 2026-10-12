@@ -125,13 +125,16 @@ checkpoint, mutate training artifacts or silently substitute calibrated state.
 
 Completion properties
 ---------------------
-- Typed structured input specifies SMILES and independently requested H/C
-  solvents. At least one nucleus is requested; the loaded resources and graph
-  policy own representability. No LLM interpreter is needed for this contract.
-- Results preserve client-usable atom correspondence through RDKit hydrogen
-  projection, nucleus eligibility, isotope handling and row order. Return ppm
-  shifts, eight descending reported-J candidates in Hz, probabilities over
-  0-8 reported values and multiplicity labels with their existing meaning.
+- G01 is a forward NMR predictor: typed structured input specifies molecular
+  SMILES, not observed spectra. Request proton predictions, carbon-13 predictions
+  or both; each requested nucleus has its own supported solvent label. At least
+  one nucleus is required. Loaded resources and graph policy own representability.
+  No LLM interpreter is needed for this contract.
+- Results pair per-eligible-atom shifts in ppm with the projected molecule;
+  mapped CXSMILES lets clients match result rows to atoms in that returned
+  structure (exact map/parser semantics below). H rows include eight descending
+  reported-J candidates in Hz, probabilities for 0-8 reported J values and
+  predicted multiplicity labels. Eight candidates are not eight established couplings.
   Do not infer coupling partners, choose a hard J count, fabricate peak groups
   or claim calibrated probabilities or experimentally assigned-atom accuracy.
 - One boot loads the coherent model/config/vocabularies once and serves repeated
