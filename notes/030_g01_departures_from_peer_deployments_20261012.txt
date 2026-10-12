@@ -163,6 +163,26 @@ Evidence:
   scripts/runner-wheelhouse.py
   models/g_01_nmr_forward/runner/Dockerfile.runner
 
+Follow-up investigation, 12 October:
+The controls originated in f026562, before the maintained rootless interface
+lane; a0106c9 subsequently removed an unused persisted capture manifest.
+Ordinary G01 builds still invoke wheel capture for an empty input, create the
+additional build context and verify transport labels. Thus the option adds
+maintenance surface even when the operator does not supply wheels.
+
+No continuing operator use is demonstrated in the reviewed record. Note 029
+documents the options and limitations, and the image-build checks exercise
+supplied-wheel argument/capture behavior with a fake Docker boundary. That is
+not a recorded native supplied-wheel or cache-independent offline build proof.
+Successful CPU/CUDA rootless builds establish the maintained network path, not
+the optional offline capability. This is a question about retaining an extra
+interface, not evidence that its owner has no legitimate use for it.
+
+Additional evidence:
+  git commits f026562 and a0106c9
+  repository_checks/check-image-build-inputs.sh: G01 supplied-wheel cases
+  repository_checks/test_runner_wheelhouse.py
+
 Shared behavior and justified differences
 ----------------------------------------
 - Release publication delegates to the same checkpoint-release transaction.
@@ -182,6 +202,35 @@ Shared behavior and justified differences
   synchronization. No synchronization defect was demonstrated by this review.
 - G01's checkpoint/projection proof commands have maintained test consumers.
   Their presence is not, by itself, a reason to create a separate runtime.
+
+Input/result limits examined in the follow-up
+--------------------------------------------
+These differences have concrete consumers and do not add another defect:
+
+- The shared Job input boundary caps exact UTF-8 specification text at 65,536
+  bytes. G01 decodes that verified text, rejects duplicate JSON fields and invalid
+  typed input, and checks canonical encoding before runner transmission. The
+  loaded model retains chemistry and solvent-vocabulary admission.
+- G01's private runner frame is 1,048,576 bytes; E02's is 262,144 bytes. Forward
+  output includes per-atom arrays, unlike E02's generation response.
+- The public result cap remains the shared 786,432 bytes. A complete G01 result
+  exceeding it becomes result_too_large without poisoning a successfully used
+  runner. This separates a provider result-cap failure from transport ambiguity.
+  The existing processor tests cover the exact boundary and one byte over.
+
+Evidence:
+  magnet_provider/job_input.py: MAX_JOB_SPECIFICATION_BYTES
+  magnet_provider/attempt_outcome.py: MAX_CANONICAL_RESULT_BYTES
+  models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/session.py
+    MAX_FRAME_BYTES
+  models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/session.py
+    MAX_FRAME_BYTES
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py
+    input admission and complete-result size projection
+  tests/unit/test_g01_provider_processor.py: result-size boundary tests
+
+This follow-up read the source and tests; it did not execute the test suite or
+claim additional live build/deployment evidence.
 
 Follow-up ordering
 ------------------
