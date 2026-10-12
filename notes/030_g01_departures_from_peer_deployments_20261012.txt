@@ -1,0 +1,194 @@
+G01 departures from the E01/E02 deployment precedent
+===================================================
+
+Observed: 12 October 2026, 13:03 UTC.
+Reviewed commit: 9aaf72bf8b46d9f452741b842a6d02e8b9104c4f.
+The initial comparison included uncommitted journal-command integration changes.
+Update: that correction was committed as 7f88900; its proof limits remain below.
+
+Purpose
+-------
+The user asked for G01 to follow the working peer deployments, then requested
+error-message transparency and an investigation of other departures. This note
+records that comparison. It does not replace the delivery evidence in note 029
+or claim that a proposed correction has passed deployment proof.
+
+A departure means a materially different contract or operator experience. Some
+differences are required by forward prediction; others are unfinished integration
+or unnecessary divergence. Similar-looking files alone do not establish parity.
+The comparison traced the relevant callers, failure policies and shared owners;
+it did not rerun builds or tests or change implementation files.
+
+1. Error transparency: confirmed departure, correction requested
+---------------------------------------------------------------
+E01/E02 retain bounded model and runner diagnostics. Their explicit failure
+policies authorize selected diagnostics for publication in API failure commands.
+Operator logs also retain evidence needed to distinguish startup and execution
+failures. Publication is a deliberate policy decision, not an automatic dump of
+every exception or traceback.
+
+G01 suppresses information at several successive boundaries:
+
+- serving_worker.py replaces every ModelInputRejected with one generic message.
+  The native predictor distinguishes such causes as unsupported solvent,
+  checkpoint nucleus support, atom-count limits and missing eligible H/C atoms.
+- Startup handling combines loading and device-verification failures into one
+  message, losing the cause needed to distinguish artifact and device problems.
+- Execution/output handling records the request and processing stage but drops
+  the specific cause, including explanations authored by the projection code.
+- The provider processor discards received rejection/execution diagnostics.
+  Its policy parser permits fixed messages only, unlike the peer policies.
+
+Consequences: callers cannot reliably correct a rejected request from the public
+message, and operators have less evidence for diagnosing an unhealthy runner.
+The earlier privacy checks established that this suppression worked. They did
+not establish equivalent transparency or make fixed-only publication a required
+G01 product contract.
+
+Follow the existing worker -> runner -> processor -> failure-policy path.
+Preserve admitted, bounded diagnostic reasons and useful operator evidence.
+Keep the peer distinction between an admitted domain message and a discarded,
+potentially input-bearing cause. Preserve rejection reuse, execution-failure
+retirement and the prohibition on replaying an uncertain prediction.
+
+Evidence:
+  models/e_02_ch_nmrexp/runner/serving_worker.py
+    serve; _raise_model_input_rejection; _finish_execution_failure
+  models/e_02_ch_nmrexp/runner/test_serving_worker.py
+  models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml
+  models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.toml
+  models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/unix_runner_backend.py
+    _generation_result; _request_rejection
+  models/g_01_nmr_forward/runner/serving_worker.py
+    serve; _serve_loaded; _finish_failure
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py
+    AnalysisProcessor.process
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.py
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.toml
+  magnet_provider/analysis_contract.py: AnalysisFailurePolicy.resolve
+
+2. Protocol defects treated as uncertain outcomes: confirmed departure
+---------------------------------------------------------------------
+G01 catches RunnerSessionError together with RunnerRequestIndeterminate and
+returns AnalysisIndeterminate. E02 catches only RunnerRequestIndeterminate at
+the corresponding prediction/generation boundary.
+
+For example, a complete reply carrying the wrong request ID becomes recovery
+pending in G01. Under E02's handling, the protocol defect reaches the generic
+processor-failure path. G01's broad catch also covers local request-preparation
+errors before transmission. Its invalid-reply test explicitly preserves this
+different behavior.
+
+The shared session distinguishes transport ambiguity from a complete invalid
+response, although both retire the affected stream. Forward prediction does
+not itself justify erasing that distinction. Reconcile G01's catch with the
+existing failure owner; retain no-replay behavior for actual transport ambiguity.
+This does not mean a malformed response authorizes retry or proves success.
+
+Evidence:
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py
+    AnalysisProcessor.process
+  tests/unit/test_g01_provider_processor.py
+    test_invalid_reply_cannot_certify_success_or_retry
+  models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/unix_runner_backend.py
+    UnixRunnerBackend.generate
+  magnet_provider/runner_session.py: _exchange_prepared_runner_request
+  magnet_provider/controller.py: AnalysisIndeterminate -> AttemptRecoveryPending
+
+3. Journal recovery command: integration omission being corrected
+----------------------------------------------------------------
+At the reviewed commit, the default product dispatches journal-archive-closed to
+the shared archive implementation. G01's product command deliberately omits it.
+The existing provider-journal-inspect.py operator path invokes that product
+command when archiving a closed attempt.
+
+Named G01 deployment therefore needs the same authenticated archival capability
+for an investigated held terminal obligation. This was an integration omission,
+not evidence that an advertised production G01 command had already failed.
+
+The supervisor reported this at the 9aaf72b checkpoint. The worker committed
+7f88900, moving dispatch into provider_process.main so both products use it.
+Integration checks passed. This closes the source-level dispatch omission;
+it does not, by itself, prove native G01 archival against an API.
+
+Evidence:
+  products/default/provider/magnet_provider_products/default/command.py
+  products/g01_local/provider/magnet_provider_products/g01_local/command.py
+  scripts/provider-journal-inspect.py: archive command construction
+  magnet_provider/provider_process.py: main (correction in 7f88900)
+
+4. Named deployment and public registration: unfinished integration
+-------------------------------------------------------------------
+G01 has a selected provider build and disposable end-to-end proof composition.
+The named-deployment path at the reviewed baseline still selects the default
+product. This is the worker's active integration task.
+
+Use the existing release transaction and deployment-up sequence: freeze inputs
+and immutable image selections, validate before stopping, drain the provider,
+reconcile runner images, recreate the provider and verify readiness. The
+credential-inspection prerequisite was committed as 9aaf72b; inspection now uses
+the installed product's configuration authority.
+
+G01 also uses g01_local_runtime_fixture rather than an established public
+AnalysisKind. Local structured-text transport does not supply API catalog or
+provider-selection registration. Verify those prerequisites through the same
+API authority used by the peers. Public activation remains a separate action
+to discuss with the user.
+
+Evidence:
+  scripts/provider-deployment.sh: product selection; run_deployment_up
+  products/g01_local/provider-deployment.toml
+  products/g01_local/provider/magnet_provider_products/g01_local/__init__.py
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/identity.py
+  notes/029_g01_deployment_preparation_20261011.txt
+
+5. G01-only wheelhouse controls: maintenance question, not a proven defect
+-------------------------------------------------------------------------
+RUNNER_WHEELHOUSE and RUNNER_BUILD_NETWORK are G01-only build options. They add
+wheel capture, a separate build context and transport identity beside the normal
+build path. The selected-interface rootless build path is now shared.
+
+The original locks and hashes still authorize dependencies. The offline option
+denies installer RUN networking; it does not establish offline frontend/base
+acquisition or cache-independent reconstruction. Supplied wheels also do not
+replace the required Antlr source distribution.
+
+The extra machinery is a real asymmetry. Before retaining, generalizing or
+removing it, establish its continuing operator use. The comparison has not
+established that it is broken or unnecessary; no deletion is directed here.
+
+Evidence:
+  Makefile: runner/image/build help and option capture
+  scripts/provider-deployment.sh: captured image build transport arguments
+  scripts/runner-wheelhouse.py
+  models/g_01_nmr_forward/runner/Dockerfile.runner
+
+Shared behavior and justified differences
+----------------------------------------
+- Release publication delegates to the same checkpoint-release transaction.
+  Pinned build inputs, target locks, nonroot immutable images and startup
+  source/artifact verification follow the existing ownership model.
+- RunnerSession, SingleRunnerBootOwner and the session supervisor are shared.
+  Restart policy, resource limits, GPU UUID selection, isolated runtime network,
+  session tmpfs, bounded logs and shutdown grace follow E02.
+- In particular, G01 already declares restart: unless-stopped. Disposable proofs
+  disable restart to observe exit and retirement. Their manual replacement
+  evidence does not mean deployed automatic restart is absent.
+- Structured forward input has no LLM interpreter, generation seed or decoding
+  policy. Omitting those components and their secrets is justified.
+- The larger runner frame has a concrete consumer: prediction arrays represented
+  as decimal text. The provider's separate result-size limit remains enforced.
+- G01's CPU conversion of output tensors differs from E02's explicit CUDA
+  synchronization. No synchronization defect was demonstrated by this review.
+- G01's checkpoint/projection proof commands have maintained test consumers.
+  Their presence is not, by itself, a reason to create a separate runtime.
+
+Follow-up ordering
+------------------
+Finish the current named-deployment integration and changed-artifact replacement
+proof using existing machinery. Include journal-command parity in that work.
+The user requested error-transparency replication afterward. Carry the protocol
+classification finding into the next appropriate review; do not reopen already
+shared lifecycle machinery. The wheelhouse question requires evidence of need,
+not an automatic cleanup project. Update this note when corrections establish
+new facts; retain the distinction between source changes and runtime proof.
