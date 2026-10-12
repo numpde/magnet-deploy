@@ -162,14 +162,15 @@ Completion properties
 Open integration decisions
 --------------------------
 The G01 binding is prepared against the user's tentative peaks_from_mol catalog
-contract. The local API draft at /home/ra/repos/nmr-api-v1 is migration
+contract. The local API seed at /home/ra/repos/nmr-api-v1 is migration
 nmr_api/security/persistence/migrations/0030_seed_peaks_from_mol_analysis_kind.py,
-based on 67bfc195d32cc48863015266c5c22a3857b6c7cc. It freezes the name
+committed on local main as 654d7933d4ae745bd4abc054ae3383e714eef1e0, based on
+67bfc195d32cc48863015266c5c22a3857b6c7cc. It freezes the name
 "1H and/or 13C NMR property prediction from molecular structure", seeds an active
 row without granting access, rejects conflicting catalog facts and preserves the
 identity on reversal. Its seed/discovery tests and source were independently
-reviewed, but PostgreSQL execution remains pending. This is not an installed or
-observed production catalog row.
+reviewed; canonical repository and PostgreSQL checks passed locally. This is
+not an installed or observed production catalog row.
 
 Existing Job text transport carries the reviewed structured-input codec locally;
 no new chemistry transport schema is added. API-side catalog installation,
@@ -1366,3 +1367,50 @@ sha256:674cadf917475314ffbff2006802fd8d292cfb87aee6f59c6990b10d23265186.
 That establishes unchanged provider inputs, not a new provider runtime proof.
 Native rejection/rendering proof limits above remain unchanged. This checkpoint
 does not establish public API integration or scientific qualification.
+
+Local catalog and packaged offering proof, 13 October 2026
+--------------------------------------------------------
+API source: /home/ra/repos/nmr-api-v1 at
+654d7933d4ae745bd4abc054ae3383e714eef1e0. The three-file slice adds migration
+0030 and extends test_analysis_kind_seed_migration.py and
+test_analysis_kind_discovery_authorization.py. Shared predecessor-schema tests
+prove existing catalog/entitlement preservation, active installation, conflict
+rejection/retry and identity retention through reverse/reinstallation. Discovery
+requires an explicit Project entitlement; catalog installation alone grants none.
+Passed canonical Make lanes: check/repository (347-test suite) and
+test/postgres-integration (1412 tests, 195.284 seconds, no skips). These migrations
+ran only in disposable test databases, not production. Read-only peer inspection
+of the default BuildKit cache metadata found the exact base/frontend records and
+their connected locked-install layers before the current-source rebuild. Missing
+image-store tags were not treated as cache absence. This does not claim an
+offline build lane or introduce a separate routing mechanism.
+
+G01 binding source: 39f5c735f54236d62e32db1ad8ae10af6196cac5. Installed unit
+tests pin literal peaks_from_mol in the processor, declaration and canonical
+hello; the offering's atom-map, reported-J and calibration limits remain intact.
+Final make test/unit passed 784 tests in 11.783 seconds. The posture suite
+(195 tests, 56.763 seconds) and private-peer suite (20 tests, 0.165 seconds)
+passed before the final prose-only processor comment correction.
+
+make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+built and verified the committed provider through the shared selected builder:
+  Provider image: sha256:1217e2032b08f10c36a794470b986e4d9f5695e1448abe38b5a58ac0a5b670a6
+  Provider inputs: sha256:a46c71318c699e633a3e25288023aaf5e2561b83d60446280d035ac4001e1948
+The canonical input owner changed G01 from 674cadf9 (full ID above), while old/new
+default provider inputs both remain
+sha256:201b225965fc461f94e9cdd6b38ecf7ae76b8d24cbcc30c70cc74297da911409.
+CPU/CUDA runner inputs remain the full 1cb88d4a/f5019db3 IDs recorded above;
+that establishes artifact reuse, not newly rerun CUDA/default runtime proofs.
+
+make provider/test/runtime PRODUCT=g01_local passed the nominal CPU campaign
+using that immutable provider and fixture
+sha256:6e99bf1b84b17c4b7cec53a535aae868fef7bcfaa4226d73ae472f250751d527.
+The private HTTPS peer received the declaration-derived hello and terminal
+prediction/rejection deliveries. This proves packaged identity and private
+delivery, not real API acceptance, production credentials, entitlement,
+discovery/selection, activation, replay/restart or scientific reliability.
+Exact project queries found no containers, volumes or networks for the provider
+proof and the API check/test projects; the exact builder-cache query found no
+remaining builder. These are scoped cleanup observations, not global host state.
+Existing deployments, old journal evidence and prior images were not changed.
+Public workflow and all credential/project discovery remain deferred.
