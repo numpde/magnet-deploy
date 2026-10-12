@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from cryptography.x509.oid import NameOID
 
-from magnet_provider.analysis_contract import AnalysisFailed, ClassifiedAnalysisFailure
+from magnet_provider.analysis_contract import AnalysisFailed
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete, prepare_attempt_fail,
@@ -67,6 +67,7 @@ _PRIVATE_MARKER = "private-g01-rejection-marker"
 _MODEL_REJECTION_DIAGNOSTIC = (
     "ForwardInference: cannot predict: the molecular input could not be projected or encoded for this model."
 )
+_PROJECTION_FAILURE_DIAGNOSTIC = "Cannot project G01 prediction result: numerical values must be finite."
 _STARTED_AT = "2026-07-17T01:00:03Z"
 _COMMITTED_AT = "2026-07-17T01:00:04Z"
 _DISPLAY_NAME = "Local G01 proof"
@@ -649,14 +650,13 @@ class _Handler(BaseHTTPRequestHandler):
         print("event=terminal_replay_receipt_sent", flush=True)
 
     def _fail(self, job, raw, document):
-        """Require the authored native rejection reason or fixed execution failure."""
+        """Require the independently authored rejection or projection-fault reason."""
         if self.server.scenario not in {_Scenario.NOMINAL, _Scenario.PROJECTION_RECOVERY}:
             raise ValueError("prediction_scenario_requires_completion")
-        policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
         recovery = self.server.scenario is _Scenario.PROJECTION_RECOVERY
-        expected = (
-            policy.resolve(ClassifiedAnalysisFailure("runner_execution_failed")) if recovery
-            else AnalysisFailed("input_rejected", _MODEL_REJECTION_DIAGNOSTIC)
+        expected = AnalysisFailed(
+            "runner_execution_failed" if recovery else "input_rejected",
+            _PROJECTION_FAILURE_DIAGNOSTIC if recovery else _MODEL_REJECTION_DIAGNOSTIC,
         )
         prepared = prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                         failure_code=document.get("failure_code"), failure_message=document.get("failure_message"))

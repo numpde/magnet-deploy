@@ -47,6 +47,14 @@ _LOGGER.addHandler(logging.NullHandler())
 _FAILURE = "Cannot return an NMR prediction: model execution or output handling failed."
 
 
+class ServingExecutionError(RuntimeError):
+    """Carry a worker-authored projection reason admitted for publication.
+
+    Arbitrary native, protocol and encoding exceptions are not wrapped into
+    this type: their messages or causes may contain private input.
+    """
+
+
 def serve(connection: socket.socket, *, device: str) -> int:
     """Load once before readiness; retire after an execution or output fault.
 
@@ -143,9 +151,9 @@ def _result_document(result: ForwardResult) -> dict[str, JsonValue]:
     """Preserve every native field's role before decimal-text conversion."""
 
     if type(result) is not ForwardResult:
-        raise TypeError("Cannot project G01 prediction result: an exact ForwardResult is required.")
+        raise ServingExecutionError("Cannot project G01 prediction result: an exact ForwardResult is required.")
     if type(result.projected_atom_mapped_cxsmiles) is not str:
-        raise TypeError("Cannot project G01 atom correspondence: native CXSMILES must be text.")
+        raise ServingExecutionError("Cannot project G01 atom correspondence: native CXSMILES must be text.")
     document = {
         "projected_atom_mapped_cxsmiles": result.projected_atom_mapped_cxsmiles,
         "h_atom_indices": _native_vector(result.h_atom_indices, element_type=int),
@@ -158,7 +166,7 @@ def _result_document(result: ForwardResult) -> dict[str, JsonValue]:
     }
     # Native additions need an explicit wire decision; never silently omit them.
     if set(document) != {field.name for field in fields(result)}:
-        raise ValueError("Cannot project G01 prediction result: every native field needs a wire projection.")
+        raise ServingExecutionError("Cannot project G01 prediction result: every native field needs a wire projection.")
     return document
 
 
@@ -166,7 +174,7 @@ def _native_vector(value: object, *, element_type: type) -> list[JsonValue]:
     """Preserve native index/label tuples without erasing element types."""
 
     if type(value) is not tuple or any(type(item) is not element_type for item in value):
-        raise TypeError("Cannot project G01 indices or labels: a native tuple with the required element type is needed.")
+        raise ServingExecutionError("Cannot project G01 indices or labels: a native tuple with the required element type is needed.")
     return list(value)
 
 
@@ -174,7 +182,7 @@ def _decimal_vector(value: object) -> list[JsonValue]:
     """Convert a native float tuple, not an already formatted wire vector."""
 
     if type(value) is not tuple:
-        raise TypeError("Cannot project G01 numerical result: a native float tuple is required.")
+        raise ServingExecutionError("Cannot project G01 numerical result: a native float tuple is required.")
     return [_decimal_float(item) for item in value]
 
 
@@ -182,7 +190,7 @@ def _decimal_rows(value: object) -> list[JsonValue]:
     """Convert each native numerical row without changing row structure."""
 
     if type(value) is not tuple:
-        raise TypeError("Cannot project G01 numerical rows: a native tuple of float tuples is required.")
+        raise ServingExecutionError("Cannot project G01 numerical rows: a native tuple of float tuples is required.")
     return [_decimal_vector(row) for row in value]
 
 
@@ -195,10 +203,10 @@ def _decimal_float(value: object) -> str:
     """
 
     if type(value) is not float:
-        raise TypeError("Cannot project G01 numerical result: a built-in float is required.")
+        raise ServingExecutionError("Cannot project G01 numerical result: a built-in float is required.")
     decimal = Decimal(str(value))
     if not decimal.is_finite():
-        raise ValueError("Cannot project G01 prediction result: numerical values must be finite.")
+        raise ServingExecutionError("Cannot project G01 prediction result: numerical values must be finite.")
     rendered = format(decimal, "f")
     if "." in rendered:
         rendered = rendered.rstrip("0").rstrip(".")
@@ -206,20 +214,21 @@ def _decimal_float(value: object) -> str:
 
 
 def _finish_failure(connection: socket.socket, *, request_id: int, phase: str, error: Exception) -> int:
-    """Send one bounded failure and retire, retaining only source evidence."""
+    """Publish an admitted worker reason or generic fallback, then retire."""
 
+    diagnostic = truncate_failure_message(str(error)) if isinstance(error, ServingExecutionError) else _FAILURE
     # The pinned serving path does not execute caller-supplied code. A last
     # source frame identifies the failed operation without exception text,
     # locals or chained molecular causes that can contain private input.
     _LOGGER.error(
         "Cannot complete G01 prediction: request_id=%d phase=%s error_type=%s; "
-        "this worker boot is retiring. Last failure location:\n%s",
-        request_id, phase, type(error).__name__,
+        "this worker boot is retiring. %s Last failure location:\n%s",
+        request_id, phase, type(error).__name__, diagnostic,
         "".join(traceback.format_tb(error.__traceback__, limit=-1)),
     )
     send_document(connection, {
         "schema_id": PREDICT_FAILED_SCHEMA_ID,
-        "request_id": request_id, "diagnostic": _FAILURE,
+        "request_id": request_id, "diagnostic": diagnostic,
     })
     return EXECUTION_FAILURE_STATUS
 

@@ -1,11 +1,13 @@
 """Prove retirement after real inference returns but output projection fails.
 
 Like checkpoint_check.py, this opt-in worker scopes its hook to one process.
-Only the projection boundary changes; the serving loader, original prediction,
-failure frame and exit status remain owned by serving_worker.py. The private
-sentinel must never enter published failures or participant logs.
+Only the projection boundary changes: a copied native result receives a NaN
+shift after inference, exercising the worker's authored finite-value rejection.
+This does not establish that native inference produced nonfinite output. The
+private chained sentinel must never enter failure frames or participant logs.
 """
 
+from dataclasses import replace
 import logging
 from unittest.mock import patch
 
@@ -15,6 +17,7 @@ from runner import serving_worker as worker
 
 PRIVATE_SENTINEL = "private-g01-projection-fault"
 _LOGGER = logging.getLogger("magnet_runner.projection_failure_check")
+_ORIGINAL_PROJECTION = worker._result_document
 
 
 def _fail_projection(result):
@@ -23,7 +26,12 @@ def _fail_projection(result):
     if type(result) is not ForwardResult:
         raise TypeError("Cannot inject the G01 projection fault: prediction did not return a native ForwardResult.")
     _LOGGER.info("event=native_prediction_returned")
-    raise RuntimeError(PRIVATE_SENTINEL)
+    try:
+        return _ORIGINAL_PROJECTION(replace(
+            result, h_shifts_ppm=(float("nan"), *result.h_shifts_ppm[1:]),
+        ))
+    except worker.ServingExecutionError as error:
+        raise error from RuntimeError(PRIVATE_SENTINEL)
 
 
 def main() -> int:

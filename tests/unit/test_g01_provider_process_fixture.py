@@ -94,7 +94,9 @@ class G01ProviderPeerTests(unittest.TestCase):
     def failure_body(self, job, *, kind="model_input_rejected"):
         policy = peer.IMPLEMENTATION.parse_failure_policy(peer.IMPLEMENTATION.failure_policy_path.read_bytes())
         failure = policy.resolve(ClassifiedAnalysisFailure(
-            kind, ProviderDiagnosticText(peer._MODEL_REJECTION_DIAGNOSTIC) if kind == "model_input_rejected" else None,
+            kind, ProviderDiagnosticText(
+                peer._MODEL_REJECTION_DIAGNOSTIC if kind == "model_input_rejected" else peer._PROJECTION_FAILURE_DIAGNOSTIC,
+            ) if kind in {"model_input_rejected", "runner_execution_failed"} else None,
         ))
         return prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                     failure_code=failure.failure_code, failure_message=failure.failure_message).canonical_body

@@ -58,17 +58,33 @@ retirement and the prohibition on replaying an uncertain prediction.
 Rejection correction: the worker now bounds the reviewed native
 ModelInputRejected outer text, without rendering its potentially input-bearing
 cause. The processor preserves that diagnostic, and the policy explicitly
-authorizes forwarding only for model_input_rejected. The other three failure
-classifications remain fixed. All 783 installed-package unit tests passed,
+authorizes forwarding for model_input_rejected. At that rejection-only
+checkpoint, the other three classifications remained fixed. All 783 installed-package unit tests passed,
 including rendered terminal bytes and private-peer receipt assertions.
 Native worker/image/runtime proof remains pending. Startup now retains full
 operator cause evidence for fixed trusted image artifacts before accepting
 caller input; no startup diagnostic is sent on the wire. Execution logs retain
-the error type and last source frame, without exception text, locals or chained
+the error type and last source frame, without arbitrary exception text, locals or chained
 causes. The pinned serving path does not execute caller-supplied code. This
 preserves the recovery proof's private projection-sentinel exclusion; arbitrary
 execution text is still not authorized for public forwarding. Startup/execution
-worker tests and native runtime proof remain pending.
+worker tests and native runtime proof for the completed correction remain pending.
+
+Authored execution reasons: eight explicit projection checks now raise the
+worker-owned ServingExecutionError. Only this type authorizes bounded outer
+text in the failure frame and operator log; arbitrary native, protocol and
+encoding exceptions retain the generic diagnostic and type/location evidence.
+The processor preserves execution diagnostics, and the explicit publication
+policy forwards runner_execution_failed as well as model_input_rejected.
+Provider input rejection and result-size failure remain fixed. All 784 unit
+tests pass with both admitted reasons rendered into canonical terminal bytes.
+The recovery hook copies a real prediction result and injects a NaN H shift
+after inference, exercising the original projector's finite-value check with
+a private chained cause. It does not claim native inference emitted NaN. The
+private peer independently expects the authored finite-value explanation.
+The final affected image builds and native proofs remain pending.
+That native campaign tests diagnostic delivery and recovery, not the model's
+numerical reliability.
 
 Evidence:
   models/e_02_ch_nmrexp/runner/serving_worker.py
@@ -111,14 +127,22 @@ it to PROCESSOR_EXCEPTION, and controller.py reports analysis_processor_exceptio
 This does not establish model failure or guarantee an API terminal receipt.
 The regression test proves that the invalid stream closes after one request;
 lost-reply and timeout tests retain their uncertain outcome and no-replay checks.
-All 782 installed-package unit tests passed. The changed G01 provider image still
-needs runtime proof; runner artifacts are unchanged by this correction.
+All 782 unit tests passed at the initial catch correction. A further regression
+now executes the actual framed G01 wrong-ID response through the shared
+execution owner with private text in both request and reply. It observes
+PROCESSOR_EXCEPTION without private error/log text or retained cause/context,
+one send, a closed stream and no availability/retry callback. All 784 installed
+unit tests passed after the diagnostic corrections. This is a scripted-peer
+join proof, not native inference or an API terminal-receipt proof. The changed
+provider image still needs runtime proof; the catch correction itself did not
+change runner artifacts.
 
 Evidence:
   models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py
     AnalysisProcessor.process
   tests/unit/test_g01_provider_processor.py
     test_invalid_reply_is_a_protocol_fault_without_retry
+    test_wrong_reply_reaches_processor_fault_owner_without_retry
   models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/unix_runner_backend.py
     UnixRunnerBackend.generate
   magnet_provider/runner_session.py: _exchange_prepared_runner_request

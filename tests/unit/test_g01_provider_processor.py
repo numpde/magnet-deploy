@@ -13,15 +13,21 @@ import socket
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from magnet_provider.analysis_contract import (
     AnalysisIndeterminate, AnalysisRequest, AnalysisSucceeded, ClassifiedAnalysisFailure,
 )
-from magnet_provider.attempt_progress import AttemptProgressPhase
+from magnet_provider.analysis_execution import (
+    AnalysisExecutionError, AnalysisExecutionFailureReason,
+    execute_analysis_until_available,
+)
+from magnet_provider.attempt_progress import ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.runner_session import (
     RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
 )
@@ -154,10 +160,15 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance((await self._process())[0], AnalysisSucceeded)
         self.assertEqual([request["request_id"] for request in self.requests], [1, 2])
 
-    async def test_execution_failure_retires_boot_without_diagnostic_publication(self):
-        self.reply = lambda request: _failure(request, session.PREDICT_FAILED_SCHEMA_ID)
+    async def test_execution_failure_preserves_worker_diagnostic_and_retires_boot(self):
+        diagnostic = "Cannot project G01 prediction result: numerical values must be finite."
+        self.reply = lambda request: {
+            **_failure(request, session.PREDICT_FAILED_SCHEMA_ID), "diagnostic": diagnostic,
+        }
         result, _ = await self._process()
-        self.assertEqual(result, ClassifiedAnalysisFailure("runner_execution_failed"))
+        self.assertEqual(result, ClassifiedAnalysisFailure(
+            "runner_execution_failed", ProviderDiagnosticText(diagnostic),
+        ))
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
@@ -174,6 +185,45 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             await self._process()
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
+
+    async def test_wrong_reply_reaches_processor_fault_owner_without_retry(self):
+        """Exercise the framed G01-to-owner join, not native inference or API delivery."""
+
+        def wrong_reply(request):
+            response = _response(request)
+            response["request_id"] = 91
+            response["result"]["projected_atom_mapped_cxsmiles"] = _PRIVATE
+            return response
+
+        def progress_receipt(command):
+            return canonical_json_bytes({
+                "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+                "execution_attempt_ref": command.execution_attempt_ref,
+                "phase": command.phase.value, "condition_code": command.condition_code,
+                "updated_at": "2026-08-01T00:00:00Z",
+            })
+
+        self.reply = wrong_reply
+        availability, retry = AsyncMock(), AsyncMock()
+        with self.assertLogs("magnet_provider", level="DEBUG") as logs:
+            with self.assertRaises(AnalysisExecutionError) as caught:
+                await execute_analysis_until_available(
+                    _request(json.dumps({**_INPUT, "smiles": _PRIVATE})),
+                    event_logging=ProviderEventLogging.load(),
+                    implementation_ref="g01", analysis_kind_ref=self.analysis.analysis_kind_ref,
+                    execution_attempt_ref="execution_attempt:sha256:" + "1" * 64,
+                    provider_client=SimpleNamespace(report_attempt_progress=AsyncMock(side_effect=progress_receipt)),
+                    analysis_processor=self.analysis,
+                    report_availability=availability, wait_before_retry=retry,
+                )
+        self.assertEqual(caught.exception.reason, AnalysisExecutionFailureReason.PROCESSOR_EXCEPTION)
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertIsNone(caught.exception.__context__)
+        self.assertNotIn(_PRIVATE, str(caught.exception) + "\n".join(logs.output))
+        self.assertEqual(self.client.fileno(), -1)
+        self.assertEqual(len(self.requests), 1)
+        availability.assert_not_awaited()
+        retry.assert_not_awaited()
 
     async def test_timeout_is_indeterminate_and_joins_io_without_replay(self):
         self.reply = lambda request: None

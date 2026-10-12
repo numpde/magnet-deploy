@@ -17,7 +17,7 @@ from runner.test_serving_worker import _inference, _request
 
 
 class ProjectionFailureCheckTests(unittest.TestCase):
-    def test_original_prediction_then_one_private_failure_and_exit_70(self):
+    def test_original_prediction_then_owned_projection_failure_and_exit_70(self):
         inference = _inference()
         request = _request()
         frames = []
@@ -42,10 +42,15 @@ class ProjectionFailureCheckTests(unittest.TestCase):
         self.assertEqual(documents[0], {"schema_id": session.READY_SCHEMA_ID})
         self.assertEqual(len(documents), 2)
         self.assertEqual(documents[1]["schema_id"], session.PREDICT_FAILED_SCHEMA_ID)
+        self.assertEqual(
+            documents[1]["diagnostic"],
+            "Cannot project G01 prediction result: numerical values must be finite.",
+        )
         session.validate_predict_response(documents[1], request)
         rendered = repr(documents) + "\n".join(logs.output)
         self.assertIn("event=native_prediction_returned", rendered)
         self.assertIn("phase=projection", rendered)
+        self.assertIn("numerical values must be finite", "\n".join(logs.output))
         self.assertNotIn(check.PRIVATE_SENTINEL, rendered)
 
     def test_non_native_result_does_not_claim_prediction_returned(self):

@@ -163,10 +163,9 @@ class G01BindingPublicationTests(unittest.TestCase):
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         expected_codes = {
             "provider_input_rejected": "input_rejected",
-            "runner_execution_failed": "runner_execution_failed",
             "result_too_large": "result_too_large",
         }
-        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"model_input_rejected"})
+        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"model_input_rejected", "runner_execution_failed"})
         for kind, code in expected_codes.items():
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(_PRIVATE)))
@@ -181,21 +180,23 @@ class G01BindingPublicationTests(unittest.TestCase):
                 self.assertEqual(document["failure_message"], publication.failure_message)
                 self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
 
-    def test_model_rejection_renders_admitted_reason_in_terminal_bytes(self):
-        """Render reviewed outer text; molecular causes are not provider inputs."""
+    def test_model_and_worker_reasons_render_in_terminal_bytes(self):
+        """Render admitted outer text; private causes are not provider inputs."""
 
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
-        reason = "Cannot predict hydrogen: no eligible 1H atoms."
-        publication = policy.resolve(ClassifiedAnalysisFailure(
-            "model_input_rejected", ProviderDiagnosticText(reason),
-        ))
-        command = prepare_attempt_fail(
-            execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
-            failure_code=publication.failure_code, failure_message=publication.failure_message,
-        )
-        document = parse_canonical_json_bytes(command.canonical_body)
-        self.assertEqual(document["failure_code"], "input_rejected")
-        self.assertEqual(document["failure_message"], reason)
+        for kind, code, reason in (
+            ("model_input_rejected", "input_rejected", "Cannot predict hydrogen: no eligible 1H atoms."),
+            ("runner_execution_failed", "runner_execution_failed", "Cannot project G01 prediction result: numerical values must be finite."),
+        ):
+            with self.subTest(kind=kind):
+                publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(reason)))
+                command = prepare_attempt_fail(
+                    execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+                    failure_code=publication.failure_code, failure_message=publication.failure_message,
+                )
+                document = parse_canonical_json_bytes(command.canonical_body)
+                self.assertEqual(document["failure_code"], code)
+                self.assertEqual(document["failure_message"], reason)
 
     def test_policy_rejects_incomplete_local_and_malformed_publication_rules(self):
         raw = binding.IMPLEMENTATION.failure_policy_path.read_bytes()

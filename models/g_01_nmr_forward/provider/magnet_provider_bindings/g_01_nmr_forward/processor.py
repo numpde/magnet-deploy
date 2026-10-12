@@ -99,8 +99,8 @@ class AnalysisProcessor:
         """Predict once on a ready boot; publication remains the caller's decision.
 
         Input rejection precedes transmission. Lost or invalid replies cannot
-        authorize a retry. Only model rejection diagnostics are admitted by the
-        publication policy; arbitrary execution diagnostics remain private.
+        authorize a retry. The publication policy admits reviewed rejection
+        text and worker-owned execution diagnostics, not arbitrary exceptions.
         A complete result too large for the provider is a determinate projection
         failure, not a runner execution failure or retry-safe unavailability.
         """
@@ -129,7 +129,10 @@ class AnalysisProcessor:
                     ProviderDiagnosticText(response["diagnostic"]),
                 )
             case RunnerTerminalOutcome.EXECUTION_FAILED:
-                return ClassifiedAnalysisFailure(FailureKind.RUNNER_EXECUTION_FAILED.value)
+                return ClassifiedAnalysisFailure(
+                    FailureKind.RUNNER_EXECUTION_FAILED.value,
+                    ProviderDiagnosticText(response["diagnostic"]),
+                )
             case RunnerTerminalOutcome.SUCCEEDED:
                 document: dict[str, JsonValue] = {
                     "schema_id": RESULT_SCHEMA_ID,

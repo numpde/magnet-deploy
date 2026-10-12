@@ -5,8 +5,8 @@ in models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/,
 omitting its local-only option. magnet_provider.controller._run_one_lifecycle
 selects through analysis_contract.AnalysisFailurePolicy.resolve;
 attempt_outcome.prepare_attempt_fail retains that code/message in canonical
-terminal bytes for delivery. Only reviewed native model rejection text may be
-forwarded; the other classifications use fixed code/message pairs.
+terminal bytes for delivery. Reviewed model rejection and worker-owned execution
+diagnostics may be forwarded; provider input/result limits use fixed messages.
 """
 
 from enum import StrEnum
@@ -49,10 +49,10 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
 
 
 def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
-    """Allow forwarding only at the reviewed native rejection boundary."""
+    """Allow forwarding only at the reviewed model/worker diagnostic boundaries."""
 
     if (
-        kind is FailureKind.MODEL_INPUT_REJECTED
+        kind in (FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
         and type(value) is dict
         and set(value) == {"failure_code", "forward_failure_message"}
         and value["forward_failure_message"] is True
@@ -62,7 +62,7 @@ def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
     if type(value) is not dict or set(value) != {"failure_code", "failure_message"}:
         raise ValueError(
             f"Cannot read G01 failure policy: [{kind.value}] must contain only "
-            "failure_code and failure_message, or explicitly forward a model rejection."
+            "failure_code and failure_message, or explicitly forward a model/worker diagnostic."
         )
     return AnalysisFailureRule(
         kind.value, AnalysisFailed(value["failure_code"], value["failure_message"]),

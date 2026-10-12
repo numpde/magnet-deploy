@@ -161,10 +161,10 @@ class ServingWorkerTests(unittest.TestCase):
                 if "." in encoded:
                     self.assertFalse(encoded.endswith("0"))
         for value in (float("nan"), float("inf"), -float("inf")):
-            with self.subTest(value=value), self.assertRaises(ValueError):
+            with self.subTest(value=value), self.assertRaises(worker.ServingExecutionError):
                 worker._decimal_float(value)
         for value in (True, 1, "1"):
-            with self.subTest(kind=type(value).__name__), self.assertRaises(TypeError):
+            with self.subTest(kind=type(value).__name__), self.assertRaises(worker.ServingExecutionError):
                 worker._decimal_float(value)
 
     def test_malformed_native_field_types_are_not_laundered_into_wire_values(self):
@@ -176,15 +176,15 @@ class ServingWorkerTests(unittest.TestCase):
             ("h_reported_j_candidates_hz", (list(self.result.h_reported_j_candidates_hz[0]),)),
             ("c_shifts_ppm", (1,)),
         ):
-            with self.subTest(field=field), self.assertRaises(TypeError):
+            with self.subTest(field=field), self.assertRaises(worker.ServingExecutionError):
                 worker._result_document(replace(self.result, **{field: value}))
-        with self.assertRaises(TypeError):
+        with self.assertRaises(worker.ServingExecutionError):
             worker._result_document(SimpleNamespace(**{field.name: getattr(self.result, field.name) for field in fields(self.result)}))
 
     def test_native_field_addition_cannot_be_silently_dropped(self):
         future_type = make_dataclass("FutureResult", [(field.name, field.type) for field in fields(ForwardResult)] + [("new_output", float)])
         future = future_type(**{field.name: getattr(self.result, field.name) for field in fields(self.result)}, new_output=1.0)
-        with patch.object(worker, "ForwardResult", future_type), self.assertRaises(ValueError):
+        with patch.object(worker, "ForwardResult", future_type), self.assertRaises(worker.ServingExecutionError):
             worker._result_document(future)
 
     def test_serve_loads_once_for_repeated_heads_rejection_and_reuse(self):
@@ -290,6 +290,7 @@ class ServingWorkerTests(unittest.TestCase):
             with self._session(inference) as (client, statuses, _):
                 outcome, response = self._exchange(client, _request(smiles=_PRIVATE))
                 self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
+                self.assertEqual(response["diagnostic"], worker._FAILURE)
             rendered = "\n".join(logs.output)
             self.assertIn("request_id=1 phase=prediction error_type=RuntimeError", rendered)
             self.assertIn("fail_prediction", rendered)
