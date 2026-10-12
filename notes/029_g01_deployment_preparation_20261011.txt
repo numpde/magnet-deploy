@@ -810,15 +810,43 @@ after automatic cleanup. Provider/CPU runner images were unchanged. This proves
 the one-replay response-loss path, not start-journal durability, cryptographic
 signature verification, repeated start outages or scientific qualification.
 
+Final CUDA image/runtime refresh, 12 October:
+  Source: e102515f34cb7a166c2cec53ef6abfd145ad5599
+  Input: sha256:7b069f302bfe4cbf31544edd4dcfda7ffd9f795d3f60c01ccd8e573531749a91
+  Image: sha256:0a42c995afd436c75e4b4a9f7abb8ab71e28cfadfd82570c830c82184bbe75de
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 IMAGE_BUILD_INTERFACE=wlp10s0
+The supported build exited 0. Live Docker inspection confirmed rootlesskit,
+no GPU grant and the same shared BuildKit cache volume as earlier builds. The
+new operation 705ea4d5fe38b27350028d60cbab6522 retired; its builder, service cgroup
+and operation directory were removed. Historical failed-operation diagnostics
+were preserved. The host default routes were unchanged.
+
+Two separate supported runtime commands on the selected Ada UUID exited 0:
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+Each fresh boot passed the ten-input native H/C/joint, rejection, reuse and
+same-execution frame-fidelity assertions, then required runner owner-close 72.
+Attachment/readiness took 4.682 and 4.751 seconds, not prediction-only timings.
+Independent exact-project container, volume and network queries were empty
+after each campaign (magnet-deploy-dcc899b3a9b9-runner-41cea3acbeee-check).
+The second campaign had a bounded 30-sample read-only Ada monitor, with a
+0.5-second sleep plus query time between samples: sampled free memory was at
+least 8,104 MiB; incumbent PID 3204615 used 7,700 MiB in all 30 samples and was
+never absent. Afterward, free memory was 8,239 MiB with only that incumbent in
+the compute inventory. These samples neither attribute VRAM to G01 nor prove a
+peak, quota or uninterrupted capacity guarantee. No incumbent was stopped or
+reconfigured. This refresh includes the scoped output-fault diagnostic source;
+it does not establish CPU/CUDA equivalence, automatic restart or scientific
+qualification. The assembled provider recovery proof remains the CPU campaign.
+
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
 CPU provider output-failure and host-orchestrated same-image recovery now pass;
-final CUDA image refresh after diagnostic source changes remains outstanding.
+the final CUDA image refresh and two fresh runtime boots also pass.
 Actual dependencies and resource bounds still apply.
 
 1. Real checkpoint output failure, terminal retirement and distinct-container
-   same-image replacement passed in the CPU provider campaign. Refresh the final
-   CUDA image and runtime evidence; automatic restart is not established here.
+   same-image replacement passed in the CPU provider campaign. The final CUDA
+   image refresh and runtime evidence passed; automatic restart is not established.
 2. Nominal checkpoint-backed delivery, loaded rejection, assembled CPU output-
    failure/recovery, attempt-start 502/exact replay and persisted terminal-
    completion 502/process-loss replay passed. Start receipt sending alone is not
