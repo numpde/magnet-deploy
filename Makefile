@@ -6,6 +6,13 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
+ifneq ($(origin RUNNER_WHEELHOUSE),undefined)
+$(error Cannot use RUNNER_WHEELHOUSE: the G01-only wheel input was removed; image builds use locked dependencies and the shared download cache)
+endif
+ifneq ($(origin RUNNER_BUILD_NETWORK),undefined)
+$(error Cannot use RUNNER_BUILD_NETWORK: the G01-only offline build mode was removed; use IMAGE_BUILD_INTERFACE to choose build routing)
+endif
+
 override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
@@ -42,10 +49,6 @@ override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
-override RUNNER_WHEELHOUSE_INPUT := $(value RUNNER_WHEELHOUSE)
-override RUNNER_WHEELHOUSE_INPUT_ORIGIN := $(origin RUNNER_WHEELHOUSE)
-override RUNNER_BUILD_NETWORK_INPUT := $(value RUNNER_BUILD_NETWORK)
-override RUNNER_BUILD_NETWORK_INPUT_ORIGIN := $(origin RUNNER_BUILD_NETWORK)
 override IMAGE_BUILD_INTERFACE_INPUT := $(value IMAGE_BUILD_INTERFACE)
 override IMAGE_BUILD_INTERFACE_INPUT_ORIGIN := $(origin IMAGE_BUILD_INTERFACE)
 override IMAGE_BUILD_OPERATION_INPUT := $(value OPERATION)
@@ -58,18 +61,6 @@ endif
 ifneq ($(IMAGE_BUILD_INTERFACE_INPUT_ORIGIN),undefined)
 ifneq ($(filter-out help provider/image/build runner/image/build,$(MAKECMDGOALS)),)
 $(error Cannot use IMAGE_BUILD_INTERFACE: select provider/image/build, runner/image/build, or help)
-endif
-endif
-# Other public goals bypass the deployment dispatcher. Refuse build-only
-# selections there without inspecting or expanding their literal values.
-ifneq ($(RUNNER_WHEELHOUSE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help runner/image/build,$(MAKECMDGOALS)),)
-$(error Cannot use RUNNER_WHEELHOUSE: select runner/image/build for G01, or help)
-endif
-endif
-ifneq ($(RUNNER_BUILD_NETWORK_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help runner/image/build,$(MAKECMDGOALS)),)
-$(error Cannot use RUNNER_BUILD_NETWORK: select runner/image/build for G01, or help)
 endif
 endif
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
@@ -134,8 +125,6 @@ export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
 export READER_PRODUCT_INPUT READER_PRODUCT_INPUT_ORIGIN
-export RUNNER_WHEELHOUSE_INPUT RUNNER_WHEELHOUSE_INPUT_ORIGIN
-export RUNNER_BUILD_NETWORK_INPUT RUNNER_BUILD_NETWORK_INPUT_ORIGIN
 export IMAGE_BUILD_INTERFACE_INPUT IMAGE_BUILD_INTERFACE_INPUT_ORIGIN
 export IMAGE_BUILD_OPERATION_INPUT IMAGE_BUILD_OPERATION_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
@@ -231,9 +220,6 @@ help:
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'                                G01 only: RUNNER_WHEELHOUSE=/absolute/curated-directory supplies copied wheels.' \
-		'                                RUNNER_BUILD_NETWORK=none denies installer RUN networking and enables uv offline mode.' \
-		'                                Base/frontend resolution remains outside that denial; cached sdists may still be needed.' \
 		'  If IMAGE_BUILD_INTERFACE is omitted, either image build prompts once: choose system or a host interface.' \
 		'  Unattended builds require IMAGE_BUILD_INTERFACE=system or IMAGE_BUILD_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative build HTTP/DNS through that device; it is not an egress firewall.' \
@@ -645,6 +631,21 @@ check/runner-selector:
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
 			printf '%s\n' 'A restricted operation input missed validation on an unrelated public goal.' >&2; exit 2; \
+		fi; \
+		if [[ "$$input" == RUNNER_WHEELHOUSE || "$$input" == RUNNER_BUILD_NETWORK ]]; then \
+			for retired_goal in help runner/image/build; do \
+				if $(MAKE) --no-print-directory "$$retired_goal" "$$literal" >/dev/null 2> "$$diagnostic"; then \
+					printf '%s\n' 'A retired build input was silently accepted.' >&2; exit 2; \
+				fi; \
+				if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
+					printf '%s\n' 'A retired build input was evaluated or missed early rejection.' >&2; exit 2; \
+				fi; \
+				if env "$$input=" $(MAKE) --no-print-directory "$$retired_goal" >/dev/null 2> "$$diagnostic"; then \
+					printf '%s\n' 'An empty retired ambient build input was silently accepted.' >&2; exit 2; \
+				fi; \
+				grep -Fq "Cannot use $$input" "$$diagnostic"; \
+			done; \
+			continue; \
 		fi; \
 		$(MAKE) --no-print-directory help "$$literal" >/dev/null 2> "$$tmp/help.stderr"; \
 		if [[ -e "$$tmp/expanded" || -s "$$tmp/help.stderr" ]]; then \

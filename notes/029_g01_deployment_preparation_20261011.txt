@@ -1,7 +1,7 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: local deployment preparation and proofs completed; public API integration remains incomplete and its live proof is deferred. Scientific qualification remains separate.
+Status: native rejection proofs completed; wheelhouse retirement under qualification; public API integration incomplete and its live proof deferred. Scientific qualification remains separate.
 Updated: 12 October 2026
 
 The user expanded the task to include public analysis-kind registration,
@@ -336,7 +336,14 @@ E01/E02/G01 share the historical magnet-deploy-e01-runner-uv installer cache ID;
 each retains its own lock/index/hash authority. Cache hits/integrity are not
 guaranteed. Original Python/uv/frontend pins remain unchanged.
 
-G01 supports:
+The G01-only wheelhouse/offline interface from f026562 was removed on
+2026-10-12. Both retired inputs now fail before capture or build execution,
+including empty assignments. The shared interface-selected builder (5098b0b)
+provides chosen-interface build/download HTTP/DNS routing without changing
+default host routing, not offline reconstruction. The earlier
+wheel experiment did not complete a native supplied-wheel build.
+
+Historical command (no longer supported):
   make runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 \
     RUNNER_WHEELHOUSE=/absolute/curated-directory RUNNER_BUILD_NETWORK=none
 The inputs are literal command-line values, G01-only and build-action-only.
@@ -1257,8 +1264,49 @@ equality and absence of every raw molecular input are not established here.
 Public workflow remains deferred and unproved. peaks_from_mol is the user's
 tentative analysis-kind identity, not an observed production catalog row.
 Local preparation continues separately; overall public integration is incomplete.
-The wheelhouse retirement draft remains paused, unapplied and uncommitted in
-recoverable stash 9ab287584b008cbdff5767299c2580b0747c6282. Active wheelhouse
-machinery remains present. The draft concerns local f026562, added after the
-last-known published 981cd16, not machinery present in 981cd16; local chronology
-does not establish current remote publication state.
+The wheelhouse retirement draft was preserved at the diagnostics-first
+checkpoint in stash 9ab287584b008cbdff5767299c2580b0747c6282, then restored
+without dropping that recovery copy. Its integration is recorded below. It
+concerns local f026562, added after the last-known published 981cd16, not
+machinery present in 981cd16; local chronology does not establish current
+remote publication state.
+
+Wheelhouse requirement and owner settlement, 12 October 2026
+------------------------------------------------------------
+Retire the G01-only curated-wheel/offline interface. This is requirement-based
+narrowing, not dead-code removal: ordinary G01 builds consumed an empty wheel
+snapshot even when the operator supplied no wheels. Make owned literal option
+admission; provider-deployment.sh owned protected capture, named-context
+handoff and image transport labels; runner-wheelhouse.py owned copied-wheel
+limits and hashing; Dockerfile.runner supplied those bytes to the locked uv
+installer. The option had a real consumer but no separately established
+curated-wheel or airgap requirement.
+
+The established requirement is operator-selected build/download traffic through
+a chosen host interface while preserving default host routing. WLAN is the
+ProArt choice, not a shared default. The shared IMAGE_BUILD_INTERFACE builder
+(5098b0b) supplies that routing for cooperative HTTP/DNS clients; it is not
+equivalent to an offline build or an egress firewall. The f026562 experiment did not prove
+native supplied-wheel or cache-independent reconstruction; Antlr source and
+frontend/base acquisition were explicitly outside that claim.
+
+Delete the G01-specific capture/context/labels/offline branches and their
+dedicated tests together. Keep explicit early rejection of both retired Make
+inputs, including empty or ambient assignments, without evaluating their
+values. Preserve selected locks/indexes/hashes, Python/uv/frontend pins,
+Antlr's constrained source-build exception and the historical shared uv cache.
+No production admission is relaxed: the focused fixture now includes its
+required shared admission script and the runnerless product's actual named
+declaration/package inputs. The default copy remains for the default-scoped
+runner-input checker.
+
+The Dockerfile change creates new CPU/CUDA image input IDs. Previous native
+proofs still describe their admitted images, not the replacement builds.
+Static integration checks passed: make check/runner-selector,
+make check/image-build-inputs, make test/unit and make check/container-posture
+(195 repository tests; the retired capture-specific tests were removed).
+The Git/CLI fixture lane used host UID ACL support outside the UID-limited
+sandbox, with fake Docker and synthetic inputs; admission was not relaxed.
+New CPU/CUDA build and eighteen-request runtime qualification is required
+before this retirement is reported as fully proved. Live API workflow and
+credential/project discovery remain deferred.

@@ -201,20 +201,20 @@ Evidence:
   models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/identity.py
   notes/029_g01_deployment_preparation_20261011.txt
 
-5. G01-only wheelhouse controls: maintenance question, not a proven defect
--------------------------------------------------------------------------
-RUNNER_WHEELHOUSE and RUNNER_BUILD_NETWORK are G01-only build options. They add
+5. G01-only wheelhouse controls: retirement selected; artifact proofs pending
+---------------------------------------------------------------------------
+At the comparison snapshot, RUNNER_WHEELHOUSE and RUNNER_BUILD_NETWORK were
+G01-only build options. They added
 wheel capture, a separate build context and transport identity beside the normal
 build path. The selected-interface rootless build path is now shared.
 
 The original locks and hashes still authorize dependencies. The offline option
-denies installer RUN networking; it does not establish offline frontend/base
-acquisition or cache-independent reconstruction. Supplied wheels also do not
+denied installer RUN networking; it did not establish offline frontend/base
+acquisition or cache-independent reconstruction. Supplied wheels also did not
 replace the required Antlr source distribution.
 
-The extra machinery is a real asymmetry. Before retaining, generalizing or
-removing it, establish its continuing operator use. The comparison has not
-established that it is broken or unnecessary; no deletion is directed here.
+The extra machinery was a real asymmetry. The baseline comparison did not
+establish that it was broken or unnecessary, and did not direct deletion.
 
 Evidence:
   Makefile: runner/image/build help and option capture
@@ -225,9 +225,9 @@ Evidence:
 Follow-up investigation, 12 October:
 The controls originated in f026562, before the maintained rootless interface
 lane; a0106c9 subsequently removed an unused persisted capture manifest.
-Ordinary G01 builds still invoke wheel capture for an empty input, create the
-additional build context and verify transport labels. Thus the option adds
-maintenance surface even when the operator does not supply wheels.
+Before retirement, ordinary G01 builds invoked wheel capture for an empty
+input, created the additional build context and verified transport labels.
+The option added maintenance surface even without operator-supplied wheels.
 
 No continuing operator use is demonstrated in the reviewed record. Note 029
 documents the options and limitations, and the image-build checks exercise
@@ -241,6 +241,20 @@ Additional evidence:
   git commits f026562 and a0106c9
   repository_checks/check-image-build-inputs.sh: G01 supplied-wheel cases
   repository_checks/test_runner_wheelhouse.py
+
+Requirement settlement after the diagnostics-first checkpoint:
+The user authorized settling retain/consolidate/remove, then deferred live API
+and credential/project discovery. Retire the later local f026562 interface,
+not machinery in the last-known published 981cd16. Its real consumer was the
+ordinary G01 image-build path, including empty snapshots when no wheels were
+supplied. This is not dead code, and the shared builder is not an offline
+equivalent. No separate curated-wheel/airgap requirement is established; the
+shared IMAGE_BUILD_INTERFACE builder routes cooperative build/download HTTP/DNS
+traffic through an operator-selected host interface without changing default
+host routing. WLAN is the ProArt example, not a general requirement or default.
+Keep locks, pins, Antlr handling and shared installer cache unchanged; reject
+retired options without evaluating them. Note 029 records owners, the
+requirement reasoning and the pending new CPU/CUDA artifact qualification.
 
 Shared behavior and justified differences
 ----------------------------------------

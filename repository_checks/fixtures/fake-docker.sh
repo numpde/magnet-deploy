@@ -30,12 +30,6 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
         inspected_reference=$argument
     done
     case " $* " in
-        *'io.magnet.runner.wheelhouse-digest.v1'*)
-            printf '%s|%s__end__\n' \
-                "${FAKE_DOCKER_WHEELHOUSE_DIGEST:-}" \
-                "${FAKE_DOCKER_BUILD_NETWORK:-}"
-            exit 0
-            ;;
         *'io.magnet.provider.contract-inventory.v2'*)
             printf '%s__end__\n' \
                 "${FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY:-}"
@@ -76,27 +70,6 @@ if [ "${1:-}" = inspect ] && [ "${FAKE_DOCKER_CONTAINER_IMAGES+set}" = set ]; th
 fi
 
 if [ "${1:-}" = build ]; then
-    # Inspect the real argv and live directories, not the lossy $* event log.
-    if [ -n "${FAKE_DOCKER_CAPTURE_DIR:-}" ]; then
-        captured_wheelhouse=
-        previous_argument=
-        for argument in "$@"; do
-            if [ "$previous_argument" = --build-context ]; then
-                case "$argument" in
-                    runner_wheelhouse=*) captured_wheelhouse=${argument#runner_wheelhouse=} ;;
-                esac
-            fi
-            captured_main=$argument
-            previous_argument=$argument
-        done
-        [ -n "$captured_wheelhouse" ] || exit 97
-        find "$captured_main" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort > "$FAKE_DOCKER_CAPTURE_DIR/main.paths"
-        find "$captured_wheelhouse" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort > "$FAKE_DOCKER_CAPTURE_DIR/wheel.paths"
-        printf '%s\n' "$captured_main" > "$FAKE_DOCKER_CAPTURE_DIR/main.context"
-        printf '%s\n' "$captured_wheelhouse" > "$FAKE_DOCKER_CAPTURE_DIR/wheel.context"
-        mkdir "$FAKE_DOCKER_CAPTURE_DIR/wheels"
-        cp -a "$captured_wheelhouse/." "$FAKE_DOCKER_CAPTURE_DIR/wheels/"
-    fi
     if [ -n "${FAKE_MUTATE_PATH:-}" ]; then
         printf '\n# concurrent drift\n' >> "$FAKE_MUTATE_PATH"
     fi

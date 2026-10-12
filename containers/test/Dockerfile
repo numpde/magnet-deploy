@@ -145,7 +145,6 @@ COPY --chown=65532:65532 scripts/resolve-image-identity.sh /reviewed-root/script
 COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
 COPY --chown=65532:65532 scripts/provider-deployment.sh /reviewed-root/scripts/provider-deployment.sh
 COPY --chown=65532:65532 scripts/provider-product-admission.sh /reviewed-root/scripts/provider-product-admission.sh
-COPY --chown=65532:65532 scripts/runner-wheelhouse.py /reviewed-root/scripts/runner-wheelhouse.py
 COPY --chown=65532:65532 scripts/image-build-proxy.py /reviewed-root/scripts/image-build-proxy.py
 COPY --chown=65532:65532 scripts/selected-image-build.py /reviewed-root/scripts/selected-image-build.py
 COPY --chown=65532:65532 scripts/provider-journal-inspect.py /reviewed-root/scripts/provider-journal-inspect.py
