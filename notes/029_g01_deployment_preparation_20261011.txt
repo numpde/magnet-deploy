@@ -548,9 +548,34 @@ The package retains g01_local_runtime_fixture and the generic process/policy
 boundary copied from products/default/provider; it needs no interpreter keys.
 G01's provider image inputs exclude checkpoint/inference dependencies, other
 bindings and other products. Default identity and context bytes are unchanged
-when G01 is added or default is selected explicitly. Native G01 provider-image
-construction and installed-package verification remain pending; this source
-slice alone does not prove a provider Job or terminal result.
+when G01 is added or default is selected explicitly.
+
+Local G01 provider-image proof, 12 October:
+  Build revision: d4c603b9c94306aecd1c10fb25c36f60ae569d20
+  Input ID: sha256:ab8db444322fb62e02ed230b9e7ba86c6051f4c5c2033e82f232c47b435932d7
+  Image ID: sha256:2d96901ec6ee302a8a76cf47f14a7cf8bed83f7c687cc2d688f17ea7ce1195c2
+The first operation stopped before builder creation after a registry CDN 502
+while acquiring the pinned builder image. Authenticated native retirement,
+cleanup and stop/join receipts recorded no builder; diagnostics/capture remain
+private under state/image-builds/operation.4b0dfc5533c42826967709aa50254781.
+The same public command then succeeded without changing pins, routes or policy,
+and without manual reconciliation (operation 097897359953829446ac79c97111a9c2).
+Full installation/pip check and installed
+inventory comparison passed; exporter, loaded image and caller resolver agreed.
+The unchanged shared cache key recorded above served the retry. The successful
+builder, operation and capture were removed; the failed diagnostics remain.
+
+A disposable probe of the immutable image returned exactly g01_local/g01 and
+magnet.g01.runner.v1. Installed Magnet distributions were only provider core,
+G01 contract/binding and local product; default/E01/E02 distributions and torch,
+torch-geometric, numpy, rdkit and scipy were absent. Native inspection verified
+runc, UID/GID 65532, network none, read-only root, no mounts/ports/GPU requests,
+all capabilities dropped, no new privileges, and 1 CPU/256 MiB/no swap/64 PIDs.
+The probe exited 0; exact owned-container removal and native inventory verified
+both probe and builder absence. No credentials or live deployment were used.
+This proves a built, installed local provider product, not a provider Job or
+terminal result. Host capture/selector checks and 201 offline container-posture
+tests passed; the product-owned HTTPS job/rejection proof is the next consumer.
 
 These are closure obligations, not a mandatory serial schedule. CPU and CUDA
 image construction and same-execution runner fidelity are proved above. Next
