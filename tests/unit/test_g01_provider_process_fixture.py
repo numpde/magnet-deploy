@@ -8,8 +8,10 @@ execution; these tests cannot establish either from authored responses.
 
 import importlib.util
 import io
+from contextlib import redirect_stdout
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -86,9 +88,9 @@ class G01ProviderPeerTests(unittest.TestCase):
         return prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
                                         result_schema_id=peer.RESULT_SCHEMA_ID, canonical_result=result).canonical_body
 
-    def failure_body(self, job):
+    def failure_body(self, job, *, kind="model_input_rejected"):
         policy = peer.IMPLEMENTATION.parse_failure_policy(peer.IMPLEMENTATION.failure_policy_path.read_bytes())
-        failure = policy.resolve(ClassifiedAnalysisFailure("model_input_rejected"))
+        failure = policy.resolve(ClassifiedAnalysisFailure(kind))
         return prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                     failure_code=failure.failure_code, failure_message=failure.failure_message).canonical_body
 
@@ -156,3 +158,54 @@ class G01ProviderPeerTests(unittest.TestCase):
         self.exchange("POST", "/provider/v1/execution-attempts/fail", self.failure_body(job))
         self.assertEqual(self.statuses[-1], 500)
         self.assertEqual(job.attempt.state, "in_progress")
+
+    def recovery(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        hold = Path(directory.name) / "replacement.hold"
+        hold.touch()
+        self.server.server_close()
+        self.server = peer._Server(("127.0.0.1", 0), replacement_hold=hold)
+        self.addCleanup(self.server.server_close)
+        shutdown_patch = patch.object(self.server, "shutdown")
+        shutdown_patch.start()
+        self.addCleanup(shutdown_patch.stop)
+        self.server.hello_observed = True
+        self.handler.server = self.server
+        return hold
+
+    def test_recovery_requires_failure_receipt_and_host_release_before_prediction(self):
+        hold = self.recovery()
+        failed, prediction = self.server.jobs
+        self.feed(True)
+        self.assertEqual([item["job_ref"] for item in self.feed(False)["jobs"]], [failed.job_ref])
+        self.start(failed)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            response = self.exchange("POST", "/provider/v1/execution-attempts/fail",
+                                     self.failure_body(failed, kind="runner_execution_failed"))
+        self.assertEqual(response["failure_code"], "runner_execution_failed")
+        self.assertEqual(output.getvalue(), "event=failure_receipt_sent\n")
+        self.assertEqual(self.feed(False)["jobs"], [])
+        self.assertFalse(self.server.completed)
+        hold.unlink()
+        self.assertEqual([item["job_ref"] for item in self.feed(False)["jobs"]], [prediction.job_ref])
+        self.start(prediction)
+        self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(prediction))
+        self.assertFalse(self.server.completed)
+        self.assertEqual(self.feed(False)["jobs"], [])
+        self.assertTrue(self.server.completed)
+
+    def test_recovery_cannot_bypass_hold_or_unsent_failure_receipt(self):
+        hold = self.recovery()
+        failed, prediction = self.server.jobs
+        self.assertFalse(self.server.visible(prediction))
+        self.start(failed)
+        failed.attempt.state = "failed"
+        hold.unlink()
+        self.assertFalse(self.server.visible(prediction))
+        prepared = prepare_attempt_start(job_ref=prediction.job_ref, provider_ref=peer._PROVIDER_REF,
+                                         provider_attempt_key="premature")
+        self.exchange("POST", "/provider/v1/execution-attempts/start", prepared.canonical_body)
+        self.assertEqual(self.statuses[-1], 500)
+        self.assertIsNone(prediction.attempt)

@@ -222,6 +222,7 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
             for arguments, worker in (
                 ([], "serving_worker.py"),
                 (["--checkpoint-check"], "checkpoint_check.py"),
+                (["--projection-failure-check"], "projection_failure_check.py"),
             ):
                 with self.subTest(worker=worker):
                     result = subprocess.run(
@@ -237,7 +238,8 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
                     self.assertEqual(result.stderr, "")
 
     def test_unknown_or_extra_launcher_arguments_stop_before_execution(self) -> None:
-        for arguments in ([_PRIVATE], ["--checkpoint-check", _PRIVATE], ["", ""]):
+        for arguments in ([_PRIVATE], ["--checkpoint-check", _PRIVATE],
+                          ["--projection-failure-check", _PRIVATE], ["", ""]):
             with self.subTest(argument_count=len(arguments)):
                 result = subprocess.run(
                     ["/bin/sh", str(_RUNNER / "serve.sh"), *arguments],

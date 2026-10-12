@@ -18,6 +18,9 @@ readonly action=$1
 # Product selection changes the captured package or disposable proof, not an existing deployment.
 # Refuse ambient selection and wrong actions before source or engine effects.
 provider_product_selection=default
+if [[ "$action" == provider-g01-recovery-check ]]; then
+    provider_product_selection=g01_local
+fi
 if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
     [[ "$action" == provider-build || "$action" == provider-check ]] || fail \
         'Cannot use PRODUCT: select make provider/image/build or provider/test/runtime; deployment operations still use the default product.'
@@ -97,7 +100,7 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    provider-check|provider-interpreter-outage-check) \
+    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check) \
         reject_deployment_and_runner_inputs ;;
     config|up)
         reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
@@ -1583,8 +1586,10 @@ run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
     local scenario=$1
-    [[ "$scenario" == nominal || "$scenario" == interpreter-outage ]] ||
+    [[ "$scenario" == nominal || "$scenario" == interpreter-outage || "$scenario" == g01-recovery ]] ||
         fail "unknown provider proof scenario: $scenario"
+    [[ "$scenario" != g01-recovery || "$provider_product_selection" == g01_local ]] ||
+        fail 'Cannot begin G01 recovery proof: this scenario requires the repository-owned g01_local product.'
     local -r interpreter_outage_observation_seconds=120
     local -r proof_fixture="/reviewed-root/products/$provider_product_selection/provider/proof/provider_process_fixture.py"
 
@@ -1663,7 +1668,7 @@ run_provider_check() (
     acquire_runtime_lock "$check_lock" \
         "provider proof for product $provider_product_id"
 
-    local fixture_directory='' composition_snapshot=''
+    local fixture_directory='' composition_snapshot='' normal_composition_snapshot=''
     local fixture_init_container="$project-fixture-init"
     local fixture_init_effect_possible=0 project_effect_possible=0
     local scenario_start_attempted=0
@@ -1727,9 +1732,14 @@ run_provider_check() (
                             "$project" >&2 || true
                     fi
                     evidence_status=0
-                    run_provider_check_compose 60s logs --no-color --tail 80 \
-                        fixture provider "${runner_services[@]}" >&2 || \
-                        evidence_status=$?
+                    # A failed disclosure assertion must not publish the raw
+                    # evidence it just detected. Recovery keeps state/cleanup
+                    # diagnostics, but captures participant logs only privately.
+                    if [[ "$scenario" != g01-recovery ]]; then
+                        run_provider_check_compose 60s logs --no-color --tail 80 \
+                            fixture provider "${runner_services[@]}" >&2 || \
+                            evidence_status=$?
+                    fi
                     if (( evidence_status == 130 || evidence_status == 143 )); then
                         exit_external_failure "$evidence_status" \
                             "Provider proof evidence collection was interrupted; project $project and fixture $fixture_directory may remain."
@@ -1859,6 +1869,7 @@ run_provider_check() (
     fixture_files+=("${product_secret_files[@]}")
     local -r interpreter_outage_container_path=/fixture/interpreter.unavailable
     local interpreter_outage_marker=''
+    local replacement_hold=''
     if [[ "$scenario" == interpreter-outage ]]; then
         interpreter_outage_marker="$peer_fixture/${interpreter_outage_container_path##*/}"
         install -m 0600 /dev/null "$interpreter_outage_marker" || fail \
@@ -1867,6 +1878,12 @@ run_provider_check() (
             ! -L "$interpreter_outage_marker" ]] || fail \
             'Cannot begin provider outage proof: the interpreter outage marker is not a regular file.'
         fixture_files+=("$interpreter_outage_marker")
+    fi
+    if [[ "$scenario" == g01-recovery ]]; then
+        replacement_hold="$peer_fixture/replacement.hold"
+        install -m 0600 /dev/null "$replacement_hold" || fail \
+            'Cannot begin G01 recovery proof: the host-owned replacement hold could not be created. No service was started.'
+        fixture_files+=("$replacement_hold")
     fi
     setfacl --remove-default -- "$fixture_directory" || fail \
         'Cannot begin provider proof: default ACLs could not be removed from the private fixture.'
@@ -1911,6 +1928,15 @@ run_provider_check() (
         -f "$product_check_compose"
         -f "$runner_restart_override"
     )
+    if [[ "$scenario" == g01-recovery ]]; then
+        # Both frozen topologies use the same peer campaign and image/volumes.
+        # Only the first boot opts into a projection fault; replacement serves normally.
+        local recovery_peer_override="$fixture_directory/recovery-peer.yml"
+        freeze_compose_snapshot "$recovery_peer_override" \
+            $'services:\n  fixture:\n    command: [serve-recovery, /fixture]' || fail \
+            'Cannot begin G01 recovery proof: the private peer command could not be frozen. No service was started.'
+        compose_files+=(-f "$recovery_peer_override")
+    fi
     local rendered_composition
     status=0
     rendered_composition="$(
@@ -1931,6 +1957,25 @@ run_provider_check() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: the private Compose snapshot could not be frozen as one nonempty read-only regular file.' \
         'No provider or runner service was started.'
+
+    if [[ "$scenario" == g01-recovery ]]; then
+        normal_composition_snapshot=$composition_snapshot
+        composition_snapshot="$fixture_directory/compose-fault.yml"
+        local fault_override="$fixture_directory/projection-fault.yml"
+        freeze_compose_snapshot "$fault_override" \
+            $'services:\n  runner-g01:\n    command: [/opt/g01/runner/serve.sh, --projection-failure-check]' || fail \
+            'Cannot begin G01 recovery proof: the diagnostic runner command could not be frozen. No service was started.'
+        status=0
+        rendered_composition="$(
+            run_bounded 60s docker compose -p "$project" \
+                --project-directory "$repo_root" \
+                -f "$normal_composition_snapshot" -f "$fault_override" config
+        )" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot begin G01 recovery proof: Docker Compose could not render the fault topology. No service was started.'
+        freeze_compose_snapshot "$composition_snapshot" "$rendered_composition" || fail \
+            'Cannot begin G01 recovery proof: the fault topology could not be frozen. No service was started.'
+    fi
 
     local confirmed_revision
     capture_clean_checkout_revision confirmed_revision provider-proof
@@ -2046,6 +2091,60 @@ run_provider_check() (
     fi
 
     local fixture_status provider_status runner_status index
+    if [[ "$scenario" == g01-recovery ]]; then
+        local first_runner=${runner_containers[0]} first_logs peer_logs replacement_image_state
+        status=0
+        runner_status="$(run_bounded 5m docker wait "$first_runner")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete G01 recovery proof: the first runner terminal status was not observed within five minutes.'
+        [[ "$runner_status" == 70 ]] || fail \
+            "Cannot complete G01 recovery proof: the output-fault runner exited with $runner_status; expected 70."
+        status=0
+        first_logs="$(run_bounded 30s docker logs --tail 80 "$first_runner" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete G01 recovery proof: bounded logs from the exited runner could not be collected.'
+        [[ "$first_logs" == *event=native_prediction_returned* && \
+            "$first_logs" == *phase=projection* && \
+            "$first_logs" != *private-g01-projection-fault* ]] || fail \
+            'Cannot complete G01 recovery proof: safe logs did not confirm native prediction followed by a private projection failure.'
+
+        local receipt_deadline=$((SECONDS + 120)) receipt_observed=0
+        while (( SECONDS < receipt_deadline )); do
+            status=0
+            peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot complete G01 recovery proof: bounded peer logs could not be collected while waiting for the failure receipt.'
+            if [[ "$peer_logs" == *event=failure_receipt_sent* ]]; then
+                receipt_observed=1
+                break
+            fi
+            sleep 1
+        done
+        (( receipt_observed )) || fail \
+            'Cannot continue G01 recovery proof: the private peer did not confirm sending the fixed failure receipt within two minutes; the second Job remains held.'
+
+        composition_snapshot=$normal_composition_snapshot
+        run_provider_check_compose 3m up -d --no-build --pull never \
+            --no-deps --force-recreate runner-g01
+        container="$(run_provider_check_compose 60s ps -q --no-trunc --all runner-g01)"
+        [[ "$container" =~ ^[0-9a-f]{64}$ && "$container" != "$first_runner" ]] || fail \
+            'Cannot continue G01 recovery proof: Docker did not identify a distinct replacement runner container; the second Job remains held.'
+        status=0
+        replacement_image_state="$(
+            run_bounded 30s docker inspect --format '{{.Image}} {{.State.Running}} {{json .Config.Cmd}}' "$container"
+        )" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot continue G01 recovery proof: the replacement image and running state could not be inspected; the second Job remains held.'
+        [[ "$replacement_image_state" == "${runner_images[g01]} true [\"/opt/g01/runner/serve.sh\"]" ]] || fail \
+            'Cannot continue G01 recovery proof: the replacement is not running the selected immutable image with the normal serving command; the second Job remains held.'
+        runner_containers[0]=$container
+        status=0
+        rm -- "$replacement_hold" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot continue G01 recovery proof: the replacement is running, but its Job hold could not be removed; cleanup will stop the disposable project.'
+        printf 'G01 recovery replaced failed runner %s with %s using the same immutable image.\n' \
+            "$first_runner" "$container"
+    fi
     status=0
     fixture_status="$(run_bounded 10m docker wait "$fixture_container")" || \
         status=$?
@@ -2056,6 +2155,18 @@ run_provider_check() (
         'Cannot complete provider proof: the fixture terminal status was not observed within 10 minutes.'
     [[ "$fixture_status" == 0 ]] || fail \
         "Cannot complete provider proof: the fixture rejected or did not observe the completed Job (exit $fixture_status)."
+
+    if [[ "$scenario" == g01-recovery ]]; then
+        local participant_logs
+        for container in "$provider_container" "${runner_containers[@]}"; do
+            status=0
+            participant_logs="$(run_bounded 30s docker logs --tail 80 "$container" 2>&1)" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot complete G01 recovery proof: bounded participant logs could not be inspected for private fault disclosure.'
+            [[ "$participant_logs" != *private-g01-projection-fault* ]] || fail \
+                'Cannot complete G01 recovery proof: a participant log disclosed the private fault sentinel.'
+        done
+    fi
 
     status=0
     run_provider_check_compose 11m stop provider || status=$?
@@ -3694,7 +3805,7 @@ case "$action" in
     provider-build) load_provider_product_declaration ;;
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
-    provider-check|provider-interpreter-outage-check)
+    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check)
         load_provider_product_proof
         ;;
     init) load_provider_product_declaration ;;
@@ -3708,6 +3819,7 @@ case "$action" in
     list) list_deployments ;;
     provider-build) build_provider_image ;;
     provider-check) run_provider_check nominal ;;
+    provider-g01-recovery-check) run_provider_check g01-recovery ;;
     provider-interpreter-outage-check) \
         run_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider provider ;;

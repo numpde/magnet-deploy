@@ -628,6 +628,27 @@ The identifiers above record this run, not durable deployment configuration.
 Execution/output failure, restart/recovery, other public failure branches and
 explicit artifact replacement remain unproved by this nominal scenario.
 
+Opt-in same-image recovery campaign (implementation, native proof pending):
+  make provider/test/g01-recovery
+This fixed command selects g01_local internally; PRODUCT is not an input. Build
+its provider image and the current G01 CPU runner image first. It reuses the
+private HTTPS peer, disposable project and cleanup owner of provider/test/runtime.
+Both full compositions are frozen before start. The first alone selects
+runner/projection_failure_check.py through serve.sh --projection-failure-check.
+Its scoped serving_worker._result_document hook checks an exact ForwardResult
+after the original checkpoint-backed predictor returns, then raises a private
+sentinel. The production worker owns the fixed failed frame and exit 70.
+
+The peer accepts only the fixed runner_execution_failed policy. Job 2 stays
+hidden until that receipt is sent and the host removes replacement.hold. Before
+release, the host requires first-container exit 70, the safe prediction-returned
+event, and a distinct running container with the same immutable image and normal
+serve.sh command. Job 2 must then produce a real joint H/C prediction. Existing
+drain/owner-loss checks still require provider 0 and replacement runner 72.
+Participant logs are captured privately for bounded sentinel checks; recovery
+failure cleanup does not print them. This campaign proves container replacement,
+not terminal journal persistence, API 502 replay or changed-artifact replacement.
+
 These are closure obligations, not a mandatory serial schedule. CPU and CUDA
 image construction and same-execution runner fidelity are proved above. Next
 assemble the local provider path and prove its failure/recovery behavior;

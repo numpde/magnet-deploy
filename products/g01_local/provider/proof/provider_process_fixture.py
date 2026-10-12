@@ -2,9 +2,10 @@
 
 Copy the default product's ephemeral trust and canonical API-exchange seams,
 without its interpreter. This peer supplies two authored Jobs and accepts only
-the corresponding prediction and fixed loaded-model rejection. It checks the
+the corresponding prediction and fixed loaded-model rejection, or an opt-in
+output fault followed by a prediction from a replacement runner. It checks the
 signed request header class, not cryptographic signature verification, numerical
-accuracy, provider journal persistence or replacement recovery. Captured inputs,
+accuracy, provider journal persistence or changed-artifact replacement. Captured inputs,
 results and generated keys stay out of fixture logs and committed artifacts.
 """
 
@@ -180,7 +181,7 @@ class _Server(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, address):
+    def __init__(self, address, *, replacement_hold: Path | None = None):
         super().__init__(address, _Handler)
         self.lock = threading.RLock()
         self.jobs = (
@@ -189,10 +190,31 @@ class _Server(ThreadingHTTPServer):
             _Job("job:g01-rejection", "execution_attempt:sha256:" + "2" * 64,
                  "2026-07-17T01:00:01Z", {"smiles": _PRIVATE_MARKER, "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
         )
+        self.replacement_hold = replacement_hold
+        if replacement_hold is not None:
+            self.jobs = (
+                _Job("job:g01-output-fault", "execution_attempt:sha256:" + "3" * 64,
+                     "2026-07-17T01:00:02Z", {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                _Job("job:g01-replacement-prediction", "execution_attempt:sha256:" + "4" * 64,
+                     "2026-07-17T01:00:01Z", {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+            )
         self.hello_observed = False
         self.feed_views: list[bool] = []
         self.failure: str | None = None
         self.completed = False
+
+    def visible(self, job: _Job) -> bool:
+        """Keep the replacement Job pending until receipt sending and host release.
+
+        The host removes the precreated hold only after verifying a distinct
+        running runner container. Receipt sending is not journal persistence.
+        """
+
+        if self.replacement_hold is None or job is self.jobs[0]:
+            return True
+        first = self.jobs[0].attempt
+        return (first is not None and first.state == "failed" and first.receipt_sent
+                and not self.replacement_hold.exists())
 
     def fail(self, reason: str) -> None:
         """Stop with a fixed assertion classification, without echoing payloads."""
@@ -340,7 +362,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "analysis_kind_ref": ANALYSIS_KIND_REF, "job_ref": job.job_ref,
                 "created_at": job.created_at, "input_byte_length": len(job.raw_input),
                 "input_fingerprint": job.fingerprint, "input_schema_id": JOB_INPUT_SCHEMA_ID,
-            } for job in self.server.jobs if (job.attempt is not None) == attempted
+            } for job in self.server.jobs if self.server.visible(job) and (job.attempt is not None) == attempted
                      and (job.attempt is None or job.attempt.state == "in_progress")],
         })
         return attempted
@@ -385,6 +407,8 @@ class _Handler(BaseHTTPRequestHandler):
                 # Successful write means the receipt was sent, not that the
                 # provider has persisted it. A later signed empty feed is still required.
                 job.attempt.receipt_sent = True
+                if self.server.replacement_hold is not None and job is self.server.jobs[0]:
+                    print("event=failure_receipt_sent", flush=True)
         except Exception:
             self._reject("invalid_post")
 
@@ -393,7 +417,7 @@ class _Handler(BaseHTTPRequestHandler):
         job = self._job(document.get("job_ref"))
         prepared = prepare_attempt_start(job_ref=job.job_ref, provider_ref=_PROVIDER_REF,
                                          provider_attempt_key=document.get("provider_attempt_key"))
-        if prepared.canonical_body != raw or job.attempt is not None:
+        if prepared.canonical_body != raw or job.attempt is not None or not self.server.visible(job):
             raise ValueError("nonfresh_start")
         job.attempt = _Attempt(prepared.provider_attempt_key)
         self._send_json({
@@ -403,12 +427,13 @@ class _Handler(BaseHTTPRequestHandler):
         })
 
     def _complete(self, job, raw, document):
-        """Commit only the first Job's correlated prediction from both nuclei."""
+        """Commit the scenario's prediction with correlated input and both heads."""
         result = b64decode(document.get("canonical_result_base64"), validate=True)
         prepared = prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
                                            result_schema_id=document.get("result_schema_id"), canonical_result=result)
         value = parse_canonical_json_bytes(result)
-        if (job is not self.server.jobs[0] or prepared.canonical_body != raw
+        prediction_job = self.server.jobs[0 if self.server.replacement_hold is None else 1]
+        if (job is not prediction_job or prepared.canonical_body != raw
                 or prepared.result_schema_id != RESULT_SCHEMA_ID or type(value) is not dict
                 or value.get("model_input") != job.model_input
                 or value.get("provider_attempt_key") != job.attempt.provider_attempt_key
@@ -432,15 +457,16 @@ class _Handler(BaseHTTPRequestHandler):
         })
 
     def _fail(self, job, raw, document):
-        """Commit only the fixed loaded-rejection publication, never runner text."""
+        """Commit only the scenario's fixed failure policy, never runner text."""
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
-        expected = policy.resolve(ClassifiedAnalysisFailure("model_input_rejected"))
+        recovery = self.server.replacement_hold is not None
+        expected = policy.resolve(ClassifiedAnalysisFailure("runner_execution_failed" if recovery else "model_input_rejected"))
         prepared = prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                         failure_code=document.get("failure_code"), failure_message=document.get("failure_message"))
-        if (job is not self.server.jobs[1] or prepared.canonical_body != raw
+        if (job is not self.server.jobs[0 if recovery else 1] or prepared.canonical_body != raw
                 or prepared.failure_code != expected.failure_code
                 or prepared.failure_message != expected.failure_message or _PRIVATE_MARKER.encode() in raw):
-            raise ValueError("loaded_rejection_delivery")
+            raise ValueError("fixed_failure_delivery")
         job.attempt.state = "failed"
         self._send_json({
             "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID, "execution_attempt_ref": job.attempt_ref,
@@ -475,10 +501,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._reject("invalid_progress")
 
 
-def _serve(directory: Path) -> int:
+def _serve(directory: Path, *, recovery: bool = False) -> int:
     """Keep the peer available through post-receipt feed quiescence."""
 
-    server = _Server(("0.0.0.0", 8443))
+    hold = directory / "replacement.hold" if recovery else None
+    if hold is not None and (not hold.is_file() or hold.is_symlink()):
+        print("Cannot begin G01 recovery proof: the host-owned replacement hold is missing or is not a regular file.", flush=True)
+        return 1
+    server = _Server(("0.0.0.0", 8443), replacement_hold=hold)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -490,9 +520,12 @@ def _serve(directory: Path) -> int:
         print(f"Cannot complete G01 provider proof: private peer rejected an exchange ({server.failure}).", flush=True)
         return 1
     if not server.completed:
-        print("Cannot complete G01 provider proof: peer stopped before prediction, loaded rejection and feed quiescence.", flush=True)
+        print("Cannot complete G01 provider proof: peer stopped before both terminal receipts and a later empty Job feed.", flush=True)
         return 1
-    print("G01 provider hello, checkpoint prediction, private loaded rejection and feed quiescence OK", flush=True)
+    if recovery:
+        print("G01 provider output-failure receipt, replacement prediction and feed quiescence OK", flush=True)
+    else:
+        print("G01 provider hello, checkpoint prediction, private loaded rejection and feed quiescence OK", flush=True)
     return 0
 
 
@@ -514,17 +547,17 @@ def main() -> int:
     """Expose the existing proof lifecycle's init, serve and healthcheck actions."""
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("init", "serve", "healthcheck"))
+    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "healthcheck"))
     parser.add_argument("directory", nargs="?", type=Path)
     arguments = parser.parse_args()
     if arguments.action == "healthcheck":
         return _healthcheck()
     if arguments.directory is None:
-        parser.error("directory is required for init and serve")
+        parser.error("directory is required for init, serve and serve-recovery")
     if arguments.action == "init":
         _initialize(arguments.directory)
         return 0
-    return _serve(arguments.directory)
+    return _serve(arguments.directory, recovery=arguments.action == "serve-recovery")
 
 
 if __name__ == "__main__":

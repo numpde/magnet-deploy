@@ -270,6 +270,9 @@ help:
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
 		'                                g01_local checks provider HTTPS delivery of a CPU prediction and loaded-model rejection.' \
 		'                                No interpreter; uses its built local-product image and CPU runner.' \
+		'  make provider/test/g01-recovery' \
+		'                                Prove checkpoint output failure, runner exit 70, same-image container replacement,' \
+		'                                then a new Job prediction. Private CPU proof; no PRODUCT input or live deployment.' \
 		'  make provider/test/resilience' \
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
@@ -414,6 +417,7 @@ provider/deployment/config/localhost provider/deployment/up/localhost: override 
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
+provider/test/g01-recovery: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-recovery-check
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
 provider/deployment/journal/archive-closed:
 	@scripts/provider-deployment.sh journal-archive-closed
@@ -431,7 +435,8 @@ provider/image/build runner/image/build provider/deployment/config/localhost pro
 # selects its campaign. The runner proof freezes one prebuilt runner identity;
 # provider proofs exercise HTTPS to a run-local peer and UDS to every runner
 # selected by that product's reviewed deployment targets.
-runner/test/runtime provider/test/runtime provider/test/resilience: check/test-image
+.PHONY: provider/test/g01-recovery
+runner/test/runtime provider/test/runtime provider/test/resilience provider/test/g01-recovery: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
@@ -629,7 +634,13 @@ check/runner-selector:
 				printf '%s\n' 'Reconciliation evaluated Make syntax or missed operation-path admission.' >&2; exit 2; \
 			fi; \
 		fi; \
-	done
+	done; \
+	if $(MAKE) --no-print-directory provider/test/g01-recovery PRODUCT=g01_local > /dev/null 2> "$$diagnostic"; then \
+		printf '%s\n' 'The fixed G01 recovery proof unexpectedly accepted PRODUCT.' >&2; exit 2; \
+	fi; \
+	if ! grep -Fq 'Cannot use PRODUCT' "$$diagnostic"; then \
+		printf '%s\n' 'The fixed G01 recovery proof missed product-input admission.' >&2; exit 2; \
+	fi
 
 check/interpreter-model-behavior:
 	@repository_checks/check-interpreter-model-behavior.sh

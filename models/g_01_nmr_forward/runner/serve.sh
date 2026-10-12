@@ -5,8 +5,9 @@ set -eu
 case "$#:$*" in
     0:) worker=/opt/g01/runner/serving_worker.py ;;
     1:--checkpoint-check) worker=/opt/g01/runner/checkpoint_check.py ;;
+    1:--projection-failure-check) worker=/opt/g01/runner/projection_failure_check.py ;;
     *)
-        printf '%s\n' 'Cannot start G01 runner: use no arguments for serving or --checkpoint-check for the runtime fidelity check.' >&2
+        printf '%s\n' 'Cannot start G01 runner: use no arguments for serving, --checkpoint-check for fidelity, or --projection-failure-check for the opt-in recovery proof.' >&2
         exit 2
         ;;
 esac
