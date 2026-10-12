@@ -816,7 +816,22 @@ bounded failure logs remain unchanged. A regression executes the actual cleanup
 guard with a private sentinel across named/unlisted G01 scenarios and default
 nominal; all 205 repository checks, shell syntax and diff checks passed. This
 proves that shell branch, not a native disclosure fault or privacy of every
-service/log surface. The broader diagnostic-privacy gate remains open.
+service/log surface.
+
+Bounded G01 diagnostic-privacy review closed at fb6b8e2: make test/unit passed
+779 tests, including tests/unit/test_g01_provider_processor.py (malformed input
+rejected before transmission, private runner diagnostics discarded, execution
+failure retired, indeterminate transport not replayed, result-size boundary)
+and tests/unit/test_g01_provider_binding.py:160,202 (fixed failure-report bytes and
+closed startup evidence). Worker startup/rejection/projection/encoding/oversize
+contracts are covered by models/g_01_nmr_forward/runner/test_serving_worker.py:
+218,232,252 and adjacent tests, executed in the final CUDA build with unchanged
+worker bytes. The existing nominal/recovery CPU campaigns supply the native
+loaded-rejection/output-fault evidence; they were not rerun for this review.
+No concrete G01-owned disclosure branch remains uncovered. These named contracts
+do not guarantee privacy of every third-party startup message or every service
+log surface. Startup receives no private Job input and uses fixed packaged paths.
+API-owner catalog/selection prerequisites remain a separate obligation.
 
 Final CUDA image/runtime refresh, 12 October:
   Source: e102515f34cb7a166c2cec53ef6abfd145ad5599
@@ -861,8 +876,8 @@ Actual dependencies and resource bounds still apply.
    start receipt persistence; the terminal campaign supplies its own journal proof.
 3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
-4. Verify public diagnostic privacy for the remaining failure branches and
-   record API-owner prerequisites for forward AnalysisKind/catalog/selection.
+4. Named G01-owned diagnostic-privacy contracts passed the review above. Record
+   API-owner prerequisites for forward AnalysisKind/catalog/selection separately.
    Structured text transport alone does not establish public forward support.
 Cache-independent offline reconstruction and CUDA numerical repeatability are
 not established by the completed build/runtime proofs.
