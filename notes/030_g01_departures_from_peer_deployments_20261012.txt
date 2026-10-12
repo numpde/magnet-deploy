@@ -5,6 +5,10 @@ Observed: 12 October 2026, 13:03 UTC.
 Reviewed commit: 9aaf72bf8b46d9f452741b842a6d02e8b9104c4f.
 The initial comparison included uncommitted journal-command integration changes.
 Update: that correction was committed as 7f88900; its proof limits remain below.
+QA/QC snapshot: 12 October 2026, 13:32 UTC, HEAD fb338f6, with named-deployment
+integration still uncommitted. All unresolved findings describe this snapshot;
+recheck them against later changes before using this note as current status.
+Baseline findings and subsequent corrections are distinguished in each section.
 
 Purpose
 -------
@@ -95,8 +99,8 @@ Evidence:
   magnet_provider/runner_session.py: _exchange_prepared_runner_request
   magnet_provider/controller.py: AnalysisIndeterminate -> AttemptRecoveryPending
 
-3. Journal recovery command: integration omission being corrected
-----------------------------------------------------------------
+3. Journal recovery command: dispatch omission corrected
+-------------------------------------------------------
 At the reviewed commit, the default product dispatches journal-archive-closed to
 the shared archive implementation. G01's product command deliberately omits it.
 The existing provider-journal-inspect.py operator path invokes that product
@@ -120,8 +124,11 @@ Evidence:
 4. Named deployment and public registration: unfinished integration
 -------------------------------------------------------------------
 G01 has a selected provider build and disposable end-to-end proof composition.
-The named-deployment path at the reviewed baseline still selects the default
-product. This is the worker's active integration task.
+The named-deployment path at the reviewed baseline selected the default product.
+At the QA/QC snapshot, the worker is implementing saved-product selection in
+uncommitted changes. This note does not yet establish completed integration or
+live replacement; the baseline omission is not a claim about every current
+working-tree call site.
 
 Use the existing release transaction and deployment-up sequence: freeze inputs
 and immutable image selections, validate before stopping, drain the provider,
@@ -235,7 +242,8 @@ claim additional live build/deployment evidence.
 Follow-up ordering
 ------------------
 Finish the current named-deployment integration and changed-artifact replacement
-proof using existing machinery. Include journal-command parity in that work.
+proof using existing machinery. Preserve the corrected journal-command dispatch
+when validating the complete operator path.
 The user requested error-transparency replication afterward. Carry the protocol
 classification finding into the next appropriate review; do not reopen already
 shared lifecycle machinery. The wheelhouse question requires evidence of need,
