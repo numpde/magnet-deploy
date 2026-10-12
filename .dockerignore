@@ -67,6 +67,8 @@ scripts/*
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
 !scripts/runner-wheelhouse.py
+!scripts/image-build-proxy.py
+!scripts/selected-image-build.py
 !scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py
 !products/

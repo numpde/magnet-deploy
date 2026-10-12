@@ -347,13 +347,80 @@ original sdist or establish cache-independent reconstruction.
 
 Mode none denies installer RUN networking, sets UV_OFFLINE=1 and avoids forced
 pulls; it does not deny frontend/base source resolution. Large downloads must
-use WLAN wlp10s0, not the USB default route. The maintained rootless path is now
-authorized, not yet implemented or proved: one generic Make interface choice,
-host-local interface/AppArmor settings, original pins and process sandbox,
-owned reusable cache, and builder/proxy retirement per operation. Standard
-tooling replaces private registry/source conversions. No global route,
+use WLAN wlp10s0, not the USB default route. The maintained rootless path is
+implemented with offline integration tests; native full-build qualification is
+still outstanding. Both image-build commands use the existing operator choice:
+IMAGE_BUILD_INTERFACE=system retains normal Docker routing; a host interface
+name selects the rootless operation. Omission prompts on a controlling terminal
+and fails in unattended use. Interface names are host-local, not shared defaults.
+The named-interface lane requires private state/image-build.toml containing
+schema_id = "magnet.image-build.v1" and apparmor_profile naming an existing
+host-loaded AppArmor profile for rootless BuildKit.
+Standard tooling replaces private registry/source conversions. No global route,
 daemon-trust or host-policy change, privileged fallback or sandbox removal is
 authorized. Full installer/image/export/runtime proof remains required.
+
+On this host, select WLAN explicitly for every CPU/CUDA image build that may
+download large dependencies. The CPU qualification command is:
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 IMAGE_BUILD_INTERFACE=wlp10s0
+This is the command to prove, not a record that it has already succeeded.
+
+The maintained ownership chain is scripts/provider-deployment.sh:
+resolve_image_build_interface/build_captured_image ->
+scripts/selected-image-build.py: prepare/launch/worker/cleanup/finish.
+The caller still owns Git capture, original build arguments and final immutable
+image/provenance admission. Preparation copies the helper/proxy, records native
+executable paths, constructs credential-free environments and records capture
+directory identity. The caller transfers capture ownership only after admitting
+the returned operation. A user service owns the client/proxy; an exact-ID rootless Docker
+container owns BuildKit. Native manager argv and typed state establish service
+ownership; stop-job completion plus an empty admitted cgroup and the completed
+cleanup receipt establish retirement. Client termination alone is not daemon
+cancellation. Unknown create/launch outcomes retain private evidence and the
+cache fence, rather than inferring retirement from an absent name.
+
+The cooperative HTTP/CONNECT proxy binds DNS and TCP to the selected device,
+without default-route fallback. It is not an egress firewall: clients could
+bypass it. Builder and client limits are separate: 2 CPU/8 GiB/no swap/512 PIDs
+versus 1 CPU/2 GiB/no swap/128 tasks. The runner deadline is six hours; bounded
+cleanup follows. Native child archives have a 16 GiB per-file limit; private
+command logs are capped at 8 MiB. BuildKit GC uses its Reserved,Free,Maximum MB
+tuple 0,102400,32768; these are reclaim targets, not a filesystem quota.
+https://github.com/moby/buildkit/blob/v0.31.1/cmd/buildkitd/main_oci_worker.go#L156-L164
+
+One named cache volume is shared by builds in this physical checkout for the
+same operator, engine, pinned builder and platform, regardless of component or
+source revision. A private lease and single durable mutation fence serialize
+its complete builder lifetime. Normal completion removes the builder/proxy,
+capture and operation files only after exporter/loaded/resolver image IDs agree
+and retirement is confirmed. The cache and imported images remain. Ambiguous
+build/lifecycle failures after handoff retain private diagnostics under
+state/image-builds/operation.<nonce>; preparation failures remove their partial
+operation, and disposal failures may leave only some files. This is
+not a restart-proof automatic recovery claim for ambiguous daemon operations.
+repository_checks/test_selected_image_build.py proves injected lifecycle and
+admission cases offline, not effective native routing/resources or model use.
+
+The first maintained CPU attempt (pre-correction commit 297ceed, operation
+f4c88eb3b38a4ddba671d2bc0ee238d2) stopped before acquiring/creating a builder.
+It exposed two native wiring mismatches: the producer's port receipt includes
+one newline, and systemd 255 exposes ControlGroup on Service, not Unit. The
+worker/proxy exited and ExecStopPost succeeded, but the parent retained its
+reservation because its manager query failed. Current code atomically publishes
+the complete port receipt, admits its bounded newline format, queries the actual
+Service property, and makes manager fakes check the interface as well as name.
+A short real local-proxy test complements the injected manager lifecycle tests.
+
+Supported reservation-only recovery uses the current checkout helper:
+  make image-build/reconcile OPERATION=/absolute/checkout/state/image-builds/operation.<nonce>
+The command requires the matching reserved journal, original frozen unit argv,
+same engine, positive existing-unit terminal evidence, completed cleanup receipt
+and confirmed stop/join before clearing that reservation. It does not rewrite
+the frozen helper, rerun computation, acquire an image, or remove capture/logs.
+Active, foreign or absent units and unresolved container journals are refused;
+this is not automatic recovery for all ambiguous daemon operations. After
+confirmed reconciliation, retry the original build command with the same WLAN
+selection; it prepares a new captured operation, not another run of the old one.
 
 The shared cache lacks some exact CUDA dependencies. aiohttp 3.14.5 and
 cuda-bindings 13.3.1 wheels were staged over WLAN against original lock hashes.

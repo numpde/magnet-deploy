@@ -26,6 +26,7 @@ export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
 export RUNNER_WHEELHOUSE_INPUT_ORIGIN=undefined RUNNER_WHEELHOUSE_INPUT=''
 export RUNNER_BUILD_NETWORK_INPUT_ORIGIN=undefined RUNNER_BUILD_NETWORK_INPUT=''
+export IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT=''
 for script in \
     image-build-inputs.sh \
     check-product-runner-inputs.sh \
@@ -244,23 +245,31 @@ readonly docker_log="$work/provider-build.docker.log"
 readonly build_stdout="$work/provider-build.stdout"
 readonly build_stderr="$work/provider-build.stderr"
 readonly build_tmp="$work/provider-build-tmp"
+interactive_build_choice=0
 mkdir "$build_tmp"
 
 run_provider_build() {
     : > "$docker_log"
     : > "$build_stdout"
     : > "$build_stderr"
+    local -a invocation=(setsid --wait "$fixture/scripts/provider-deployment.sh" provider-build)
+    if (( interactive_build_choice == 1 )); then
+        local interactive_command
+        printf -v interactive_command '%q provider-build' "$fixture/scripts/provider-deployment.sh"
+        invocation=(timeout --signal=TERM --kill-after=2s 15s script -qec "$interactive_command" /dev/null)
+    fi
     set +e
     env \
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
+        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$provider_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
         FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
         "$@" \
-        "$fixture/scripts/provider-deployment.sh" provider-build \
+        "${invocation[@]}" \
         > "$build_stdout" 2> "$build_stderr"
     build_status=$?
     set -e
@@ -277,6 +286,28 @@ assert_captured_context_removed() {
 }
 
 # Worktree movement after immutable capture cannot revoke a verified build.
+for invalid_choice in \
+    'IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=environment' \
+    'IMAGE_BUILD_INTERFACE_INPUT=' \
+    'IMAGE_BUILD_INTERFACE_INPUT=missing9999'; do
+    run_provider_build "$invalid_choice"
+    [[ "$build_status" == 2 && ! -s "$docker_log" && \
+        -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
+        fail 'an invalid routing choice reached capture or Docker build effects'
+done
+run_provider_build IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT=''
+[[ "$build_status" == 2 && ! -s "$docker_log" && \
+    "$(<"$build_stderr")" == *'must be set on the make command line'* ]] ||
+    fail 'an unattended image build silently selected a network route'
+interactive_build_choice=1
+run_provider_build IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT='' <<< '1'
+interactive_build_choice=0
+[[ "$build_status" == 0 && "$(<"$build_stdout")" == *'Select IMAGE_BUILD_INTERFACE:'* && \
+    "$(<"$build_stdout")" == *'built and verified'* && \
+    "$(head -n1 "$docker_log")" == *'build --pull --platform linux/amd64'* ]] ||
+    fail 'the controlling-terminal chooser did not select the normal build path'
+assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
+
 run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
 [[ "$build_status" == 0 && ! -s "$build_stderr" ]] ||
     fail 'provider build did not accept its verified captured context'
@@ -362,6 +393,7 @@ run_runner_build() {
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
+        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system \
         RUNNER_INPUT=test_runner \
         RUNNER_INPUT_ORIGIN='command line' \
         TARGET_INPUT=cpu \
@@ -512,6 +544,7 @@ run_g01_build() {
     set +e
     env PATH="$test_tools:$PATH" TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
+        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system \
         RUNNER_INPUT=g_01_nmr_forward RUNNER_INPUT_ORIGIN='command line' \
         TARGET_INPUT=cpu TARGET_INPUT_ORIGIN='command line' \
         RUNNER_WHEELHOUSE_INPUT_ORIGIN=undefined RUNNER_WHEELHOUSE_INPUT='' \
