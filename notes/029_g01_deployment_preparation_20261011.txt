@@ -1,7 +1,7 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: implementation in progress; full deployment proofs outstanding.
+Status: local deployment preparation and required proofs completed; public activation and scientific qualification remain separate.
 Updated: 12 October 2026
 
 Goal
