@@ -1026,3 +1026,49 @@ a completed G01 deployment. Next, stage and verify the original config and
 layer over WLAN with explicit redirect review, then prove real frontend
 conversion through the owned loopback registry before larger base closures.
 No GPU, training or production state was changed by these probes.
+
+The config and layer acquisition then completed over WLAN. Each fixed Docker
+Hub blob request first returned HTTP 307. Offline review identified the exact
+HTTPS destination production.cloudfront.docker.com:443; no automatic redirect
+follow occurred. This is a Docker-documented image-pull destination:
+https://docs.docker.com/desktop/enterprise/allow-list/
+A separate request lane used each signed URL through a private curl-config
+file, without forwarding the registry bearer token, following another redirect
+or refreshing an expired URL. Curl suppressed URL-bearing diagnostics; raw
+headers and stderr remained private. Its native receipt required HTTP 200,
+WLAN local IP 192.168.8.188 and the exact requested byte count.
+
+The config's 1,256 bytes matched its original child descriptor and confirmed
+Linux/amd64 with one layer DiffID. The 11,977,434-byte compressed layer matched
+its descriptor. Bounded streaming gzip verification read through EOF/CRC checks
+and produced 23,777,280 uncompressed bytes whose SHA256 matched the config:
+sha256:327211ea034026032264266ca671642dba140d0d42af811bcc58a245c42b579b.
+No tar extraction or execution occurred in this byte-admission lane.
+Acquisition lanes confirmed removal of their generated credential-bearing
+token/header or URL files on handled completion. Original signed URLs remain
+in private redirect headers; synthetic parser fixtures are also retained.
+The focused offline metadata suite passed 24 tests. Native curl parsed the
+writer's exact synthetic quoted URL while HTTPS protocol denial prevented a
+connection; this proves encoding, not live transport. Six offline registry
+protocol tests also passed, including full-reply reservation after a simulated
+partial send and propagation of a simulated post-send logging failure.
+
+The existing Linux/x86_64 daemon and single default Docker-driver builder then
+successfully solved FROM scratch using the original pinned frontend through
+exact source conversion, with cached image content. The owned loopback registry
+reverified the unchanged root, child, config and layer bytes before listening.
+BuildKit's native log names the original frontend and the converted loopback
+reference. The registry witnessed a successful root-manifest HEAD response;
+there were no child/config/layer GETs. This is not a cold-cache serving proof.
+An unmatched frontend tag at the same digest exited 1 with source-specific
+policy denial and zero additional accepted registry connections through the
+0.2-second post-return window. Terminal success followed owned listener
+retirement, and an immediate process check found its PID absent.
+
+These registry-acquisition/source-conversion probes remain private, distinct
+from the maintained wheelhouse build interface. They do not prove denial of
+every source/network mechanism or a final G01 deployment. Next, stage the
+original selected Python/uv closures, wire the proven source restrictions into
+the maintained build path, and complete full lock installation, final CPU/CUDA
+images and checkpoint-backed runner/provider/GPU/lifecycle proofs. No GPU,
+training or production state was changed by these probes.
