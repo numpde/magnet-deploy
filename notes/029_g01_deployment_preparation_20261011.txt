@@ -993,6 +993,21 @@ After the named proof, the coordinator will revalidate labels, proof-root and
 attachments, then remove those exact peer resources. That teardown must preserve
 unrelated resources and the private diagnostic material.
 
+The old-artifact witness is admitted only for the private replacement proof,
+not as a scientific candidate or a change to the main epoch8 release. Its
+current provenance is upstream analysis/results/real_training/forward_packing_full/
+extended/epoch4_retention.json under src/magnet/stairway/g_01_nmr_forward.
+The retained extended/checkpoints/epoch4.pt is 1,269,801 bytes and independently
+hashes to ddc7c1c60a7a07185bf11debc2fb84d5e35d39178cd93158c6e040a2b405a817.
+Its paired runs/proart/forward_packing_full_extended-20261008-184129/config.yaml
+hashes to 4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829.
+The retention record binds that checkpoint/config pair. A stable private
+checkout at /tmp/magnet-g01-named-replacement.pLWkWX/checkout is reserved to carry
+current operator code through both artifact revisions. The committed-source
+build contract requires reviewed artifact bytes in local Git objects. The first native
+Job must still prove this witness loads and computes; failure permits no silent
+weight/config substitution. Historical note line references are not relied on.
+
 Journal recovery keeps the existing command rather than dropping it for G01.
 The shared provider_process.main dispatcher now forwards journal-archive-closed
 to journal_archive.main with the installed PRODUCT and unchanged option suffix.
