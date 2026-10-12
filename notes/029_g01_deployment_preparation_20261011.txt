@@ -240,6 +240,32 @@ collections are nonempty/aligned and unrequested collections empty. Wire bodies
 are bounded to one MiB. Worker native-output/frame checks and synthetic privacy
 tests exist; assembled provider-side public rendering remains unproved.
 
+Provider adaptation
+-------------------
+The installed dependency-light processor accepts JSON objects containing exactly
+three fields: smiles, h_solvent and c_solvent. smiles must be a string. Each
+solvent must be a string or null, and at least one must be a string. It preserves
+supplied strings and rejects duplicate names, malformed input and escaped invalid
+Unicode before prediction transmission. Shared ownership handles serial prediction
+and cleanup.
+Results retain all eight prediction fields, including integer atom indices,
+the projected structure and multiplicity labels; floating predictions keep
+their decimal-string representation. The processor bounds the complete canonical
+provider result to 768 KiB before returning success. Oversized projection is a
+determinate result_too_large failure, not a runner failure or permission to retry.
+Loaded input rejection keeps the runner session reusable; execution failure
+retires it. Lost or invalid replies remain indeterminate without replay.
+Received diagnostics are not forwarded.
+
+The checkpoint checker now consumes this processor using an explicitly local
+fixture catalog key; this does not establish public G01 support. make test/unit
+passed 751 tests and make check/container-posture passed 125 tests, including
+installed adaptation, scripted socket lifecycle and checker composition.
+Scripted peers establish no checkpoint inference. Final checkpoint-backed
+verification, API job/terminal delivery, provider deployment composition and
+live recovery remain outstanding.
+A failure-publication policy and provider deployment consumer are not yet declared.
+
 Runner evidence
 ---------------
 CPU and CUDA13 declarations and locks exist (35 and 54 packages). The worker

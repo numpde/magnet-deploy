@@ -19,6 +19,8 @@ import unittest
 from unittest.mock import patch
 
 from magnet_provider.runner_session import RunnerSessionClosed, abandon_runner_socket
+from magnet_provider_bindings.g_01_nmr_forward import processor as _PROCESSOR
+from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
 from magnet_runner_contracts.runner_g_01_nmr_forward import session
 
 
@@ -72,7 +74,7 @@ class G01RunnerCompositionTests(unittest.TestCase):
             self.assertNotIn(_PRIVATE, message)
 
     def test_cleanup_omission_is_not_hidden_by_fixture_cleanup(self) -> None:
-        with patch.object(_CHECKER, "abandon_runner_socket", return_value=None):
+        with patch.object(Runner, "aclose", return_value=None):
             with self.assertRaises(AssertionError) as caught:
                 self._run_main()
         self.assertIn("checker did not close", str(caught.exception))
@@ -113,7 +115,7 @@ class G01RunnerCompositionTests(unittest.TestCase):
         thread.start()
         failures = []
         try:
-            with patch.object(_CHECKER, "open_ready_runner_session", return_value=client) as opened:
+            with patch.object(_PROCESSOR, "open_ready_runner_session", return_value=client) as opened:
                 with redirect_stdout(output):
                     _CHECKER.main()
                 opened.assert_called_once()

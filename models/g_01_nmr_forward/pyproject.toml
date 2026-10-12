@@ -15,6 +15,9 @@ py-modules = ["magnet.stairway.g_01_nmr_forward.client_input"]
 include-package-data = false
 
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["magnet_runner_contracts.runner_g_01_nmr_forward"]
+where = [".", "provider"]
+include = [
+    "magnet_runner_contracts.runner_g_01_nmr_forward",
+    "magnet_provider_bindings.g_01_nmr_forward",
+]
 namespaces = true
