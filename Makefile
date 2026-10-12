@@ -271,8 +271,9 @@ help:
 		'                                g01_local checks provider HTTPS delivery of a CPU prediction and loaded-model rejection.' \
 		'                                No interpreter; uses its built local-product image and CPU runner.' \
 		'  make provider/test/g01-recovery' \
-		'                                Prove checkpoint output failure, runner exit 70, same-image container replacement,' \
-		'                                then a new Job prediction. Private CPU proof; no PRODUCT input or live deployment.' \
+		'                                Prove checkpoint output failure, runner retirement (70 or owner-loss 72),' \
+		'                                same-image container replacement, then a new Job prediction.' \
+		'                                Private CPU proof; no PRODUCT input or live deployment.' \
 		'  make provider/test/resilience' \
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \

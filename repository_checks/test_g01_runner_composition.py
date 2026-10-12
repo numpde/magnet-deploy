@@ -3,12 +3,15 @@
 The attachment helper is replaced with a socket pair: readiness, endpoint trust,
 chemistry, checkpoint loading and supervisor lifetime are not established here.
 Shell probes establish pre-execution diagnostics, not artifact verification.
+The isolated host retirement gate checks status/log evidence combinations,
+not live supervisor chronology, receipt delivery or container replacement.
 """
 
 from contextlib import redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 import io
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -208,6 +211,42 @@ def _response(request, *, fail):
 
 
 class G01RunnerShellDiagnosticsTests(unittest.TestCase):
+    def test_recovery_retirement_requires_matching_terminal_and_private_fault_evidence(self) -> None:
+        """Execute only the reviewed pure gate, never the engine dispatcher."""
+
+        source = Path("/reviewed-root/scripts/provider-deployment.sh").read_text(encoding="utf-8")
+        match = re.search(r"^verify_g01_recovery_retirement\(\) \{\n.*?^\}", source, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match)
+        script = 'fail() { printf "%s\\n" "$@" >&2; exit 2; }\n' + match.group() + '\nverify_g01_recovery_retirement "$STATUS" "$LOGS"'
+        native = "event=native_prediction_returned\nphase=projection\n"
+        worker_exit = "event=worker_exited returncode=70"
+        owner_loss = "event=owner_session_lost worker_returncode=-15"
+        for status, logs, accepted in (
+            ("70", native + worker_exit, True), ("72", native + owner_loss, True),
+            ("70", native + owner_loss, False), ("72", native + worker_exit, False),
+            ("70", native, False), ("72", native, False),
+            ("0", native + worker_exit, False), ("137", native + owner_loss, False),
+            (_PRIVATE, native + worker_exit, False),
+            ("70", "phase=projection\n" + worker_exit, False),
+            ("72", "event=native_prediction_returned\n" + owner_loss, False),
+            ("70", native + worker_exit + "\nprivate-g01-projection-fault", False),
+            ("72", native + owner_loss + "\nprivate-g01-projection-fault", False),
+        ):
+            with self.subTest(status=status, accepted=accepted):
+                result = subprocess.run(["/bin/bash", "-c", script], env={"STATUS": status, "LOGS": logs},
+                                        capture_output=True, text=True, check=False, timeout=5)
+                self.assertEqual(result.returncode, 0 if accepted else 2)
+                rendered = result.stdout + result.stderr
+                self.assertNotIn(_PRIVATE, rendered)
+                self.assertNotIn("private-g01-projection-fault", rendered)
+                self.assertNotIn("phase=projection", rendered)
+                if accepted:
+                    self.assertIn(f"container_exit={status}", result.stdout)
+                    self.assertEqual(result.stderr, "")
+                else:
+                    self.assertIn("Cannot complete G01 recovery proof", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_only_explicit_check_argument_selects_the_diagnostic_worker(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             python = Path(temporary) / "python"

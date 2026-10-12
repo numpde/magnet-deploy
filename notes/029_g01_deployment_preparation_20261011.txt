@@ -628,7 +628,7 @@ The identifiers above record this run, not durable deployment configuration.
 Execution/output failure, restart/recovery, other public failure branches and
 explicit artifact replacement remain unproved by this nominal scenario.
 
-Opt-in same-image recovery campaign (implementation, native proof pending):
+Opt-in same-image recovery campaign (native completion still pending):
   make provider/test/g01-recovery
 This fixed command selects g01_local internally; PRODUCT is not an input. Build
 its provider image and the current G01 CPU runner image first. It reuses the
@@ -641,13 +641,27 @@ sentinel. The production worker owns the fixed failed frame and exit 70.
 
 The peer accepts only the fixed runner_execution_failed policy. Job 2 stays
 hidden until that receipt is sent and the host removes replacement.hold. Before
-release, the host requires first-container exit 70, the safe prediction-returned
+release, the host requires first-container exit 70 or owner-driven 72, the safe
+prediction-returned and projection-failure events, a matching supervisor terminal
 event, and a distinct running container with the same immutable image and normal
 serve.sh command. Job 2 must then produce a real joint H/C prediction. Existing
 drain/owner-loss checks still require provider 0 and replacement runner 72.
 Participant logs are captured privately for bounded sentinel checks; recovery
 failure cleanup does not print them. This campaign proves container replacement,
 not terminal journal persistence, API 502 replay or changed-artifact replacement.
+
+The first native campaign stopped because its original proof assertion required
+container exit 70 but observed 72. Its logs were not inspected before that check,
+so this particular 72 cannot be attributed retrospectively. The assertion was
+stronger than the lifecycle contract: G01 Runner.predict retires the received
+failed-frame socket immediately (runner.py:69-71; runner_session.py:211-226).
+If owner hangup reaches the supervisor before the worker pidfd, the supervisor
+terminates/reaps the worker and returns owner-loss 72, even though projection
+handling would return 70 (owner_session_supervisor.py:93-120,405-410). Both outcomes
+now require their own matching event and the intended fault/receipt evidence;
+no sleep, production behavior change or journal claim was introduced. The failed
+campaign cleaned its project; independent container/volume/network queries were
+empty. Synthetic tests cover both accepted combinations and evidence denials.
 
 These are closure obligations, not a mandatory serial schedule. CPU and CUDA
 image construction and same-execution runner fidelity are proved above. Next

@@ -1582,6 +1582,30 @@ append_provider_proof_binding() {
     files+=(-f "$contribution")
 }
 
+verify_g01_recovery_retirement() {
+    local exit_status=$1 first_logs=$2
+    [[ "$first_logs" == *event=native_prediction_returned* && \
+        "$first_logs" == *phase=projection* && \
+        "$first_logs" != *private-g01-projection-fault* ]] || fail \
+        'Cannot complete G01 recovery proof: safe logs did not confirm native prediction followed by a private projection failure.'
+    # Runner.predict retires the socket on the failed frame. If that hangup
+    # reaches the supervisor before its worker pidfd is ready, owner-loss 72
+    # wins over the worker returning 70 (owner_session_supervisor.py:93-120).
+    # Neither terminal status alone proves that the intended fault occurred.
+    case "$exit_status" in
+        70)
+            [[ "$first_logs" == *'event=worker_exited returncode=70'* ]] || fail \
+                'Cannot complete G01 recovery proof: exit 70 lacks the matching supervisor worker-exit event.'
+            ;;
+        72)
+            [[ "$first_logs" == *event=owner_session_lost* ]] || fail \
+                'Cannot complete G01 recovery proof: exit 72 lacks the matching supervisor owner-loss event.'
+            ;;
+        *) fail 'Cannot complete G01 recovery proof: the fault runner returned an unsupported terminal status; expected execution failure 70 or owner-loss 72.' ;;
+    esac
+    printf 'G01 output-failure retirement observed: container_exit=%s.\n' "$exit_status"
+}
+
 run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
@@ -2097,16 +2121,11 @@ run_provider_check() (
         runner_status="$(run_bounded 5m docker wait "$first_runner")" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
             'Cannot complete G01 recovery proof: the first runner terminal status was not observed within five minutes.'
-        [[ "$runner_status" == 70 ]] || fail \
-            "Cannot complete G01 recovery proof: the output-fault runner exited with $runner_status; expected 70."
         status=0
         first_logs="$(run_bounded 30s docker logs --tail 80 "$first_runner" 2>&1)" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
             'Cannot complete G01 recovery proof: bounded logs from the exited runner could not be collected.'
-        [[ "$first_logs" == *event=native_prediction_returned* && \
-            "$first_logs" == *phase=projection* && \
-            "$first_logs" != *private-g01-projection-fault* ]] || fail \
-            'Cannot complete G01 recovery proof: safe logs did not confirm native prediction followed by a private projection failure.'
+        verify_g01_recovery_retirement "$runner_status" "$first_logs"
 
         local receipt_deadline=$((SECONDS + 120)) receipt_observed=0
         while (( SECONDS < receipt_deadline )); do
