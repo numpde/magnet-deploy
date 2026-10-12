@@ -3725,6 +3725,7 @@ initialize_deployment() {
 
     initialization_started=1
     trap finish_initialization EXIT
+    ensure_directory "$repo_root/secrets" 0700 'deployment secret root' owner-write
     ensure_directory "$config_parent" 0700 'deployment config parent' owner-write
     ensure_directory "$secret_parent" 0700 'deployment secret parent' owner-write
     ensure_directory "$config_directory" 0755 'deployment config path' owner-write

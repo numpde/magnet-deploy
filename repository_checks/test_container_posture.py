@@ -509,7 +509,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             config = root / "config"
             config.mkdir()
-            (root / "secrets").mkdir()
             (config / "provider.toml.example").write_text(
                 'product_id = "default"\n# provider config\n', encoding="ascii"
             )
@@ -603,10 +602,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(rejected.returncode, 2, rejected.stderr)
             self.assertFalse(provider_config.exists())
             self.assertFalse(e01_config.exists())
+            self.assertFalse((root / "secrets").exists())
             other_config.rmdir()
 
             first = initialize()
             self.assertEqual(first.returncode, 0, first.stderr)
+            secret_root_stat = (root / "secrets").stat()
+            self.assertEqual(secret_root_stat.st_mode & 0o777, 0o700)
+            self.assertEqual(secret_root_stat.st_uid, os.getuid())
             self.assertEqual(provider_config.read_text(), 'product_id = "default"\n# provider config\n')
             self.assertEqual(deployment_targets.read_text(), target_example.read_text())
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
@@ -652,6 +655,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             second = initialize()
             self.assertEqual(second.returncode, 0, second.stderr)
+            retained_root_stat = (root / "secrets").stat()
+            self.assertEqual(retained_root_stat.st_ino, secret_root_stat.st_ino)
+            self.assertEqual(retained_root_stat.st_mode & 0o777, 0o700)
             self.assertEqual(provider_config.read_text(), 'product_id = "default"\n# operator config\n')
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(provider_config.stat().st_ino, provider_config_inode)
