@@ -23,8 +23,8 @@ or unnecessary divergence. Similar-looking files alone do not establish parity.
 The comparison traced the relevant callers, failure policies and shared owners;
 it did not rerun builds or tests or change implementation files.
 
-1. Error transparency: confirmed departure, correction requested
----------------------------------------------------------------
+1. Error transparency: source corrections, runtime proof pending
+--------------------------------------------------------------
 E01/E02 retain bounded model and runner diagnostics. Their explicit failure
 policies authorize selected diagnostics for publication in API failure commands.
 Operator logs also retain evidence needed to distinguish startup and execution
@@ -61,9 +61,14 @@ cause. The processor preserves that diagnostic, and the policy explicitly
 authorizes forwarding only for model_input_rejected. The other three failure
 classifications remain fixed. All 783 installed-package unit tests passed,
 including rendered terminal bytes and private-peer receipt assertions.
-Native worker/image/runtime proof remains pending. Startup and execution
-operator evidence are the next correction; arbitrary execution text is not
-authorized for public forwarding.
+Native worker/image/runtime proof remains pending. Startup now retains full
+operator cause evidence for fixed trusted image artifacts before accepting
+caller input; no startup diagnostic is sent on the wire. Execution logs retain
+the error type and last source frame, without exception text, locals or chained
+causes. The pinned serving path does not execute caller-supplied code. This
+preserves the recovery proof's private projection-sentinel exclusion; arbitrary
+execution text is still not authorized for public forwarding. Startup/execution
+worker tests and native runtime proof remain pending.
 
 Evidence:
   models/e_02_ch_nmrexp/runner/serving_worker.py

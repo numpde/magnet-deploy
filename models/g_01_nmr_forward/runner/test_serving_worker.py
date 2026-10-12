@@ -270,14 +270,31 @@ class ServingWorkerTests(unittest.TestCase):
         wrong_device = replace(_inference(), device=torch.device("meta"))
         wrong_buffer = _inference()
         wrong_buffer.model.register_buffer("wrong_device", torch.empty(1, device="meta"))
-        for inference, failure in ((None, ValueError(_PRIVATE)), (wrong_device, None), (wrong_buffer, None)):
+        for inference, failure in ((None, ValueError("checkpoint layer shapes are incompatible")), (wrong_device, None), (wrong_buffer, None)):
             client, server = socket.socketpair()
             client.settimeout(5)
             with client, self.assertLogs("magnet_runner.worker", level="INFO") as logs:
                 with server, patch.object(worker, "_load_inference", return_value=inference, side_effect=failure):
                     self.assertEqual(worker.serve(server, device="cpu"), 1)
                 self.assertEqual(client.recv(1), b"")
-                self.assertNotIn(_PRIVATE, "\n".join(logs.output))
+                rendered = "\n".join(logs.output)
+                self.assertIn("error_type=ValueError", rendered)
+                self.assertIn("checkpoint layer shapes are incompatible" if failure else "loaded model state", rendered)
+
+    def test_execution_logs_failure_location_without_private_messages_or_causes(self):
+        def fail_prediction(_):
+            raise RuntimeError(_PRIVATE) from ValueError(_PRIVATE)
+
+        inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=fail_prediction)
+        with self.assertLogs("magnet_runner.worker", level="INFO") as logs:
+            with self._session(inference) as (client, statuses, _):
+                outcome, response = self._exchange(client, _request(smiles=_PRIVATE))
+                self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
+            rendered = "\n".join(logs.output)
+            self.assertIn("request_id=1 phase=prediction error_type=RuntimeError", rendered)
+            self.assertIn("fail_prediction", rendered)
+            self.assertNotIn(_PRIVATE, rendered + canonical_json_bytes(response).decode())
+        self.assertEqual(statuses, [worker.EXECUTION_FAILURE_STATUS])
 
     def test_partial_success_send_closes_without_a_second_terminal_frame(self):
         class PartialSocket:

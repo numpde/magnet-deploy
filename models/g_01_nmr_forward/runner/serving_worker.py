@@ -16,6 +16,7 @@ from itertools import chain
 import logging
 from pathlib import Path
 import socket
+import traceback
 from typing import cast
 
 from omegaconf import OmegaConf
@@ -58,8 +59,13 @@ def serve(connection: socket.socket, *, device: str) -> int:
     try:
         inference = _load_inference(device=device)
         _require_loaded_device(inference, expected=torch.device(device))
-    except Exception:
-        _LOGGER.error("Cannot start G01 prediction worker: model loading or device verification failed; no readiness was sent.")
+    except Exception as error:
+        # Startup handles trusted image artifacts before accepting caller input.
+        # Its full cause is operator evidence, never a wire diagnostic.
+        _LOGGER.error(
+            "Cannot start G01 prediction worker: model loading or device verification failed; "
+            "error_type=%s; no readiness was sent.", type(error).__name__, exc_info=True,
+        )
         return 1
     return _serve_loaded(connection, inference=inference)
 
@@ -112,8 +118,8 @@ def _serve_loaded(connection: socket.socket, *, inference: ForwardInference) -> 
             })
             _LOGGER.info("event=request_rejected request_id=%d", request_id)
             continue
-        except Exception:
-            return _finish_failure(connection, request_id=request_id, phase="prediction")
+        except Exception as error:
+            return _finish_failure(connection, request_id=request_id, phase="prediction", error=error)
 
         try:
             response: dict[str, JsonValue] = {
@@ -121,15 +127,15 @@ def _serve_loaded(connection: socket.socket, *, inference: ForwardInference) -> 
                 "request_id": request_id, "result": _result_document(result),
             }
             validate_predict_response(response, request)
-        except Exception:
-            return _finish_failure(connection, request_id=request_id, phase="projection")
+        except Exception as error:
+            return _finish_failure(connection, request_id=request_id, phase="projection", error=error)
         try:
             send_document(connection, response)
-        except (CanonicalJsonTypeError, CanonicalJsonValueError, RunnerSessionError):
+        except (CanonicalJsonTypeError, CanonicalJsonValueError, RunnerSessionError) as error:
             # These failures occur while preparing the complete frame, before
             # sendall. Socket errors must escape: success bytes may be partial,
             # so sending a failure document would corrupt the owner session.
-            return _finish_failure(connection, request_id=request_id, phase="encoding")
+            return _finish_failure(connection, request_id=request_id, phase="encoding", error=error)
         _LOGGER.info("event=request_succeeded request_id=%d", request_id)
 
 
@@ -199,10 +205,18 @@ def _decimal_float(value: object) -> str:
     return "0" if rendered == "-0" else rendered
 
 
-def _finish_failure(connection: socket.socket, *, request_id: int, phase: str) -> int:
-    """Send one bounded failure and retire; never render a private exception."""
+def _finish_failure(connection: socket.socket, *, request_id: int, phase: str, error: Exception) -> int:
+    """Send one bounded failure and retire, retaining only source evidence."""
 
-    _LOGGER.error("Cannot complete G01 prediction: request_id=%d phase=%s; this worker boot is retiring.", request_id, phase)
+    # The pinned serving path does not execute caller-supplied code. A last
+    # source frame identifies the failed operation without exception text,
+    # locals or chained molecular causes that can contain private input.
+    _LOGGER.error(
+        "Cannot complete G01 prediction: request_id=%d phase=%s error_type=%s; "
+        "this worker boot is retiring. Last failure location:\n%s",
+        request_id, phase, type(error).__name__,
+        "".join(traceback.format_tb(error.__traceback__, limit=-1)),
+    )
     send_document(connection, {
         "schema_id": PREDICT_FAILED_SCHEMA_ID,
         "request_id": request_id, "diagnostic": _FAILURE,
@@ -214,7 +228,8 @@ def main() -> int:
     """Close the inherited session and report its terminal process status.
 
     Owner closure returns 72, classified execution failure 70, and startup or
-    unexpected failure 1. No exception text or traceback is publishable here.
+    unexpected failure 1. Session exception text remains suppressed because
+    malformed payloads may contain private input; startup logs precede input.
     """
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s", force=True)
