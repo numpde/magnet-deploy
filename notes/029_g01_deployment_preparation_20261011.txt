@@ -201,8 +201,8 @@ Maintained operations:
   make g01-release/check
 Source operations use pinned Git objects, not mutable worktree bytes, and do not
 fetch automatically. Release operations reuse the recoverable publisher.
-Write/check, transaction-failure and no-write identity checks passed. Operator
-replacement of a running G01 deployment remains unproved.
+Write/check, transaction-failure and no-write identity checks passed. Native CPU
+operator artifact replacement also passed; see the named proof below.
 
 Inference and wire
 ------------------
@@ -861,7 +861,7 @@ reconfigured. This refresh includes the scoped output-fault diagnostic source;
 it does not establish CPU/CUDA equivalence, automatic restart or scientific
 qualification. The assembled provider recovery proof remains the CPU campaign.
 
-Named-deployment integration (offline wiring; native proof pending):
+Named-deployment integration (native CPU replacement proved; issued-credential installation pending):
 The persisted deployment.toml product_id must select the product declaration,
 provider image/inventory and implementation targets. Only init needs a fresh
 explicit product choice; existing named operations must not introduce a second
@@ -963,7 +963,8 @@ The planned native path uses a separately owned private host-gateway listener
 and the existing Make lifecycle. Reachability must be proved before inference.
 Artifact-only old-to-epoch8 commits must retain current operator code and one
 stable private proof checkout, keeping the main epoch8 release/training intact.
-No maintained named-runtime automation or native operator proof is claimed yet.
+This preparation alone did not prove native replacement. The completed manual
+operator proof is recorded below; no maintained named-runtime automation is provided.
 The first native transport preflight observed nmr.localhost resolving to
 172.17.0.1, matching the host's docker0 address. On this Docker 29.6.1 engine,
 the separately owned internal-network peer accepted the requested host binding,
@@ -985,13 +986,13 @@ nmr.localhost hostname with a five-second TLS connection timeout, exit 0.
 Its sole bind was the public CA. No HTTP exchange, API authority, inference,
 named Make up or artifact replacement was proved by this transport check.
 The exited client and its ownership-validated empty network were removed.
-The private peer remains intentionally for the named operator proof:
+The transport preflight retained this private peer for the named operator proof:
 container f720eabf95035e0635f4b92be5cdf03dfcf6b8f43e4028fa7455814912bc403b,
 network 2999b67ac25ca9ec70c6cefe60ca0e2b9a09f58e9bae1ccf57c4a4b8f51eb20a,
 image b3146be0c7c9c0e7c6b5bd4973bc3eda3ccffeb1ba4fcc5312fe44aaaf96f7e1.
-After the named proof, the coordinator will revalidate labels, proof-root and
-attachments, then remove those exact peer resources. That teardown must preserve
-unrelated resources and the private diagnostic material.
+After the completed named proof, the coordinator revalidated labels, proof-root,
+exit 0 and empty bridge attachments, then removed these exact peer resources.
+Unrelated resources and the private diagnostic material were preserved.
 
 The old-artifact witness is admitted only for the private replacement proof,
 not as a scientific candidate or a change to the main epoch8 release. Its
@@ -1002,11 +1003,113 @@ hashes to ddc7c1c60a7a07185bf11debc2fb84d5e35d39178cd93158c6e040a2b405a817.
 Its paired runs/proart/forward_packing_full_extended-20261008-184129/config.yaml
 hashes to 4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829.
 The retention record binds that checkpoint/config pair. A stable private
-checkout at /tmp/magnet-g01-named-replacement.pLWkWX/checkout is reserved to carry
-current operator code through both artifact revisions. The committed-source
-build contract requires reviewed artifact bytes in local Git objects. The first native
-Job must still prove this witness loads and computes; failure permits no silent
-weight/config substitution. Historical note line references are not relied on.
+checkout at /tmp/magnet-g01-named-replacement.pLWkWX/checkout carried current
+operator code through both native artifact revisions. The committed-source
+build contract requires reviewed artifact bytes in local Git objects. The native
+proof below established loading/computation for this witness without weight or
+config substitution. Historical note line references are not relied on.
+
+Native named CPU artifact replacement, 12 October:
+The supported Make lifecycle passed for DEPLOYMENT=g01-artifact-proof-plwkwx in
+that one private checkout. Main release hashes remained a2e7de.../4c44c7...;
+no production deployment, training artifact or GPU was changed by this campaign.
+Fresh init exposed a missing secrets-root creation step. Shared fix a3113d5
+creates it after every preflight using the existing owner-write validator;
+209 container/posture checks and independent audits passed. The private checkout
+received the same fix before either native deployment; its owned config parent
+had group/other writes removed without relaxing the initializer's policy.
+Make credential/install exercised the installed G01 parser and atomic install
+using a generated run-local credential staged in a private API-shaped directory.
+This establishes the installer transaction, not API issuance or installation
+from an actual issuer-owned credential file. No production key was used.
+
+Old hosted revision: ba7f9a13bb73b58a59686dfa7f35a41d40a70dde.
+  Runner: sha256:a32f02faddd5a69208ae4f6bb14841d28a79c9c69233f355d5639ffa2ba029c1
+  Inputs: sha256:a0d302121efe8aa99b93c1836dab9c823200169d1fb42e927964f657d2215e0f
+Replacement revision: 29234daa2c00dbff01206871f468f71006abfbf5.
+  Runner: sha256:b4a3683ad305a3e8d92d1c5c26e20a306d7c230f0bbb77ff3815b09959c88da9
+  Inputs: sha256:39eb157ead5c2c41455b6d76bd38651074fbc2a9cc731987ac099ec6e0cf74f5
+The provider remained the input-matched b3146be0... image recorded above.
+The old CPU build's first acquisition failed at the pinned Dockerfile frontend
+with a WLAN-proxy 502. Its terminal/cleanup receipts and absent exact builder
+were checked; one new operation retried identical pins/interface/inputs and
+succeeded. This is not a provider protocol-502 or automatic recovery proof.
+The private checkout has its own per-checkout BuildKit cache; it does not reuse
+the main checkout's cache. The epoch8 image was reused by verified input identity,
+without another build or download. Its older Git label is provenance, not drift.
+
+Both localhost up calls validated frozen inputs and returned ready. Status and
+direct inspection matched exact immutable image IDs and the same checkout owner.
+Each runner was networkless; only the provider joined its own ordinary bridge,
+with the localhost mapping/CA. Neither service published a port; both retained
+unless-stopped and had zero observed restarts. Each runner logged one worker
+start and one prediction request. The first successful receipt and held empty
+feed preceded replacement; only after the epoch8 image/container and readiness
+were verified did the host remove peer/next-job.hold. The second receipt and
+later empty feed made the private peer exit 0. These are two distinct authored
+Jobs with the same input, not production Job history or numerical improvement.
+
+Make down drained and removed the named containers/network without volume removal.
+Both saved-product and explicit READER_PRODUCT=g01_local journal/inspect returned
+stopped, inventory_scope=retained_terminal_obligations and records=[]. This proves
+no unresolved terminal obligations were reported; the reader does not expose
+confirmed Job rows. Final exact project/proof-root container and network queries
+were empty. The labeled terminal-outbox and runner-session-g01 volumes and the
+protected private checkout/material remain. No authenticated archive was attempted.
+
+Supported operator sequence:
+For a new name:
+  make provider/deployment/init DEPLOYMENT=<name> PRODUCT=g01_local
+Configure the real endpoint, signing identity, release generation/eligibility
+window, G01 binding and selected runner target before up; example placeholders
+and the private proof's July window are not approval to process production Jobs.
+Edit config/deployments/<name>/provider.toml; its
+[implementations.g01.run_generation] supplies id and a Job-created_at window:
+not_before is inclusive; optional not_after is exclusive. Select target and,
+for CUDA, gpu_device in deployment.toml [implementations.g01]; binding settings
+are in implementations/g01.toml under the same deployment config directory.
+Ensure an input-matched provider image, building only if absent or its inputs changed:
+  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+Install the already-issued credential selected by the configured signing identity:
+  make provider/credential/install DEPLOYMENT=<name> [NMR_API_V1_DIR=/absolute/issuer-checkout]
+These local commands neither issue credentials nor approve/register an API
+offering; required API-side provisioning remains separate.
+Before public use, ask the target NMR API operator to confirm the endpoint,
+provider credential reference and forward-analysis catalog/selection support;
+this local workflow supplies no such approval.
+For later artifact replacement, keep the current deployment running while preparing:
+  make g01-release/write G01_CHECKPOINT=/absolute/approved-checkpoint.pt G01_CONFIG=/absolute/paired-config.yaml
+  make g01-release/check
+Review and explicitly commit only models/g_01_nmr_forward/runner/release/
+checkpoint.pt, config.yaml and artifacts.sha256; require a clean committed source.
+Whole-checkout cleanliness means no tracked or unignored changes reported by
+git status; ignored private inputs remain allowed and must not be committed.
+For either a new deployment or changed artifacts, ensure the selected runner image:
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=<selected-target> IMAGE_BUILD_INTERFACE=wlp10s0
+An existing image may instead be reused only when its immutable identity and
+component/input/target labels match that committed release. Build provider only
+if its own inputs changed. Named CUDA targets require a reserved gpu_device in
+deployment.toml; the CPU replacement campaign does not prove GPU replacement.
+Up owns image admission and immutable pinning; status reports image/input IDs.
+  make provider/deployment/up DEPLOYMENT=<name>
+  make provider/deployment/status DEPLOYMENT=<name>
+For a same-host nmr.localhost endpoint, replace the up command with:
+  make provider/deployment/up/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt
+Status is unchanged. This modifier mounts trust and maps host-gateway, but
+neither rewrites the configured origin nor joins an API network.
+Up validates before stopping the old provider, drains, reconciles the selected
+runners and recreates the provider, then verifies readiness and exact running
+images. This is explicit bounded replacement, not live atomic hot-swap.
+If up fails, follow its phase/effect diagnostic and inspect status. Do not assume
+the old runtime survived a failure after stopping; preserve volumes/diagnostics.
+Offline journal inspection requires a stopped deployment, not an automatic down
+response to every startup failure.
+To stop while preserving volumes, then inspect unresolved retained work:
+  make provider/deployment/down DEPLOYMENT=<name>
+  make provider/deployment/journal/inspect DEPLOYMENT=<name>
+If an explicit read-only reader package is needed, including damaged targets:
+  make provider/deployment/journal/inspect DEPLOYMENT=<name> READER_PRODUCT=g01_local
+Reader selection does not change the deployment product or authorize archival.
 
 Journal recovery keeps the existing command rather than dropping it for G01.
 The shared provider_process.main dispatcher now forwards journal-archive-closed
@@ -1033,15 +1136,16 @@ Actual dependencies and resource bounds still apply.
    failure/recovery, attempt-start 502/exact replay and persisted terminal-
    completion 502/process-loss replay passed. Start receipt sending alone is not
    start receipt persistence; the terminal campaign supplies its own journal proof.
-3. Prove explicit operator artifact replacement and document the supported
-   release/build/replacement sequence without implying live atomic hot-swap.
+3. Native CPU operator artifact replacement and the supported release/build/
+   replacement sequence are proved/documented above; no live atomic hot-swap claim.
 4. Named G01-owned diagnostic-privacy contracts passed the review above. Record
    API-owner prerequisites for forward AnalysisKind/catalog/selection separately.
    Structured text transport alone does not establish public forward support.
-5. Complete and prove the named G01 deployment product seam above, including
-   local installation of an already-issued credential, default preservation and
-   product/config/image drift rejection before effects. Public activation stays
-   separate; this work must reuse the existing deployment lifecycle.
+5. The named G01 product seam, native lifecycle and generated-credential installer
+   transaction pass. Default preservation and pre-effect product/config/image
+   drift rejection have their focused checks. Installation from an actual
+   already-issued credential file remains unproved. Public activation stays
+   separate; no new deployment lifecycle was introduced.
 Cache-independent offline reconstruction and CUDA numerical repeatability are
 not established by the completed build/runtime proofs.
 
