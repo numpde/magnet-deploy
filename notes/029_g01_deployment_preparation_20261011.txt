@@ -861,7 +861,7 @@ reconfigured. This refresh includes the scoped output-fault diagnostic source;
 it does not establish CPU/CUDA equivalence, automatic restart or scientific
 qualification. The assembled provider recovery proof remains the CPU campaign.
 
-Named-deployment integration (native CPU replacement proved; issued-credential installation pending):
+Named-deployment integration (native CPU replacement and installer transaction proved):
 The persisted deployment.toml product_id must select the product declaration,
 provider image/inventory and implementation targets. Only init needs a fresh
 explicit product choice; existing named operations must not introduce a second
@@ -1143,9 +1143,15 @@ Actual dependencies and resource bounds still apply.
    Structured text transport alone does not establish public forward support.
 5. The named G01 product seam, native lifecycle and generated-credential installer
    transaction pass. Default preservation and pre-effect product/config/image
-   drift rejection have their focused checks. Installation from an actual
-   already-issued credential file remains unproved. Public activation stays
-   separate; no new deployment lifecycle was introduced.
+   drift rejection have their focused checks. No installation from an actual
+   issuer-owned credential file or API acceptance was observed. Repeating the
+   offline transaction with a production key would add no installer behavior
+   and could not prove API issuance or activation; it is not a preparation gate.
+   The signing identity belongs to the deployment, as in the default product
+   that serves E01/E02 with one credential. The peer operation in note 013
+   removes the transferred source after installation; its absence is not a
+   runtime defect. Public provisioning/activation stays separate; no production
+   key was copied or used, and no new deployment lifecycle was introduced.
 Cache-independent offline reconstruction and CUDA numerical repeatability are
 not established by the completed build/runtime proofs.
 
