@@ -455,11 +455,42 @@ CUDA behavior, provider failure/replacement, or cache-independent offline
 reconstruction. Repository checks: 201 passed; Git-backed image-input and real
 terminal/literal Make-selector checks also passed.
 
-The shared cache lacks some exact CUDA dependencies. aiohttp 3.14.5 and
-cuda-bindings 13.3.1 wheels were staged over WLAN against original lock hashes.
-Pinned uv installed the latter offline: single-package admission, not full lock
-installation or pip check. No-write dependency-lock rechecks timed out remotely
-and remain inconclusive, not verified drift or permission to change pins/indexes.
+Maintained CUDA proof, 12 October
+--------------------------------
+Build source revision: 49f430a095df916fcedb6b1d7abd88b62241ac91
+Input ID: sha256:1557385d5d46a63f00bc3c2c3eac59cba32e87d36717c105bb5431106462f059
+Image ID: sha256:9c4828bd2edab2da7758dd67b8edd0c72bc37f0e22f3dadf7c3802e162bbca6e
+The unchanged full CUDA lock installation and pip check succeeded. Exporter,
+Docker-loaded image and existing caller resolver agreed on the final identity.
+The builder mounted the same owned cache volume recorded in the CPU proof and
+had no GPU device request. Live outbound proxy sockets carried the kernel
+wlp10s0 device binding; large CUDA dependencies downloaded over WLAN without
+changing the host default route. Normal completion removed the builder, service
+cgroup, operation and captured inputs. Earlier individual-wheel staging was
+not a full installation proof; this successful maintained build supersedes it.
+No-write remote lock rechecks previously timed out and remain inconclusive;
+build success is not permission to change locked pins or indexes.
+
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+Two fresh boots of this image passed the same ten-input checkpoint-backed
+binding assertions as CPU. Attachment/readiness took 4.757 and 4.741 seconds,
+not prediction-only timings. Both runs required owner-loss exit status 72 and
+removed the disposable runner/probe containers and tmpfs volume.
+
+The second boot was monitored on NVIDIA RTX 2000 Ada Generation. Native Docker
+inspection granted only the selected UUID; Docker process inventory correlated
+the checkpoint worker with its GPU process. Its largest sampled process memory
+was 130 MiB; device free memory was at least 8,104 MiB in the samples. This is a
+sampled maximum, not a guaranteed peak or a VRAM quota. The incumbent process
+remained at 7,700 MiB throughout the samples; afterward device free memory
+returned to 8,239 MiB and the checkpoint worker was absent. No incumbent was
+stopped or reconfigured. Host memory limits do not isolate device memory.
+
+serve.sh and the checkpoint witness require the model's parameters/buffers and
+prediction batches on cuda:0, then compare native outputs with transmitted
+frames in the same execution. This proves the selected CUDA boot and native-
+to-wire fidelity, not CPU/CUDA numerical equivalence, numerical repeatability,
+scientific accuracy, or assembled provider failure/replacement.
 
 Rootless feasibility evidence, 12 October (not the maintained build lane):
 An uncached RUN using the unchanged G01 frontend/Python/uv pins completed with
@@ -503,26 +534,22 @@ Reasons for this host-specific posture and exact primary references:
 
 Remaining delivery gates
 ------------------------
-These are closure obligations, not a mandatory serial schedule. Next prove the
-current CPU image/runtime fidelity, then local provider recovery. CUDA remains
-required but need not block dependency-light provider work; actual dependencies
-and resource bounds still apply.
+These are closure obligations, not a mandatory serial schedule. CPU and CUDA
+image construction and same-execution runner fidelity are proved above. Next
+assemble the local provider path and prove its failure/recovery behavior;
+actual dependencies and resource bounds still apply.
 
-1. Complete unchanged full locked CUDA installation/pip check and prove its
-   final image/export identity. CPU installation/build/cache/runtime proof is
-   recorded above; cache-independent offline reconstruction remains unproved.
-2. Exercise real checkpoint execution/output failure, worker retirement,
-   restart and new-container replacement beyond the passing CPU scenario.
-3. Admit a fresh bounded Ada GPU window preserving training, then prove actual
-   CUDA runtime and upstream/same-execution fidelity. No G01 GPU allocation or
-   CUDA numerical repeatability is established.
-4. Assemble the local provider product/deployment around the installed binding;
+1. Exercise real checkpoint execution/output failure, worker retirement,
+   restart and new-container replacement beyond the passing runner scenarios.
+2. Assemble the local provider product/deployment around the installed binding;
    prove checkpoint-backed job-to-result, rejection, failure and recovery.
-5. Prove explicit operator artifact replacement and document the supported
+3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
-6. Verify public diagnostic privacy at the assembled provider boundary and
+4. Verify public diagnostic privacy at the assembled provider boundary and
    record API-owner prerequisites for forward AnalysisKind/catalog/selection.
    Structured text transport alone does not establish public forward support.
+Cache-independent offline reconstruction and CUDA numerical repeatability are
+not established by the completed build/runtime proofs.
 
 No gate may be replaced by a mock, declaration, private probe or preliminary
 CPU-only subset. Production activation and scientific qualification remain
