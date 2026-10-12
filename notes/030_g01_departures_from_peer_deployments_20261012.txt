@@ -23,8 +23,8 @@ or unnecessary divergence. Similar-looking files alone do not establish parity.
 The comparison traced the relevant callers, failure policies and shared owners;
 it did not rerun builds or tests or change implementation files.
 
-1. Error transparency: source corrections, runtime proof pending
---------------------------------------------------------------
+1. Error transparency: corrections and bounded native proof completed
+--------------------------------------------------------------------
 E01/E02 retain bounded model and runner diagnostics. Their explicit failure
 policies authorize selected diagnostics for publication in API failure commands.
 Operator logs also retain evidence needed to distinguish startup and execution
@@ -61,14 +61,14 @@ cause. The processor preserves that diagnostic, and the policy explicitly
 authorizes forwarding for model_input_rejected. At that rejection-only
 checkpoint, the other three classifications remained fixed. All 783 installed-package unit tests passed,
 including rendered terminal bytes and private-peer receipt assertions.
-Native worker/image/runtime proof remains pending. Startup now retains full
+The native refresh below supersedes the earlier pending-runtime status. Startup retains full
 operator cause evidence for fixed trusted image artifacts before accepting
 caller input; no startup diagnostic is sent on the wire. Execution logs retain
 the error type and last source frame, without arbitrary exception text, locals or chained
 causes. The pinned serving path does not execute caller-supplied code. This
 preserves the recovery proof's private projection-sentinel exclusion; arbitrary
 execution text is still not authorized for public forwarding. Startup/execution
-worker tests and native runtime proof for the completed correction remain pending.
+Worker tests and native runtime proof for the completed correction passed.
 
 Authored execution reasons: eight explicit projection checks now raise the
 worker-owned ServingExecutionError. Only this type authorizes bounded outer
@@ -82,7 +82,8 @@ The recovery hook copies a real prediction result and injects a NaN H shift
 after inference, exercising the original projector's finite-value check with
 a private chained cause. It does not claim native inference emitted NaN. The
 private peer independently expects the authored finite-value explanation.
-The final affected image builds and native proofs remain pending.
+The final affected image builds and native proofs passed; note 029 records the
+immutable image/input identities and supported command results.
 That native campaign tests diagnostic delivery and recovery, not the model's
 numerical reliability.
 
@@ -134,8 +135,9 @@ PROCESSOR_EXCEPTION without private error/log text or retained cause/context,
 one send, a closed stream and no availability/retry callback. All 784 installed
 unit tests passed after the diagnostic corrections. This is a scripted-peer
 join proof, not native inference or an API terminal-receipt proof. The changed
-provider image still needs runtime proof; the catch correction itself did not
-change runner artifacts.
+provider image passed normal delivery and projection-failure recovery. The
+protocol-fault join remains a scripted-peer proof, not a native-worker fault
+injection. The catch correction itself did not change runner artifacts.
 
 Evidence:
   models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py

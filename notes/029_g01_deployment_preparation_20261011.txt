@@ -1158,3 +1158,53 @@ not established by the completed build/runtime proofs.
 No gate may be replaced by a mock, declaration, private probe or preliminary
 CPU-only subset. Production activation and scientific qualification remain
 out of scope; active training and unrelated work remain untouched.
+
+Diagnostic/protocol correction refresh, 12 October 2026
+------------------------------------------------------
+Implementation: e1e7c56f0ec8e37c349dbc1d445f464f693bb5ec.
+Host recovery-log proof and corrected synthetic fixtures: 11420f1.
+These results supersede earlier fixed-only G01 diagnostic behavior, not the
+scientific or public-activation limits above. See note 030 sections 1 and 2.
+
+Final immutable images, all built using IMAGE_BUILD_INTERFACE=wlp10s0:
+  CPU runner: sha256:f006b1c12293bf9b9559b3d1490817e2b4827bca671c143b4361c01b2bcb7df0
+  CPU inputs: sha256:27f68e988ac0a0d523780ed3777efc94fa6f77870b292dfa7acbbe6a60427c8d
+  CUDA runner: sha256:67c2696b53a5bd7a79c2f202ef731eaaf0581be1d35f51cec43d7f55e970468d
+  CUDA inputs: sha256:e8552c5ae90c902786410277270248acc44eff3cc65e4dc17958e45755298b66
+  G01 provider: sha256:0990b67348cff34c72fe0e05b950dbb3534b914e7fa205c21c67a23b0f2cf38f
+  Provider inputs: sha256:674cadf917475314ffbff2006802fd8d292cfb87aee6f59c6990b10d23265186
+The input-ID owner returned these same three hashes at 11420f1; the host-only
+proof edits did not invalidate the built images. Native worker suites passed
+inside both runner builds. The shared builder lease rejected one overlapping
+provider build before requesting a builder; the later sequential build passed.
+
+Passed maintained commands:
+  make test/unit                                           (784 tests)
+  make check/container-posture                             (209 tests)
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+  make provider/test/runtime PRODUCT=g01_local
+  make provider/test/g01-recovery
+The ten-input CPU/CUDA scenarios preserve native/frame fidelity, admitted
+rejection reasons and reuse; readiness took 4.193/4.812 seconds respectively.
+Ada had 8239 MiB free and 0% utilization before and after its disposable proof.
+
+The private HTTPS peer accepted the independently expected model rejection
+and finite-value failure reasons. Recovery injected a NaN into a copied native
+result after one real prediction; the original projector supplied the reason.
+The owning operator ERROR line carried that reason and ServingExecutionError;
+the private chained sentinel was absent from frames and participant logs.
+Observed container retirement was 72 (owner-loss race), not a claim that worker
+exit 70 won. The campaign replaced runner container 6b18e0c9d31cc3cb25c0a64b34be1e8973cec553578b611c5fef7d92cb0f4468
+with container 15fc08177b9289c9b7618f084fa21ffb218e819feea64fb4add2c7b3a7c10cc8,
+both using the unchanged CPU image. Delivery and feed quiescence then resumed.
+The wrong-ID correction is exercised through the actual G01/shared execution
+owner with scripted socket frames, not native inference or API delivery.
+The nominal and recovery campaigns received terminal receipts from the private
+HTTPS peer; the wrong-ID test did not exercise a terminal receipt.
+These proofs do not establish model numerical reliability, automatic restart,
+API-issued credential acceptance or public forward-kind registration/activation.
+
+Independent exact Compose-project queries found no remaining containers,
+volumes or networks for the CPU, CUDA and provider proof projects. Production
+keys, the production deployment and active training were not changed.
