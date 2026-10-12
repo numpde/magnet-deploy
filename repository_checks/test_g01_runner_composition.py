@@ -220,7 +220,8 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
         script = 'repo_root=/reviewed-root\nrun_bounded() { shift; "$@"; }\n' + match.group() + '\nrender_provider_proof_compose "$SCENARIO" proof-project -f /proof.yml'
         topology = "services:\n  journal-check:\n    profiles: [journal-check]\n"
         with tempfile.TemporaryDirectory() as temporary:
-            for scenario, profiled in (("nominal", False), ("g01-recovery", False), ("g01-terminal-replay", True)):
+            for scenario, profiled in (("nominal", False), ("g01-recovery", False),
+                                       ("g01-start-replay", False), ("g01-terminal-replay", True)):
                 with self.subTest(scenario=scenario):
                     log = Path(temporary) / scenario
                     result = subprocess.run(["/bin/bash", "-c", script], env={

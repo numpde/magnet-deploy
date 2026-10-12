@@ -760,6 +760,37 @@ campaigns sequentially after the peer refactor. Independent project/init label
 queries were empty after each. Twelve focused peer/journal tests, 204 repository
 posture checks, source/capture/selector checks and shell syntax/diff checks passed.
 
+Attempt-start response-loss campaign (implementation; native proof pending):
+  make provider/test/g01-start-replay
+The private peer commits one in-progress Attempt and writes an empty 502 instead
+of its start receipt. The controller allows only one ambiguous-start replay
+(controller.py:530-560), unlike terminal completion redelivery. The peer therefore
+holds that sole exact replay response, not another 503. A Condition wait releases
+the peer lock while checking the host-owned start-replay.hold; its 20-second bound
+is below the provider's 30-second HTTP I/O timeout. The replay is claimed under
+the lock before waiting, so a concurrent third start cannot share the slot.
+
+After observing commit and waiting-replay events, the host verifies zero runner
+requests and promptly removes the hold. The peer requires the original body/key
+and fresh signature headers/nonce, then sends replayed=true, state=in_progress,
+with the existing Attempt ref. Only a successful receipt write permits progress.
+The first real H/C prediction and completion must occur before the host observes
+one request and releases the next Job; final drain requires two requests, provider
+0 and runner owner-loss 72. No process replacement or start-journal durability is
+claimed. Replayed terminal-start receipts deliberately skip analysis; existing
+tests/integration/test_run_one.py:720-748 covers that authored controller decision,
+not a claim that a lost start response computed a result. Terminal replay remains
+its separate native campaign. The shared nonce check owns header freshness only,
+not signature verification; no production retry/inference behavior changes.
+
+Review closed a false-success path: prediction-only start/terminal replay peers
+now reject failure delivery rather than accepting an input-rejection receipt for
+the second Job. Handler tests verify no terminal mutation, and a concurrent third
+start POST is rejected while the sole replay waits on the released lock. Seventeen
+focused peer tests, repository posture/selector checks and 191 installed lifecycle
+integration tests passed, including replayed-terminal starts skipping analysis.
+Shell syntax and diff checks passed. Native start-replay proof remains pending.
+
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
 CPU provider output-failure and host-orchestrated same-image recovery now pass;

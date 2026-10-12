@@ -18,7 +18,7 @@ readonly action=$1
 # Product selection changes the captured package or disposable proof, not an existing deployment.
 # Refuse ambient selection and wrong actions before source or engine effects.
 provider_product_selection=default
-if [[ "$action" == provider-g01-recovery-check || "$action" == provider-g01-terminal-replay-check ]]; then
+if [[ "$action" == provider-g01-recovery-check || "$action" == provider-g01-terminal-replay-check || "$action" == provider-g01-start-replay-check ]]; then
     provider_product_selection=g01_local
 fi
 if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
@@ -100,7 +100,7 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check) \
+    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check|provider-g01-start-replay-check) \
         reject_deployment_and_runner_inputs ;;
     config|up)
         reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
@@ -1614,7 +1614,7 @@ verify_g01_prediction_count() {
         fi
     done <<< "$logs"
     [[ "$count" == "$expected" ]] || fail \
-        "Cannot complete G01 terminal replay proof: the exact runner recorded $count prediction requests; expected $expected. Captured logs were not published."
+        "Cannot complete G01 provider proof: the exact runner recorded $count prediction requests; expected $expected. Captured logs were not published."
 }
 
 render_provider_proof_compose() {
@@ -1632,12 +1632,14 @@ run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
     local scenario=$1
-    [[ "$scenario" == nominal || "$scenario" == interpreter-outage || "$scenario" == g01-recovery || "$scenario" == g01-terminal-replay ]] ||
+    [[ "$scenario" == nominal || "$scenario" == interpreter-outage || "$scenario" == g01-recovery || "$scenario" == g01-terminal-replay || "$scenario" == g01-start-replay ]] ||
         fail "unknown provider proof scenario: $scenario"
     [[ "$scenario" != g01-recovery || "$provider_product_selection" == g01_local ]] ||
         fail 'Cannot begin G01 recovery proof: this scenario requires the repository-owned g01_local product.'
     [[ "$scenario" != g01-terminal-replay || "$provider_product_selection" == g01_local ]] ||
         fail 'Cannot begin G01 terminal replay proof: this scenario requires the repository-owned g01_local product.'
+    [[ "$scenario" != g01-start-replay || "$provider_product_selection" == g01_local ]] ||
+        fail 'Cannot begin G01 start replay proof: this scenario requires the repository-owned g01_local product.'
     local -r interpreter_outage_observation_seconds=120
     local -r proof_fixture="/reviewed-root/products/$provider_product_selection/provider/proof/provider_process_fixture.py"
 
@@ -1818,7 +1820,7 @@ run_provider_check() (
                     # A failed disclosure assertion must not publish the raw
                     # evidence it just detected. Recovery keeps state/cleanup
                     # diagnostics, but captures participant logs only privately.
-                    if [[ "$scenario" != g01-recovery && "$scenario" != g01-terminal-replay ]]; then
+                    if [[ "$scenario" != g01-recovery && "$scenario" != g01-terminal-replay && "$scenario" != g01-start-replay ]]; then
                         run_provider_check_compose 60s logs --no-color --tail 80 \
                             fixture provider "${runner_services[@]}" >&2 || \
                             evidence_status=$?
@@ -1954,6 +1956,7 @@ run_provider_check() (
     local interpreter_outage_marker=''
     local replacement_hold=''
     local terminal_replay_hold='' next_job_hold=''
+    local start_replay_hold=''
     if [[ "$scenario" == interpreter-outage ]]; then
         interpreter_outage_marker="$peer_fixture/${interpreter_outage_container_path##*/}"
         install -m 0600 /dev/null "$interpreter_outage_marker" || fail \
@@ -1977,6 +1980,16 @@ run_provider_check() (
             install -m 0600 /dev/null "$marker" || fail \
                 'Cannot begin G01 terminal replay proof: a host-owned replay or next-Job hold could not be created. No service was started.'
             fixture_files+=("$marker")
+        done
+    fi
+    if [[ "$scenario" == g01-start-replay ]]; then
+        start_replay_hold="$peer_fixture/start-replay.hold"
+        next_job_hold="$peer_fixture/next-job.hold"
+        local start_marker
+        for start_marker in "$start_replay_hold" "$next_job_hold"; do
+            install -m 0600 /dev/null "$start_marker" || fail \
+                'Cannot begin G01 start replay proof: a host-owned start or next-Job hold could not be created. No service was started.'
+            fixture_files+=("$start_marker")
         done
     fi
     setfacl --remove-default -- "$fixture_directory" || fail \
@@ -2037,6 +2050,13 @@ run_provider_check() (
             $'services:\n  fixture:\n    command: [serve-terminal-replay, /fixture]' || fail \
             'Cannot begin G01 terminal replay proof: the private peer command could not be frozen. No service was started.'
         compose_files+=(-f "$terminal_peer_override")
+    fi
+    if [[ "$scenario" == g01-start-replay ]]; then
+        local start_peer_override="$fixture_directory/start-peer.yml"
+        freeze_compose_snapshot "$start_peer_override" \
+            $'services:\n  fixture:\n    command: [serve-start-replay, /fixture]' || fail \
+            'Cannot begin G01 start replay proof: the private peer command could not be frozen. No service was started.'
+        compose_files+=(-f "$start_peer_override")
     fi
     local rendered_composition
     status=0
@@ -2191,6 +2211,59 @@ run_provider_check() (
 
     local fixture_status provider_status runner_status index
     local terminal_fingerprint=''
+    if [[ "$scenario" == g01-start-replay ]]; then
+        local start_peer_logs start_runner_logs start_gate_observed=0
+        local start_deadline=$((SECONDS + 120))
+        while (( SECONDS < start_deadline )); do
+            status=0
+            start_peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot release G01 start replay: bounded peer logs could not be inspected for the committed start and waiting replay.'
+            if [[ "$start_peer_logs" == *event=start_committed_without_receipt* && \
+                "$start_peer_logs" == *event=start_replay_waiting* ]]; then
+                start_gate_observed=1
+                break
+            fi
+            sleep 1
+        done
+        (( start_gate_observed )) || fail \
+            'Cannot release G01 start replay: the peer did not observe the committed start and sole waiting replay. The peer response wait is limited to 20 seconds; no second 503 retry is allowed.'
+        status=0
+        start_runner_logs="$(run_bounded 5s docker logs --tail 80 "${runner_containers[0]}" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot release G01 start replay: bounded runner logs could not be inspected before computation.'
+        verify_g01_prediction_count 0 "$start_runner_logs"
+        status=0
+        rm -- "$start_replay_hold" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot continue G01 start replay: its host-owned response hold could not be removed; the next Job remains held.'
+
+        start_deadline=$((SECONDS + 120))
+        local first_start_job_completed=0
+        while (( SECONDS < start_deadline )); do
+            status=0
+            start_peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot release the next G01 Job: bounded peer logs could not be inspected for start replay and first completion.'
+            if [[ "$start_peer_logs" == *event=start_replay_receipt_sent* && \
+                "$start_peer_logs" == *event=start_job_completion_receipt_sent* ]]; then
+                first_start_job_completed=1
+                break
+            fi
+            sleep 1
+        done
+        (( first_start_job_completed )) || fail \
+            'Cannot release the next G01 Job: matching start replay and first prediction completion receipts were not observed within two minutes.'
+        status=0
+        start_runner_logs="$(run_bounded 30s docker logs --tail 80 "${runner_containers[0]}" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot release the next G01 Job: bounded runner logs could not verify exactly one completed prediction.'
+        verify_g01_prediction_count 1 "$start_runner_logs"
+        status=0
+        rm -- "$next_job_hold" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot continue G01 start replay: the first Job completed, but the next-Job hold could not be removed.'
+    fi
     if [[ "$scenario" == g01-terminal-replay ]]; then
         local first_provider=$provider_container first_runner=${runner_containers[0]}
         local peer_logs first_logs replacement_logs provider_observation='' replacement_state
@@ -2410,6 +2483,14 @@ run_provider_check() (
             'Cannot complete G01 terminal replay proof: bounded final-runner logs could not be inspected for the next-Job prediction count.'
         verify_g01_prediction_count 1 "$final_runner_logs"
         run_g01_journal_check confirmed "$terminal_fingerprint"
+    fi
+    if [[ "$scenario" == g01-start-replay ]]; then
+        local final_start_logs
+        status=0
+        final_start_logs="$(run_bounded 30s docker logs --tail 80 "${runner_containers[0]}" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete G01 start replay proof: bounded final-runner logs could not verify one prediction for each Job.'
+        verify_g01_prediction_count 2 "$final_start_logs"
     fi
 )
 
@@ -4021,7 +4102,7 @@ case "$action" in
     provider-build) load_provider_product_declaration ;;
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
-    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check)
+    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check|provider-g01-start-replay-check)
         load_provider_product_proof
         ;;
     init) load_provider_product_declaration ;;
@@ -4037,6 +4118,7 @@ case "$action" in
     provider-check) run_provider_check nominal ;;
     provider-g01-recovery-check) run_provider_check g01-recovery ;;
     provider-g01-terminal-replay-check) run_provider_check g01-terminal-replay ;;
+    provider-g01-start-replay-check) run_provider_check g01-start-replay ;;
     provider-interpreter-outage-check) \
         run_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider provider ;;

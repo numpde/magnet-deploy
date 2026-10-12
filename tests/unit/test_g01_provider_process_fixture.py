@@ -12,6 +12,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
@@ -354,3 +355,162 @@ class G01ProviderPeerTests(unittest.TestCase):
         store.records.side_effect = KeyboardInterrupt
         with patch.object(peer, "TerminalOutbox", return_value=store), redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
             peer._check_journal(Path("/unused"), confirmed=False, fingerprint="sha256:" + "0" * 64)
+
+    def start_replay(self):
+        root = self.terminal_replay()
+        root.joinpath("terminal-replay.hold").unlink()
+        root.joinpath("start-replay.hold").touch()
+        self.server.server_close()
+        self.server = peer._Server(("127.0.0.1", 0), scenario=peer._Scenario.START_REPLAY, directory=root)
+        self.addCleanup(self.server.server_close)
+        shutdown_patch = patch.object(self.server, "shutdown")
+        shutdown_patch.start()
+        self.addCleanup(shutdown_patch.stop)
+        self.handler.server = self.server
+        self.server.hello_observed = True
+        first = self.server.jobs[0]
+        command = prepare_attempt_start(job_ref=first.job_ref, provider_ref=peer._PROVIDER_REF,
+                                         provider_attempt_key="attempt-" + first.job_ref)
+        with redirect_stdout(io.StringIO()):
+            self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+                          headers=self.signed_headers("a"))
+        self.assertEqual(self.statuses[-1], 502)
+        self.assertEqual(first.attempt.state, "in_progress")
+        self.assertEqual(first.attempt.progress, [])
+        return root, first, command
+
+    def test_start_replay_wait_releases_lock_and_host_release_admits_same_attempt(self):
+        root, first, command = self.start_replay()
+        waiting = threading.Event()
+        original_wait = self.server.start_replay_condition.wait
+        errors = []
+        def wait(timeout):
+            waiting.set()
+            return original_wait(timeout)
+        def replay():
+            try:
+                self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+                              headers=self.signed_headers("b"))
+            except BaseException as error:
+                errors.append(error)
+        thread = threading.Thread(target=replay, daemon=True)
+        with patch.object(self.server.start_replay_condition, "wait", side_effect=wait), redirect_stdout(io.StringIO()):
+            thread.start()
+            try:
+                self.assertTrue(waiting.wait(1))
+                with self.server.lock:
+                    self.assertIs(self.server.start_replay.phase, peer._StartReplayPhase.WAITING)
+                    self.assertEqual(self.statuses, [])
+                    root.joinpath("start-replay.hold").unlink()
+                    self.server.start_replay_condition.notify_all()
+            finally:
+                root.joinpath("start-replay.hold").unlink(missing_ok=True)
+                thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        response = parse_canonical_json_bytes(self.handler.wfile.getvalue())
+        self.assertEqual(response["execution_attempt_ref"], first.attempt_ref)
+        self.assertTrue(response["replayed"])
+        self.assertEqual(response["state"], "in_progress")
+        self.assertIs(self.server.start_replay.phase, peer._StartReplayPhase.RECEIPT_SENT)
+        for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
+            progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref, phase=phase, condition_code=None)
+            self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress.canonical_body)
+        with redirect_stdout(io.StringIO()):
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(first))
+        self.assertFalse(self.server.visible(self.server.jobs[1]))
+        root.joinpath("next-job.hold").unlink()
+        self.assertTrue(self.server.visible(self.server.jobs[1]))
+
+    def test_start_replay_rejects_changed_key_and_reused_nonce(self):
+        for fault in ("key", "nonce"):
+            with self.subTest(fault=fault):
+                root, first, command = self.start_replay()
+                root.joinpath("start-replay.hold").unlink()
+                body, headers = command.canonical_body, self.signed_headers("b")
+                if fault == "key":
+                    changed = parse_canonical_json_bytes(body)
+                    changed["provider_attempt_key"] = "different-key"
+                    body = canonical_json_bytes(changed)
+                else:
+                    headers = self.signed_headers("a")
+                    headers["Signature-Input"] += ";created=2"
+                    headers["Signature"] = "sig=:different:"
+                self.exchange("POST", "/provider/v1/execution-attempts/start", body, headers=headers)
+                self.assertEqual(self.statuses[-1], 500)
+                self.assertEqual(first.attempt.progress, [])
+                self.assertIsNot(self.server.start_replay.phase, peer._StartReplayPhase.RECEIPT_SENT)
+
+    def test_start_replay_claim_excludes_concurrent_third_request(self):
+        root, first, command = self.start_replay()
+        waiting = threading.Event()
+        original_wait = self.server.start_replay_condition.wait
+        errors = []
+        def wait(timeout):
+            waiting.set()
+            return original_wait(timeout)
+        def replay():
+            try:
+                self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+                              headers=self.signed_headers("b"))
+            except BaseException as error:
+                errors.append(error)
+        third = object.__new__(peer._Handler)
+        third.__dict__.update(self.handler.__dict__)
+        third.path = "/provider/v1/execution-attempts/start"
+        third.headers = {
+            **self.signed_headers("c"), "Host": "fixture", "Content-Type": "application/json",
+            "Content-Length": str(len(command.canonical_body)), "Content-Digest": "fixture",
+        }
+        third.rfile = io.BytesIO(command.canonical_body)
+        third.wfile = io.BytesIO()
+        statuses = []
+        third.send_response = statuses.append
+        thread = threading.Thread(target=replay, daemon=True)
+        with patch.object(self.server.start_replay_condition, "wait", side_effect=wait), redirect_stdout(io.StringIO()):
+            thread.start()
+            try:
+                self.assertTrue(waiting.wait(1))
+                third.do_POST()
+                self.assertEqual(statuses, [500])
+                self.assertIs(self.server.start_replay.phase, peer._StartReplayPhase.WAITING)
+                self.assertEqual(self.statuses, [])
+                self.assertIsNotNone(first.attempt)
+                self.assertIsNone(self.server.jobs[1].attempt)
+                self.assertEqual(self.server.failure, "invalid_post")
+            finally:
+                with self.server.lock:
+                    root.joinpath("start-replay.hold").unlink(missing_ok=True)
+                    self.server.start_replay_condition.notify_all()
+                thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(self.statuses, [200])
+        self.assertTrue(parse_canonical_json_bytes(self.handler.wfile.getvalue())["replayed"])
+
+    def test_prediction_only_scenarios_reject_failure_without_terminal_mutation(self):
+        for scenario in (peer._Scenario.START_REPLAY, peer._Scenario.TERMINAL_REPLAY):
+            with self.subTest(scenario=scenario):
+                self.start_replay() if scenario is peer._Scenario.START_REPLAY else self.terminal_replay()
+                job = self.server.jobs[1]
+                # Seed admission bookkeeping only; this does not execute inference.
+                job.attempt = peer._Attempt("attempt-" + job.job_ref)
+                job.attempt.progress.extend(peer._EXPECTED_PROGRESS)
+                with redirect_stdout(io.StringIO()):
+                    self.exchange("POST", "/provider/v1/execution-attempts/fail", self.failure_body(job))
+                self.assertEqual(self.statuses, [500])
+                self.assertEqual(self.server.failure, "invalid_post")
+                self.assertEqual(job.attempt.state, "in_progress")
+                self.assertFalse(job.attempt.receipt_sent)
+
+    def test_start_replay_timeout_and_progress_before_receipt_fail_safely(self):
+        root, first, command = self.start_replay()
+        with patch.object(peer.time, "monotonic", side_effect=(0, 21)), redirect_stdout(io.StringIO()):
+            self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+                          headers=self.signed_headers("b"))
+        self.assertEqual(self.statuses[-1], 500)
+        progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref,
+                                            phase=AttemptProgressPhase.PREPARING, condition_code=None)
+        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress.canonical_body)
+        self.assertEqual(self.statuses[-1], 500)
+        self.assertEqual(first.attempt.progress, [])

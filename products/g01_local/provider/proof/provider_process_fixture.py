@@ -25,6 +25,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from cryptography import x509
@@ -72,12 +73,15 @@ _REPLAY_JOB = "job:g01-terminal-replay"
 _NEXT_JOB = "job:g01-after-terminal-replay"
 _REPLAY_ATTEMPT = "execution_attempt:sha256:" + "5" * 64
 _NEXT_ATTEMPT = "execution_attempt:sha256:" + "6" * 64
+_START_JOB = "job:g01-start-replay"
+_AFTER_START_JOB = "job:g01-after-start-replay"
 
 
 class _Scenario(Enum):
     NOMINAL = "nominal"
     PROJECTION_RECOVERY = "projection-recovery"
     TERMINAL_REPLAY = "terminal-replay"
+    START_REPLAY = "start-replay"
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,41 @@ class _CommittedCompletion:
     signature_input: str
     signature: str
     receipt: dict
+
+
+@dataclass(frozen=True)
+class _CommittedStart:
+    """Retain the one admitted start request and its original receipt privately."""
+
+    body: bytes
+    signature_input: str
+    signature: str
+    receipt: dict
+
+
+class _StartReplayPhase(Enum):
+    COMMITTED = "committed"
+    WAITING = "waiting"
+    RECEIPT_SENT = "receipt-sent"
+
+
+@dataclass
+class _StartReplay:
+    """Own the sole replay claim while its response wait releases the peer lock."""
+
+    committed: _CommittedStart
+    phase: _StartReplayPhase = _StartReplayPhase.COMMITTED
+
+
+def _require_fresh_signature(original_input, original_signature, headers):
+    """Check adapter-owned nonce/header freshness, not cryptographic validity."""
+
+    original = re.findall(r'nonce="([A-Za-z0-9_-]{22})"', original_input)
+    fresh = re.findall(r'nonce="([A-Za-z0-9_-]{22})"', headers["Signature-Input"])
+    if (len(original) != 1 or len(fresh) != 1 or original == fresh
+            or headers["Signature-Input"] == original_input
+            or headers["Signature"] == original_signature):
+        raise ValueError("replay_signature_not_fresh")
 
 
 def _write(path: Path, content: bytes, *, mode: int = 0o600) -> None:
@@ -210,6 +249,7 @@ class _Server(ThreadingHTTPServer):
     def __init__(self, address, *, scenario=_Scenario.NOMINAL, directory: Path | None = None):
         super().__init__(address, _Handler)
         self.lock = threading.RLock()
+        self.start_replay_condition = threading.Condition(self.lock)
         self.jobs = (
             _Job("job:g01-prediction", "execution_attempt:sha256:" + "1" * 64,
                  "2026-07-17T01:00:02Z", {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
@@ -219,6 +259,7 @@ class _Server(ThreadingHTTPServer):
         self.scenario = scenario
         self.directory = directory
         self.committed_completion: _CommittedCompletion | None = None
+        self.start_replay: _StartReplay | None = None
         if scenario is _Scenario.PROJECTION_RECOVERY:
             self.jobs = (
                 _Job("job:g01-output-fault", "execution_attempt:sha256:" + "3" * 64,
@@ -233,16 +274,23 @@ class _Server(ThreadingHTTPServer):
                 _Job(_NEXT_JOB, _NEXT_ATTEMPT, "2026-07-17T01:00:01Z",
                      {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
             )
+        elif scenario is _Scenario.START_REPLAY:
+            self.jobs = (
+                _Job(_START_JOB, "execution_attempt:sha256:" + "7" * 64, "2026-07-17T01:00:02Z",
+                     {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                _Job(_AFTER_START_JOB, "execution_attempt:sha256:" + "8" * 64, "2026-07-17T01:00:01Z",
+                     {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+            )
         self.hello_observed = False
         self.feed_views: list[bool] = []
         self.failure: str | None = None
         self.completed = False
 
     def visible(self, job: _Job) -> bool:
-        """Keep the replacement Job pending until receipt sending and host release.
+        """Keep the next Job pending until receipt sending and scenario release.
 
-        The host removes the precreated hold only after verifying a distinct
-        running runner container. Receipt sending is not journal persistence.
+        The host removes the precreated hold after the scenario's prerequisite
+        checks. Receipt sending is not journal persistence.
         """
 
         if self.scenario is _Scenario.NOMINAL or job is self.jobs[0]:
@@ -471,22 +519,55 @@ class _Handler(BaseHTTPRequestHandler):
                 job.attempt.receipt_sent = True
                 if self.server.scenario is _Scenario.PROJECTION_RECOVERY and job is self.server.jobs[0]:
                     print("event=failure_receipt_sent", flush=True)
+                elif self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]:
+                    print("event=start_job_completion_receipt_sent", flush=True)
         except Exception:
             self._reject("invalid_post")
 
     def _start(self, raw, document):
-        """Admit one fresh correlated Attempt for each authored Job."""
+        """Admit one Attempt; the start scenario can replay only its original request."""
         job = self._job(document.get("job_ref"))
         prepared = prepare_attempt_start(job_ref=job.job_ref, provider_ref=_PROVIDER_REF,
                                          provider_attempt_key=document.get("provider_attempt_key"))
-        if prepared.canonical_body != raw or job.attempt is not None or not self.server.visible(job):
+        if prepared.canonical_body != raw or not self.server.visible(job):
+            raise ValueError("nonfresh_start")
+        if (self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]
+                and self.server.start_replay is not None):
+            replay = self.server.start_replay
+            if replay.phase is not _StartReplayPhase.COMMITTED or raw != replay.committed.body:
+                raise ValueError("start_replay_changed_or_already_claimed")
+            _require_fresh_signature(replay.committed.signature_input, replay.committed.signature, self.headers)
+            # Claim before wait releases the RLock, so a concurrent third start
+            # cannot enter this response slot. Do not send another 503: the
+            # controller permits only one ambiguous-start replay (530-560).
+            replay.phase = _StartReplayPhase.WAITING
+            print("event=start_replay_waiting", flush=True)
+            deadline = time.monotonic() + 20
+            while (self.server.directory / "start-replay.hold").exists():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError("start_replay_hold_timeout")
+                self.server.start_replay_condition.wait(timeout=min(0.05, remaining))
+            self._send_json({**replay.committed.receipt, "replayed": True})
+            replay.phase = _StartReplayPhase.RECEIPT_SENT
+            print("event=start_replay_receipt_sent", flush=True)
+            return
+        if job.attempt is not None:
             raise ValueError("nonfresh_start")
         job.attempt = _Attempt(prepared.provider_attempt_key)
-        self._send_json({
+        receipt = {
             "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID, "analysis_kind_ref": ANALYSIS_KIND_REF,
             "execution_attempt_ref": job.attempt_ref, "job_ref": job.job_ref,
             "provider_ref": _PROVIDER_REF, "replayed": False, "started_at": _STARTED_AT, "state": "in_progress",
-        })
+        }
+        if self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]:
+            self.server.start_replay = _StartReplay(_CommittedStart(
+                raw, self.headers["Signature-Input"], self.headers["Signature"], receipt,
+            ))
+            self._send_status(502)
+            print("event=start_committed_without_receipt", flush=True)
+            return
+        self._send_json(receipt)
 
     def _complete(self, job, raw, document):
         """Commit the scenario's prediction with correlated input and both heads."""
@@ -496,7 +577,7 @@ class _Handler(BaseHTTPRequestHandler):
         value = parse_canonical_json_bytes(result)
         if self.server.scenario is _Scenario.PROJECTION_RECOVERY:
             prediction_jobs = (self.server.jobs[1],)
-        elif self.server.scenario is _Scenario.TERMINAL_REPLAY:
+        elif self.server.scenario in {_Scenario.TERMINAL_REPLAY, _Scenario.START_REPLAY}:
             prediction_jobs = self.server.jobs
         else:
             prediction_jobs = (self.server.jobs[0],)
@@ -533,18 +614,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_status(503)
             print("event=terminal_replay_held", flush=True)
             return
-        original = re.findall(r'nonce="([A-Za-z0-9_-]{22})"', committed.signature_input)
-        fresh = re.findall(r'nonce="([A-Za-z0-9_-]{22})"', self.headers["Signature-Input"])
-        if (len(original) != 1 or len(fresh) != 1 or original == fresh
-                or self.headers["Signature-Input"] == committed.signature_input
-                or self.headers["Signature"] == committed.signature):
-            raise ValueError("replay_signature_not_fresh")
+        _require_fresh_signature(committed.signature_input, committed.signature, self.headers)
         self._send_json({**committed.receipt, "replayed": True})
         job.attempt.receipt_sent = True
         print("event=terminal_replay_receipt_sent", flush=True)
 
     def _fail(self, job, raw, document):
         """Commit only the scenario's fixed failure policy, never runner text."""
+        if self.server.scenario not in {_Scenario.NOMINAL, _Scenario.PROJECTION_RECOVERY}:
+            raise ValueError("prediction_scenario_requires_completion")
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
         recovery = self.server.scenario is _Scenario.PROJECTION_RECOVERY
         expected = policy.resolve(ClassifiedAnalysisFailure("runner_execution_failed" if recovery else "model_input_rejected"))
@@ -571,6 +649,9 @@ class _Handler(BaseHTTPRequestHandler):
                 job = self._job(path.split("/")[-2], attempt=True)
                 if path != f"/provider/v1/execution-attempts/{job.attempt_ref}/progress" or job.attempt is None:
                     raise ValueError("progress_target")
+                if (self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]
+                        and self.server.start_replay.phase is not _StartReplayPhase.RECEIPT_SENT):
+                    raise ValueError("progress_before_start_replay_receipt")
                 phase = AttemptProgressPhase(document.get("phase"))
                 prepared = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
                                                     phase=phase, condition_code=document.get("condition_code"))
@@ -667,6 +748,8 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
         holds = ("replacement.hold",)
     elif scenario is _Scenario.TERMINAL_REPLAY:
         holds = ("terminal-replay.hold", "next-job.hold")
+    elif scenario is _Scenario.START_REPLAY:
+        holds = ("start-replay.hold", "next-job.hold")
     else:
         holds = ()
     if any(not (directory / name).is_file() or (directory / name).is_symlink() for name in holds):
@@ -690,6 +773,8 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
         print("G01 provider output-failure receipt, replacement prediction and feed quiescence OK", flush=True)
     elif scenario is _Scenario.TERMINAL_REPLAY:
         print("G01 exact terminal replay, new prediction and feed quiescence OK", flush=True)
+    elif scenario is _Scenario.START_REPLAY:
+        print("G01 exact start replay, two predictions and feed quiescence OK", flush=True)
     else:
         print("G01 provider hello, checkpoint prediction, private loaded rejection and feed quiescence OK", flush=True)
     return 0
@@ -713,7 +798,7 @@ def main() -> int:
     """Expose the existing proof lifecycle's init, serve and healthcheck actions."""
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "serve-terminal-replay",
+    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "serve-terminal-replay", "serve-start-replay",
                                           "journal-pending", "journal-confirmed", "healthcheck"))
     parser.add_argument("directory", nargs="?", type=Path)
     parser.add_argument("--command-fingerprint")
@@ -731,7 +816,8 @@ def main() -> int:
         return _check_journal(arguments.directory, confirmed=arguments.action == "journal-confirmed",
                               fingerprint=arguments.command_fingerprint)
     scenario = {"serve": _Scenario.NOMINAL, "serve-recovery": _Scenario.PROJECTION_RECOVERY,
-                "serve-terminal-replay": _Scenario.TERMINAL_REPLAY}[arguments.action]
+                "serve-terminal-replay": _Scenario.TERMINAL_REPLAY,
+                "serve-start-replay": _Scenario.START_REPLAY}[arguments.action]
     return _serve(arguments.directory, scenario=scenario)
 
 
