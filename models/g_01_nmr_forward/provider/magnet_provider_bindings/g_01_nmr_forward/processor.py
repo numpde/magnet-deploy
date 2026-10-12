@@ -40,6 +40,12 @@ class AnalysisProcessor:
         self, *, analysis_kind_ref: str, socket_path: str,
         startup_timeout: float, request_timeout: float,
     ) -> None:
+        """Construct a closable processor without starting connector work.
+
+        The boot owner allocates executor state, but no thread, pipe or socket
+        here. Readiness may initiate acquisition; a reusable boot needs none.
+        """
+
         if not is_analysis_kind_ref(analysis_kind_ref):
             raise ValueError(
                 "Cannot configure G01 analysis: analysis_kind_ref must be a bounded "
@@ -50,6 +56,10 @@ class AnalysisProcessor:
                 "Cannot configure G01 analysis: socket_path must be nonempty text."
             )
         self._analysis_kind_ref = analysis_kind_ref
+        # CPython starts executor workers on submit(), not construction, so
+        # the first connector acquisition remains in ensure_ready().
+        # https://github.com/python/cpython/blob/v3.11.15/Lib/concurrent/futures/thread.py#L114-L185
+        # https://github.com/python/cpython/blob/v3.12.12/Lib/concurrent/futures/thread.py#L117-L188
         self._owner = SingleRunnerBootOwner[Runner](
             resource_key="G01 prediction runner",
             startup_timeout=startup_timeout,
