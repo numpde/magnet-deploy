@@ -6,9 +6,10 @@ Reviewed commit: 9aaf72bf8b46d9f452741b842a6d02e8b9104c4f.
 The initial comparison included uncommitted journal-command integration changes.
 Update: that correction was committed as 7f88900; its proof limits remain below.
 QA/QC snapshot: 12 October 2026, 13:32 UTC, HEAD fb338f6, with named-deployment
-integration still uncommitted. All unresolved findings describe this snapshot;
-recheck them against later changes before using this note as current status.
-Baseline findings and subsequent corrections are distinguished in each section.
+integration still uncommitted. The numbered sections retain that baseline and
+distinguish subsequent corrections and current open decisions.
+Latest follow-up: 13 October 2026. Local catalog, binding and replacement-image
+proofs are recorded below; live API integration remains deferred and unproved.
 
 Purpose
 -------
@@ -173,12 +174,12 @@ Evidence:
   scripts/provider-journal-inspect.py: archive command construction
   magnet_provider/provider_process.py: main (correction in 7f88900)
 
-4. Named deployment and public registration: unfinished integration
--------------------------------------------------------------------
+4. Named deployment and public registration: live proof pending
+-------------------------------------------------------------
 G01 has a selected provider build and disposable end-to-end proof composition.
 The named-deployment path at the reviewed baseline selected the default product.
-At the QA/QC snapshot, the worker is implementing saved-product selection in
-uncommitted changes. This note does not yet establish completed integration or
+At the QA/QC snapshot, the worker was implementing saved-product selection in
+uncommitted changes. That snapshot did not establish completed integration or
 live replacement; the baseline omission is not a claim about every current
 working-tree call site.
 
@@ -188,11 +189,40 @@ reconcile runner images, recreate the provider and verify readiness. The
 credential-inspection prerequisite was committed as 9aaf72b; inspection now uses
 the installed product's configuration authority.
 
-G01 also uses g01_local_runtime_fixture rather than an established public
+At the baseline, G01 used g01_local_runtime_fixture rather than an established public
 AnalysisKind. Local structured-text transport does not supply API catalog or
 provider-selection registration. Verify those prerequisites through the same
 API authority used by the peers. Public activation remains a separate action
 to discuss with the user.
+
+Local preparation follow-up, 13 October:
+Saved-product deployment support and the native CPU artifact-replacement proof
+are recorded in note 029 (3e82827 and 4b899a8). G01's binding now declares the
+user's tentative peaks_from_mol in 39f5c73. API commit 654d7933 adds that catalog
+identity through migration 0030 without granting project access. Repository
+checks and 1,412 PostgreSQL tests passed; discovery requires an explicit project
+entitlement. The new G01 provider image passed private HTTPS hello and terminal
+prediction/rejection delivery. Note 029 at 55bd06b records exact image identities
+and proof limits. These local proofs do not establish live API discovery,
+provider selection or execution on nmr.dapp32.com.
+
+Open rollout decision: one identity must own one complete offering composition.
+The default product contains E01/E02; g01_local contains only G01. An API hello
+replaces the authenticated provider identity's entire advertised offering list.
+It does not append to another process's list. If separate products refresh the
+same identity, each replaces the other's snapshot. This is source-established
+behavior; this investigation has not inspected current live offerings or changed
+them.
+
+Before live rollout, choose an explicit combined E01/E02/G01 product under one
+provider identity, or a separate identity for the G01-only product. The combined
+product is the supervisor/peer recommendation: use the existing product mechanism
+and leave the default product unchanged for other deployments. It requires proof
+of all three bindings, their combined hello and deployment resource configuration.
+A separate identity retains the isolated product but adds credential and
+deployment upkeep. The user has been asked to choose; neither choice is treated
+as authorized implementation yet. Live API work and credential/project discovery
+remain deferred.
 
 Evidence:
   scripts/provider-deployment.sh: product selection; run_deployment_up
@@ -200,9 +230,13 @@ Evidence:
   products/g01_local/provider/magnet_provider_products/g01_local/__init__.py
   models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/identity.py
   notes/029_g01_deployment_preparation_20261011.txt
+  products/default/provider-deployment.toml
+  ../nmr-api-v1/nmr_api/operations/provider_directory.py: _replace_offerings
+  ../nmr-api-v1/integration_tests/test_provider_directory.py:
+    test_publish_replaces_one_complete_provider_snapshot
 
-5. G01-only wheelhouse controls: retirement selected; artifact proofs pending
----------------------------------------------------------------------------
+5. G01-only wheelhouse controls: retirement and replacement proofs completed
+--------------------------------------------------------------------------
 At the comparison snapshot, RUNNER_WHEELHOUSE and RUNNER_BUILD_NETWORK were
 G01-only build options. They added
 wheel capture, a separate build context and transport identity beside the normal
@@ -307,8 +341,8 @@ Evidence:
 This follow-up read the source and tests; it did not execute the test suite or
 claim additional live build/deployment evidence.
 
-Follow-up ordering
-------------------
+Baseline follow-up ordering
+--------------------------
 Finish the current named-deployment integration and changed-artifact replacement
 proof using existing machinery. Preserve the corrected journal-command dispatch
 when validating the complete operator path.
@@ -317,3 +351,10 @@ classification finding into the next appropriate review; do not reopen already
 shared lifecycle machinery. The wheelhouse question requires evidence of need,
 not an automatic cleanup project. Update this note when corrections establish
 new facts; retain the distinction between source changes and runtime proof.
+
+Current follow-up ordering, 13 October:
+Diagnostic corrections, wheelhouse retirement and local catalog/binding proofs
+are complete within the limits in note 029. Settle the product/identity choice
+above before preparing its combined or separate rollout. Do not treat this as
+permission to resume the deferred live API workflow or credential/project
+discovery. Overall end-to-end completion remains unproved.
