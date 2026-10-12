@@ -130,6 +130,88 @@ class G01ProviderPeerTests(unittest.TestCase):
         snapshot = self.exchange("GET", read_path)
         self.assertEqual((snapshot["state"], snapshot["job_state"]), ("succeeded", "closed"))
 
+    def named_replacement(self):
+        """Create one named-scenario peer with the existing test socket lifetime."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        root.joinpath("next-job.hold").touch()
+        self.server.server_close()
+        self.server = peer._Server(("127.0.0.1", 0), scenario=peer._Scenario.NAMED_REPLACEMENT, directory=root)
+        self.addCleanup(self.server.server_close)
+        shutdown_patch = patch.object(self.server, "shutdown")
+        self.shutdown = shutdown_patch.start()
+        self.addCleanup(shutdown_patch.stop)
+        self.server.hello_observed = True
+        self.handler.server = self.server
+        return root
+
+    def test_named_replacement_waits_for_host_release_and_two_receipts(self):
+        """Check peer gates with authored results, not model/image replacement."""
+        root = self.named_replacement()
+        hold = root / "next-job.hold"
+        with redirect_stdout(io.StringIO()) as output:
+            first, second = self.server.jobs
+            self.assertEqual(first.raw_input, second.raw_input)
+            self.assertNotEqual(first.job_ref, second.job_ref)
+            self.assertNotEqual(first.attempt_ref, second.attempt_ref)
+            self.assertEqual(self.feed(True)["jobs"], [])
+            self.assertEqual([row["job_ref"] for row in self.feed(False)["jobs"]], [first.job_ref])
+            self.start(first)
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(first))
+            self.assertEqual(self.feed(True)["jobs"], [])
+            self.assertFalse(self.server.named_first_job_quiescent)
+            self.assertEqual(self.feed(False)["jobs"], [])
+            self.assertEqual(self.feed(False)["jobs"], [])
+            self.assertTrue(self.server.named_first_job_quiescent)
+            self.assertFalse(self.server.completed)
+            self.shutdown.assert_not_called()
+            hold.unlink()
+            self.assertEqual([row["job_ref"] for row in self.feed(False)["jobs"]], [second.job_ref])
+            self.start(second)
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(second))
+            self.assertFalse(self.server.completed)
+            self.assertEqual(self.feed(False)["jobs"], [])
+            self.assertTrue(self.server.completed)
+            self.assertIsNone(self.server.failure)
+            self.assertEqual(output.getvalue().count("event=named_first_job_quiescent"), 1)
+            self.assertIn("event=named_before_replacement_receipt_sent", output.getvalue())
+            self.assertIn("event=named_after_replacement_receipt_sent", output.getvalue())
+
+    def test_named_replacement_early_release_cannot_certify_first_quiescence(self):
+        """Final receipts cannot substitute for the held-Job feed observation."""
+        root = self.named_replacement()
+
+        def release_before_empty_feed():
+            self.feed(True)
+            self.feed(False)
+            first, second = self.server.jobs
+            self.start(first)
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(first))
+            root.joinpath("next-job.hold").unlink()
+            self.start(second)
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(second))
+            self.feed(False)
+
+        with patch.object(peer, "_Server", return_value=self.server), patch.object(peer.ssl, "SSLContext") as context, \
+                patch.object(self.server, "serve_forever", side_effect=release_before_empty_feed), \
+                redirect_stdout(io.StringIO()) as output:
+            context.return_value.wrap_socket.return_value = self.server.socket
+            self.assertEqual(peer._serve(root, scenario=peer._Scenario.NAMED_REPLACEMENT), 1)
+        self.assertTrue(self.server.completed)
+        self.assertFalse(self.server.named_first_job_quiescent)
+        self.assertIn("both terminal receipts were sent", output.getvalue())
+        self.assertNotIn("quiescence OK", output.getvalue())
+
+    def test_private_tls_certificate_covers_named_localhost_route(self):
+        """Require the same hostname checked by the public localhost modifier."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            peer._initialize(root)
+            certificate = peer.x509.load_pem_x509_certificate((root / "peer/server.crt").read_bytes())
+            names = certificate.extensions.get_extension_for_class(peer.x509.SubjectAlternativeName).value
+            self.assertIn("nmr.localhost", names.get_values_for_type(peer.x509.DNSName))
+
     def test_failed_receipt_write_cannot_claim_delivery_or_quiescence(self):
         job = self.server.jobs[1]
         self.start(job)
@@ -489,9 +571,14 @@ class G01ProviderPeerTests(unittest.TestCase):
         self.assertTrue(parse_canonical_json_bytes(self.handler.wfile.getvalue())["replayed"])
 
     def test_prediction_only_scenarios_reject_failure_without_terminal_mutation(self):
-        for scenario in (peer._Scenario.START_REPLAY, peer._Scenario.TERMINAL_REPLAY):
+        for scenario in (peer._Scenario.START_REPLAY, peer._Scenario.TERMINAL_REPLAY, peer._Scenario.NAMED_REPLACEMENT):
             with self.subTest(scenario=scenario):
-                self.start_replay() if scenario is peer._Scenario.START_REPLAY else self.terminal_replay()
+                if scenario is peer._Scenario.START_REPLAY:
+                    self.start_replay()
+                elif scenario is peer._Scenario.TERMINAL_REPLAY:
+                    self.terminal_replay()
+                else:
+                    self.named_replacement()
                 job = self.server.jobs[1]
                 # Seed admission bookkeeping only; this does not execute inference.
                 job.attempt = peer._Attempt("attempt-" + job.job_ref)

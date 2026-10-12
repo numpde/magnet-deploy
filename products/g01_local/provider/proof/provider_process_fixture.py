@@ -82,6 +82,7 @@ class _Scenario(Enum):
     PROJECTION_RECOVERY = "projection-recovery"
     TERMINAL_REPLAY = "terminal-replay"
     START_REPLAY = "start-replay"
+    NAMED_REPLACEMENT = "named-replacement"
 
 
 @dataclass(frozen=True)
@@ -203,7 +204,8 @@ def _write_tls_material(*, peer: Path, provider: Path) -> None:
               .public_key(server_key.public_key()).serial_number(x509.random_serial_number())
               .not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=1))
               .add_extension(x509.SubjectAlternativeName([
-                  x509.DNSName("fixture"), x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+                  x509.DNSName("fixture"), x509.DNSName("nmr.localhost"),
+                  x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
               ]), critical=False).sign(ca_key, hashes.SHA256()))
     _write(peer / "server.crt", server.public_bytes(serialization.Encoding.PEM))
     _write(peer / "server.key", server_key.private_bytes(
@@ -281,10 +283,21 @@ class _Server(ThreadingHTTPServer):
                 _Job(_AFTER_START_JOB, "execution_attempt:sha256:" + "8" * 64, "2026-07-17T01:00:01Z",
                      {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
             )
+        elif scenario is _Scenario.NAMED_REPLACEMENT:
+            # Keep input fixed across distinct Jobs: replacement evidence must
+            # not conflate a changed artifact with a changed molecular request.
+            model_input = {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}
+            self.jobs = (
+                _Job("job:g01-before-artifact-replacement", "execution_attempt:sha256:" + "9" * 64,
+                     "2026-07-17T01:00:02Z", model_input.copy()),
+                _Job("job:g01-after-artifact-replacement", "execution_attempt:sha256:" + "a" * 64,
+                     "2026-07-17T01:00:01Z", model_input.copy()),
+            )
         self.hello_observed = False
         self.feed_views: list[bool] = []
         self.failure: str | None = None
         self.completed = False
+        self.named_first_job_quiescent = False
 
     def visible(self, job: _Job) -> bool:
         """Keep the next Job pending until receipt sending and scenario release.
@@ -319,6 +332,16 @@ class _Server(ThreadingHTTPServer):
         provider journal persistence; the host subsequently proves clean drain.
         """
 
+        if (self.scenario is _Scenario.NAMED_REPLACEMENT and not attempted_view
+                and self.hello_observed and self.failure is None
+                and not self.named_first_job_quiescent
+                and self.jobs[0].attempt is not None
+                and self.jobs[0].attempt.state == "succeeded" and self.jobs[0].attempt.receipt_sent
+                and (self.directory / "next-job.hold").exists()):
+            # The successful first Job is filtered out and the held second is
+            # invisible, so this feed is empty. Keep serving through replacement.
+            self.named_first_job_quiescent = True
+            print("event=named_first_job_quiescent", flush=True)
         if (not attempted_view and self.hello_observed and self.failure is None
                 and all(job.attempt is not None and job.attempt.receipt_sent for job in self.jobs)):
             self.completed = True
@@ -521,6 +544,9 @@ class _Handler(BaseHTTPRequestHandler):
                     print("event=failure_receipt_sent", flush=True)
                 elif self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]:
                     print("event=start_job_completion_receipt_sent", flush=True)
+                elif self.server.scenario is _Scenario.NAMED_REPLACEMENT:
+                    phase = "before" if job is self.server.jobs[0] else "after"
+                    print(f"event=named_{phase}_replacement_receipt_sent", flush=True)
         except Exception:
             self._reject("invalid_post")
 
@@ -577,7 +603,7 @@ class _Handler(BaseHTTPRequestHandler):
         value = parse_canonical_json_bytes(result)
         if self.server.scenario is _Scenario.PROJECTION_RECOVERY:
             prediction_jobs = (self.server.jobs[1],)
-        elif self.server.scenario in {_Scenario.TERMINAL_REPLAY, _Scenario.START_REPLAY}:
+        elif self.server.scenario in {_Scenario.TERMINAL_REPLAY, _Scenario.START_REPLAY, _Scenario.NAMED_REPLACEMENT}:
             prediction_jobs = self.server.jobs
         else:
             prediction_jobs = (self.server.jobs[0],)
@@ -750,6 +776,8 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
         holds = ("terminal-replay.hold", "next-job.hold")
     elif scenario is _Scenario.START_REPLAY:
         holds = ("start-replay.hold", "next-job.hold")
+    elif scenario is _Scenario.NAMED_REPLACEMENT:
+        holds = ("next-job.hold",)
     else:
         holds = ()
     if any(not (directory / name).is_file() or (directory / name).is_symlink() for name in holds):
@@ -769,12 +797,17 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
     if not server.completed:
         print("Cannot complete G01 provider proof: peer stopped before both terminal receipts and a later empty Job feed.", flush=True)
         return 1
+    if scenario is _Scenario.NAMED_REPLACEMENT and not server.named_first_job_quiescent:
+        print("Cannot complete G01 named-replacement peer proof: both terminal receipts were sent and the final empty feed was observed, but no empty feed was observed after the first receipt while the second Job was held.", flush=True)
+        return 1
     if scenario is _Scenario.PROJECTION_RECOVERY:
         print("G01 provider output-failure receipt, replacement prediction and feed quiescence OK", flush=True)
     elif scenario is _Scenario.TERMINAL_REPLAY:
         print("G01 exact terminal replay, new prediction and feed quiescence OK", flush=True)
     elif scenario is _Scenario.START_REPLAY:
         print("G01 exact start replay, two predictions and feed quiescence OK", flush=True)
+    elif scenario is _Scenario.NAMED_REPLACEMENT:
+        print("G01 named replacement peer: two prediction receipts and feed quiescence OK", flush=True)
     else:
         print("G01 provider hello, checkpoint prediction, private loaded rejection and feed quiescence OK", flush=True)
     return 0
@@ -798,7 +831,7 @@ def main() -> int:
     """Expose the existing proof lifecycle's init, serve and healthcheck actions."""
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "serve-terminal-replay", "serve-start-replay",
+    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "serve-terminal-replay", "serve-start-replay", "serve-named-replacement",
                                           "journal-pending", "journal-confirmed", "healthcheck"))
     parser.add_argument("directory", nargs="?", type=Path)
     parser.add_argument("--command-fingerprint")
@@ -817,7 +850,8 @@ def main() -> int:
                               fingerprint=arguments.command_fingerprint)
     scenario = {"serve": _Scenario.NOMINAL, "serve-recovery": _Scenario.PROJECTION_RECOVERY,
                 "serve-terminal-replay": _Scenario.TERMINAL_REPLAY,
-                "serve-start-replay": _Scenario.START_REPLAY}[arguments.action]
+                "serve-start-replay": _Scenario.START_REPLAY,
+                "serve-named-replacement": _Scenario.NAMED_REPLACEMENT}[arguments.action]
     return _serve(arguments.directory, scenario=scenario)
 
 

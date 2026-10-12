@@ -945,6 +945,26 @@ the expected key and owner 1000. No volume or unrelated engine resource was
 removed. These queries do not establish unit/cgroup retirement or effective
 kernel isolation. No runner, model computation or API operation was launched.
 
+Named artifact-replacement peer preparation:
+The existing provider_process_fixture.py now offers serve-named-replacement.
+Its two distinct Job/Attempt refs carry the same authored molecular request.
+next-job.hold hides the second Job until the first successful receipt was sent
+and the host releases it. A first unattempted empty feed while that hold exists
+emits one fixed quiescence event; both receipts plus a later empty feed still
+govern final shutdown. If early release skips the first observation, final
+receipts/feed cannot certify the peer proof: serve exits 1. Logs contain fixed
+phase events, not model responses or their fingerprints. The generated private
+certificate now contains the nmr.localhost SAN. Twenty focused container peer
+tests passed; their authored HTTP streams and controlled SSL/server ports prove
+bookkeeping/certificate contents, not live HTTPS, inference or image replacement.
+The peer checks signed-header presence, not RFC 9421 signature verification;
+its generated key is not evidence of API issuance or public authority.
+The planned native path uses a separately owned private host-gateway listener
+and the existing Make lifecycle. Reachability must be proved before inference.
+Artifact-only old-to-epoch8 commits must retain current operator code and one
+stable private proof checkout, keeping the main epoch8 release/training intact.
+No maintained named-runtime automation or native operator proof is claimed yet.
+
 Journal recovery keeps the existing command rather than dropping it for G01.
 The shared provider_process.main dispatcher now forwards journal-archive-closed
 to journal_archive.main with the installed PRODUCT and unchanged option suffix.
