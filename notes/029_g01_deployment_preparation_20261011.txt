@@ -2,7 +2,7 @@ G01 deployment preparation: goal and working method
 ==================================================
 
 Status: implementation in progress; full deployment proofs outstanding.
-Date: 11 October 2026
+Updated: 12 October 2026
 
 Goal
 ----
@@ -62,11 +62,11 @@ their October 4-7 follow-ups. Those logs remain the audit-discussion record.
    completed boundary requires it. Prove copied/adapted inference agreement,
    not merely plausible output. Record what a check establishes and its limits.
    Default checks need no GPU, credentials, network or interpreter service.
-7. Commit and push meaningful, coherent, verified and audited slices under the
-   user's standing authorization. Stage explicit paths and use
+7. Commit meaningful, coherent, verified and audited slices locally. Do not
+   automatically push. Stage explicit paths and use
    git commit -- FILE... to exclude parallel staged work. Preserve unrelated
-   changes. Publish isolated upstream work on its topic branch without
-   integrating it into the active training checkout; never force-push. Keep
+   changes. Keep isolated upstream work on its topic branch without
+   integrating it into the active training checkout. Keep
    durable design decisions, artifact pointers and operational evidence in
    notes; audit transcripts and teach-back remain in Codex logs.
 
@@ -160,956 +160,187 @@ change explicitly before activation; never advertise invented API support.
 Choose the smallest product/deployment composition that gives G01 a real local
 consumer without forcing it into the current production offering.
 
-Implementation evidence
------------------------
-11 October: the first upstream slice is committed locally, without integration
-into the active training checkout:
-  Base: fddfefeebadf9511c6d443450a5e7af9e8d76492
-  Commit: 2baa734d10cdbf955a375de0379e6c67200afe38
-  Branch: g01-serving-deployment-20261011-c2ydCY
-  Worktree: /tmp/magnet-g01-deployment.c2ydCY/magnet
+Current delivery state (12 October)
+----------------------------------
+The full deployment is not ready. Preserve the requirements above; prioritize
+the end-to-end capability. Each supporting change must satisfy a named delivery
+requirement or remove a demonstrated blocker. Reuse existing mechanisms rather
+than expand private acquisition probes into a separate product.
 
-Prediction and collation now import ForwardSample from its defining module,
-data.transform_select, rather than through the training dataset reader. The
-committed fresh-process regression blocks that reader, checks shared class
-identity, graph tensor conversion, empty supervision and ordered nucleus layout.
-No model, tensor implementation or prediction semantics were changed.
+Historical implementation/probe chronology is retained in Git and Codex logs.
+This section records current contracts, usable evidence and remaining gates.
 
-The new synthetic test was applied to the pinned baseline and failed specifically
-at the blocked dataset import; it passed with the two import corrections.
-A temporary host Makefile
-used the existing E02 CPU dependency image:
-sha256:8d68c132b63471764df5ddb8be77df96c2f225782fac40a1677e34576fbfd9f8
-Its read-only input was 25 explicitly exported Python leaves plus the synthetic
-test; baseline and candidate differed only in the two production imports.
-The container had no network, GPU, credentials or engine socket, and was bounded
-to one CPU and 4 GiB. This is import/collator evidence, not a maintained G01
-runner proof, end-to-end prediction proof or training-regression proof.
-The probe files and worktree under /tmp may not persist. The local branch in
-/home/ra/repos/magnet retains the source commit independently of that worktree;
-it is not pushed or stored in magnet-deploy's Git history.
-No active-checkout integration, production change or push occurred.
+Source and release
+------------------
+Magnet's isolated branch is g01-serving-deployment-20261011-c2ydCY, pinned at
+ab26679ec41ef4a471518583f017bd204625f2bf by
+models/g_01_nmr_forward/render_magnet_closure.sh. It remains unintegrated into
+active training. The deployment assembly is on isolated branch
+g01-runner-deployment-20261011-cMevsc, worktree
+/tmp/magnet-g01-runner.cMevsc/deploy; main and production are unchanged.
+Temporary worktrees/probes may disappear; committed topic history remains in
+the owning repositories.
 
-11 October: reusable inference is committed on the same isolated branch:
-  Commit: 70d30e8b1ad032d83bbf15a1bfb4fa24d206c746
-
-ForwardInference follows E02's loaded-instance lifecycle while retaining G01's
-graph/model projections. One boot snapshots graph policy, solvent IDs, H labels
-and checkpoint state. Explicit C-only boots need no H vocabulary and reject H
-requests. Predicted multiplicity labels skip reserved ID zero, including the
-real vocabulary's null value. Typed caller rejection leaves the boot reusable;
-unrelated encoder/model failures propagate. The analysis runtime loader is
-unchanged; predict_one delegates to a fresh boot for each call. This adapter now
-boots before caller validation, so failure-order equivalence is not claimed.
-
-Fifteen focused tests passed, including the original three prediction tests.
-Their fixture now reads concrete model/data config without training-only Hydra
-composition. An exact prechange predictor exported from 2baa734d1 matched all
-outputs on the same synthetic CPU checkpoint for H-only, C-only and joint
-ethanol. Repeated calls, resource/config independence, boot-contract failures
-and rejection followed by reuse were also checked.
-
-The designated retained epoch8 checkpoint then passed the same exact CPU parity
-comparison using synthetic ethanol, repeated calls and rejection/reuse. The
-probe additionally checked atom/field cardinality alignment, finite outputs and
-8/9-wide J/count rows. Before pickle loading, the temporary probe verified the
-checkpoint/config hashes above and these exact resource hashes:
-  Solvent: 3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f
+The maintained source closure contains reviewed inference leaves and native
+vocabularies, not the training dataset reader, raw data or unused runtime loader.
+The wrapper and magnet-closure.sha256 own source/byte identity. The paired
+checkpoint/config are copied unchanged into runner/release/. Its four-record
+artifacts.sha256 also binds:
   Multiplicity: c87ab4beae53175efe667330351e9ff4342663f036d66783bc6b4480918dde5f
-Only four copied artifact files were mounted read-only. The probe config changed
-only the two vocabulary locators; semantic comparison checked that no other
-config value changed. Originals remained untouched. No raw predictions were
-printed or committed. This is real-checkpoint compatibility evidence in the
-temporary E02 dependency substrate, not scientific evaluation or a G01 runner
-proof. Identity verification belongs to this probe, not the inference class.
+  Solvent: 3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f
+Original relative vocabulary locators are preserved. Training-only data and
+initialization paths are metadata, not additional inference inputs.
 
-11 October: projected-atom correspondence is committed on the isolated branch:
-  Commit: ed45644dc241f6d07ee1fa2a8df6a5326a2c6373
-
-The existing training graph_from_smiles signature remains intact. Its projection
-and encoding now have separate callable owners so inference projects once and
-encodes that exact molecule. Existing atom indices and numerical result fields
-retain their meanings. The required new projected_atom_mapped_cxsmiles field
-maps number i + 1 to result atom index i, independent of reparsed atom order.
-It identifies this projected result, not original input indices or stable
-cross-request identities. Caller maps are overwritten only on a copy.
-Clients need a CXSMILES-aware, hydrogen-preserving parser. Adding this field
-intentionally changes result construction; full dataclass compatibility is not
-claimed.
-
-Scientific audit exposed a real serialization loss: the parser retained an
-enhanced AND stereo group that a plain SMILES writer omitted. Correspondence
-now uses canonical/isomeric CXSMILES with only enhanced-stereo metadata enabled;
-unrelated caller labels, properties and coordinates are excluded. Tests compare
-group types and map-addressed memberships independently of the writer, including
-AND, OR and multiple independent groups, and verify caller-label exclusion.
-The model features still omit enhanced-stereo group membership. This improves
-chemical correspondence, not group-aware prediction or mixture qualification;
-any scientific admission policy for those inputs requires separate adjudication.
-
-Twenty-three focused tests passed. Correspondence fixtures cover thirteen
-synthetic structures in both hydrogen views and H-only/C-only/joint requests,
-including rejection when a requested H head has no eligible projected atoms.
-They check mapped atom/bond identity, stereochemistry, isotope eligibility,
-source-map preservation and the identical-object projection/encoding handoff.
-An independent prechange builder exported from 70d30e8b1 produced exactly the
-same array bytes, dtypes and shapes in all twenty-six projection cases. Prior
-result fields again matched the prechange predictor on both the synthetic and
-designated real checkpoint CPU probes; the new correspondence field is checked
-separately. These selected fixtures are not exhaustive chemistry coverage or
-scientific qualification. The container driver remains temporary, not the
-finished G01 runner/proof lane.
-
-11 October: categorical graph admission is committed on the isolated branch:
-  Commit: 96be8a4e9d84703cdb46253a7bc8bfbb9f5794d6
-
-Shared magnet.mol.pyg_tools vocabularies remain the authority for atomic number,
-charge, chirality, explicit/implicit H, degree, hybridization, bond stereo and
-direction. Admission checks these categories before array encoding. Wildcard
-atoms previously passed with all-zero atomic-number features; they now reject.
-Existing radical and bond-type rejection precedence and dataset skip counters
-remain intact. Fresh dataset materialization fails on the new unsupported-feature
-class rather than silently expanding the skip policy. Inference translates it
-to ModelInputRejected before model execution and remains reusable after rejection.
-Its chained cause includes source SMILES and feature position/value; public
-diagnostic sanitization still belongs to the future transport boundary.
-
-Thirty-one focused tests passed, including the original three bad-input fixtures
-and dataset counter/cache behavior. Tests use concrete configuration and tiny
-JSON fixtures without Hydra composition or raw parquet. Parser-reachable cases
-and nine controlled category mutations check the admission boundaries; the
-controlled mutations are not claims of chemically valid inputs. The parsed
-charge-8 case also has eight radicals and correctly retains radical rejection
-precedence. All twenty-six supported projection cases retained exact array bytes,
-dtypes and shapes against the prechange builder exported from ed45644dc2. Prior
-result fields again matched the original predictor on synthetic and designated
-real-checkpoint CPU probes. These selected compatibility checks are not exhaustive
-chemistry coverage, full-training regression, scientific or GPU qualification.
-
-11 October: the inference encoding-size gate is committed on the isolated branch:
-  Commit: 133fd652a3e32d31278f711213239811f1262573
-
-Inference now checks the configured graph-atom cap against the projected RDKit
-molecule before graph encoding, collation or model execution. The count includes
-projected H atoms even for a C-only request. Oversize rejection now intentionally
-precedes unsupported-feature admission. RDKit parsing and hydrogen projection
-still occur first; this gate does not bound those operations. No SMILES-length
-proxy or shared dataset/training change was added in this slice.
-
-The new tests failed against the unchanged predictor at three expected assertions:
-both oversized ethanol views reached encoding, and the oversized wildcard hit
-feature rejection before the cap. With the gate moved, twenty focused tests and
-the wider thirty-three-test graph/correspondence suite passed. C-only ethanol is
-accepted at exactly nine explicit or three implicit projected atoms, despite
-having only two carbon result rows. Cap-minus-one and an implicit two-atom
-wildcard with cap one reject without encoder/model calls; the same boot then
-accepts methane. Prior result fields again matched the original predictor on
-synthetic and retained epoch8 CPU probes, including H-only/C-only/joint requests.
-The real-checkpoint probe also checked repeated calls and rejection/reuse.
-These remain selected checks in the temporary bounded E02 substrate, not a
-maintained G01 runner proof, full-training regression or scientific qualification.
-
-11 October: typed caller-shape validation is committed on the isolated branch:
-  Commit: 4613e63fb9a80590031515c353c28d27239493e3
-
-ForwardInput now lives in dependency-light client_input.py, following E02's
-caller-value/loaded-admission split. Its current consumer is the predictor.
-The frozen/slotted value requires built-in strings for SMILES and supplied
-solvent labels, permits None for an unrequested head, and requires at least one
-requested nucleus. It preserves strings exactly, including empty/whitespace or
-unknown labels; construction does not admit chemistry or loaded solvent support.
-The loaded predictor retains those decisions and ModelInputRejected. The absent
-nucleus request intentionally changes from a post-boot ModelInputRejected to
-construction-time ValueError; wrong field types raise TypeError. predict_one
-still boots before loaded admission for an already constructed input.
-
-Six constructor tests against the unchanged upstream class produced twenty-four
-expected failed assertions: malformed fields and absent requests were accepted.
-This is an isolated-code baseline, not a deployed incident. Seven new tests then
-passed, including a fresh process blocking prediction/model dependencies,
-independent heads, text preservation, frozen/slots and private-value-safe errors.
-The constructor messages were subsequently revised under both error/text skills;
-they name the blocked creation, relevant field/type or absent request, and reason,
-without rendering the supplied value. Tests cover hostile repr across every field.
-Fresh independent source review and reader teach-back found no material mismatch.
-The final seven tests and forty-test graph/prediction/admission suite passed.
-
-Selected synthetic and retained epoch8 CPU probes again matched prior result
-fields for H-only, C-only and joint input; the real probe also checked repetition
-and rejection/reuse. Those probes ran before the wording-only error revision;
-the forty-test suite ran after it. No graph or model computation changed in this
-slice. These are temporary bounded-substrate checks, not a maintained G01 runner,
-full-training regression, public error-rendering proof or scientific qualification.
-
-The current G01 error audit includes caller construction, loaded rejection,
-boot/resource errors and graph/model causes. Remaining message revisions are
-still open. Graph causes and RDKit parser stderr can contain raw molecular input;
-they must not be copied into public replies or publishable logs. Shared training
-diagnostics remain unchanged; no public G01 worker/renderer exists yet.
-
-11 October: predictor-owned failure diagnostics are committed on the isolated branch:
-  Commit: eaecbe53850ffe232c491267a73d9bece7cc3b6e
-
-All eighteen explicit failure branches in predict.py were reviewed: twelve
-model-loading guards and six caller rejections. Five configuration messages and
-all six caller messages were revised; seven existing resource diagnostics retain
-their useful file/schema/count evidence. Conditions, exception types, ordering,
-chained causes and model computation are unchanged. Revised diagnostics identify the
-blocked loading or prediction operation and the relevant constraint without
-echoing arbitrary rejected view or solvent text.
-
-The no-carbon message now says there are no carbon atoms, matching the collator's
-atomic-number-six selection regardless of isotope. Hydrogen selection remains
-atomic number one with isotope zero or one. Synthetic deuterated water, water
-and carbon-13 methane cases check these existing eligibility rules; they do not
-establish scientific qualification or a new isotope admission policy.
-
-The expanded twenty-two-test suite produced twenty-three expected diagnostic
-assertion failures against the preceding predictor, then passed after revision.
-The wider forty-two-test suite also passed. Tests check every owned loading guard,
-all caller rejections, operation/field/constraint facts, skipped model execution
-and subsequent valid reuse. Long/control-character solvent text is absent from
-the local message for both heads, and a rejected view marker is not reflected.
-Independent source review, fresh reader teach-back of the eleven revised messages
-and reader comparison with the actual guards found no remaining material mismatch.
-
-For graph failures, only str(outer) omitting source SMILES is proved; the private
-cause remains intact. Neither full tracebacks nor RDKit stderr are sanitized by
-this change. No public worker/rendering proof or new real-checkpoint parity run
-is claimed for this wording-only slice. Graph/model internal diagnostics,
-third-party native errors and the future release/deployment/public failure paths
-remain separate audit work; this is not completion of the entire error audit.
-
-Raw JSON request shape/encoding and public diagnostic rendering, isotope
-overflow/rounding policy, enhanced-stereo group scientific admission and runtime
-output checks remain unresolved. Complete release, CPU/CUDA runner and provider
-lifecycle proofs remain outstanding. All seven upstream commits remain unintegrated
-into the active training checkout; the integration preconditions still apply.
-
-11 October: model-owned failure diagnostics are committed and published on
-g01-serving-deployment-20261011-c2ydCY:
-  Commit: 92fefc3a2fc2fd4ee1c8e42dec348ddc4f3cf410
-
-The twelve guard sites in model/encoder/gnn.py and model/model.py produce
-eighteen field-specific failure outcomes. Revised messages name encoder or
-predictor construction, or molecular graph encoding, and the rejected field's
-required kind, range or readout method. Graph errors report actual and required
-feature widths or index dtype. Message construction no longer renders arbitrary
-received objects, class names, huge rejected integers, unsupported readout text
-or tensor contents. Predicates, native exception classes, ordering, debug-mode
-gating and model computation are unchanged. Avoiding representation side effects
-also lets the intended validation exception surface when a rejected object's
-representation would itself fail.
-
-Six focused test methods produced sixty-eight expected assertion failures against
-the preceding source, then passed after revision. The wider forty-eight-test
-inference/admission suite passed. Tests cover exact-kind and range rejection,
-accepted constructor boundaries, hostile representations, enormous integers,
-private long/control-character readout text and graph checks before projection.
-Graph diagnostics distinguish the received width from the required width.
-Independent source review, fresh reader teach-back and comparison with the actual
-guards found no remaining material mismatch. The original training/Hydra model
-contract tests were preserved; this lightweight closure did not execute them.
-
-A containerized AST comparison with the exact parent revision, eaecbe538, found
-the two model files structurally identical after excluding only TypeError and
-ValueError constructor arguments and keywords. This proves unchanged surrounding
-structure, not message correctness or runtime parity by itself. A separate small
-synthetic CPU probe again matched the original predictor's prior result fields
-exactly for H-only, C-only and joint ethanol requests. No new real-checkpoint or
-GPU parity proof is claimed for this slice.
-
-The temporary source worktree shares /home/ra/repos/magnet/.git; its branch and
-commits are retained there and published, not stored solely in /tmp. All eight
-isolated upstream commits remain unintegrated into the active training checkout.
-The temporary proof harness is not the maintained deployment lane. Graph causes
-and RDKit stderr still require private handling; these native Python message
-tests do not prove public traceback safety. The wider error audit, maintained
-release, CPU/CUDA runner and provider lifecycle proofs remain outstanding.
-
-11 October: the maintained G01 source write/check lane is committed and published:
-  Deployment commit: 39aed52bfa011124789d490cd65d420764b54ef0
-  Upstream source pin: 92fefc3a2fc2fd4ee1c8e42dec348ddc4f3cf410
-  Selected closure SHA256: e007cc905b32a3ef67099807001a282b57ea2ab2427aa091201a8bfde1157b5b
-  Source-manifest SHA256: f5d855c50c80ae38cb18c203e408ddd5ad0ee332f749d71be0befbb44044d96a
-
-models/g_01_nmr_forward/ owns the E02-derived wrapper and reviewed leaf list;
-the existing shared renderer owns extraction, comparison and recoverable
-replacement. The generated tree contains twenty-five Python leaves and the
-two exact solvent/multiplicity vocabularies. It excludes the checkpoint,
-runtime config, unused legacy runtime.py and training dataset reader and raw data.
-The default test-image context admits only the new wrapper, not heavy source
-or resources. No G01 runner directory is declared; the four existing E01/E02
-CPU/CUDA target declarations remain complete and unchanged.
-
-Maintained commands:
+Maintained operations:
   make g01-closure/write [MAGNET_DIR=/absolute/checkout/path]
   make g01-closure/check [MAGNET_DIR=/absolute/checkout/path]
+  make g01-release/write G01_CHECKPOINT=/absolute/checkpoint.pt G01_CONFIG=/absolute/config.yaml
+  make g01-release/check
+Source operations use pinned Git objects, not mutable worktree bytes, and do not
+fetch automatically. Release operations reuse the recoverable publisher.
+Write/check, transaction-failure and no-write identity checks passed. Operator
+replacement of a running G01 deployment remains unproved.
 
-Both operations read the pinned Git objects, not worktree bytes. They were
-verified through the isolated checkout and through the default Magnet checkout's
-shared Git history, without modifying or integrating source into the active
-training checkout. Repeated write/check preserved identical bytes and Git
-executable intent. The installed-only check verifies the manifest identity,
-listed bytes and manifest inventory; the Git-backed check additionally proves
-exact tree and mode agreement. Wrapper-owned fetch refs now provide truthful
-missing-pin recovery guidance: main for E01/E02, the isolated topic for G01.
-These commands do not fetch automatically.
+Inference and wire
+------------------
+ForwardInput and its dependency-light JSON codec preserve supplied strings,
+independent H/C requests and loaded solvent/chemistry admission. One reusable
+boot snapshots model/config/resources; C-only boots need no H vocabulary.
+Shared graph categories own representability. The atom cap is checked after
+hydrogen projection, before encoding/model work. Isotopes that cannot survive
+existing encoding unchanged reject; physical isotope validity and scientific
+qualification are not established.
 
-Two new preflight tests join four retained publication-transaction tests. They
-check missing-revision topic guidance, missing/empty wrapper metadata, actual
-stderr facts, source-payload omission, retained publication and absence of
-attempted fetches. A separate posture test binds each wrapper's fetch ref.
-From /home/ra/repos/magnet-deploy, make test passed before the final test-only
-privacy assertion was added. After that assertion was added,
-make check/container-posture passed all hundred repository tests.
+projected_atom_mapped_cxsmiles maps number i+1 to result atom index i, not
+original-input indices or persistent atom identity. Clients need CXSMILES-aware,
+hydrogen-preserving parsing. Caller maps change only on a copy; unrelated
+labels/properties/coordinates are excluded. AND/OR enhanced-stereo correspondence
+survives but group membership is not a model feature: predictions are for the
+encoded graph, not stereo-group ensembles. Public scientific scope remains open.
 
-Separately, a bounded one-shot CPU probe cold-loaded this exact maintained source tree and
-the retained epoch8 checkpoint with the unchanged companion config. Its relative
-vocabulary locators resolved to the packaged, hash-verified resources. The probe
-bound every imported Magnet file or namespace path to the copied package, blocked
-the training reader import, checked one checkpoint load across repeated H/C/joint
-ethanol requests, rejected an unknown solvent before model execution and proved
-subsequent reuse. Results had finite, cardinality-aligned shifts, eight sorted
-reported-J candidates and nine reported-count probabilities per returned H atom,
-plus hydrogen-preserving atom-map correspondence for the nine-atom projected
-ethanol graph. No prediction values were printed or committed.
-This is selected packaged-source compatibility, not original numerical parity,
-scientific accuracy, a maintained G01 runner, full-training regression or GPU
-qualification. Release, CPU/CUDA runner, provider/lifecycle, public API activation
-authority and public failure-rendering proofs remain required.
+Native H eligibility is atomic number one with isotope zero or one; C rows
+select atomic number six regardless of isotope. Reserved multiplicity ID zero
+is excluded. Five floating output heads must be finite before selection/softmax;
+no clipping, hard J-count selection or probability calibration is added.
 
-11 October: G01 now has an installed dependency-light input codec. The
-model-root package selects the ForwardInput source leaf directly, without
-packaging heavy prediction modules. The E02-derived codec requires exactly
-smiles, h_solvent and c_solvent, preserves strings and independent H/C requests,
-and delegates field rules to ForwardInput. The test image installs this contract
-explicitly for offline tests, independently of default-product membership.
-Installed-source inventory and a fresh interpreter blocking Torch, Torch
-Geometric, RDKit, OmegaConf, NumPy and Inclusive prove this input path.
-From /home/ra/repos/magnet-deploy, make test/unit passed 729 tests (including
-seven G01 tests), and make check/container-posture passed 100 tests.
-These checks do not establish request/result envelopes, a maintained G01 runner,
-provider binding/activation or checkpoint-backed lifecycle; those remain
-outstanding.
+Selected graph fixtures retained prior array bytes/dtypes/shapes in both hydrogen
+views. Selected synthetic and retained-epoch8 CPU H-only/C-only/joint predictions
+matched the original predictor's prior fields, with rejection followed by reuse.
+Separate cold packaged-source probes used the unchanged paired config and proved
+one checkpoint load. These are compatibility checks, not full-training regression
+or scientific evaluation.
 
-11 October: the installed G01 contract now validates readiness and one
-correlated prediction operation over shared runner-session mechanics. Exact
-request/success/diagnostic envelopes preserve the authoritative input and all
-eight ForwardResult fields. Requested H/C collections are nonempty and aligned;
-unrequested collections are empty. H rows contain eight reported-J candidates
-and nine reported-count probabilities. Numbers use canonical fixed-decimal
-strings; validation checks spelling without binary-float conversion or
-scientific-usability guarantees.
+The installed session contract preserves all eight result roles in correlated
+envelopes. Fixed-decimal strings avoid binary-float recoding on wire; H rows have
+eight descending reported-J candidates and nine count probabilities. Requested
+collections are nonempty/aligned and unrequested collections empty. Wire bodies
+are bounded to one MiB. Worker native-output/frame checks and synthetic privacy
+tests exist; assembled provider-side public rendering remains unproved.
 
-The one-MiB limit bounds wire bodies and received frame-body allocation, not
-outbound serialization or model work. A synthetic 160-H-row extreme-decimal
-fixture exceeds E02's frame capacity and passes the real send/receive helpers;
-it proves transport capacity, not chemical correspondence or graph admission.
-Synthetic socket-pair exchanges through generic RunnerSession cover
-success-rejection-success, protocol-fault retirement and execution-failure
-classification. Generic classification alone does not establish model-owner
-retirement or loaded-worker reuse.
+Runner evidence
+---------------
+CPU and CUDA13 declarations and locks exist (35 and 54 packages). The worker
+preserves native roles before decimal formatting, suppresses RDKit input-bearing
+stderr during serial prediction, remains reusable after caller rejection and
+exits after execution/output failure. The shared supervisor owns lifetime;
+ordinary serving is uninstrumented.
 
-Diagnostic checks enforce the shared nonempty UTF-8, no-NUL and 1,024-character
-contract, not privacy or general control filtering. From this repository,
-make test/unit passed 741 tests, including 19 G01 tests, and
-make check/container-posture passed 100 tests.
+Only runtime-check composition selects the same-execution witness. It observes
+the original worker's load/predict and prepared frames, checks all native roles
+and request association. At readiness and each response, it requires exactly
+one checkpoint load in that boot; each response requires one native call for
+its received request. Out-of-request calls are detected at the next output,
+not continuously after the final response.
+Decimal(str(native_float)) supplies expected numerical meaning without another
+prediction, tolerance, clipping or renormalization. Forwarding makes one sendall
+attempt; partial delivery is possible and never retried. Witness failure blocks
+the current frame through the sanitized worker failure boundary.
 
-Worker numeric/correspondence checks, output formatting and oversized-output
-handling remain outstanding, alongside unresolved isotope/enhanced-stereo
-scientific policy, release, CPU/CUDA runtime and provider/lifecycle proofs.
-
-11 October: the maintained source now rejects isotope identities that graph
-encoding would change or cannot store. Upstream commit
-07353ba638665794f453eb5fd81a948c7c910826 is published on the isolated
-g01-serving-deployment-20261011-c2ydCY branch; it is not integrated into the
-active training checkout. The maintained wrapper pins that commit:
-  Selected closure SHA256: 0189ecdf67965459870d2240bc76dfe1a025a2a2fc4465c1f16bdf1e472bbe47
-  Source-manifest SHA256: 0e9a9a9f8b4ce522e0b758623c1ab308693ab9b485e3e4984f3538fe38524cd5
-
-Admission checks RDKit-projected atom isotope IDs against the existing integer
-array range and the actual shared encoder's isotope feature. Earlier categorical
-rejections retain precedence. This protects encoding fidelity; it does not
-establish physical isotope validity or a scientifically qualified isotope scope.
-
-The bounded, offline temporary CPU harness passed 52 focused tests, including
-fresh-dataset rejection and predictor rejection/reuse. Against the exact prior
-builder, the new rounded-isotope regression produced its four expected subtest
-failures. Twenty-one supported fixtures retained identical graph-array bytes,
-shapes and dtypes in both hydrogen views.
-
-With the retained epoch8 checkpoint, a separate CPU probe preserved the original
-predictor's prior result fields for selected H-only, C-only and joint ethanol
-requests. Two lossy-isotope inputs were rejected before model execution, then
-the loaded instance reproduced its accepted result. That diagnostic config
-changes only the two vocabulary locators. Separately, the refreshed maintained
-source passed the cold CPU probe with the unchanged companion config and
-packaged vocabularies: one checkpoint load, repeated H/C/joint requests and
-unknown-solvent rejection/reuse. The cold probe does not test isotope rejection.
-
-Maintained write/check, installed-source checking and the default Git-backed
-check passed without integrating training source. From this repository,
-make check/container-posture passed all 100 tests. These probes do not establish
-full-training regression, scientific accuracy, a maintained runner, public
-failure privacy or GPU qualification. Enhanced-stereo group annotations survive
-in returned atom correspondence but are not encoded for the model; whether the
-public contract promises representative-graph predictions or group-aware
-predictions remains unresolved. Stereo admission is unchanged. Release,
-CPU/CUDA runtime and provider/lifecycle proofs remain outstanding.
-
-11 October: the maintained predictor now refuses non-finite model output before
-argmax, softmax or result construction can hide it. All five floating prediction
-heads are checked through the model's existing dataclass; integer graph IDs are
-not numerical predictions. Failures raise ValueError, not ModelInputRejected.
-The native method does not own retirement; worker recovery remains unproved.
-Upstream commit ab26679ec41ef4a471518583f017bd204625f2bf is published on the
-isolated deployment branch and remains unintegrated into active training.
-The maintained wrapper pins that commit:
-  Selected closure SHA256: 652b5c0ffaa54de0f10e948b6e072429b6e1a5dc8619ecee647dda057911595b
-  Source-manifest SHA256: 653f339c1b04f87dc76417ecbd3aa49f7a6a6e799b3862eef9f272c8b06d4135
-
-The bounded offline CPU harness passed 54 focused tests. One new regression
-injects NaN and both infinities independently into each numerical head. All
-fifteen subtests pass with the fix. Against the exact prior predictor, all
-fifteen fail with the expected missing-rejection assertion.
-Native exception-only rendering identifies the operation, affected head and
-reason without input or tensor contents. This does not establish full-traceback,
-RDKit-stderr or public-worker privacy.
-A separate finite-extreme fixture preserves negative shifts, zero shifts/J
-values, maximum finite J candidates and extreme finite logits through the
-existing sort, softmax and label selection; no scientific clipping is added.
-
-The retained epoch8 CPU probe again matched the original predictor's prior
-result fields on selected H/C/joint ethanol requests and retained rejection/
-reuse behavior. Only its two vocabulary locators differ from the paired config.
-Separately, the maintained source cold-loaded with the unchanged config and
-packaged vocabularies, proving one checkpoint load and repeated H/C/joint plus
-unknown-solvent rejection/reuse. That cold probe does not inject numerical
-faults. Maintained write/check, default and installed-source checking passed;
-make check/container-posture passed 100 tests. CUDA synchronization cost is
-unmeasured: the guard reads up to five device scalar results per request.
-
-For this local deployment, results remain predictions for the encoded graph,
-not stereo-group ensembles. Existing AND/OR correspondence and admission are
-preserved; no group-aware or scientifically qualified prediction is promised.
-Public API catalog/selection authority remains unresolved. Release, assembled
-CPU/CUDA runner operation (including failure/retirement) and provider/lifecycle
-proofs remain required.
-
-11 October: G01 forward-NMR runner assembly now has its own private worktree and
-branch, g01-runner-deployment-20261011-cMevsc, based on magnet-deploy repository
-commit f732d80. This candidate remains outside main and unpublished.
-The earlier source-only entries above describe their historical boundaries;
-they do not describe this new assembly. The assembly is not a completed serving
-capability and has not changed the default production product or API catalog.
-
-The G01 release wrapper adapts E02's input selection and reuses the unchanged
-shared checkpoint publisher and recoverable filesystem transaction. The release
-was written inside this private worktree at models/g_01_nmr_forward/runner/release/,
-then its no-write release check passed. The full retained training
-checkpoint and original companion config were copied without rewriting:
-  Checkpoint: a2e7de140148faa73f32bf99e63728c762917d9b9cd6ebf7ba9c1f4885c9deab
-  Config: 4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829
-The four-record runner/release/artifacts.sha256 manifest binds this checkpoint/
-config pair and the two native vocabularies already bound by the source closure:
-  Multiplicity: c87ab4beae53175efe667330351e9ff4342663f036d66783bc6b4480918dde5f
-  Solvent: 3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f
-The config's original relative vocabulary locators are preserved. Training-only
-data and initialization paths are metadata, not additional inference inputs.
-These checks establish artifact identity and publication consistency, not
-scientific approval or checkpoint-backed worker operation.
-
-Both target locks were genuinely generated from G01's six dependency families:
-35 packages for CPU and 54 for CUDA. Their identical Setuptools version/hash
-block supplies the Antlr build backend lock. The CUDA lock resolver container
-had no GPU grant; it did not build a CUDA runner or execute any GPU
-inference. Subsequent no-write lock rechecks failed on remote download timeouts
-(CPU xxhash wheel metadata; CUDA requests index). Neither returned a byte-drift
-verdict, so resolver reproducibility remains unverified. Pins, indexes and
-resolver deadlines were not changed to conceal those failures.
-
-The assembled worker preserves native field roles before decimal conversion,
-blocks RDKit's input-bearing stderr during serial prediction, keeps caller
-rejection reusable and exits after execution/output failure. Ten synthetic
-worker tests passed in the bounded E02 CPU dependency substrate, including
-native non-finite-head rejection, all eight field projections, pre-write UTF-8
-and frame-cap failure, partial-send closure and native-log privacy. That suite
-does not load the serving checkpoint or prove the packaged G01 supervisor.
-
-Four release test methods passed in the reviewed offline test container, with
-G01 added to the existing wrapper cases and shared transaction-failure tests.
-The host GNU Make proof passed for independent literal checkpoint/config paths,
-environment-origin rejection and unchanged release bytes, inventory, inodes,
-mtimes and modes during checking. Synthetic artifacts, not training data, supply
-that path-handling fixture. Six composition-checker test methods passed with
-seven H-index, C-index and mapped-CXSMILES drift subcases. The suite uses a
-scripted socket peer and bypasses real attachment; it covers ten-request ordering, valid-frame
-correspondence drift, terminal classification, fixed diagnostic privacy and a
-cleanup-omission negative control. It does not prove chemistry or model loading.
-
-E02's thin shared-supervisor composition, immutable image-input capture and
-source/release entrypoint verification are adapted to /opt/g01 and the private
-magnet.g01.runner.v1 identity. The normal serving declaration sets a four-CPU
-limit and a 4 GiB memory limit, not dedicated cores or observed allocations.
-The runner diagnostic declaration sets a one-CPU limit and 4 GiB with OMP/MKL
-threads set to one. Its separate dependency-light checker declares a 256 MiB limit.
-The declaration check passed for installed source/release identities, both
-locks' backend agreement and actual rendered CPU/CUDA restart policies. Config
-rendering with a dummy GPU UUID grants no device and proves no live posture.
-
-The next required boundary is the actual G01 image and checkpoint-backed runner
-session, followed by comparison of every transmitted field with the native
-result from that same calculation, failed-worker retirement and container
-replacement, artifact replacement and provider job-to-result proofs. Numerical repeatability
-is not inferred from structurally valid frames or assumed bitwise on CUDA.
-Original-predictor CPU agreement was already established in preceding entries;
-packaged wire fidelity remains a separate proof. CUDA image construction,
-runtime resource admission and GPU inference
-proofs remain outstanding. This work did not edit active training source or
-start or replace the production stack.
-The complete offline make test lane passed for this candidate; this does not
-establish checkpoint-backed G01 runtime or provider composition.
-
-11 October: the assembled CPU image and its real-checkpoint session proof passed.
-The image was built from the unchanged assembly commit:
-  Revision: ff8f265990098175868d4c6d5b425bffd8186231
-  Image: sha256:c99693699872654729ad4695968ec6e2bab74a43ec5c1bad7b9812ae35a1421e
-  Image inputs: sha256:da6ae68ef6d1fc5ded9e9ac37815d58ca9b424e192a188c4f7a5cfc1ad332fe9
-Its own locked dependencies installed and all ten synthetic worker tests passed
-during image construction. The maintained make runner/test/runtime CPU lane
-then served ten actual requests: repeated H-only, C-only and joint ethanol,
-unknown-solvent rejection/reuse and invalid-SMILES rejection/reuse. Attachment/
-readiness elapsed was 4.127 seconds, not a measurement of cold model loading.
-The host harness required owner-close status 72 and removed the disposable
-runner container and session volume after the successful probe. The composition
-declared a combined allowance of 2 CPUs and 4.25 GiB for runner and checker, with
-no network, GPU or credentials. This was not a production-stack replacement.
-
-This verified component milestone is ready for topic-branch publication, not
-main integration or full-goal completion. Every-field comparison against the
-same native calculation, injected execution-failure retirement/replacement,
-artifact replacement, provider job-to-result/lifecycle and CUDA image/runtime
-proofs remain required. The failed dependency-lock rechecks above remain
-network-inconclusive. Neither this session proof nor the synthetic tests
-establish scientific accuracy or CUDA numerical repeatability.
-
-11 October: CPU same-execution native-to-wire fidelity now passes in the
-maintained runner runtime lane. The earlier assembly/proof commits ff8f265 and
-488da97 were published on g01-runner-deployment-20261011-cMevsc; the entries
-calling that candidate unpublished describe its earlier state, not its current
-publication status. The new image was built from this clean diagnostic commit:
+Historical verified CPU artifact:
   Revision: d5980a175f83c275ef3b0798721ac911e742e736
   Image: sha256:4d02fdc8ee573721e59b9c5a0541286e09aec7cbc908e70871200520bfc7c009
   Image inputs: sha256:d8452031dbc57b06bb5905dde5182b27ab3f485575ef042c11926f93460a349b
+make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 passed against
+that checkpoint-backed image. Ten actual requests covered repeated H-only/
+C-only/joint ethanol and unknown-solvent/invalid-SMILES rejection followed by
+reuse; transmitted success fields matched the same native invocation. The host
+required owner-close status 72 and removed its disposable runner/session volume.
+The offline composition declared 2 CPUs and 4.25 GiB for runner/checker.
+Readiness timing was not cold-model-load timing. Later Dockerfile changes require
+new final CPU/CUDA image and runtime proofs.
 
-Only serve-check.compose.yml selects serve.sh --checkpoint-check. The normal
-command still runs the uninstrumented serving_worker.py. The diagnostic calls
-that original worker's main under the same shared supervisor, observing its
-original torch.load and ForwardInference.predict calls without adding another
-load or prediction. Before forwarding, it decodes every prepared frame with
-the existing wire parser. Successful prediction responses receive an independent
-comparison of all eight native result roles. All request responses (success,
-rejection or execution failure) receive request/input association and native
-rejection-classification checks. Readiness and all request responses require
-exactly one checkpoint load; each request response requires exactly one native
-call for its received request.
-An observed call outside a received request is detected at the next output,
-not universally after the final response. The current worker has no prediction
-call after its final response outside the next received request.
+Build path and blocker
+----------------------
+E01/E02/G01 share the historical magnet-deploy-e01-runner-uv installer cache ID;
+each retains its own lock/index/hash authority. Cache hits/integrity are not
+guaranteed. Original Python/uv/frontend pins remain unchanged.
 
-Native numerical values are compared through Decimal(str(native_float)) against
-the decoded decimal strings; no second prediction, tolerance, binary-float
-recoding, clipping or renormalization supplies the expected result. The witness
-checks native element types and preserves correspondence, index and label values
-and ordering; native tuples become JSON arrays on the wire. The
-adapter makes one sendall attempt with the original prepared bytes; it advances
-observation state only after that call returns. A transport failure can still
-mean partial delivery and is never retried. A witness fault blocks the current
-frame and exits through the worker's sanitized unexpected-failure path, not
-owner-loss status 72 or a second model-failure response. Diagnostics expose only
-authored reasons, known field names and bounded request IDs, not scientific values.
-
-Thirteen diagnostic tests passed in a bounded offline overlay on the preceding
-immutable G01 CPU image, and passed again after the final diagnostic wording
-review. These tests use tiny native CPU inference and a mocked checkpoint load.
-They cover all eight individually wire-valid field mutations, native type and
-field-addition drift, exact-byte forwarding, malformed outbound frames,
-association/call-count/rejection faults, partial I/O, hook restoration and actual
-inherited-FD closure. Eight dependency-light composition/launcher tests passed,
-including unchanged default argv, explicit diagnostic selection and noexec-safe
-fixtures. The full offline make test lane passed. During construction the new
-image passed all 23 synthetic worker/diagnostic tests and removed both test files.
-
-make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 then passed
-against that exact image and the unchanged checkpoint/config/vocabularies.
-It served the maintained ten-request sequence, including repeated H-only,
-C-only and joint ethanol plus unknown-solvent and invalid-SMILES rejection/reuse.
-The diagnostic verified each successful frame against that same invocation's
-native result, and the separate checker received the actual forwarded frames.
-Attachment/readiness elapsed was 4.072 seconds, not measured cold-load time.
-The host required owner-close status 72, removed the disposable runner and
-session volume, and returned success. The declaration retained the combined
-2-CPU/4.25-GiB allowance and no GPU, network or credentials. Training source,
-the default provider product and the production stack were unchanged.
-
-This closes the CPU packaged wire-fidelity proof, not the complete deployment.
-Real checkpoint failure/retirement and container replacement, artifact replacement,
-provider job-to-result/recovery, CUDA image/runtime and the API-owner catalog
-decision remain outstanding. The earlier original-predictor CPU agreement and
-this same-execution projection proof are separate evidence; neither establishes
-scientific accuracy or CUDA numerical repeatability. Dependency-lock no-write
-rechecks remain network-inconclusive as recorded above.
-
-11 October: runner installer cache sharing is now configured across E01, E02
-and G01. Each runner and target retains its own dependency/index/hash authority,
-source and release closure, and runner-scoped image identity. Dockerfile changes
-produce new image-input IDs; they do not replace existing production images.
-E02 and G01 now use the historical magnet-deploy-e01-runner-uv cache ID to reuse
-E01's existing installer state on the same builder, without merging uv internals
-or copying installed packages. Cache contents remain subject to builder GC.
-Locked cache access serializes installers; it is not proof of cache integrity.
-The pinned Python/uv bases remain identical across these runners, allowing
-existing base layers to be reused without substituting a whole runner image.
-Eleven focused runner-lock tests and the full offline make test lane passed.
-The new source canaries cover shared cache configuration, including an ordinary
-one-install uv consumer with unrelated cache state; they do not prove live hits.
-
-The selected builder reported 5.301 GB for the E01 installer cache. A separate
-no-GPU diagnostic, bounded by a five-minute deadline, used the exact G01 CUDA
-lock and unchanged backend lock against that cache. Its installer RUN denied
-network and set UV_OFFLINE=1;
-frontend/base resolution was outside that denial. Build output confirmed cached
-Python, uv and frontend layers. Setuptools 78.1.0 was reused (1 ms resolution,
-88 ms installation), then the runtime dependency resolver stopped because
-aiohttp 3.14.5 was absent from its offline view. Runtime installation and pip
-check did not complete. This establishes backend reuse and incomplete cache
-coverage, not a completed G01 CUDA image or GPU proof. No dependency download
-or online fallback occurred in this diagnostic.
-
-The earlier ordinary CUDA build was explicitly canceled after the operator
-required WLAN for large downloads: the local default route used USB Ethernet,
-not wlp10s0. Only the verified owned build client was signaled; BuildKit reported
-CANCELED/context canceled. This was not expiry of its six-hour deadline. No
-global routes, production services or training processes were changed. Missing
-locked artifacts will be staged using the socket-bound WLAN curl precedent,
-pending review and proof of that specific transfer; no large transfer is resumed
-merely because the interface exists. The operator also authorized spare capacity
-on local GPU1, NVIDIA RTX 2000 Ada Generation. No deployment probe has allocated
-GPU memory yet; a fresh capacity census and bounded shared-use proof remain due.
-
-11 October: the first missing locked wheel is now staged through a verified
-WLAN transfer. This is a private dependency diagnostic, not yet a maintained
-operator build lane. The already-verified G01 CPU image supplied Python 3.12.12
-and the explicitly inspected setuptools._vendor.packaging 24.2 implementation.
-Its real interpreter/platform tags selected the uniquely preferred compatible
-aiohttp 3.14.5 wheel. Registry metadata supplied candidates; the exact original
-G01 CUDA lock SHA256 d145bedda71ff7841711e8efc49474f08c1104f5c3f8c01b441db68cda1b40d0
-and the aiohttp 3.14.5 hash record within that lock authorized the selected
-bytes, not a union of unrelated package hashes. Twelve focused offline tests
-passed, including ambiguous/incompatible candidates, unsafe URLs, malformed
-JSON, partial bytes and actual CLI privacy/unchanged-input checks. The
-parser-recursion tests inject that parser fault explicitly; they do not
-establish a natural nesting threshold.
-
-The direct public wheel transfer disabled curl configuration and proxies,
-used a minimal environment, bound its socket to wlp10s0 and permitted no
-redirect or retry. The trace confirmed successful interface binding; the
-receipt reported HTTP 200, local IP 192.168.8.188 and exactly 1,919,630 bytes.
-Offline verification checked the partial file against the selected size and
-SHA256 20f085697d7e911f1f73c43ed03fafbed1e7121797e2eb5428efa80398060584.
-Publication into the owned private wheelhouse required an unused destination
-and reverified the regular, read-only destination after the same-filesystem move.
-These checks assume the private staging directory has one trusted writer; they
-are not a hostile-filesystem race proof. No wheel or registry response is committed.
-
-A new five-minute-bounded diagnostic supplied that wheel read-only through
-find-links, retaining the exact locks, shared cache, integrity flags and
-Antlr backend exception. The installer RUN denied network and set UV_OFFLINE=1.
-Build output showed cached frontend/uv layers, reused Python and lock inputs,
-and a 1.92 MB context transfer. Backend resolution took 1 ms and installation
-56 ms. The runtime resolver's reported blocker changed from aiohttp to
-cuda-bindings 13.3.1: its offline view of the first matching index contained the
-package but not that version. This is not proof of aiohttp installation,
-complete runtime resolution, pip check, index-cache repair or a final CUDA image.
-Frontend/base resolution remained outside the installer network denial.
-The build stopped with no online fallback. Next, stage the exact locked
-cuda-bindings candidate; do not weaken first-index policy or change pins to fit
-the cache. A maintained captured-wheelhouse build path and final CPU/CUDA proofs
-remain required. This work did not allocate a GPU or modify training or production.
-
-11 October: G01 now has a maintained supplied-wheel capture interface:
-
+G01 supports:
   make runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 \
     RUNNER_WHEELHOUSE=/absolute/curated-directory RUNNER_BUILD_NETWORK=none
+The inputs are literal command-line values, G01-only and build-action-only.
+Default mode retains ordinary networking. Supplied wheels are copied into a
+private context separate from committed sources. Capture enforces owned paths/
+files, no links/non-owner writes, 128 files, 2 GiB per file and 16 GiB total,
+assuming one trusted operator writer.
 
-Both inputs are optional and literal Make command-line selections. Other
-public operations reject them; help remains inert. A supplied empty value is
-rejected rather than treated as omission. Omitting the network input selects
-RUNNER_BUILD_NETWORK=default: ordinary builder/uv networking and forced base
-pulling. Mode none is
-the build-step restriction described below.
-Provider and non-G01 runner builds retain their previous context layout and
-Docker argv. G01 always captures a separate wheel context, empty when omitted.
+Canonical sorted JSON with format magnet.runner.wheelhouse.v1 identifies copied
+bytes; only its digest is returned, not a persisted manifest. Labels record
+digest/mode and are verified on the admitted immutable image ID. Locks and uv
+still authorize dependencies. Wheel supplementation does not supply Antlr's
+original sdist or establish cache-independent reconstruction.
 
-The existing private cleanup owner contains sibling committed/ and wheelhouse/
-directories. The first is exactly the selected Git materialization; the second
-contains only fresh copies of supplied wheel files. The transport manifest is
-outside both Docker contexts. Capture requires canonical operator-controlled
-paths, regular non-symlink files, plain ASCII .whl names and no non-owner writes.
-It bounds enumeration to 128 files and streamed bytes to 2 GiB per file and
-16 GiB total. Copied files are read-only; owner-writable private directories
-allow ordinary cleanup. This assumes one trusted operator writer, not a
-hostile-filesystem race boundary. Source permissions are not changed: capture
-does not make an already shared/readable source private. The captured
-envelope has owner-only access. Changing the source after completed capture
-cannot change the captured bytes.
+Mode none denies installer RUN networking, sets UV_OFFLINE=1 and avoids forced
+pulls; it does not deny frontend/base source resolution. Large downloads must
+use WLAN wlp10s0, not the USB default route. No route, builder or daemon-trust
+change is authorized. Full real installer/image proof remains required.
 
-The manifest format is magnet.runner.wheelhouse.v1: compact sorted-key ASCII
-JSON, filename-sorted records containing filename, size and sha256, and one
-final LF included in the digest. It identifies supplied bytes, not authorized
-or consumed dependencies. Existing lock files, integrity flags, index
-configuration, Antlr source/backend exception and shared installer cache ID
-remain unchanged. find-links adds the captured wheels as available candidates;
-uv still owns package and hash admission. Wheel supplementation alone does not
-supply Antlr's original sdist or establish cache-independent reconstruction.
+The shared cache lacks some exact CUDA dependencies. aiohttp 3.14.5 and
+cuda-bindings 13.3.1 wheels were staged over WLAN against original lock hashes.
+Pinned uv installed the latter offline: single-package admission, not full lock
+installation or pip check. No-write dependency-lock rechecks timed out remotely
+and remain inconclusive, not verified drift or permission to change pins/indexes.
 
-Mode none supplies Docker --network none for build steps, sets UV_OFFLINE=1
-inside the installer RUN and avoids forced base pulling. Frontend/base source
-resolution remains outside that network denial. This is not an engine-wide
-offline guarantee. The wheel context is mounted read-only only for installation,
-not copied into the runtime image. Labels record the supplied snapshot digest
-and selected mode; post-build verification checks them on the immutable image
-ID already resolved from the inputs-tagged reference. A mismatch rejects build
-verification, but the local tag/cache may already have changed. Failure guidance
-asks the operator to repeat the original wheelhouse/network selections; it does
-not reconstruct or expose the source path.
-The input-ID algorithm is unchanged; the changed G01 Dockerfile changes its
-input-ID value and requires new final image proofs.
+Private acquisition evidence, not an operator build interface:
+- The original pinned frontend root/child/config/gzip layer was verified,
+  including gzip EOF/CRC and config DiffID agreement. Existing BuildKit solved
+  FROM scratch through exact loopback source conversion with cached content.
+  Only a root HEAD was witnessed, not cold blob serving. An unmatched Docker-
+  image reference was denied; other schemes/global network denial are unproved.
+- Original Python/uv roots and unique Linux/amd64 children match owning
+  Dockerfile pins; their config/layer descriptors are admitted, not blob bytes.
+  Config discovery returned HTTP 307 to production.cloudfront.docker.com for
+  Python and pkg-containers.githubusercontent.com for uv; neither was followed.
+  An earlier Python token request timed out in DNS before its authenticated
+  registry request; the explicit retry completed discovery. Generated token/
+  header files were removed on handled exits; raw headers remain private.
+Following a redirect requires recipient-specific review; do not follow
+automatically or forward registry bearer credentials. Docker CDN admission
+does not authorize the GHCR destination.
 
-Fifteen focused capture tests passed in the reviewed container. The host
-Git/fake-Docker fixture passed context separation, independently calculated
-manifest digests, malformed/origin/action rejection, label mismatch and partial
-capture cleanup. A shortened real GNU timeout fixture forced retirement of a
-writer that ignored TERM before cleanup; it does not prove a five-minute test
-duration. Real CLI failures include a private-marker symlink-loop regression.
-Make literal-expansion checks and the complete offline make test lane passed.
-Maintained checks are make check/image-build-inputs, make check/runner-selector
-and make check/container-posture; make test includes all three.
-An earlier restricted host invocation hit the unchanged UID-65532 ACL fixture;
-the identical same-user permission-reviewed host rerun passed.
+Remaining delivery gates
+------------------------
+These are closure obligations, not a mandatory serial schedule. Next prove the
+current CPU image/runtime fidelity, then local provider recovery. CUDA remains
+required but need not block dependency-light provider work; actual dependencies
+and resource bounds still apply.
 
-These are capture, command-wiring and regression proofs, not real BuildKit
-named-context acceptance, pinned-uv installation, a final CPU/CUDA image or
-GPU fidelity. cuda-bindings 13.3.1 remains the reported missing dependency.
-Its metadata transfer did not start: approval review timed out twice before
-process creation. No failed connection or download is established. Remaining
-work includes WLAN staging, real installer admission proofs, final CPU/CUDA
-images, fresh Ada capacity admission and checkpoint-backed provider lifecycle
-proofs. No production activation or training/GPU operation occurred here.
+1. Close verified build inputs and maintained WLAN/source-acquisition behavior
+   through the simplest supported path. Complete unchanged full locked
+   installation/pip check; prove final CPU/CUDA images and identities.
+2. Reprove CPU runtime against final bytes; exercise real checkpoint execution/
+   output failure, worker retirement, restart and new-container replacement.
+3. Admit a fresh bounded Ada GPU window preserving training, then prove actual
+   CUDA runtime and upstream/same-execution fidelity. No G01 GPU allocation or
+   CUDA numerical repeatability is established.
+4. Add the real provider binding and local product/deployment composition;
+   prove checkpoint-backed job-to-result, rejection, failure and recovery.
+5. Prove explicit operator artifact replacement and document the supported
+   release/build/replacement sequence without implying live atomic hot-swap.
+6. Verify public diagnostic privacy at the assembled provider boundary and
+   record API-owner prerequisites for forward AnalysisKind/catalog/selection.
+   Structured text transport alone does not establish public forward support.
 
-12 October: the CUDA-bindings metadata and wheel transfers have now completed.
-This supersedes the preceding report of approval timeouts before process creation.
-Both curl traces confirmed binding to wlp10s0 and HTTP 200 with local IP
-192.168.8.188. Metadata was 19,245 bytes; the selected CPython 3.12 x86-64
-wheel was 6,657,965 bytes. Its SHA256
-e32d08f71ebcdf00f0f41eab2eb37e8da94c8ed411cc9f7f7a019ce6b34abe3a
-matches the cuda-bindings 13.3.1 record in the unchanged G01 CUDA lock.
-Offline checks verified the partial file before publication and the read-only
-destination afterward. Publication retains the private, trusted-single-writer
-assumption; no registry response or wheel is committed.
-
-Four real uv archive-admission cases passed with fresh cache and installation
-directories, no network or index access, and one synthetic CUDA-bindings
-requirement per case. The valid wheel installed version 13.3.1; a wrong required
-hash caused explicit hash rejection and no installation; an aiohttp-only
-location could not satisfy the CUDA requirement; adding aiohttp beside the valid
-CUDA wheel still installed CUDA-bindings. Observed versions were uv 0.11.16 and
-Python 3.12.12 in immutable local image
-sha256:d9e76562d7dcff3efad0c79ff4764d94b1605ed978d478473167c76680e94f0a.
-These are single-package admission proofs, not a full 54-package lock install,
-pip check, independent uv OCI provenance, or final runner/provider proof.
-
-Build-step network denial still does not govern Docker source resolution.
-A bounded, opt-in private Make host-management check tested the existing default
-Docker builder (BuildKit v0.31.1) against an owned loopback recorder that could
-not serve images. Without source policy, the controlled base request exited 1
-with a native connection-reset failure and one recorded connection. With a
-docker-image://* DENY policy, the controlled base and external Dockerfile
-frontend each exited 1 with explicit policy rejection and zero observed
-connections through a 0.2-second post-return window. The target exited 0 after
-retiring its owned recorder; evidence was retained privately. This does not
-prove denial for other source schemes or engine-wide offline builds.
-
-The subsequent tiny local OCI test generated a valid zero-layer linux/amd64
-fixture without downloads. That same builder rejected its named context during
-metadata resolution with "unknown scheme oci-layout: not found". This did not
-reach export, so cache-only exporter support remains untested. It was neither
-a policy denial nor a timeout. Do not acquire real OCI closures for this path
-until a supported local source path is proven on the existing builder. Local
-frontend substitution also requires its own proof; warm caches do not enforce
-WLAN-only downloads. Full lock installation, final CPU/CUDA images, Ada runtime
-fidelity and checkpoint-backed provider lifecycle proofs remain outstanding.
-These checks did not allocate a GPU, modify training, or activate production.
-
-12 October: a private loopback-registry alternative passed on the same builder.
-The host Make probe served only the verified synthetic 248-byte manifest and
-103-byte config from an owned, bounded read-only listener. It could not fetch
-upstream content, authenticate, redirect or select files from request paths.
-With all Docker image sources denied except the exact loopback digest reference,
-the builder fetched both bodies and completed a cache-only build with status 0.
-Its output was build metadata, not a published runner image. The owned listener
-retired before terminal success was reported.
-
-A separate probe started a serving registry and a rejection recorder, both
-owned loopback listeners. The original reference pointed to the recorder;
-source policy rewrote only that exact reference to the serving registry,
-retaining the manifest digest. The recorder counted attempted connections but
-could not serve an image. The build succeeded, the destination received a manifest
-HEAD request, and the original recorder observed zero connections through a
-0.2-second post-return window. This reused cached image content; it did not
-repeat the manifest/config GET transfers. An unmatched reference then exited 1
-with explicit source-specific policy denial, zero original-recorder connections
-and no additional destination connections through its post-return window.
-Both owned listeners retired before terminal success. These are synthetic
-base-source transport/conversion proofs, not frontend execution, original image
-closure admission, denial of every source scheme or a final G01 build.
-
-Next, request only the pinned frontend's root manifest and authentication
-challenge directly from Docker Hub over WLAN, not through either loopback fixture.
-Validate any challenge against the fixed registry/auth
-endpoints and pull-only repository scope; keep its bearer token private and
-out of argv, environment and traces. Verify exact root bytes against the
-original digest before selecting a platform or acquiring child blobs. Real
-frontend conversion remains a separate gate before the larger Python/uv
-closures. No daemon trust, route, builder, training or production changes were
-made by these probes; no GPU was allocated.
-
-The first unauthenticated curl request subsequently returned HTTP 401 with a
-160-byte authentication response. Its trace confirmed binding to wlp10s0;
-the receipt reported local IP 192.168.8.188. The single advertised Bearer
-challenge names realm https://auth.docker.io/token, service registry.docker.io
-and scope repository:docker/dockerfile:pull. This is not a verified root
-manifest. No token or child blob was requested. Next, validate that challenge,
-then retrieve and verify the pinned root through a separately reviewed,
-token-private authenticated request; do not proceed directly to image layers.
-
-The authenticated WLAN request then returned HTTP 200 with the original
-8,404-byte frontend root. Its SHA256 matched the pinned a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e.
-An offline checker reverified those bytes and selected exactly one linux/amd64
-image manifest, excluding the unknown/unknown attestation descriptors. Selection
-counts candidates before rejecting unsupported variants; it cannot silently
-choose one of several images. The focused offline suite passed 15 tests.
-
-The same private request lane now has literal root and child modes, sharing
-the fixed pull scope, strict WLAN binding and secret-file cleanup. Before the
-child request, it reverified the original root selection. HTTP 200 returned
-482 bytes whose size and SHA256 matched that selected descriptor:
-sha256:b5f3b260a9678e1d83d2fce86eeddf79420b79147eaba2a25986f47133d73720.
-The admitted OCI child describes this config and one gzip layer, in order:
-  config: sha256:68ebc061390d9a7d6e194f9d58309c754a53cb8b4e3b0d89593920f42f4a9da4, 1,256 bytes
-  layer:  sha256:96918c57e42509b97f10c074d80672ecdbd3bb7dcd38c1bd95960cf291207416, 11,977,434 bytes
-No config or layer bytes have been fetched or verified. Descriptor admission
-rejects alternate URLs and non-distributable media types; it is not proof of
-config platform/content, layer integrity, complete image availability or
-frontend execution.
-
-The expanded offline suite passed 18 tests. It includes a real shortened
-one-second default-SIGALRM termination test for the checker's independent
-execution bound, not a ten-second timing or container-startup retirement proof.
-Bearer credentials were supplied through private files, not argv, environment
-or traces. Removal of the two one-shot token/header files was confirmed on
-handled exits; SIGKILL/host failure cleanup and erasure of every reference are
-not claimed. Authenticated raw headers remain private, not publishable evidence.
-These are private acquisition probes, not a supported operator downloader or
-a completed G01 deployment. Next, stage and verify the original config and
-layer over WLAN with explicit redirect review, then prove real frontend
-conversion through the owned loopback registry before larger base closures.
-No GPU, training or production state was changed by these probes.
-
-The config and layer acquisition then completed over WLAN. Each fixed Docker
-Hub blob request first returned HTTP 307. Offline review identified the exact
-HTTPS destination production.cloudfront.docker.com:443; no automatic redirect
-follow occurred. This is a Docker-documented image-pull destination:
-https://docs.docker.com/desktop/enterprise/allow-list/
-A separate request lane used each signed URL through a private curl-config
-file, without forwarding the registry bearer token, following another redirect
-or refreshing an expired URL. Curl suppressed URL-bearing diagnostics; raw
-headers and stderr remained private. Its native receipt required HTTP 200,
-WLAN local IP 192.168.8.188 and the exact requested byte count.
-
-The config's 1,256 bytes matched its original child descriptor and confirmed
-Linux/amd64 with one layer DiffID. The 11,977,434-byte compressed layer matched
-its descriptor. Bounded streaming gzip verification read through EOF/CRC checks
-and produced 23,777,280 uncompressed bytes whose SHA256 matched the config:
-sha256:327211ea034026032264266ca671642dba140d0d42af811bcc58a245c42b579b.
-No tar extraction or execution occurred in this byte-admission lane.
-Acquisition lanes confirmed removal of their generated credential-bearing
-token/header or URL files on handled completion. Original signed URLs remain
-in private redirect headers; synthetic parser fixtures are also retained.
-The focused offline metadata suite passed 24 tests. Native curl parsed the
-writer's exact synthetic quoted URL while HTTPS protocol denial prevented a
-connection; this proves encoding, not live transport. Six offline registry
-protocol tests also passed, including full-reply reservation after a simulated
-partial send and propagation of a simulated post-send logging failure.
-
-The existing Linux/x86_64 daemon and single default Docker-driver builder then
-successfully solved FROM scratch using the original pinned frontend through
-exact source conversion, with cached image content. The owned loopback registry
-reverified the unchanged root, child, config and layer bytes before listening.
-BuildKit's native log names the original frontend and the converted loopback
-reference. The registry witnessed a successful root-manifest HEAD response;
-there were no child/config/layer GETs. This is not a cold-cache serving proof.
-An unmatched frontend tag at the same digest exited 1 with source-specific
-policy denial and zero additional accepted registry connections through the
-0.2-second post-return window. Terminal success followed owned listener
-retirement, and an immediate process check found its PID absent.
-
-These registry-acquisition/source-conversion probes remain private, distinct
-from the maintained wheelhouse build interface. They do not prove denial of
-every source/network mechanism or a final G01 deployment. Next, stage the
-original selected Python/uv closures, wire the proven source restrictions into
-the maintained build path, and complete full lock installation, final CPU/CUDA
-images and checkpoint-backed runner/provider/GPU/lifecycle proofs. No GPU,
-training or production state was changed by these probes.
-
-Python and uv root/child metadata have now been acquired and verified over
-WLAN, without changing the runner's source pins. Each anonymous root request
-first returned HTTP 401. Offline comparison admitted only the fixed registry,
-authentication realm/service and repository pull scope before requesting an
-anonymous token. Docker Hub and GHCR used separate private captures and tokens;
-no login credential, token sharing, redirect or response-derived endpoint was
-used. Their generated token/header files were confirmed removed on handled
-completion; raw authenticated response headers remain private.
-
-The shared checker now has two fixed routing profiles. The owning runner
-Dockerfile, not a copied digest table, supplies each current root pin. It must
-contain exactly one canonical FROM candidate for the recognized reference;
-malformed duplicates cannot disappear during digest/stage validation. Final
-admission re-reads that source and the original root. This follows the admitted
-source's current digest rather than independently enforcing an historical pin.
-There is no arbitrary digest, repository, realm or URL override.
-
-Verified original Linux/amd64 metadata:
-  Python root: sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c, 9,131 bytes
-  Python child: sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301, 1,752 bytes
-  uv root: sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d, 2,196 bytes
-  uv child: sha256:265d074d08ed8080bc578087ca68a8e94611f9c7be671d40e18b3d3b1ad0dad4, 669 bytes
-Each root selected exactly one Linux/amd64 image manifest. Each fetched child
-matched its selected descriptor and admitted an ordered OCI config/layer graph
-without alternate URLs or non-distributable layers. Python describes a
-5,676-byte config and four gzip layers; uv describes a 1,300-byte config and
-two gzip layers. Their six compressed-layer descriptors total 70,465,715 bytes;
-this is not a measured transfer total. No Python/uv config or layer bytes have
-yet been acquired or verified; the frontend closure was acquired earlier.
-
-The expanded offline metadata suite passed 29 tests, retaining the frontend
-cases and adding source-pin, challenge, root/child and drift coverage. Six
-offline registry protocol regressions also passed; the live frontend-conversion
-proof was not rerun in this slice. These remain private acquisition probes,
-not the maintained operator build interface. Next, admit each config and its
-DiffID list, then acquire and verify every selected layer over WLAN with
-recipient-specific redirect review. Docker's CDN permission does not extend
-to an unobserved GHCR destination. Full builds, runtime/provider/GPU proofs
-and the rest of the active deployment goal remain outstanding. No GPU,
-training or production state was changed by this metadata work.
+No gate may be replaced by a mock, declaration, private probe or preliminary
+CPU-only subset. Production activation and scientific qualification remain
+out of scope; active training and unrelated work remain untouched.
