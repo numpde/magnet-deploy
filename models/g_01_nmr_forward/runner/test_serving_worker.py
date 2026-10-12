@@ -27,6 +27,7 @@ from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet.stairway.g_01_nmr_forward.model.model import ForwardModel
 from magnet.stairway.g_01_nmr_forward.predict import ForwardInference, ForwardResult, ModelInputRejected
 from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS, truncate_failure_message
 from magnet_provider.runner_session import RunnerSessionClosed, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
     MAX_FRAME_BYTES, PREDICT_FAILED_SCHEMA_ID, PREDICT_REQUEST_SCHEMA_ID,
@@ -235,7 +236,7 @@ class ServingWorkerTests(unittest.TestCase):
 
         def reject(value):
             Chem.MolFromSmiles(value.smiles)
-            raise ModelInputRejected(_PRIVATE) from ValueError(_PRIVATE)
+            raise ModelInputRejected("Cannot predict hydrogen: no eligible 1H atoms.") from ValueError(_PRIVATE)
 
         inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=reject)
         with self.assertLogs("magnet_runner.worker", level="INFO") as logs:
@@ -243,11 +244,27 @@ class ServingWorkerTests(unittest.TestCase):
                 exchange, stderr = _capture_stderr(lambda: self._exchange(client, _request(smiles=_PRIVATE)))
                 outcome, response = exchange
                 self.assertIs(outcome, RunnerTerminalOutcome.REQUEST_REJECTED)
+                self.assertEqual(response["diagnostic"], "Cannot predict hydrogen: no eligible 1H atoms.")
             rendered = canonical_json_bytes(response).decode("utf-8") + stderr + "\n".join(logs.output)
             self.assertNotIn(_PRIVATE, rendered)
         self.assertEqual(statuses, [])
         _, after = _capture_stderr(lambda: Chem.MolFromSmiles(_PRIVATE))
         self.assertIn(_PRIVATE, after)
+
+    def test_rejection_diagnostic_is_bounded_without_losing_reusable_boot(self):
+        reason = "Cannot predict this input: " + "model constraint; " * MAX_FAILURE_MESSAGE_CHARS
+
+        def reject(_):
+            raise ModelInputRejected(reason)
+
+        inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=reject)
+        with self._session(inference) as (client, statuses, _):
+            for request_id in (1, 2):
+                outcome, response = self._exchange(client, _request(request_id))
+                self.assertIs(outcome, RunnerTerminalOutcome.REQUEST_REJECTED)
+                self.assertEqual(response["diagnostic"], truncate_failure_message(reason))
+                self.assertEqual(len(response["diagnostic"]), MAX_FAILURE_MESSAGE_CHARS)
+        self.assertEqual(statuses, [])
 
     def test_startup_failure_sends_no_readiness(self):
         wrong_device = replace(_inference(), device=torch.device("meta"))

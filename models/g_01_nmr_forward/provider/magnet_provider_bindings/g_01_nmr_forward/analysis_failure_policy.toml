@@ -1,4 +1,4 @@
-# Fixed-only publication is intentional: runner text can contain private input.
+# Only reviewed native model rejection text is admitted for forwarding.
 # analysis_failure_policy.py owns the complete classification/field contract.
 [failures.provider_input_rejected]
 failure_code = "input_rejected"
@@ -6,7 +6,7 @@ failure_message = "Cannot predict NMR properties: provide a JSON object containi
 
 [failures.model_input_rejected]
 failure_code = "input_rejected"
-failure_message = "Cannot predict the requested nuclei with the loaded model: the molecular structure, solvent selection or requested nucleus is not supported."
+forward_failure_message = true
 
 [failures.runner_execution_failed]
 failure_code = "runner_execution_failed"

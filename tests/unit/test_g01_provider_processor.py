@@ -25,7 +25,7 @@ from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.runner_session import (
     RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
 )
-from magnet_provider.text_provenance import UserProvidedText
+from magnet_provider.text_provenance import ProviderDiagnosticText, UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward import processor
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor
 from magnet_runner_contracts.runner_g_01_nmr_forward import session
@@ -139,10 +139,15 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance((await self._process())[0], AnalysisSucceeded)
         self.assertEqual(self.requests[0]["request_id"], 1)
 
-    async def test_loaded_rejection_keeps_boot_and_does_not_forward_diagnostic(self):
-        self.reply = lambda request: _failure(request, session.PREDICT_REJECTED_SCHEMA_ID)
+    async def test_loaded_rejection_preserves_diagnostic_and_keeps_boot(self):
+        diagnostic = "Cannot predict hydrogen: no eligible 1H atoms."
+        self.reply = lambda request: {
+            **_failure(request, session.PREDICT_REJECTED_SCHEMA_ID), "diagnostic": diagnostic,
+        }
         result, _ = await self._process()
-        self.assertEqual(result, ClassifiedAnalysisFailure("model_input_rejected"))
+        self.assertEqual(result, ClassifiedAnalysisFailure(
+            "model_input_rejected", ProviderDiagnosticText(diagnostic),
+        ))
         self.assertEqual(self.client.fileno() >= 0, True)
         self.reply = _response
         self.assertTrue(await self.analysis.ensure_ready())

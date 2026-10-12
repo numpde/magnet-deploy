@@ -157,17 +157,16 @@ class G01BindingPublicationTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertTrue(path.resolve().is_relative_to(Path(sys.prefix).resolve()))
 
-    def test_all_fixed_failures_render_without_reported_private_text(self):
+    def test_fixed_failures_render_without_reported_private_text(self):
         """Prepare real terminal bytes, not HTTP delivery or API acceptance."""
 
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         expected_codes = {
             "provider_input_rejected": "input_rejected",
-            "model_input_rejected": "input_rejected",
             "runner_execution_failed": "runner_execution_failed",
             "result_too_large": "result_too_large",
         }
-        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes))
+        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"model_input_rejected"})
         for kind, code in expected_codes.items():
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(_PRIVATE)))
@@ -182,7 +181,23 @@ class G01BindingPublicationTests(unittest.TestCase):
                 self.assertEqual(document["failure_message"], publication.failure_message)
                 self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
 
-    def test_policy_rejects_incomplete_forwarded_local_and_malformed_pairs(self):
+    def test_model_rejection_renders_admitted_reason_in_terminal_bytes(self):
+        """Render reviewed outer text; molecular causes are not provider inputs."""
+
+        policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
+        reason = "Cannot predict hydrogen: no eligible 1H atoms."
+        publication = policy.resolve(ClassifiedAnalysisFailure(
+            "model_input_rejected", ProviderDiagnosticText(reason),
+        ))
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+            failure_code=publication.failure_code, failure_message=publication.failure_message,
+        )
+        document = parse_canonical_json_bytes(command.canonical_body)
+        self.assertEqual(document["failure_code"], "input_rejected")
+        self.assertEqual(document["failure_message"], reason)
+
+    def test_policy_rejects_incomplete_local_and_malformed_publication_rules(self):
         raw = binding.IMPLEMENTATION.failure_policy_path.read_bytes()
         for invalid in (
             b"\xff", b"not TOML", b"failures = 1\n",
@@ -191,6 +206,8 @@ class G01BindingPublicationTests(unittest.TestCase):
             raw.replace(b"failure_code =", b"forward_reported_message = true\nfailure_code =", 1),
             raw.replace(b"failure_code =", b"submit_failure = false\nfailure_code =", 1),
             raw.replace(b"failure_message =", b"message =", 1),
+            raw.replace(b"forward_failure_message = true", b"forward_failure_message = false"),
+            raw.replace(b"failure_message =", b"forward_failure_message = true\nfailure_message =", 1),
             raw.replace(b'failure_code = "input_rejected"', b"failure_code = false", 1),
             raw.replace(b'failure_code = "input_rejected"', b'failure_code = ""', 1),
         ):

@@ -86,13 +86,16 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
         _require_correspondence(repeated, baseline, request_id=index)
 
     request_id = 2 * len(inputs) + 1
-    for rejected in (
-        ForwardInput("CCO", "not-in-loaded-vocabulary", None),
-        ForwardInput("not-a-valid-smiles", "CDCl3", None),
+    for rejected, reason in (
+        (ForwardInput("CCO", "not-in-loaded-vocabulary", None), "h_solvent does not identify a supported single solvent"),
+        (ForwardInput("not-a-valid-smiles", "CDCl3", None), "molecular input could not be projected or encoded"),
     ):
         outcome = await _exchange(processor, failure_policy, rejected, request_id=request_id)
         if not isinstance(outcome, ClassifiedAnalysisFailure) or outcome.kind != "model_input_rejected":
             raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: loaded input rejection was not returned.")
+        publication = failure_policy.resolve(outcome)
+        if reason not in publication.failure_message or rejected.smiles in publication.failure_message:
+            raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: the admitted rejection reason was lost or molecular input was disclosed.")
         request_id += 1
         reused = await _predict(processor, failure_policy, inputs[-1], request_id=request_id)
         _require_correspondence(reused, joint, request_id=request_id)

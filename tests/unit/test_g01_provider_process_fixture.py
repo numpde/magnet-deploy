@@ -22,6 +22,7 @@ from magnet_provider.attempt_outcome import prepare_attempt_complete, prepare_at
 from magnet_provider.attempt_progress import AttemptProgressPhase, prepare_attempt_progress
 from magnet_provider.attempt_start import prepare_attempt_start
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
+from magnet_provider.text_provenance import ProviderDiagnosticText
 
 
 _PATH = Path("/reviewed-root/products/g01_local/provider/proof/provider_process_fixture.py")
@@ -92,7 +93,9 @@ class G01ProviderPeerTests(unittest.TestCase):
 
     def failure_body(self, job, *, kind="model_input_rejected"):
         policy = peer.IMPLEMENTATION.parse_failure_policy(peer.IMPLEMENTATION.failure_policy_path.read_bytes())
-        failure = policy.resolve(ClassifiedAnalysisFailure(kind))
+        failure = policy.resolve(ClassifiedAnalysisFailure(
+            kind, ProviderDiagnosticText(peer._MODEL_REJECTION_DIAGNOSTIC) if kind == "model_input_rejected" else None,
+        ))
         return prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                     failure_code=failure.failure_code, failure_message=failure.failure_message).canonical_body
 

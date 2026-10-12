@@ -28,6 +28,7 @@ from magnet.stairway.g_01_nmr_forward.predict import (
 from magnet_provider.canonical_json import (
     CanonicalJsonTypeError, CanonicalJsonValueError, JsonValue,
 )
+from magnet_provider.failure_message import truncate_failure_message
 from magnet_provider.runner_session import RunnerSessionClosed, RunnerSessionError
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
     PREDICT_FAILED_SCHEMA_ID, PREDICT_REJECTED_SCHEMA_ID,
@@ -42,7 +43,6 @@ EXECUTION_DEVICES = ("cpu", "cuda:0")
 _COMPONENT_ROOT = Path("/opt/g01")
 _LOGGER = logging.getLogger("magnet_runner.worker")
 _LOGGER.addHandler(logging.NullHandler())
-_REJECTION = "Cannot predict NMR: this input cannot be represented by the loaded model."
 _FAILURE = "Cannot return an NMR prediction: model execution or output handling failed."
 
 
@@ -102,10 +102,13 @@ def _serve_loaded(connection: socket.socket, *, inference: ForwardInference) -> 
             # not suppress a concurrent request's diagnostic evidence.
             with rdBase.BlockLogs():
                 result = inference.predict(value)
-        except ModelInputRejected:
+        except ModelInputRejected as error:
+            # The reviewed native rejection owns publishable outer text; its
+            # chained molecular cause can contain private SMILES.
             send_document(connection, {
                 "schema_id": PREDICT_REJECTED_SCHEMA_ID,
-                "request_id": request_id, "diagnostic": _REJECTION,
+                "request_id": request_id,
+                "diagnostic": truncate_failure_message(str(error)),
             })
             _LOGGER.info("event=request_rejected request_id=%d", request_id)
             continue

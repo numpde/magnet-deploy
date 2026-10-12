@@ -23,6 +23,7 @@ from magnet_provider.runner_session import (
     RunnerTerminalOutcome, abandon_runner_socket, open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import FailureKind
 from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
@@ -98,7 +99,8 @@ class AnalysisProcessor:
         """Predict once on a ready boot; publication remains the caller's decision.
 
         Input rejection precedes transmission. Lost or invalid replies cannot
-        authorize a retry; received diagnostics are not forwarded as public text.
+        authorize a retry. Only model rejection diagnostics are admitted by the
+        publication policy; arbitrary execution diagnostics remain private.
         A complete result too large for the provider is a determinate projection
         failure, not a runner execution failure or retry-safe unavailability.
         """
@@ -122,7 +124,10 @@ class AnalysisProcessor:
             return AnalysisIndeterminate()
         match outcome:
             case RunnerTerminalOutcome.REQUEST_REJECTED:
-                return ClassifiedAnalysisFailure(FailureKind.MODEL_INPUT_REJECTED.value)
+                return ClassifiedAnalysisFailure(
+                    FailureKind.MODEL_INPUT_REJECTED.value,
+                    ProviderDiagnosticText(response["diagnostic"]),
+                )
             case RunnerTerminalOutcome.EXECUTION_FAILED:
                 return ClassifiedAnalysisFailure(FailureKind.RUNNER_EXECUTION_FAILED.value)
             case RunnerTerminalOutcome.SUCCEEDED:

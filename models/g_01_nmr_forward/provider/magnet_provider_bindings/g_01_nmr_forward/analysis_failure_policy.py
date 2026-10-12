@@ -1,19 +1,22 @@
-"""Authorize fixed public failures for G01's determinate processor outcomes.
+"""Authorize public failures for G01's determinate processor outcomes.
 
 Copy the complete-table admission from E02's sibling analysis_failure_policy.py
 in models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/,
-omitting its local/forwarding options. magnet_provider.controller._run_one_lifecycle
+omitting its local-only option. magnet_provider.controller._run_one_lifecycle
 selects through analysis_contract.AnalysisFailurePolicy.resolve;
 attempt_outcome.prepare_attempt_fail retains that code/message in canonical
-terminal bytes for delivery. Received runner diagnostics are not public-copy
-authority, so this binding admits only fixed code/message pairs.
+terminal bytes for delivery. Only reviewed native model rejection text may be
+forwarded; the other classifications use fixed code/message pairs.
 """
 
 from enum import StrEnum
 from pathlib import Path
 import tomllib
 
-from magnet_provider.analysis_contract import AnalysisFailed, AnalysisFailurePolicy, AnalysisFailureRule
+from magnet_provider.analysis_contract import (
+    AnalysisFailed, AnalysisFailurePolicy, AnalysisFailureRule,
+    ReportedFailurePublication,
+)
 
 
 POLICY_PATH = Path(__file__).with_name("analysis_failure_policy.toml")
@@ -29,7 +32,7 @@ class FailureKind(StrEnum):
 
 
 def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
-    """Require one fixed API failure pair for every processor classification."""
+    """Require an explicit publication rule for every processor classification."""
 
     if type(raw) is not bytes:
         raise TypeError("Cannot read G01 failure policy: UTF-8 TOML bytes are required.")
@@ -46,12 +49,20 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
 
 
 def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
-    """Admit fixed fields only; no rule can authorize diagnostic forwarding."""
+    """Allow forwarding only at the reviewed native rejection boundary."""
+
+    if (
+        kind is FailureKind.MODEL_INPUT_REJECTED
+        and type(value) is dict
+        and set(value) == {"failure_code", "forward_failure_message"}
+        and value["forward_failure_message"] is True
+    ):
+        return AnalysisFailureRule(kind.value, ReportedFailurePublication(value["failure_code"]))
 
     if type(value) is not dict or set(value) != {"failure_code", "failure_message"}:
         raise ValueError(
             f"Cannot read G01 failure policy: [{kind.value}] must contain only "
-            "failure_code and failure_message."
+            "failure_code and failure_message, or explicitly forward a model rejection."
         )
     return AnalysisFailureRule(
         kind.value, AnalysisFailed(value["failure_code"], value["failure_message"]),

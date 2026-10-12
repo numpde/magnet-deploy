@@ -31,7 +31,7 @@ Operator logs also retain evidence needed to distinguish startup and execution
 failures. Publication is a deliberate policy decision, not an automatic dump of
 every exception or traceback.
 
-G01 suppresses information at several successive boundaries:
+At the baseline, G01 suppressed information at several successive boundaries:
 
 - serving_worker.py replaces every ModelInputRejected with one generic message.
   The native predictor distinguishes such causes as unsupported solvent,
@@ -54,6 +54,16 @@ Preserve admitted, bounded diagnostic reasons and useful operator evidence.
 Keep the peer distinction between an admitted domain message and a discarded,
 potentially input-bearing cause. Preserve rejection reuse, execution-failure
 retirement and the prohibition on replaying an uncertain prediction.
+
+Rejection correction: the worker now bounds the reviewed native
+ModelInputRejected outer text, without rendering its potentially input-bearing
+cause. The processor preserves that diagnostic, and the policy explicitly
+authorizes forwarding only for model_input_rejected. The other three failure
+classifications remain fixed. All 783 installed-package unit tests passed,
+including rendered terminal bytes and private-peer receipt assertions.
+Native worker/image/runtime proof remains pending. Startup and execution
+operator evidence are the next correction; arbitrary execution text is not
+authorized for public forwarding.
 
 Evidence:
   models/e_02_ch_nmrexp/runner/serving_worker.py

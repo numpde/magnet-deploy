@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from cryptography.x509.oid import NameOID
 
-from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
+from magnet_provider.analysis_contract import AnalysisFailed, ClassifiedAnalysisFailure
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete, prepare_attempt_fail,
@@ -64,6 +64,9 @@ from magnet_provider_bindings.g_01_nmr_forward.processor import RESULT_SCHEMA_ID
 _PROVIDER_REF = "provider:g01-local-proof"
 _CREDENTIAL_REF = "credential:run-g01-local-proof-ed25519"
 _PRIVATE_MARKER = "private-g01-rejection-marker"
+_MODEL_REJECTION_DIAGNOSTIC = (
+    "ForwardInference: cannot predict: the molecular input could not be projected or encoded for this model."
+)
 _STARTED_AT = "2026-07-17T01:00:03Z"
 _COMMITTED_AT = "2026-07-17T01:00:04Z"
 _DISPLAY_NAME = "Local G01 proof"
@@ -646,17 +649,21 @@ class _Handler(BaseHTTPRequestHandler):
         print("event=terminal_replay_receipt_sent", flush=True)
 
     def _fail(self, job, raw, document):
-        """Commit only the scenario's fixed failure policy, never runner text."""
+        """Require the authored native rejection reason or fixed execution failure."""
         if self.server.scenario not in {_Scenario.NOMINAL, _Scenario.PROJECTION_RECOVERY}:
             raise ValueError("prediction_scenario_requires_completion")
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
         recovery = self.server.scenario is _Scenario.PROJECTION_RECOVERY
-        expected = policy.resolve(ClassifiedAnalysisFailure("runner_execution_failed" if recovery else "model_input_rejected"))
+        expected = (
+            policy.resolve(ClassifiedAnalysisFailure("runner_execution_failed")) if recovery
+            else AnalysisFailed("input_rejected", _MODEL_REJECTION_DIAGNOSTIC)
+        )
         prepared = prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                         failure_code=document.get("failure_code"), failure_message=document.get("failure_message"))
         if (job is not self.server.jobs[0 if recovery else 1] or prepared.canonical_body != raw
                 or prepared.failure_code != expected.failure_code
-                or prepared.failure_message != expected.failure_message or _PRIVATE_MARKER.encode() in raw):
+                or prepared.failure_message != expected.failure_message
+                or _PRIVATE_MARKER.encode() in raw):
             raise ValueError("fixed_failure_delivery")
         job.attempt.state = "failed"
         self._send_json({
