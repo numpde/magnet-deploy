@@ -694,7 +694,7 @@ no sleep, production behavior change or journal claim was introduced. The failed
 campaign cleaned its project; independent container/volume/network queries were
 empty. Synthetic tests cover both accepted combinations and evidence denials.
 
-Terminal completion replay campaign (implementation; native proof pending):
+Terminal completion replay campaign (native CPU proof passed):
   make provider/test/g01-terminal-replay
 This fixed G01 CPU command reuses the owned private project and prebuilt provider/
 runner images. The peer accepts the first real prediction, commits it, then
@@ -731,7 +731,34 @@ The render now explicitly includes that profile only during terminal-replay conf
 the frozen service keeps its profile so ordinary up still skips it. A read-only
 native Compose projection verified this separation; the focused fake-engine test
 checks the production render argv, not Compose's profile semantics. The failed
-campaign cleaned its disposable project. Native replay completion remains pending.
+campaign cleaned its disposable project. The corrected native run passed below.
+
+Native terminal replay, 12 October: the supported command exited 0.
+  Source: d48a5fc26b7255c19ecd63d615cada2b0e2ee138
+  Provider: sha256:2d96901ec6ee302a8a76cf47f14a7cf8bed83f7c687cc2d688f17ea7ce1195c2
+  CPU runner: sha256:b4a3683ad305a3e8d92d1c5c26e20a306d7c230f0bbb77ff3815b09959c88da9
+  Fixture: sha256:1cb3cd3df0a0523a113267c2838093a7aea4e011026cf24a1c33ac4da5bfad19
+  Project: magnet-deploy-dcc899b3a9b9-provider-525a95bd6916-check
+The peer's commit-without-receipt 502 event and live terminal-redelivery status
+preceded the forced first-provider exit 137 and original-runner owner-loss 72.
+The original runner recorded one request. The networkless one-off reader verified
+one pending exact complete command and commit uncertainty, then retired. Distinct
+same-image replacements were required before release. A completed held-replay
+503 write was observed; the peer then accepted only unchanged completion bytes
+with changed signature headers and nonce, returning the original correlated
+receipt with replayed=true. The new runner had zero requests before next-Job
+release and one after its real H/C prediction. Final fixture/provider exits 0 and
+runner owner-loss 72 preceded a second read-only witness: two confirmed stored
+receipts, first replayed=true and second false, with the original command hash.
+Both one-off readers retired. Cleanup removed the private fixture, containers,
+terminal/session volumes and network; separate project/init-label queries were
+empty. This is durable terminal replay across controlled provider process loss,
+not signature verification, attempt-start replay or power-loss/torn-write proof.
+
+The same source/images also passed supported nominal and output-fault/replacement
+campaigns sequentially after the peer refactor. Independent project/init label
+queries were empty after each. Twelve focused peer/journal tests, 204 repository
+posture checks, source/capture/selector checks and shell syntax/diff checks passed.
 
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
@@ -742,9 +769,10 @@ Actual dependencies and resource bounds still apply.
 1. Real checkpoint output failure, terminal retirement and distinct-container
    same-image replacement passed in the CPU provider campaign. Refresh the final
    CUDA image and runtime evidence; automatic restart is not established here.
-2. Nominal checkpoint-backed delivery, loaded rejection and assembled CPU output-
-   failure/recovery passed. Prove terminal journal persistence/recovery and API
-   502 replay separately; receipt sending is not receipt persistence.
+2. Nominal checkpoint-backed delivery, loaded rejection, assembled CPU output-
+   failure/recovery and persisted terminal-completion 502/process-loss replay
+   passed. Attempt-start 502/replay remains a separate gate; receipt sending
+   alone is not receipt persistence.
 3. Prove explicit operator artifact replacement and document the supported
    release/build/replacement sequence without implying live atomic hot-swap.
 4. Verify public diagnostic privacy for the remaining failure branches and
