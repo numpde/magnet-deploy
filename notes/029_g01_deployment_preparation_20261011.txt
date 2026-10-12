@@ -926,6 +926,25 @@ check stopped-state admission and offline/read-only argv. These are not native
 G01 journal-inspection proofs; that runtime gate remains open.
 Public API/catalog/selection authority and scientific qualification are unchanged.
 
+Current G01 provider image and installed-command evidence:
+  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+  Source: ce433fe3ec7dffa3ad2b34ebed10edbd614bf33d
+  Input: sha256:341e968d901019062f38bee312afdd4df9deeb0d0f465c1294108c4d5b9d8d53
+  Image: sha256:b3146be0c7c9c0e7c6b5bd4973bc3eda3ccffeb1ba4fcc5312fe44aaaf96f7e1
+The supported build exited 0. Independent image-label inspection matched these
+identities and inventory product g01_local with only implementation g01,
+runner g_01_nmr_forward and contract magnet.g01.runner.v1.
+Bounded no-pull, no-network CLI probes against that immutable image exited 0:
+inspect-config-identity parsed the read-only checked-in G01 config example and
+returned only its placeholder signing identity; journal-archive-closed --help
+rendered the five required options. This is installed-command evidence, not an
+installable credential, authenticated archive or native named deployment proof.
+Exact probe-container queries were empty afterward. The known build-cache label
+query found no remaining builder; its shared cache volume remained present with
+the expected key and owner 1000. No volume or unrelated engine resource was
+removed. These queries do not establish unit/cgroup retirement or effective
+kernel isolation. No runner, model computation or API operation was launched.
+
 Journal recovery keeps the existing command rather than dropping it for G01.
 The shared provider_process.main dispatcher now forwards journal-archive-closed
 to journal_archive.main with the installed PRODUCT and unchanged option suffix.
