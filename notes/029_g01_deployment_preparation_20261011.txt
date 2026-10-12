@@ -348,8 +348,8 @@ original sdist or establish cache-independent reconstruction.
 Mode none denies installer RUN networking, sets UV_OFFLINE=1 and avoids forced
 pulls; it does not deny frontend/base source resolution. Large downloads must
 use WLAN wlp10s0, not the USB default route. The maintained rootless path is
-implemented with offline integration tests; native full-build qualification is
-still outstanding. Both image-build commands use the existing operator choice:
+implemented with offline integration tests and the native CPU proofs below;
+CUDA qualification is still outstanding. Both image-build commands use the existing operator choice:
 IMAGE_BUILD_INTERFACE=system retains normal Docker routing; a host interface
 name selects the rootless operation. Omission prompts on a controlling terminal
 and fails in unattended use. Interface names are host-local, not shared defaults.
@@ -358,12 +358,12 @@ schema_id = "magnet.image-build.v1" and apparmor_profile naming an existing
 host-loaded AppArmor profile for rootless BuildKit.
 Standard tooling replaces private registry/source conversions. No global route,
 daemon-trust or host-policy change, privileged fallback or sandbox removal is
-authorized. Full installer/image/export/runtime proof remains required.
+authorized. Full CUDA installer/image/export/runtime proof remains required.
 
 On this host, select WLAN explicitly for every CPU/CUDA image build that may
 download large dependencies. The CPU qualification command is:
   make runner/image/build RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 IMAGE_BUILD_INTERFACE=wlp10s0
-This is the command to prove, not a record that it has already succeeded.
+This command succeeded in the CPU proof recorded below; CUDA remains separate.
 
 The maintained ownership chain is scripts/provider-deployment.sh:
 resolve_image_build_interface/build_captured_image ->
@@ -422,6 +422,39 @@ this is not automatic recovery for all ambiguous daemon operations. After
 confirmed reconciliation, retry the original build command with the same WLAN
 selection; it prepares a new captured operation, not another run of the old one.
 
+Maintained CPU proof, 12 October
+-------------------------------
+Build source revision: 5098b0bcd2216c391183803f2869b5712c63079e
+Input ID: sha256:860f4a2bb1dba44d322eb537a65c247634435254d70031c0c75f6692b1837ab4
+Image ID: sha256:d281a03d339e6dad8355a7cbd9bab2bf9ff8bb316b98d99e1e755a9346c1c8e0
+The unchanged full CPU lock installation and pip check succeeded using the
+explicit WLAN operation. Exporter configuration digest, Docker-loaded ID,
+existing tag/contract resolver and recorded transport provenance all agreed.
+The live worker reported sandbox process mode, native snapshotting and the
+recorded UID/GID maps. Effective builder cgroup limits were 2 CPU/8 GiB/no swap/
+512 PIDs; native user-service properties confirmed 1 CPU/2 GiB/no swap/128 tasks.
+No GPU was granted or used.
+
+A second maintained build returned the same immutable image ID. Both used
+cache key 2af0bda6afc228e7b2917cb56b0319d29fdab20d8e9cd01f125655ac7899ff3e;
+the owned volume retained its first-build creation time (09:07:59 CEST), and
+lease inode 32115627 retained its first-reservation creation time (08:50:06).
+Normal completion removed both successful builders, service cgroups, private
+operation files and captured inputs; cache/imported images remained. Supported
+reconciliation cleared the earlier failed reservation without rerunning it;
+its capture/logs remain as diagnostic evidence.
+
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
+The final immutable CPU image passed the existing ten-input real-checkpoint
+binding scenario: H/C/joint prediction, same-execution native/frame agreement,
+projected correspondence, eight output roles, rejection, reuse and one-time
+load. Attachment/readiness took 4.092 seconds. The caller required owner-loss
+exit status 72 and removed the disposable runner/probe project and tmpfs volume.
+This proves this checkpoint/binding scenario, not broader scientific fitness,
+CUDA behavior, provider failure/replacement, or cache-independent offline
+reconstruction. Repository checks: 201 passed; Git-backed image-input and real
+terminal/literal Make-selector checks also passed.
+
 The shared cache lacks some exact CUDA dependencies. aiohttp 3.14.5 and
 cuda-bindings 13.3.1 wheels were staged over WLAN against original lock hashes.
 Pinned uv installed the latter offline: single-package admission, not full lock
@@ -475,11 +508,11 @@ current CPU image/runtime fidelity, then local provider recovery. CUDA remains
 required but need not block dependency-light provider work; actual dependencies
 and resource bounds still apply.
 
-1. Close verified build inputs and maintained WLAN/source-acquisition behavior
-   through the simplest supported path. Complete unchanged full locked
-   installation/pip check; prove final CPU/CUDA images and identities.
-2. Reprove CPU runtime against final bytes; exercise real checkpoint execution/
-   output failure, worker retirement, restart and new-container replacement.
+1. Complete unchanged full locked CUDA installation/pip check and prove its
+   final image/export identity. CPU installation/build/cache/runtime proof is
+   recorded above; cache-independent offline reconstruction remains unproved.
+2. Exercise real checkpoint execution/output failure, worker retirement,
+   restart and new-container replacement beyond the passing CPU scenario.
 3. Admit a fresh bounded Ada GPU window preserving training, then prove actual
    CUDA runtime and upstream/same-execution fidelity. No G01 GPU allocation or
    CUDA numerical repeatability is established.
