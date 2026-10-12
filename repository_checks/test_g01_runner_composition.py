@@ -187,9 +187,13 @@ def _response(request, *, fail):
 
     request_id = request["request_id"]
     if fail or request_id in (7, 9):
+        reasons = {
+            7: "ForwardInference: cannot predict: h_solvent does not identify a supported single solvent.",
+            9: "ForwardInference: cannot predict: the molecular input could not be projected or encoded for this model.",
+        }
         return {
             "schema_id": session.PREDICT_FAILED_SCHEMA_ID if fail else session.PREDICT_REJECTED_SCHEMA_ID,
-            "request_id": request_id, "diagnostic": _PRIVATE,
+            "request_id": request_id, "diagnostic": _PRIVATE if fail else reasons[request_id],
         }
     value = request["model_input"]
     h = value["h_solvent"] is not None
@@ -293,7 +297,10 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
         match = re.search(r"^verify_g01_recovery_retirement\(\) \{\n.*?^\}", source, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(match)
         script = 'fail() { printf "%s\\n" "$@" >&2; exit 2; }\n' + match.group() + '\nverify_g01_recovery_retirement "$STATUS" "$LOGS"'
-        native = "event=native_prediction_returned\nphase=projection\n"
+        native = (
+            "event=native_prediction_returned\n"
+            "phase=projection error_type=ServingExecutionError numerical values must be finite\n"
+        )
         worker_exit = "event=worker_exited returncode=70"
         owner_loss = "event=owner_session_lost worker_returncode=-15"
         for status, logs, accepted in (
@@ -306,6 +313,9 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
             ("72", "event=native_prediction_returned\n" + owner_loss, False),
             ("70", native + worker_exit + "\nprivate-g01-projection-fault", False),
             ("72", native + owner_loss + "\nprivate-g01-projection-fault", False),
+            ("70", native.replace(" numerical values must be finite", "") + worker_exit, False),
+            ("72", native.replace("error_type=ServingExecutionError", "error_type=RuntimeError") + owner_loss, False),
+            ("70", native.replace(" numerical values must be finite", "\nnumerical values must be finite") + worker_exit, False),
         ):
             with self.subTest(status=status, accepted=accepted):
                 result = subprocess.run(["/bin/bash", "-c", script], env={"STATUS": status, "LOGS": logs},

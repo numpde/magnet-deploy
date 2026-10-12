@@ -122,7 +122,7 @@ async def _exchange(
     if isinstance(outcome, ClassifiedAnalysisFailure):
         publication = failure_policy.resolve(outcome)
         if not isinstance(publication, AnalysisFailed):
-            raise AssertionError("Cannot complete G01 binding check: a determinate failure must resolve to fixed public text.")
+            raise AssertionError("Cannot complete G01 binding check: a determinate failure must resolve to a public failure code and message.")
     return outcome
 
 

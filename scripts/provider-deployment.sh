@@ -1599,10 +1599,19 @@ append_provider_proof_binding() {
 
 verify_g01_recovery_retirement() {
     local exit_status=$1 first_logs=$2
+    local authored_failure=false line
+    # The source-frame excerpt can repeat the reason; require the owning log
+    # line to contain the correlated phase, error type and admitted diagnostic.
+    while IFS= read -r line; do
+        if [[ "$line" == *phase=projection*error_type=ServingExecutionError*'numerical values must be finite'* ]]; then
+            authored_failure=true
+            break
+        fi
+    done <<< "$first_logs"
     [[ "$first_logs" == *event=native_prediction_returned* && \
-        "$first_logs" == *phase=projection* && \
+        "$authored_failure" == true && \
         "$first_logs" != *private-g01-projection-fault* ]] || fail \
-        'Cannot complete G01 recovery proof: safe logs did not confirm native prediction followed by a private projection failure.'
+        'Cannot complete G01 recovery proof: runner logs did not confirm native prediction followed by the injected, worker-authored finite-value projection failure.'
     # Runner.predict retires the socket on the failed frame. If that hangup
     # reaches the supervisor before its worker pidfd is ready, owner-loss 72
     # wins over the worker returning 70 (owner_session_supervisor.py:93-120).
