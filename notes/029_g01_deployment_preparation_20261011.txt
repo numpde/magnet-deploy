@@ -1,8 +1,13 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: local deployment preparation and required proofs completed; public activation and scientific qualification remain separate.
+Status: local deployment preparation and proofs completed; public API integration remains incomplete and its live proof is deferred. Scientific qualification remains separate.
 Updated: 12 October 2026
+
+The user expanded the task to include public analysis-kind registration,
+discovery, selection and execution. Completion of the original local goal
+below is not completion of that expanded task. Live API workflow proof remains
+deferred until the user resumes it; credential/project discovery has not resumed.
 
 Goal
 ----
@@ -19,7 +24,8 @@ requests through the assembled local lifecycle, its outputs agree with the
 upstream inference contract, maintained checks prove the failure and replacement
 paths, and the remaining external API activation requirements are explicit.
 An isolated mock, a build alone or a design note does not complete this goal.
-Production activation and scientific qualification are separate decisions.
+The original local goal excluded public activation. The expanded task now
+includes public API integration; scientific qualification remains separate.
 The aim is to improve the existing capability while preserving its proven
 behavior and quality. Completing a smaller preliminary deliverable does not
 substitute for the finished deployment capability.
@@ -1208,3 +1214,51 @@ API-issued credential acceptance or public forward-kind registration/activation.
 Independent exact Compose-project queries found no remaining containers,
 volumes or networks for the CPU, CUDA and provider proof projects. Production
 keys, the production deployment and active training were not changed.
+
+Expanded native rejection proof, 12 October 2026
+-----------------------------------------------
+Proof implementation: 0a164ed3221f752d9f504a9a5a5165fc9378f783.
+serve_check.py now sends eighteen requests in one runner boot: six successful
+H/C/joint requests, followed by six rejection/joint-success pairs. Native
+rejections cover unsupported H and C solvent labels, invalid SMILES, a graph
+exceeding the reviewed 160-atom capacity, no eligible 1H atoms in deuterated
+water, and no carbon atoms in ammonia. These are requests, not eighteen neural
+model evaluations: native admission rejects several cases before model work.
+
+Every rejection passes through the worker, processor, failure policy and the
+actual canonical Attempt-fail renderer. The rendered command must retain
+input_rejected and bounded useful reason facts, including the complete
+160-atom limit token. Private test markers must be absent from those bytes.
+Every following joint prediction must preserve atom correspondence. The
+scripted checker tests reject generic/private reasons, missing or wrong limits
+(400 and 1600), and correspondence drift after the final reuse.
+
+Passed maintained commands at 0a164ed:
+  make check/container-posture                             (210 tests)
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+CPU readiness took 4.091 seconds; CUDA readiness took 4.653 seconds. The
+admitted CPU/CUDA images and their input IDs listed in the preceding refresh
+were reused unchanged: this probe is excluded from runner image inputs.
+Ada had 7327 MiB free and 0% utilization in both before/after observations;
+those snapshots do not establish continuous non-interference. Independent
+exact queries found no containers, volumes or networks left in either proof
+project. No production API discovery, credentials, offerings or training were
+changed.
+
+These six cases render terminal commands locally, without sending them,
+persisting a journal or receiving API receipts. The earlier private HTTPS
+nominal proof establishes delivery of the malformed-SMILES rejection, not
+delivery of each new rejection case. Existing synthetic tests separately
+cover overlong diagnostics and private chained causes. Native classification
+and successful-result fidelity are witnessed; exact original-exception-text
+equality and absence of every raw molecular input are not established here.
+
+Public workflow remains deferred and unproved. peaks_from_mol is the user's
+tentative analysis-kind identity, not an observed production catalog row.
+Local preparation continues separately; overall public integration is incomplete.
+The wheelhouse retirement draft remains paused, unapplied and uncommitted in
+recoverable stash 9ab287584b008cbdff5767299c2580b0747c6282. Active wheelhouse
+machinery remains present. The draft concerns local f026562, added after the
+last-known published 981cd16, not machinery present in 981cd16; local chronology
+does not establish current remote publication state.
