@@ -3,9 +3,10 @@
 Copy the default product's ephemeral trust and canonical API-exchange seams,
 without its interpreter. This peer supplies two authored Jobs and accepts only
 the corresponding prediction and fixed loaded-model rejection, or an opt-in
-output fault followed by a prediction from a replacement runner. It checks the
+output fault followed by a prediction from a replacement runner, or durable
+terminal replay after a lost response and provider process loss. It checks the
 signed request header class, not cryptographic signature verification, numerical
-accuracy, provider journal persistence or changed-artifact replacement. Captured inputs,
+accuracy, power-loss durability or changed-artifact replacement. Captured inputs,
 results and generated keys stay out of fixture logs and committed artifacts.
 """
 
@@ -15,10 +16,12 @@ import argparse
 from base64 import b64decode, b64encode
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from enum import Enum
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 from pathlib import Path
+import re
 import socket
 import ssl
 import threading
@@ -33,6 +36,7 @@ from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete, prepare_attempt_fail,
+    restore_attempt_complete, parse_attempt_complete_response,
 )
 from magnet_provider.attempt_progress import (
     ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase, prepare_attempt_progress,
@@ -49,6 +53,8 @@ from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID, JOB_INP
 from magnet_provider.provider_hello import (
     PROVIDER_HELLO_RESPONSE_SCHEMA_ID, ProviderHelloAnalysisOffering, prepare_provider_hello,
 )
+from magnet_provider.terminal_outbox import TerminalOutbox
+from magnet_provider._nmr_api_failures import terminal_report_condition
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.g_01_nmr_forward.processor import RESULT_SCHEMA_ID
@@ -62,6 +68,26 @@ _COMMITTED_AT = "2026-07-17T01:00:04Z"
 _DISPLAY_NAME = "Local G01 proof"
 _DESCRIPTION = "Private checkpoint-backed G01 fixture"
 _EXPECTED_PROGRESS = ((AttemptProgressPhase.PREPARING, None), (AttemptProgressPhase.RUNNING, None))
+_REPLAY_JOB = "job:g01-terminal-replay"
+_NEXT_JOB = "job:g01-after-terminal-replay"
+_REPLAY_ATTEMPT = "execution_attempt:sha256:" + "5" * 64
+_NEXT_ATTEMPT = "execution_attempt:sha256:" + "6" * 64
+
+
+class _Scenario(Enum):
+    NOMINAL = "nominal"
+    PROJECTION_RECOVERY = "projection-recovery"
+    TERMINAL_REPLAY = "terminal-replay"
+
+
+@dataclass(frozen=True)
+class _CommittedCompletion:
+    """Keep original private replay evidence together, without logging it."""
+
+    body: bytes
+    signature_input: str
+    signature: str
+    receipt: dict
 
 
 def _write(path: Path, content: bytes, *, mode: int = 0o600) -> None:
@@ -181,7 +207,7 @@ class _Server(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, address, *, replacement_hold: Path | None = None):
+    def __init__(self, address, *, scenario=_Scenario.NOMINAL, directory: Path | None = None):
         super().__init__(address, _Handler)
         self.lock = threading.RLock()
         self.jobs = (
@@ -190,13 +216,22 @@ class _Server(ThreadingHTTPServer):
             _Job("job:g01-rejection", "execution_attempt:sha256:" + "2" * 64,
                  "2026-07-17T01:00:01Z", {"smiles": _PRIVATE_MARKER, "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
         )
-        self.replacement_hold = replacement_hold
-        if replacement_hold is not None:
+        self.scenario = scenario
+        self.directory = directory
+        self.committed_completion: _CommittedCompletion | None = None
+        if scenario is _Scenario.PROJECTION_RECOVERY:
             self.jobs = (
                 _Job("job:g01-output-fault", "execution_attempt:sha256:" + "3" * 64,
                      "2026-07-17T01:00:02Z", {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
                 _Job("job:g01-replacement-prediction", "execution_attempt:sha256:" + "4" * 64,
                      "2026-07-17T01:00:01Z", {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+            )
+        elif scenario is _Scenario.TERMINAL_REPLAY:
+            self.jobs = (
+                _Job(_REPLAY_JOB, _REPLAY_ATTEMPT, "2026-07-17T01:00:02Z",
+                     {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                _Job(_NEXT_JOB, _NEXT_ATTEMPT, "2026-07-17T01:00:01Z",
+                     {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
             )
         self.hello_observed = False
         self.feed_views: list[bool] = []
@@ -210,11 +245,15 @@ class _Server(ThreadingHTTPServer):
         running runner container. Receipt sending is not journal persistence.
         """
 
-        if self.replacement_hold is None or job is self.jobs[0]:
+        if self.scenario is _Scenario.NOMINAL or job is self.jobs[0]:
             return True
         first = self.jobs[0].attempt
-        return (first is not None and first.state == "failed" and first.receipt_sent
-                and not self.replacement_hold.exists())
+        if self.scenario is _Scenario.PROJECTION_RECOVERY:
+            state, hold = "failed", "replacement.hold"
+        else:
+            state, hold = "succeeded", "next-job.hold"
+        return (first is not None and first.state == state and first.receipt_sent
+                and not (self.directory / hold).exists())
 
     def fail(self, reason: str) -> None:
         """Stop with a fixed assertion classification, without echoing payloads."""
@@ -262,6 +301,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(raw)
+
+    def _send_status(self, status):
+        """Send a bounded transport refusal without echoing request evidence."""
+
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(b"")
 
     def _reject(self, reason):
         """Record only a fixed assertion reason and stop, without an error echo."""
@@ -394,12 +442,26 @@ class _Handler(BaseHTTPRequestHandler):
                     self._start(raw, document)
                     return
                 job = self._job(document.get("execution_attempt_ref"), attempt=True)
+                if (self.server.scenario is _Scenario.TERMINAL_REPLAY
+                        and job is self.server.jobs[0] and self.server.committed_completion is not None):
+                    if path != "/provider/v1/execution-attempts/complete":
+                        raise ValueError("replay_target")
+                    self._replay_complete(job, raw)
+                    return
                 if job.attempt is None or job.attempt.state != "in_progress":
                     raise ValueError("terminal_attempt_state")
                 if tuple(job.attempt.progress) != _EXPECTED_PROGRESS:
                     raise ValueError("terminal_progress")
                 if path == "/provider/v1/execution-attempts/complete":
-                    self._complete(job, raw, document)
+                    receipt = self._complete(job, raw, document)
+                    if self.server.scenario is _Scenario.TERMINAL_REPLAY and job is self.server.jobs[0]:
+                        self.server.committed_completion = _CommittedCompletion(
+                            raw, self.headers["Signature-Input"], self.headers["Signature"], receipt,
+                        )
+                        self._send_status(502)
+                        print(f"event=terminal_committed_without_receipt command_fingerprint=sha256:{sha256(raw).hexdigest()} command_byte_count={len(raw)}", flush=True)
+                        return
+                    self._send_json(receipt)
                 elif path == "/provider/v1/execution-attempts/fail":
                     self._fail(job, raw, document)
                 else:
@@ -407,7 +469,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # Successful write means the receipt was sent, not that the
                 # provider has persisted it. A later signed empty feed is still required.
                 job.attempt.receipt_sent = True
-                if self.server.replacement_hold is not None and job is self.server.jobs[0]:
+                if self.server.scenario is _Scenario.PROJECTION_RECOVERY and job is self.server.jobs[0]:
                     print("event=failure_receipt_sent", flush=True)
         except Exception:
             self._reject("invalid_post")
@@ -432,8 +494,13 @@ class _Handler(BaseHTTPRequestHandler):
         prepared = prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
                                            result_schema_id=document.get("result_schema_id"), canonical_result=result)
         value = parse_canonical_json_bytes(result)
-        prediction_job = self.server.jobs[0 if self.server.replacement_hold is None else 1]
-        if (job is not prediction_job or prepared.canonical_body != raw
+        if self.server.scenario is _Scenario.PROJECTION_RECOVERY:
+            prediction_jobs = (self.server.jobs[1],)
+        elif self.server.scenario is _Scenario.TERMINAL_REPLAY:
+            prediction_jobs = self.server.jobs
+        else:
+            prediction_jobs = (self.server.jobs[0],)
+        if (job not in prediction_jobs or prepared.canonical_body != raw
                 or prepared.result_schema_id != RESULT_SCHEMA_ID or type(value) is not dict
                 or value.get("model_input") != job.model_input
                 or value.get("provider_attempt_key") != job.attempt.provider_attempt_key
@@ -449,17 +516,37 @@ class _Handler(BaseHTTPRequestHandler):
             "result_schema_id": RESULT_SCHEMA_ID,
         })).hexdigest()
         job.attempt.state = "succeeded"
-        self._send_json({
+        return {
             "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, "analysis_result_ref": result_ref,
             "execution_attempt_ref": job.attempt_ref, "result_byte_length": len(result),
             "result_fingerprint": fingerprint, "result_schema_id": RESULT_SCHEMA_ID,
             "committed_at": _COMMITTED_AT, "replayed": False,
-        })
+        }
+
+    def _replay_complete(self, job, raw):
+        """Replay the existing commit, never recompute or admit another key."""
+
+        committed = self.server.committed_completion
+        if raw != committed.body:
+            raise ValueError("replay_body_changed")
+        if (self.server.directory / "terminal-replay.hold").exists():
+            self._send_status(503)
+            print("event=terminal_replay_held", flush=True)
+            return
+        original = re.findall(r'nonce="([A-Za-z0-9_-]{22})"', committed.signature_input)
+        fresh = re.findall(r'nonce="([A-Za-z0-9_-]{22})"', self.headers["Signature-Input"])
+        if (len(original) != 1 or len(fresh) != 1 or original == fresh
+                or self.headers["Signature-Input"] == committed.signature_input
+                or self.headers["Signature"] == committed.signature):
+            raise ValueError("replay_signature_not_fresh")
+        self._send_json({**committed.receipt, "replayed": True})
+        job.attempt.receipt_sent = True
+        print("event=terminal_replay_receipt_sent", flush=True)
 
     def _fail(self, job, raw, document):
         """Commit only the scenario's fixed failure policy, never runner text."""
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
-        recovery = self.server.replacement_hold is not None
+        recovery = self.server.scenario is _Scenario.PROJECTION_RECOVERY
         expected = policy.resolve(ClassifiedAnalysisFailure("runner_execution_failed" if recovery else "model_input_rejected"))
         prepared = prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
                                         failure_code=document.get("failure_code"), failure_message=document.get("failure_message"))
@@ -487,6 +574,14 @@ class _Handler(BaseHTTPRequestHandler):
                 phase = AttemptProgressPhase(document.get("phase"))
                 prepared = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
                                                     phase=phase, condition_code=document.get("condition_code"))
+                if (self.server.scenario is _Scenario.TERMINAL_REPLAY and job is self.server.jobs[0]
+                        and self.server.committed_completion is not None and not job.attempt.receipt_sent
+                        and prepared.canonical_body == raw and phase is AttemptProgressPhase.RUNNING
+                        and prepared.condition_code == terminal_report_condition("retrying")):
+                    # The API commit already closed this Attempt. Retry status
+                    # is best-effort and cannot change the retained obligation.
+                    self._send_status(409)
+                    return
                 snapshots = (*job.attempt.progress, (phase, prepared.condition_code))
                 if (job.attempt.state != "in_progress" or prepared.canonical_body != raw
                         or len(snapshots) > 2 or snapshots != _EXPECTED_PROGRESS[:len(snapshots)]):
@@ -501,14 +596,83 @@ class _Handler(BaseHTTPRequestHandler):
             self._reject("invalid_progress")
 
 
-def _serve(directory: Path, *, recovery: bool = False) -> int:
+def _check_journal(directory: Path, *, confirmed: bool, fingerprint: str) -> int:
+    """Observe persisted replay evidence without modifying the outbox.
+
+    TerminalOutbox validates ownership, schema, commands and receipts. Its public
+    records() omits confirmed rows; the final witness uses local read-only SQL
+    under the same exclusive lock to expose those already-validated receipts.
+    This proof-only query is not an operator reader or a new recovery policy.
+    """
+
+    phase = "confirmed" if confirmed else "pending"
+    store = None
+    failed = False
+    try:
+        store = TerminalOutbox(directory, read_only=True,
+                               binding=f"https://fixture:8443|{_PROVIDER_REF}")
+        records = store.records()
+        if not confirmed:
+            if len(records) != 1:
+                raise ValueError("pending_record_count")
+            key, command, state = records[0]
+            facts = store.inspection_facts(key)
+            value = parse_canonical_json_bytes(command.canonical_result)
+            if (state != "pending" or facts["operation"] != "complete"
+                    or facts["job_ref"] != _REPLAY_JOB or command.execution_attempt_ref != _REPLAY_ATTEMPT
+                    or facts["command_fingerprint"] != fingerprint
+                    or facts["command_byte_count"] != len(command.canonical_body)
+                    or value["provider_attempt_key"] != key
+                    or facts["send_certainty"] != "may_have_committed"
+                    or facts["on_restart"]["automatic_resends"] != "exact_command"):
+                raise ValueError("pending_record_facts")
+        else:
+            if records:
+                raise ValueError("unconfirmed_obligation")
+            rows = store._db.execute("SELECT key,kind,body,state,receipt,job_ref FROM terminal").fetchall()
+            if len(rows) != 2 or {row[5] for row in rows} != {_REPLAY_JOB, _NEXT_JOB}:
+                raise ValueError("confirmed_record_count")
+            for key, kind, body, state, receipt, job_ref in rows:
+                command = restore_attempt_complete(body)
+                parsed = parse_attempt_complete_response(receipt, command=command)
+                first = job_ref == _REPLAY_JOB
+                value = parse_canonical_json_bytes(command.canonical_result)
+                if (kind != "complete" or state != "confirmed"
+                        or command.execution_attempt_ref != (_REPLAY_ATTEMPT if first else _NEXT_ATTEMPT)
+                        or value["provider_attempt_key"] != key or parsed.replayed is not first
+                        or (first and "sha256:" + sha256(body).hexdigest() != fingerprint)):
+                    raise ValueError("confirmed_record_facts")
+    except Exception:
+        # Bodies, model results, signatures and private storage errors are not
+        # diagnostic text. This reader has no write or API authority.
+        print(f"Cannot verify G01 {phase} journal: retained ownership, command or receipt facts did not match the campaign. No journal changes were made.", flush=True)
+        failed = True
+    finally:
+        if store is not None:
+            try:
+                store.close()
+            except Exception:
+                print(f"Cannot finish G01 {phase} journal verification: read-only storage cleanup failed. No journal changes were made.", flush=True)
+                failed = True
+    if failed:
+        return 1
+    print(f"G01 {phase} terminal journal verified", flush=True)
+    return 0
+
+
+def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
     """Keep the peer available through post-receipt feed quiescence."""
 
-    hold = directory / "replacement.hold" if recovery else None
-    if hold is not None and (not hold.is_file() or hold.is_symlink()):
-        print("Cannot begin G01 recovery proof: the host-owned replacement hold is missing or is not a regular file.", flush=True)
+    if scenario is _Scenario.PROJECTION_RECOVERY:
+        holds = ("replacement.hold",)
+    elif scenario is _Scenario.TERMINAL_REPLAY:
+        holds = ("terminal-replay.hold", "next-job.hold")
+    else:
+        holds = ()
+    if any(not (directory / name).is_file() or (directory / name).is_symlink() for name in holds):
+        print("Cannot begin G01 provider proof: a required host-owned hold is missing or is not a regular file.", flush=True)
         return 1
-    server = _Server(("0.0.0.0", 8443), replacement_hold=hold)
+    server = _Server(("0.0.0.0", 8443), scenario=scenario, directory=directory)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -522,8 +686,10 @@ def _serve(directory: Path, *, recovery: bool = False) -> int:
     if not server.completed:
         print("Cannot complete G01 provider proof: peer stopped before both terminal receipts and a later empty Job feed.", flush=True)
         return 1
-    if recovery:
+    if scenario is _Scenario.PROJECTION_RECOVERY:
         print("G01 provider output-failure receipt, replacement prediction and feed quiescence OK", flush=True)
+    elif scenario is _Scenario.TERMINAL_REPLAY:
+        print("G01 exact terminal replay, new prediction and feed quiescence OK", flush=True)
     else:
         print("G01 provider hello, checkpoint prediction, private loaded rejection and feed quiescence OK", flush=True)
     return 0
@@ -547,17 +713,26 @@ def main() -> int:
     """Expose the existing proof lifecycle's init, serve and healthcheck actions."""
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "healthcheck"))
+    parser.add_argument("action", choices=("init", "serve", "serve-recovery", "serve-terminal-replay",
+                                          "journal-pending", "journal-confirmed", "healthcheck"))
     parser.add_argument("directory", nargs="?", type=Path)
+    parser.add_argument("--command-fingerprint")
     arguments = parser.parse_args()
     if arguments.action == "healthcheck":
         return _healthcheck()
     if arguments.directory is None:
-        parser.error("directory is required for init, serve and serve-recovery")
+        parser.error("directory is required for initialization, serving and journal checks")
     if arguments.action == "init":
         _initialize(arguments.directory)
         return 0
-    return _serve(arguments.directory, recovery=arguments.action == "serve-recovery")
+    if arguments.action in {"journal-pending", "journal-confirmed"}:
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", arguments.command_fingerprint or ""):
+            parser.error("journal checks require --command-fingerprint=sha256:<64 lowercase hex digits>")
+        return _check_journal(arguments.directory, confirmed=arguments.action == "journal-confirmed",
+                              fingerprint=arguments.command_fingerprint)
+    scenario = {"serve": _Scenario.NOMINAL, "serve-recovery": _Scenario.PROJECTION_RECOVERY,
+                "serve-terminal-replay": _Scenario.TERMINAL_REPLAY}[arguments.action]
+    return _serve(arguments.directory, scenario=scenario)
 
 
 if __name__ == "__main__":

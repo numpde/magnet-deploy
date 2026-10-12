@@ -274,6 +274,10 @@ help:
 		'                                Prove checkpoint output failure, runner retirement (70 or owner-loss 72),' \
 		'                                same-image container replacement, then a new Job prediction.' \
 		'                                Private CPU proof; no PRODUCT input or live deployment.' \
+		'  make provider/test/g01-terminal-replay' \
+		'                                Lose a completion receipt via 502, inspect retained bytes, replace the provider,' \
+		'                                then prove exact signed replay, persisted receipts and the next Job without recomputation.' \
+		'                                Private CPU process-loss proof; no PRODUCT input or live deployment.' \
 		'  make provider/test/resilience' \
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
@@ -419,6 +423,7 @@ provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
 provider/test/g01-recovery: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-recovery-check
+provider/test/g01-terminal-replay: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-terminal-replay-check
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
 provider/deployment/journal/archive-closed:
 	@scripts/provider-deployment.sh journal-archive-closed
@@ -436,8 +441,8 @@ provider/image/build runner/image/build provider/deployment/config/localhost pro
 # selects its campaign. The runner proof freezes one prebuilt runner identity;
 # provider proofs exercise HTTPS to a run-local peer and UDS to every runner
 # selected by that product's reviewed deployment targets.
-.PHONY: provider/test/g01-recovery
-runner/test/runtime provider/test/runtime provider/test/resilience provider/test/g01-recovery: check/test-image
+.PHONY: provider/test/g01-recovery provider/test/g01-terminal-replay
+runner/test/runtime provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-terminal-replay: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
@@ -636,12 +641,14 @@ check/runner-selector:
 			fi; \
 		fi; \
 	done; \
-	if $(MAKE) --no-print-directory provider/test/g01-recovery PRODUCT=g01_local > /dev/null 2> "$$diagnostic"; then \
-		printf '%s\n' 'The fixed G01 recovery proof unexpectedly accepted PRODUCT.' >&2; exit 2; \
-	fi; \
-	if ! grep -Fq 'Cannot use PRODUCT' "$$diagnostic"; then \
-		printf '%s\n' 'The fixed G01 recovery proof missed product-input admission.' >&2; exit 2; \
-	fi
+	for proof in provider/test/g01-recovery provider/test/g01-terminal-replay; do \
+		if $(MAKE) --no-print-directory "$$proof" PRODUCT=g01_local > /dev/null 2> "$$diagnostic"; then \
+			printf '%s\n' 'A fixed G01 proof unexpectedly accepted PRODUCT.' >&2; exit 2; \
+		fi; \
+		if ! grep -Fq 'Cannot use PRODUCT' "$$diagnostic"; then \
+			printf '%s\n' 'A fixed G01 proof missed product-input admission.' >&2; exit 2; \
+		fi; \
+	done
 
 check/interpreter-model-behavior:
 	@repository_checks/check-interpreter-model-behavior.sh

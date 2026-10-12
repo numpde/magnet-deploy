@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
 from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
@@ -45,7 +45,7 @@ class G01ProviderPeerTests(unittest.TestCase):
         self.statuses = []
         self.server.hello_observed = True
 
-    def exchange(self, method, path, body=b"", *, output=None):
+    def exchange(self, method, path, body=b"", *, output=None, headers=None):
         """Use real handlers/writes with controlled headers and byte streams."""
 
         self.statuses.clear()
@@ -54,6 +54,7 @@ class G01ProviderPeerTests(unittest.TestCase):
             "Host": "fixture", "Signature": "fixture", "Signature-Input": "fixture",
             "Content-Digest": "fixture", "Content-Type": "application/json", "Content-Length": str(len(body)),
         }
+        self.handler.headers.update(headers or {})
         self.handler.rfile = io.BytesIO(body)
         self.handler.wfile = io.BytesIO() if output is None else output
         getattr(self.handler, "do_" + method)()
@@ -165,7 +166,8 @@ class G01ProviderPeerTests(unittest.TestCase):
         hold = Path(directory.name) / "replacement.hold"
         hold.touch()
         self.server.server_close()
-        self.server = peer._Server(("127.0.0.1", 0), replacement_hold=hold)
+        self.server = peer._Server(("127.0.0.1", 0), scenario=peer._Scenario.PROJECTION_RECOVERY,
+                                   directory=Path(directory.name))
         self.addCleanup(self.server.server_close)
         shutdown_patch = patch.object(self.server, "shutdown")
         shutdown_patch.start()
@@ -209,3 +211,146 @@ class G01ProviderPeerTests(unittest.TestCase):
         self.exchange("POST", "/provider/v1/execution-attempts/start", prepared.canonical_body)
         self.assertEqual(self.statuses[-1], 500)
         self.assertIsNone(prediction.attempt)
+
+    def terminal_replay(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        for name in ("terminal-replay.hold", "next-job.hold"):
+            (root / name).touch()
+        self.server.server_close()
+        self.server = peer._Server(("127.0.0.1", 0), scenario=peer._Scenario.TERMINAL_REPLAY, directory=root)
+        self.addCleanup(self.server.server_close)
+        shutdown_patch = patch.object(self.server, "shutdown")
+        shutdown_patch.start()
+        self.addCleanup(shutdown_patch.stop)
+        self.server.hello_observed = True
+        self.handler.server = self.server
+        return root
+
+    def signed_headers(self, nonce):
+        # Authored header values prove freshness gates, not cryptographic validity.
+        return {"Signature-Input": f'sig=("@method");nonce="{nonce * 22}"', "Signature": f"sig=:{nonce}:"}
+
+    def commit_lost_receipt(self):
+        first = self.server.jobs[0]
+        self.start(first)
+        body = self.complete_body(first)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", body, headers=self.signed_headers("a"))
+        self.assertEqual(self.statuses[-1], 502)
+        self.assertEqual(first.attempt.state, "succeeded")
+        self.assertFalse(first.attempt.receipt_sent)
+        self.assertIn("command_fingerprint=sha256:" + peer.sha256(body).hexdigest(), output.getvalue())
+        self.assertNotIn("canonical_result", output.getvalue())
+        self.assertNotIn("Signature", output.getvalue())
+        return first, body
+
+    def test_terminal_replay_is_gated_exact_and_fresh_before_next_job(self):
+        root = self.terminal_replay()
+        self.feed(True)
+        self.assertEqual(len(self.feed(False)["jobs"]), 1)
+        first, body = self.commit_lost_receipt()
+        self.exchange("POST", "/provider/v1/execution-attempts/complete", body, headers=self.signed_headers("b"))
+        self.assertEqual(self.statuses[-1], 503)
+        self.assertFalse(first.attempt.receipt_sent)
+        root.joinpath("terminal-replay.hold").unlink()
+        with redirect_stdout(io.StringIO()):
+            response = self.exchange("POST", "/provider/v1/execution-attempts/complete", body, headers=self.signed_headers("c"))
+        self.assertTrue(response["replayed"])
+        self.assertEqual(response["analysis_result_ref"], self.server.committed_completion.receipt["analysis_result_ref"])
+        self.assertEqual(self.feed(False)["jobs"], [])
+        self.assertFalse(self.server.completed)
+        root.joinpath("next-job.hold").unlink()
+        self.assertEqual([item["job_ref"] for item in self.feed(False)["jobs"]], [peer._NEXT_JOB])
+        second = self.server.jobs[1]
+        self.start(second)
+        self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(second))
+        self.feed(False)
+        self.assertTrue(self.server.completed)
+
+    def test_terminal_replay_refuses_changed_bytes_and_reused_nonce(self):
+        for changed_body in (False, True):
+            with self.subTest(changed_body=changed_body):
+                root = self.terminal_replay()
+                first, body = self.commit_lost_receipt()
+                root.joinpath("terminal-replay.hold").unlink()
+                headers = self.signed_headers("b")
+                if changed_body:
+                    changed = parse_canonical_json_bytes(body)
+                    changed["result_schema_id"] = "fixture.changed.v1"
+                    body = canonical_json_bytes(changed)
+                else:
+                    headers = {"Signature-Input": self.signed_headers("a")["Signature-Input"] + ";created=2",
+                               "Signature": "sig=:different:"}
+                self.exchange("POST", "/provider/v1/execution-attempts/complete",
+                              body, headers=headers)
+                self.assertEqual(self.statuses[-1], 500)
+                self.assertFalse(first.attempt.receipt_sent)
+
+    def test_terminal_retry_progress_is_nonmutating_refusal_on_closed_attempt(self):
+        self.terminal_replay()
+        first, _ = self.commit_lost_receipt()
+        progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref,
+                                            phase=AttemptProgressPhase.RUNNING,
+                                            condition_code=peer.terminal_report_condition("retrying"))
+        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress.canonical_body)
+        self.assertEqual(self.statuses[-1], 409)
+        self.assertEqual(tuple(first.attempt.progress), peer._EXPECTED_PROGRESS)
+        self.assertEqual(first.attempt.state, "succeeded")
+        self.assertFalse(first.attempt.receipt_sent)
+        self.assertIsNone(self.server.failure)
+
+    def test_journal_witness_checks_actual_pending_and_confirmed_receipts_read_only(self):
+        root = self.terminal_replay()
+        first, body = self.commit_lost_receipt()
+        command = peer.restore_attempt_complete(body)
+        journal = root / "journal"
+        store = peer.TerminalOutbox(journal, binding="https://fixture:8443|" + peer._PROVIDER_REF)
+        self.addCleanup(store.close)
+        store.retain(first.attempt.provider_attempt_key, command)
+        store.bind_job(first.attempt.provider_attempt_key, first.job_ref)
+        store.begin_send(first.attempt.provider_attempt_key)
+        store.close()
+        fingerprint = "sha256:" + peer.sha256(body).hexdigest()
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(peer._check_journal(journal, confirmed=False, fingerprint=fingerprint), 0)
+            self.assertEqual(peer._check_journal(journal, confirmed=True, fingerprint=fingerprint), 1)
+        self.assertNotIn("canonical_result", output.getvalue())
+        store = peer.TerminalOutbox(journal, binding="https://fixture:8443|" + peer._PROVIDER_REF)
+        self.addCleanup(store.close)
+        root.joinpath("terminal-replay.hold").unlink()
+        with redirect_stdout(io.StringIO()):
+            self.exchange("POST", "/provider/v1/execution-attempts/complete", body, headers=self.signed_headers("b"))
+        store.confirm(first.attempt.provider_attempt_key, command, self.handler.wfile.getvalue())
+        root.joinpath("next-job.hold").unlink()
+        second = self.server.jobs[1]
+        self.start(second)
+        second_body = self.complete_body(second)
+        second_command = peer.restore_attempt_complete(second_body)
+        store.retain(second.attempt.provider_attempt_key, second_command)
+        store.bind_job(second.attempt.provider_attempt_key, second.job_ref)
+        self.exchange("POST", "/provider/v1/execution-attempts/complete", second_body)
+        receipt = parse_canonical_json_bytes(self.handler.wfile.getvalue())
+        store.confirm(second.attempt.provider_attempt_key, second_command, canonical_json_bytes(receipt))
+        store.close()
+        before = (journal / "terminal.sqlite3").read_bytes()
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(peer._check_journal(journal, confirmed=True, fingerprint=fingerprint), 0)
+            self.assertEqual(peer._check_journal(journal, confirmed=True, fingerprint="sha256:" + "0" * 64), 1)
+        self.assertEqual((journal / "terminal.sqlite3").read_bytes(), before)
+
+    def test_journal_cleanup_failure_is_safe_and_does_not_mask_cancellation(self):
+        store = Mock()
+        store.records.side_effect = ValueError(peer._PRIVATE_MARKER)
+        store.close.side_effect = RuntimeError(peer._PRIVATE_MARKER)
+        output = io.StringIO()
+        with patch.object(peer, "TerminalOutbox", return_value=store), redirect_stdout(output):
+            self.assertEqual(peer._check_journal(Path("/unused"), confirmed=False, fingerprint="sha256:" + "0" * 64), 1)
+        self.assertIn("cleanup failed", output.getvalue())
+        self.assertNotIn(peer._PRIVATE_MARKER, output.getvalue())
+        store.records.side_effect = KeyboardInterrupt
+        with patch.object(peer, "TerminalOutbox", return_value=store), redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            peer._check_journal(Path("/unused"), confirmed=False, fingerprint="sha256:" + "0" * 64)

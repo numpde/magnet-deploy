@@ -694,6 +694,38 @@ no sleep, production behavior change or journal claim was introduced. The failed
 campaign cleaned its project; independent container/volume/network queries were
 empty. Synthetic tests cover both accepted combinations and evidence denials.
 
+Terminal completion replay campaign (implementation; native proof pending):
+  make provider/test/g01-terminal-replay
+This fixed G01 CPU command reuses the owned private project and prebuilt provider/
+runner images. The peer accepts the first real prediction, commits it, then
+returns an empty 502 instead of a receipt. A host-owned terminal-replay.hold
+keeps all exact resends at empty 503; next-job.hold prevents another computation.
+After the commit event and live unready:terminal_redelivery status, the host kills
+only the exact initial provider container (137) and requires its runner owner-loss
+72. Ordinary stop cannot serve this barrier: terminal redelivery intentionally
+continues through stop until the shutdown drain fence (analysis_lane_control.py:
+194-208; provider_supervision.py:137-185). No production shutdown behavior changes.
+
+A profile-gated networkless journal-check service mounts only the terminal volume
+read-only. With its provider owner stopped, TerminalOutbox validates the one pending
+complete command, Job/key/Attempt binding, original fingerprint, cumulative commit
+uncertainty and exact-command restart policy. The helper container must retire
+before same-image provider and runner replacement. The peer then requires the
+host to observe a completed held-replay 503 write before removing the replay hold.
+After release, the peer requires the
+same completion bytes/key and distinct signature headers and 22-character nonce;
+only a matching replayed receipt releases the next-Job phase. Original/new runner
+request counts 1/0 before new work and 1 afterward reject recomputation.
+
+After final drain, a second read-only witness validates both stored confirmed
+receipts (first replayed=true, second false) and the original command fingerprint.
+Public records() validates but omits confirmed rows, so proof-local SQL exposes
+those rows under the same exclusive lock; no core schema or recovery policy is
+duplicated. The operator journal reader's all-project-stopped guard stays intact
+because the proof keeps its API peer alive. Captured bodies, signatures, nonces
+and raw participant logs are not printed. This is process-loss terminal replay,
+not attempt-start replay, power-loss/torn-write durability or artifact replacement.
+
 These are closure obligations, not a mandatory serial schedule. Earlier CPU/CUDA
 image construction and same-execution runner fidelity are proved above. The local
 CPU provider output-failure and host-orchestrated same-image recovery now pass;

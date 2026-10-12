@@ -211,6 +211,26 @@ def _response(request, *, fail):
 
 
 class G01RunnerShellDiagnosticsTests(unittest.TestCase):
+    def test_terminal_replay_prediction_count_gate_does_not_publish_logs(self) -> None:
+        source = Path("/reviewed-root/scripts/provider-deployment.sh").read_text(encoding="utf-8")
+        match = re.search(r"^verify_g01_prediction_count\(\) \{\n.*?^\}", source, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match)
+        script = 'fail() { printf "%s\\n" "$@" >&2; exit 2; }\n' + match.group() + '\nverify_g01_prediction_count "$COUNT" "$LOGS"'
+        request = "event=request_received request_id=1"
+        for expected, logs, accepted in (
+            ("0", "event=worker_started", True), ("1", request, True),
+            ("0", request + _PRIVATE, False), ("1", request + "\n" + request + _PRIVATE, False),
+        ):
+            with self.subTest(expected=expected, accepted=accepted):
+                result = subprocess.run(["/bin/bash", "-c", script], env={"COUNT": expected, "LOGS": logs},
+                                        capture_output=True, text=True, check=False, timeout=5)
+                self.assertEqual(result.returncode, 0 if accepted else 2)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn(_PRIVATE, result.stderr)
+                self.assertNotIn("event=request_received", result.stderr)
+                if not accepted:
+                    self.assertIn("prediction requests", result.stderr)
+
     def test_recovery_retirement_requires_matching_terminal_and_private_fault_evidence(self) -> None:
         """Execute only the reviewed pure gate, never the engine dispatcher."""
 
