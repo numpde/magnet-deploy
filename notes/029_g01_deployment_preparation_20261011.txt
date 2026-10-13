@@ -1560,3 +1560,41 @@ with an explicitly supplied DMSO-d6 label. Require literal supplied strings to
 distinguish extraction from normalization. This is an extraction-only case,
 not a claim of predictor admission or scientific accuracy; the current eight
 live cases use CCO/CDCl3 for positive extraction and do not establish this edge.
+
+Authorized WLAN recovery and remaining qualification
+-----------------------------------------------------
+The user authorized one retry of the failed standalone download/build, over
+WLAN only. Canonical make provider/image/build PRODUCT=g01_local with
+IMAGE_BUILD_INTERFACE=wlp10s0 succeeded from source 712830a:
+  image sha256:91f2bd3f3e93e974d1bfb63260a09fa3a27e5c6fc253bb7bb1cc2386be5535ab
+  inputs sha256:a292dd147015cff63e3dd1eac9631b4ecad1a494f1bb50cfadbf7eacb2c83ab3
+No routing/interface fallback or endpoint change was used, and no production
+deployment was performed. The
+failed operation diagnostics above remain retained. Canonical
+make provider/test/runtime PRODUCT=g01_local subsequently passed the private
+nominal workflow with that provider, one real CPU runner and fixture image
+sha256:dab468a1a2fada35c4dc1653035a1cabe94b5d13f4667a0b5cfe3f1b766ff994.
+The composed interpreter/prediction and loaded rejection proof is now complete
+for this standalone image; it is not new production or scientific evidence.
+
+Test-only commit f8e4f04 adds the planned authored exact-preservation case, with
+explicit synthetic provenance, supplied SMILES
+  [O-]C(=O)[C@@H]([NH3+])[13CH3]
+and solvent DMSO-d6. Expected tool strings preserve atom ordering, brackets,
+charge, isotope, stereochemistry and solvent spelling literally. No chemical
+validity, predictor admission or numerical-accuracy claim is established. The
+same case enables the existing forced-repair mode; no runtime/prompt/framework
+or immutable provider/runner input changed. Peer review and canonical installed
+unit checks passed (813 tests); G01 now has nine normal cases and one forced case.
+
+Canonical interpreter/model-behavior used the unchanged E02 CONFIG_DIR with
+CASE=g01__exact_preservation, MODE=all, REPEATS=1, SHOW_MODEL_OUTPUT=0. OpenAI
+passed normal extraction in one turn and forced repair in two turns, with
+exactly one injected rejection and unchanged first/final constructed values.
+Qwen still failed its preliminary transport check with HTTP 400; neither of
+its two selected evaluations ran. Aggregate lane: endpoint-check failures=1,
+executed=2, behavior failures=0, unexecuted=2; overall Make failure is preserved.
+Together with the earlier eight cases, this supplies bounded OpenAI extraction,
+refusal and repair evidence. Qwen behavior remains unqualified; the cause of
+its HTTP rejection and production activation remain unresolved. No endpoint
+edits, credential copies or production restart were performed.
