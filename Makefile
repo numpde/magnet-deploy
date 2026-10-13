@@ -45,6 +45,12 @@ ifneq ($(filter-out help provider/image/build provider/test/runtime provider/dep
 $(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
 endif
 endif
+# Refuse this unsupported proof before its image prerequisite has engine effects.
+ifeq ($(PRODUCT_INPUT),proart)
+ifneq ($(filter provider/test/runtime,$(MAKECMDGOALS)),)
+$(error Cannot run the ProArt provider proof: a combined E01/E02/G01 runtime fixture is required)
+endif
+endif
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
@@ -202,7 +208,7 @@ help:
 		'Provider deployment (networked image builds; local runtime):' \
 		'  A deployment name owns one config, credential set, Compose project, lock, and retained state.' \
 		'  Images remain shared across deployments.' \
-		'  make provider/deployment/init DEPLOYMENT=<name> [PRODUCT=default|g01_local]' \
+		'  make provider/deployment/init DEPLOYMENT=<name> [PRODUCT=default|g01_local|proart]' \
 		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
 		'                                PRODUCT selects new config/targets; omitted means default. Existing product mismatches are rejected.' \
 		'                                Adds missing reviewed examples without replacement.' \
@@ -212,8 +218,9 @@ help:
 		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
 		'  make provider/image/build' \
 		'                                Build the provider from its exact committed image inputs.' \
-		'                                PRODUCT=default (also used when omitted) or PRODUCT=g01_local selects its package.' \
+		'                                PRODUCT=default (also used when omitted), g01_local or proart selects its package.' \
 		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
+		'                                proart combines E01/E02/G01 under one identity; its runtime proof requires a combined fixture.' \
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
 		'                                Config, up, status, runner logs, credential install and journal archive read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \

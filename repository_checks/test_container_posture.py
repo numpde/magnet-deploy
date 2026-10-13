@@ -807,6 +807,79 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual((targets.read_bytes(), targets.stat().st_ino, targets.stat().st_mode), mismatched_targets)
             self.assertEqual((provider_config.read_bytes(), provider_config.stat().st_ino), retained)
 
+    def test_proart_initialization_retains_three_lanes_and_operator_edits(self) -> None:
+        """A retained config cannot acquire another product's targets or inputs."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            _copy_default_product_deployment(root)
+            for relative in (
+                "scripts/operator-input.sh", "scripts/provider-deployment.sh",
+                "products/proart/provider-deployment.toml",
+                "products/proart/deployment.toml.example",
+                "products/proart/provider.toml.example",
+                "models/e_01_jvae_nmrexp/provider/e01.toml.example",
+                "models/e_02_ch_nmrexp/provider/deployment.toml",
+                "models/e_02_ch_nmrexp/provider/e02.toml.example",
+                "models/g_01_nmr_forward/provider/deployment.toml",
+                "models/g_01_nmr_forward/provider/g01.toml.example",
+                "config/provider.toml.example",
+            ):
+                destination = root / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REVIEWED_ROOT / relative, destination)
+            (root / "secrets").mkdir()
+            environment = {
+                "PATH": os.environ["PATH"], "DEPLOYMENT_INPUT": "local-proart",
+                "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                "PRODUCT_INPUT": "proart", "PRODUCT_INPUT_ORIGIN": "command line",
+            }
+
+            def initialize() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["bash", str(root / "scripts/provider-deployment.sh"), "init"],
+                    env=environment, capture_output=True, text=True, check=False,
+                )
+
+            config_directory = root / "config/deployments/local-proart"
+            config_directory.mkdir(parents=True)
+            provider_config = config_directory / "provider.toml"
+            targets = config_directory / "deployment.toml"
+            foreign_config = (root / "config/provider.toml.example").read_bytes()
+            provider_config.write_bytes(foreign_config)
+            rejected = initialize()
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertIn("existing provider.toml selects a different product", rejected.stderr)
+            self.assertEqual(provider_config.read_bytes(), foreign_config)
+            self.assertFalse(targets.exists())
+            self.assertFalse((root / "secrets/deployments").exists())
+            provider_config.unlink()
+            declaration = root / "products/proart/provider-deployment.toml"
+            reviewed_declaration = declaration.read_text()
+            declaration.write_text(reviewed_declaration.replace(
+                "products/proart/provider.toml.example", "config/provider.toml.example"
+            ))
+            rejected_template = initialize()
+            self.assertEqual(rejected_template.returncode, 2, rejected_template.stderr)
+            self.assertIn("config example names a different product", rejected_template.stderr)
+            self.assertFalse(provider_config.exists())
+            self.assertFalse(targets.exists())
+            self.assertFalse((root / "secrets/deployments").exists())
+            declaration.write_text(reviewed_declaration)
+            accepted = initialize()
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            self.assertEqual(provider_config.read_bytes(), (root / "products/proart/provider.toml.example").read_bytes())
+            self.assertEqual(targets.read_bytes(), (root / "products/proart/deployment.toml.example").read_bytes())
+            self.assertEqual(set(tomllib.loads(provider_config.read_text())["implementations"]), {"e01", "e02", "g01"})
+            self.assertEqual({p.name for p in (config_directory / "implementations").iterdir()}, {"e01.toml", "e02.toml", "g01.toml"})
+            provider_config.write_bytes(provider_config.read_bytes() + b"\n# retained operator edit\n")
+            retained = provider_config.read_bytes(), provider_config.stat().st_ino
+            again = initialize()
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual((provider_config.read_bytes(), provider_config.stat().st_ino), retained)
+            self.assertEqual(tomllib.loads(targets.read_text())["implementations"], {
+                ref: {"target": "cpu-x86_64"} for ref in ("e01", "e02", "g01")
+            })
+
     def test_saved_product_admission_has_no_default_fallback_or_registry(self) -> None:
         """Named product authority must survive additions and reject damaged state."""
         with tempfile.TemporaryDirectory() as temporary_directory:

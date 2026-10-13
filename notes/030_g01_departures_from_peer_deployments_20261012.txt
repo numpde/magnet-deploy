@@ -206,7 +206,7 @@ prediction/rejection delivery. Note 029 at 55bd06b records exact image identitie
 and proof limits. These local proofs do not establish live API discovery,
 provider selection or execution on nmr.dapp32.com.
 
-Open rollout decision: one identity must own one complete offering composition.
+Settled preparation choice: one identity owns a combined E01/E02/G01 product.
 The default product contains E01/E02; g01_local contains only G01. An API hello
 replaces the authenticated provider identity's entire advertised offering list.
 It does not append to another process's list. If separate products refresh the
@@ -214,15 +214,27 @@ same identity, each replaces the other's snapshot. This is source-established
 behavior; this investigation has not inspected current live offerings or changed
 them.
 
-Before live rollout, choose an explicit combined E01/E02/G01 product under one
-provider identity, or a separate identity for the G01-only product. The combined
-product is the supervisor/peer recommendation: use the existing product mechanism
-and leave the default product unchanged for other deployments. It requires proof
-of all three bindings, their combined hello and deployment resource configuration.
-A separate identity retains the isolated product but adds credential and
-deployment upkeep. The user has been asked to choose; neither choice is treated
-as authorized implementation yet. Live API work and credential/project discovery
-remain deferred.
+The user chose the combined product. Preparation uses the existing product
+mechanism and bindings, leaving default and g01_local unchanged. The new proart
+package and examples must agree on all three lanes and publish one complete
+hello. Its CPU initialization example follows both existing products: init
+actually copies CPU selections, which require operator review before activation.
+This chooses neither production devices nor capacity. Combined runtime proof is
+the next closure slice; packaging tests alone do not establish inference.
+Live API work, credential/project discovery, production activation and further
+publication remain deferred.
+
+Combined packaging checkpoint, 13 October: installed unit suite passed 792 tests
+(13.393 s); repository posture passed 196 tests (62.660 s); the canonical
+check/image-build-inputs fixture passed. These prove installed three-binding
+inventory/native hello, exact CPU examples, scoped/idempotent initialization
+and selected-source closure without changing sibling input identities. They do
+not prove a built ProArt provider, actual merged runtime or native inference.
+The first posture run exposed an omitted E01 template in the new test fixture;
+the corrected run passed. The input-fixture lane requires host ACL authority:
+its sandboxed run could not apply setfacl, while the approved host run passed.
+The unsupported combined runtime command is refused before image prerequisites
+until its separate fixture slice is supplied.
 
 Evidence:
   scripts/provider-deployment.sh: product selection; run_deployment_up
@@ -354,7 +366,7 @@ new facts; retain the distinction between source changes and runtime proof.
 
 Current follow-up ordering, 13 October:
 Diagnostic corrections, wheelhouse retirement and local catalog/binding proofs
-are complete within the limits in note 029. Settle the product/identity choice
-above before preparing its combined or separate rollout. Do not treat this as
+are complete within the limits in note 029. The product/identity choice above is
+settled; qualify the combined product through maintained lanes. Do not treat this as
 permission to resume the deferred live API workflow or credential/project
 discovery. Overall end-to-end completion remains unproved.

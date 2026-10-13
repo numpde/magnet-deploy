@@ -1,0 +1,8 @@
+product_id = "proart"
+provider_config_example = "products/proart/provider.toml.example"
+
+implementation_manifests = [
+  "models/e_01_jvae_nmrexp/provider/deployment.toml",
+  "models/e_02_ch_nmrexp/provider/deployment.toml",
+  "models/g_01_nmr_forward/provider/deployment.toml",
+]

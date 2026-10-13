@@ -269,6 +269,81 @@ assert_context_paths "$work/provider-g01" 'G01 provider context differs from its
     products/g01_local/provider/pyproject.toml \
     provider/process.py \
     shared/protocol.py
+# Combined selection reuses the existing fixture E01 authority and adds only
+# the real lightweight E02/G01 packages. It must not broaden sibling captures.
+mkdir -p "$fixture/products/proart" "$fixture/models/e_02_ch_nmrexp/provider" \
+    "$fixture/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp"
+cp -a -- "$source_root/products/proart/." "$fixture/products/proart/"
+cp -a -- "$source_root/models/e_02_ch_nmrexp/magnet_runner_contracts" \
+    "$fixture/models/e_02_ch_nmrexp/"
+cp -a -- "$source_root/models/e_02_ch_nmrexp/provider/magnet_provider_bindings" \
+    "$fixture/models/e_02_ch_nmrexp/provider/"
+cp -a -- "$source_root/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input" \
+    "$fixture/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/"
+for file in deployment.toml image-inputs.txt; do
+    cp -- "$source_root/models/e_02_ch_nmrexp/provider/$file" \
+        "$fixture/models/e_02_ch_nmrexp/provider/$file"
+done
+cp -- "$source_root/models/e_02_ch_nmrexp/pyproject.toml" \
+    "$fixture/models/e_02_ch_nmrexp/pyproject.toml"
+write_fixture models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference_canary.py $'NOT_PROVIDER_INPUT=1\n'
+write_fixture models/e_02_ch_nmrexp/runner/release/checkpoint_canary.pt $'NOT_PROVIDER_INPUT\n'
+revision=$(commit_fixture 'add combined ProArt selection')
+proart_provider_id=$(input_id "$revision" provider proart)
+[[ "$proart_provider_id" =~ ^sha256:[0-9a-f]{64}$ && \
+    "$proart_provider_id" != "$provider_id" && "$proart_provider_id" != "$g01_provider_id" && \
+    "$(input_id "$revision" provider)" == "$provider_id" && \
+    "$(input_id "$revision" provider default)" == "$provider_id" && \
+    "$(input_id "$revision" provider g01_local)" == "$g01_provider_id" ]] ||
+    fail 'combined selection changed sibling input identities or reused one'
+mkdir "$work/provider-proart"
+"$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
+    linux/amd64 proart "$work/provider-proart" >/dev/null
+# Prior assertions established both sibling contexts. Reuse only their shared
+# implementation/core leaves, excluding each sibling product package.
+{
+    sed '/^products\//d' "$work/provider-singleton-paths"
+    sed '/^products\//d' "$work/actual-paths"
+    printf '%s\n' \
+        models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py \
+        models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/identity.py \
+        models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/session.py \
+        models/e_02_ch_nmrexp/provider/deployment.toml \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/__init__.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.toml \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_config_v1.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_policy.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/generation_backend.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/identity.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/processor.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/provider_input.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/runner.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/unix_runner_backend.py \
+        models/e_02_ch_nmrexp/pyproject.toml \
+        products/proart/provider-deployment.toml \
+        products/proart/provider/magnet_provider_products/proart/__init__.py \
+        products/proart/provider/magnet_provider_products/proart/command.py \
+        products/proart/provider/pyproject.toml
+} | LC_ALL=C sort -u > "$work/proart-expected-paths"
+list_context_paths "$work/provider-proart" "$work/proart-actual-paths"
+diff -u "$work/proart-expected-paths" "$work/proart-actual-paths" ||
+    fail 'ProArt capture differs from the closed three-binding source set'
+printf '\n# combined selected drift\n' >> \
+    "$fixture/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py"
+revision=$(commit_fixture 'change combined-only E02 input')
+[[ "$(input_id "$revision" provider proart)" != "$proart_provider_id" && \
+    "$(input_id "$revision" provider)" == "$provider_id" && \
+    "$(input_id "$revision" provider g01_local)" == "$g01_provider_id" ]] ||
+    fail 'selected E02 drift missed ProArt or altered a sibling identity'
+cp -- "$source_root/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py" \
+    "$fixture/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py"
+revision=$(commit_fixture 'restore combined-only E02 input')
+[[ "$(input_id "$revision" provider proart)" == "$proart_provider_id" ]] ||
+    fail 'restoring selected E02 bytes did not restore ProArt identity'
 for product in '' '../default' 'missing_product' 'bad__key'; do
     if input_id "$revision" provider "$product" > /dev/null 2> "$work/product-rejection"; then
         fail 'malformed or unavailable committed product declaration was accepted'
@@ -374,6 +449,16 @@ run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
     "$(head -n1 "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$g01_inventory"* && \
     "$(<"$build_stdout")" == *"inputs=$g01_provider_id" ]] ||
     fail 'G01 product image build did not use its captured identity and declared inventory build argument'
+assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
+
+proart_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"e02","runner_contract_id":"magnet.e02.runner.v1","runner_ref":"e_02_ch_nmrexp"},{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"proart"}'
+run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=proart \
+    FAKE_DOCKER_IMAGE_INPUT_ID="$proart_provider_id" \
+    FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$proart_inventory"
+[[ "$build_status" == 0 && ! -s "$build_stderr" && \
+    "$(head -n1 "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$proart_inventory"* && \
+    "$(<"$build_stdout")" == *"inputs=$proart_provider_id" ]] ||
+    fail 'ProArt build did not use its selected identity and three-contract inventory'
 assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
 
 # Worktree movement after immutable capture cannot revoke a verified build.

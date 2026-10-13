@@ -1,0 +1,14 @@
+# Initialization copies these CPU selections into deployment.toml.
+# Review the actual runner targets and resources before activation; this file
+# does not reserve capacity or assign production devices.
+schema_id = "magnet.provider.deployment.targets.v1"
+product_id = "proart"
+
+[implementations.e01]
+target = "cpu-x86_64"
+
+[implementations.e02]
+target = "cpu-x86_64"
+
+[implementations.g01]
+target = "cpu-x86_64"

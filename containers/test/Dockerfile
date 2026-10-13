@@ -9,13 +9,15 @@ COPY magnet_provider /build/magnet_provider
 COPY scripts/toml-to-bash.py /build/scripts/toml-to-bash.py
 COPY products/default/provider-deployment.toml /build/products/default/provider-deployment.toml
 COPY products/default/provider /build/products/default/provider
+COPY products/proart/provider /build/products/proart/provider
 COPY repository_checks/fixtures/provider-products/runnerless.toml /build/test-products/runnerless.toml
 COPY models /build/models
 # Install the default product from its membership declaration. Stage the
 # runnerless acceptance product from only its implementation manifest and
 # provider image-input declarations, then remove its original source tree.
-# Install G01's input-wire contract for its offline unit tests; this explicit
-# test dependency does not add G01 to default-product membership.
+# Install the three-binding ProArt product for offline tests, then install
+# default separately so its shared console-script name remains the test default.
+# Neither installation changes either product's declared membership.
 RUN python -B -P scripts/toml-to-bash.py strings \
         products/default/provider-deployment.toml implementation_manifests \
         > .default-implementation-manifests \
@@ -82,11 +84,13 @@ RUN python -B -P scripts/toml-to-bash.py strings \
         rm -rf "$project"; \
         set -- "$@" "$stage/$project"; \
     done < .runnerless-implementation-manifests \
-    && set -- "$@" /build/products/default/provider \
-        /build/models/g_01_nmr_forward \
+    && set -- "$@" /build/models/g_01_nmr_forward \
+        /build/products/proart/provider \
     && cd /tmp \
     && python -m pip install --no-index --no-deps --no-build-isolation \
         "$@" \
+    && python -m pip install --no-index --no-deps --no-build-isolation \
+        /build/products/default/provider \
     && python -m pip check \
     && rm -rf /build "$stage"
 
@@ -160,6 +164,9 @@ COPY --chown=65532:65532 products/g01_local/provider/magnet_provider_products/g0
 COPY --chown=65532:65532 products/g01_local/deployment.toml.example /reviewed-root/products/g01_local/deployment.toml.example
 COPY --chown=65532:65532 products/g01_local/provider.toml.example /reviewed-root/products/g01_local/provider.toml.example
 COPY --chown=65532:65532 products/g01_local/provider/proof /reviewed-root/products/g01_local/provider/proof
+COPY --chown=65532:65532 products/proart/provider-deployment.toml /reviewed-root/products/proart/provider-deployment.toml
+COPY --chown=65532:65532 products/proart/deployment.toml.example /reviewed-root/products/proart/deployment.toml.example
+COPY --chown=65532:65532 products/proart/provider.toml.example /reviewed-root/products/proart/provider.toml.example
 COPY --chown=65532:65532 models /reviewed-root/models
 
 USER 65532:65532

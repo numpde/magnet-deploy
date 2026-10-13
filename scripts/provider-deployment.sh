@@ -35,9 +35,13 @@ if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]
     [[ "${PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
         'Cannot select the provider product from ambient or file-based configuration: supply PRODUCT explicitly on the make command line.'
     case "${PRODUCT_INPUT:-}" in
-        default|g01_local) provider_product_selection=$PRODUCT_INPUT ;;
-        *) fail 'Cannot select a provider product: PRODUCT must be default or g01_local. No input capture or Docker operation was started.' ;;
+        default|g01_local|proart) provider_product_selection=$PRODUCT_INPUT ;;
+        *) fail 'Cannot select a provider product: PRODUCT must be default, g01_local or proart. No input capture or Docker operation was started.' ;;
     esac
+fi
+# ProArt packaging and initialization do not imply a qualified combined proof.
+if [[ "$provider_product_selection" == proart && "$action" == provider-check ]]; then
+    fail 'Cannot run the ProArt provider proof: a combined E01/E02/G01 runtime fixture is required. No input capture or Docker operation was started.'
 fi
 readonly provider_product_selection
 

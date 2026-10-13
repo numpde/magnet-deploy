@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools==79.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magnet-provider-product-proart"
+version = "0.1.0"
+description = "Combined E01, E02 and G01 Magnet provider product"
+requires-python = ">=3.11"
+dependencies = [
+    "magnet-provider-binding-e01==0.1.0",
+    "magnet-provider-binding-e02==0.1.0",
+    "magnet-provider-core==0.1.0",
+    "magnet-runner-contract-g01==0.1.0",
+]
+
+[project.scripts]
+magnet-provider-product = "magnet_provider_products.proart.command:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["magnet_provider_products.proart"]
+namespaces = true
