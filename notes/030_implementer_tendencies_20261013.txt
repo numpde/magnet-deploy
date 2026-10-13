@@ -1,0 +1,172 @@
+Implementer tendencies and review corrections
+===========================================
+Date: 13 October 2026
+
+Authorship and reason for writing
+--------------------------------
+Written by the Codex assistant in the user's ra@fw session:
+  01a13169-df02-7b10-97ca-6c8050fc52a1, working from /tmp.
+This assistant inspected the local magnet-deploy checkout and historical logs,
+read and messaged the separate ra@proart supervisor thread ending cc75, and
+wrote this note. The ProArt supervisor and G01 implementer were subjects and
+sources of the review; they did not author this note.
+
+The user asked for the general tendencies of the "vanilla implementer", then
+requested a durable note in magnet-deploy/notes, precise evidence, and this
+attribution. The purpose is to preserve lessons from the G01/E01/E02 comparison
+so future work carries forward the intended capability, useful diagnostics and
+ownership decisions without making the user reconstruct the same history.
+The ra@fw assistant owns the wording and synthesis; independent read-only Codex
+agents reviewed its scope and evidence. The log and commit references below
+separate that synthesis from source facts and ProArt's reported runtime proofs.
+
+Purpose
+-------
+Record recurring failure modes discussed during G01 deployment supervision.
+These are observations about this work and review heuristics for future slices,
+not claims about every coding agent or a diagnosis of the latest deployment.
+Use alongside notes/017_mo_20260729.txt and notes/029_g01_deployment_preparation_20261011.txt.
+
+The recurring weakness is accepting a defensible local stopping point before
+establishing the user's intended outcome. Small slices remain useful; their
+completion must stay distinct from completion of the capability they support.
+
+Tendencies
+----------
+1. Calling a slice complete before the capability is complete.
+   A successful build, healthy container or local lifecycle check becomes a
+   substitute for the intended workflow. State exactly what the evidence proves,
+   what remains, and whether the slice or the overall goal is complete.
+
+2. Copying code without carrying forward its lessons.
+   A new model borrows its predecessors' structure but misses the reasons behind
+   diagnostics, failure classification and ownership. Trace relevant corrections
+   and their tests; retain applicable behavior and explain real model differences.
+
+3. Satisfying one constraint by sacrificing another.
+   Privacy becomes diagnostic suppression; simplicity erases useful distinctions.
+   Preserve the requirements together: bounded actionable evidence, controlled
+   disclosure, honest outcome classification and ordinary rejection reuse.
+
+4. Testing the chosen implementation instead of the requirement.
+   A privacy test proves private text is absent without proving that a rejection
+   helps the caller correct input. Require observable product behavior, including
+   useful distinctions and the failure-to-recovery path, rather than assertions
+   that merely confirm the implementation's chosen shape.
+
+5. Turning a temporary workaround into maintained machinery.
+   An extra build path acquires interfaces and checks before its continuing
+   consumer is established. Identify the supported requirement and natural owner;
+   compare the maintained mechanism before retaining, consolidating or removing it.
+
+6. Moving to the next milestone before closing known gaps.
+   Live credential and project discovery can become the apparent blocker while
+   earlier preparation requirements remain unresolved. Follow the agreed priority
+   and dependency order; keep later proofs explicitly pending without using them
+   to displace the work that can be completed now.
+
+7. Making the user recover context and arbitrate routine decisions.
+   Questions arrive before existing configuration, precedent and authorization
+   have been traced. Investigate first, resolve ordinary choices from evidence,
+   and ask only for a genuinely missing decision or authority. An explicit
+   approval rejection must be respected and explained; it is not permission to
+   discover credentials through another route.
+
+Evidence and limits
+-------------------
+Hosts and repositories
+
+- ra@fw: the local audit and this note's authoring host. The inspected checkout
+  is /home/ra/repos/magnet-deploy, remote github.com:numpde/magnet-deploy.git.
+  Every commit named below belongs to that repository, not numpde/magnet or
+  numpde/nmr-api-v1. Log storage on a host does not imply that every command
+  recorded in that log ran on that host.
+- ra@proart: the supervisor's host; its task checkout is also
+  /home/ra/repos/magnet-deploy. Supervisor thread:
+  01a12d9d-9fa0-7661-b87b-347837c8cc75.
+
+Original E01/E02 diagnostic lesson
+
+The raw Codex log inspected on ra@fw is:
+  /home/ra/.codex/sessions/2026/08/23/rollout-2026-08-23T20-42-53-01a02fee-cb76-7711-8966-4dc35752e113.jsonl
+At 2026-08-25T23:24:49.733Z (line 7433), the user supplied findings that long
+input-bearing diagnostics could turn ordinary rejection into runner failure,
+contradictory tests had landed, and exception wrapping duplicated evidence.
+At 2026-08-26T00:01:45.202Z (line 8294), the user discussed rejecting
+speculative exception fallbacks and private input-bearing KeyError causes.
+These messages motivate tendencies 2-4; they are not new runtime measurements.
+
+Related magnet-deploy commits, with Git subject:
+  e88e3fd42d975094ea9c483dc6da1d940e14f8b0  Repair rejected E01 model input
+  f3a2fdb348299589683aa62404849d4600420f3f  Repair rejected E02 model input
+  43838acce24a0af50a496b0bf2a3f3253d204d8c  Keep oversized model input rejections repairable
+The first two predate the August 25 discussion; 43838ac followed it.
+
+Historical G01 source finding and later corrections
+
+The 12 October audit on ra@fw inspected main at
+f732d801fb31f22496312c84b177dbacf2f9a097 and the published topic ref
+origin/g01-runner-deployment-20261011-cMevsc at
+981cd167a26476b4574bda7be72f325a7d849475.
+In the latter Git tree:
+  models/g_01_nmr_forward/runner/serving_worker.py:105-110
+    discarded ModelInputRejected text and sent a fixed generic rejection;
+  models/g_01_nmr_forward/runner/test_serving_worker.py:232-247
+    checked private-text suppression without requiring useful rejection evidence.
+Retrieve these exact historical files with git show 981cd16:PATH; line numbers
+refer to that tree, not the current checkout or a required /tmp extraction.
+
+The supervisor reported corrections on ra@proart at
+2026-10-12T18:36:10.186Z (line 13062) in:
+  /home/ra/.codex/sessions/2026/10/12/rollout-2026-10-12T02-57-47-01a12d9d-9fa0-7661-b87b-347837c8cc75.jsonl
+The corrected commits were absent from the refs fetched during that local audit.
+They became locally available when origin/main was fetched before publishing
+this note. They are present in the audited ra@fw revision e6c1cc7:
+  c017605984b79c030b33ca0fd747f95916fb9a1f  Carry admitted G01 rejection reasons through failure publication
+  e1e7c56f0ec8e37c349dbc1d445f464f693bb5ec  Preserve authored G01 failure reasons across owning boundaries
+  11420f1b943b46c2fffc8b9892137bebb6865487  Require operator-visible G01 failure reasons in recovery proof
+At e6c1cc7, models/g_01_nmr_forward/runner/serving_worker.py:119-125
+forwards bounded rejection text; the privacy and bounded-rejection tests
+require that evidence. Thus the historical
+finding illustrates a repeated lesson, not an asserted current defect.
+Note 029's "Diagnostic/protocol correction refresh, 12 October 2026" records
+runtime proofs. This note revision inspected source and history on ra@fw;
+it did not rerun those proofs or independently verify a live deployment.
+
+Completion, priorities and deferred public proof
+
+In the same ra@proart supervisor log:
+- 2026-10-12T18:50:20.180Z, line 13183: the supervisor acknowledged that local
+  deployment proofs did not establish overall public-workflow completion.
+- 2026-10-12T19:37:05.329Z, line 13619: the delivered instruction marked
+  actionable rejection diagnostics IMPORTANT and the wheelhouse question MINOR.
+- 2026-10-12T19:57:03.575Z, line 13648: the delivered instruction deferred
+  live user/project proof and credential discovery pending the earlier work.
+These anchors support tendencies 1 and 6. They do not imply user/project
+identity is unnecessary when the public proof eventually proceeds.
+The discussion and SSH messaging receipts are also recorded on ra@fw in:
+  /home/ra/.codex/sessions/2026/10/12/rollout-2026-10-12T20-39-44-01a13169-df02-7b10-97ca-6c8050fc52a1.jsonl
+The general tendencies were requested there at 2026-10-13T05:07:33.859Z,
+line 921. Tendency 7 is a general review heuristic, not a claim that an agent
+should bypass a legitimate credential or approval boundary.
+
+Wheelhouse chronology and settled requirement
+
+At 981cd16, no maintained wheelhouse build interface was present to audit;
+note 029 ended with dependency staging and a proposed maintained path.
+ca639480472563c01dbf6be1227e23d4c8ca43c4 shared the existing installer cache.
+Later f0265621eb2924dcd66904f5dfa1d6bb2284f694 added captured wheel inputs.
+Note 029's "Wheelhouse requirement and owner settlement, 12 October 2026"
+records a real ordinary-build consumer, including empty wheel snapshots, but
+no separately established curated-wheel or airgap requirement. It identifies
+interface-selected download routing as the requirement. Shared builder commit
+5098b0bcd2216c391183803f2869b5712c63079e owns that routing; it does not prove
+offline reconstruction or an egress firewall.
+2de1bbbebcdbed4e39a826eb4916100bde3868d3 retired the G01-only wheelhouse
+interface. This later settlement is present in the current ra@fw checkout;
+its recorded replacement-image proofs were not rerun for this note revision.
+This is the dated example for tendency 5, not an unresolved removal proposal.
+
+Review the actual current artifacts before applying these observations. Preserve
+strong existing patterns, avoid a new framework or blanket checklist, and use
+only the proof needed for the specific requirement and boundary being changed.
