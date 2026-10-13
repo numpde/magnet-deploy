@@ -8,7 +8,7 @@ mkdir -p "$temporary_root/bin" "$temporary_root/interpreter-config"
 cp "$repo_root/repository_checks/fixtures/fake-interpreter-lane-docker.sh" \
     "$temporary_root/bin/docker"
 chmod 755 "$temporary_root/bin/docker"
-unset IMPLEMENTATION MODE MOLECULE CASE ENDPOINT REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
+unset IMPLEMENTATION MODE MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
 
 docker_log="$temporary_root/docker.log"
 diagnostic="$temporary_root/diagnostic"
@@ -46,6 +46,21 @@ assert_last_command_contains '--interpretation-timeout-seconds 240'
 assert_last_command_contains '--show-model-output'
 assert_last_command_contains '--network host'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
+
+if tail -n 1 "$docker_log" | grep -Fq -- '--continue-on-transport-failure'; then
+    printf '%s\n' 'default interpreter lane unexpectedly continued after transport failure' >&2
+    exit 2
+fi
+: > "$docker_log"
+run_lane CONTINUE_ON_TRANSPORT_FAILURE=1
+assert_last_command_contains '--continue-on-transport-failure'
+: > "$docker_log"
+if CONTINUE_ON_TRANSPORT_FAILURE=1 run_lane > /dev/null 2> "$diagnostic"; then
+    printf '%s\n' 'ambient continuation policy unexpectedly accepted' >&2
+    exit 2
+fi
+grep -Fq 'CONTINUE_ON_TRANSPORT_FAILURE must be set on the make command line.' "$diagnostic"
+[[ ! -s "$docker_log" ]]
 
 : > "$docker_log"
 run_lane IMPLEMENTATION=e02
@@ -132,6 +147,7 @@ grep -Fq 'IMPLEMENTATION must be set on the make command line.' "$diagnostic"
 
 for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MOLECULE=' \
     'ENDPOINT=' 'ENDPOINT=../escape' \
+    'CONTINUE_ON_TRANSPORT_FAILURE=' 'CONTINUE_ON_TRANSPORT_FAILURE=2' \
     'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \
     'CASE=../escape' 'REQUEST_TIMEOUT_SECONDS=0' 'REQUEST_TIMEOUT_SECONDS=301' \
     'REQUEST_TIMEOUT_SECONDS=999999999999999999999999' 'REQUEST_TIMEOUT_SECONDS=1.5' \

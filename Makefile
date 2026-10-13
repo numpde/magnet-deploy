@@ -88,6 +88,8 @@ override INTERPRETER_CASE_INPUT := $(value CASE)
 override INTERPRETER_CASE_INPUT_ORIGIN := $(origin CASE)
 override INTERPRETER_ENDPOINT_INPUT := $(value ENDPOINT)
 override INTERPRETER_ENDPOINT_INPUT_ORIGIN := $(origin ENDPOINT)
+override INTERPRETER_CONTINUE_INPUT := $(value CONTINUE_ON_TRANSPORT_FAILURE)
+override INTERPRETER_CONTINUE_INPUT_ORIGIN := $(origin CONTINUE_ON_TRANSPORT_FAILURE)
 override INTERPRETER_MODE_INPUT := $(value MODE)
 override INTERPRETER_MODE_INPUT_ORIGIN := $(origin MODE)
 override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT := $(value SHOW_MODEL_OUTPUT)
@@ -120,7 +122,7 @@ override G01_CONFIG_INPUT := $(value G01_CONFIG)
 override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
@@ -136,6 +138,7 @@ export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_
 export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN
 export INTERPRETER_LIST_INPUT INTERPRETER_LIST_INPUT_ORIGIN
 export INTERPRETER_ENDPOINT_INPUT INTERPRETER_ENDPOINT_INPUT_ORIGIN
+export INTERPRETER_CONTINUE_INPUT INTERPRETER_CONTINUE_INPUT_ORIGIN
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
@@ -311,6 +314,7 @@ help:
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02|g01] [REPEATS=1]' \
 		'                                ENDPOINT=<configuration-id> tests only that endpoint; omitted tests all.' \
 		'                                ENDPOINT selects the TOML id, not the model name; LIST only inventories cases.' \
+		'                                CONTINUE_ON_TRANSPORT_FAILURE=1 attempts every evaluation despite transport failures; default stops that endpoint.' \
 		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
 		'       [REQUEST_TIMEOUT_SECONDS=25] [INTERPRETATION_TIMEOUT_SECONDS=240]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
@@ -756,6 +760,15 @@ interpreter/model-behavior:
 	elif [[ "$${INTERPRETER_LIST_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
 		printf '%s\n' 'LIST must be set on the make command line.' >&2; exit 2; \
 	fi; \
+	continue_on_transport_failure=0; \
+	if [[ "$${INTERPRETER_CONTINUE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		continue_on_transport_failure="$${INTERPRETER_CONTINUE_INPUT:-}"; \
+	elif [[ "$${INTERPRETER_CONTINUE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'CONTINUE_ON_TRANSPORT_FAILURE must be set on the make command line.' >&2; exit 2; \
+	fi; \
+	if [[ "$$continue_on_transport_failure" != 0 && "$$continue_on_transport_failure" != 1 ]]; then \
+		printf '%s\n' 'CONTINUE_ON_TRANSPORT_FAILURE must be 0 or 1. Set it to 1 to attempt every evaluation despite transport failures; failures still fail qualification.' >&2; exit 2; \
+	fi; \
 	if [[ "$$implementation" != e01 && "$$implementation" != e02 && "$$implementation" != g01 ]]; then \
 		printf '%s\n' 'IMPLEMENTATION must be e01, e02 or g01.' >&2; exit 2; \
 	fi; \
@@ -784,6 +797,7 @@ interpreter/model-behavior:
 	model_behavior_args+=(--request-timeout-seconds "$$request_timeout" --interpretation-timeout-seconds "$$total_timeout"); \
 	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
 	if [[ -n "$$endpoint" ]]; then model_behavior_args+=(--endpoint "$$endpoint"); fi; \
+	if [[ "$$continue_on_transport_failure" == 1 ]]; then model_behavior_args+=(--continue-on-transport-failure); fi; \
 	if [[ "$$show_model_output" == 1 ]]; then \
 		model_behavior_args+=(--show-model-output); \
 	else \

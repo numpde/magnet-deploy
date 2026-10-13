@@ -657,6 +657,9 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         ]
         with patch.object(sys, "argv", base_arguments):
             self.assertTrue(self.runner._arguments().show_model_output)
+            self.assertFalse(self.runner._arguments().continue_on_transport_failure)
+        with patch.object(sys, "argv", [*base_arguments, "--continue-on-transport-failure"]):
+            self.assertTrue(self.runner._arguments().continue_on_transport_failure)
         with patch.object(sys, "argv", [*base_arguments, "--hide-model-output"]):
             self.assertFalse(self.runner._arguments().show_model_output)
 
@@ -903,11 +906,24 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                         show_model_output=True,
                     )
                 )
+            diagnostic_calls = tuple(calls)
+            calls.clear()
+            continued_output = io.StringIO()
+            with redirect_stdout(continued_output):
+                continued_result = asyncio.run(self.runner._run(
+                    binding=binding, config_dir=Path("/unused"), evaluations=evaluations,
+                    repeats=2, show_model_output=False, continue_on_transport_failure=True,
+                ))
+            continued_calls = tuple(calls)
 
         self.assertEqual(result, 1)
         self.assertEqual(diagnostic_result, 1)
         self.assertEqual(default_calls, ("first", "second", "second"))
-        self.assertEqual(calls, ["first", "second", "second"])
+        self.assertEqual(diagnostic_calls, default_calls)
+        self.assertEqual(continued_calls, ("first", "first", "second", "second", "third", "third"))
+        self.assertEqual(continued_result, 1)
+        self.assertIn("endpoint_check_failures=1", continued_output.getvalue())
+        self.assertIn("executed=6 behavior_failures=2 unexecuted=0", continued_output.getvalue())
         self.assertTrue(joined)
         self.assertIn("endpoint_check_failures=1", output.getvalue())
         self.assertIn("executed=3 behavior_failures=1 unexecuted=3", output.getvalue())

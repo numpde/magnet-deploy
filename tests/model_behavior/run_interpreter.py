@@ -712,6 +712,7 @@ async def _run(
     repeats: int,
     show_model_output: bool,
     endpoint_id: str | None = None,
+    continue_on_transport_failure: bool = False,
     request_timeout_seconds: int = _REQUEST_TIMEOUT_SECONDS,
     interpretation_timeout_seconds: int = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> int:
@@ -769,7 +770,6 @@ async def _run(
             check_passed = check.transport_failure is None
             if not check_passed:
                 endpoint_check_failures += 1
-                unexecuted += len(evaluation_runs)
             print(
                 "PASS" if check_passed else "FAIL",
                 "class=endpoint_check",
@@ -784,7 +784,8 @@ async def _run(
                 ),
                 flush=True,
             )
-            if not check_passed:
+            if not check_passed and not continue_on_transport_failure:
+                unexecuted += len(evaluation_runs)
                 continue
             for index, (repetition, evaluation) in enumerate(evaluation_runs):
                 observation = await _observe(
@@ -830,7 +831,7 @@ async def _run(
                         f"assistant_message={model_output}",
                         flush=True,
                     )
-                if observation.transport_failure is not None:
+                if observation.transport_failure is not None and not continue_on_transport_failure:
                     unexecuted += len(evaluation_runs) - index - 1
                     break
     print(
@@ -852,6 +853,10 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--config-dir", type=Path)
     parser.add_argument("--case")
     parser.add_argument("--endpoint", help="Select one configured endpoint by its TOML id, not its model name.")
+    parser.add_argument(
+        "--continue-on-transport-failure", action="store_true",
+        help="Attempt every evaluation even after a failed endpoint check or transport failure; failures still fail qualification.",
+    )
     parser.add_argument(
         "--mode",
         choices=("all", "normal", "forced_repair"),
@@ -913,6 +918,7 @@ def main() -> int:
                 repeats=arguments.repeats,
                 show_model_output=arguments.show_model_output,
                 endpoint_id=arguments.endpoint,
+                continue_on_transport_failure=arguments.continue_on_transport_failure,
                 request_timeout_seconds=arguments.request_timeout_seconds,
                 interpretation_timeout_seconds=arguments.interpretation_timeout_seconds,
             )
