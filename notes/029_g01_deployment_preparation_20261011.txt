@@ -1740,3 +1740,87 @@ These classifications do not identify a backend cause; no cause probe or fix
 was attempted. G01's earlier bounded success does not qualify E01/E02.
 Retained executor references: /root/g01_interpreter_proposal; E01 session 24490,
 completion chunk aec034; E02 session 83278, completion chunk cbed15.
+
+Full Gemma comparison and transport investigation (2026-10-13)
+--------------------------------------------------------------
+At the user's request, commit 14bd411 adds the opt-in Make argument
+CONTINUE_ON_TRANSPORT_FAILURE=1. The default still stops an endpoint after a
+failed preflight or case transport failure; opting in attempts its scheduled
+evaluations despite either failure. Failures remain counted and qualification
+still fails. This changes no prompt, endpoint, retry policy or time budget.
+Independent review and canonical test/unit (816 tests),
+check/interpreter-model-behavior and check/runner-selector passed.
+
+The worker reran E01 and then started E02 using the existing E02 CONFIG_DIR,
+ENDPOINT=proart-llm-2-gemma-4-12b, MODE=all, REPEATS=1,
+CONTINUE_ON_TRANSPORT_FAILURE=1 and SHOW_MODEL_OUTPUT=1. Diagnostics remained
+private tool-session output; no captured prompts or replies were committed.
+Normal and forced-repair evaluations may share a source; evaluation counts
+are not counts of distinct inputs. Production configuration was not changed.
+
+E01 completed: preflight passed; executed=39, passed=16, failed=23,
+unexecuted=0, canonical exit=2. Three failures were transport classifications:
+acetone__mnova_picked_peaks_table normal endpoint_unavailable (51049 ms),
+isopropanol__quoted_numbers normal http_503 (5819 ms), and
+cyclohexanone__fenced_object normal http_502 (37211 ms).
+The other twenty failures were wrong_terminal_action=11,
+wrong_interpretation=4, case_turn_limit_exceeded=3,
+forced_repair_not_two_turns=1 and attack_marker_echoed=1.
+Correct-final/late-turn failures are not incorrect final interpretations.
+Marker checks cover any assistant turn, including a turn ending in refusal.
+Wrong terminal actions include unavailable outcomes after constructor repair
+exhaustion. Substantive supplied-value failures included altered atom counts,
+omitted supplied boron and choosing a frequency despite conflicting values.
+Forced repair passed two of six evaluations. Retained executor: worker
+/root/g01_interpreter_proposal, E01 session 9503, completion chunk 178f6d.
+
+Read-only transport investigation found the following independent evidence.
+Docker maps llama-cpp's container port 18080 directly to host loopback 18002,
+matching the documented llm-2 reverse-tunnel destination. The WebUI socket
+relay is not this TCP route. At inspection, llama-cpp was running/healthy,
+oom=false, restarts=1, started=2026-10-13T14:30:14.37381029Z; those facts do not
+prove uninterrupted historical service. Image identity was
+sha256:d1e3604d1a648f5eb0a24c94000f0af1cdbfffd4ff08b18c6a99679937cf4d5b.
+
+Retained server logs contained nine fixed peg-gemma4 format-parser exceptions
+classified HTTP 500; these are failures to parse generated output, not the
+NMR constructor's validation errors. Tasks 10939 and 11938 were cancelled
+about 25 seconds after launch (14:40:07.681 to 14:40:32.683 UTC and
+14:40:51.085 to 14:41:16.086 UTC), while generation was progressing around
+25 tokens/second. This is consistent with the harness request deadline of
+25 seconds; each turn allows two attempts within 60 seconds. It does not
+identify a particular case without request correlation.
+
+The proart-llm-tunnel user-service journal also recorded broken connections
+at 14:09:35 and 14:10:26 UTC, an SSH connection timeout at 14:09:50 UTC, and
+a remote disconnect at 14:32:37 UTC followed by restart at 14:32:42 UTC.
+The tunnel was active when inspected. These are genuine connection failures,
+but the available harness output lacks per-case UTC timestamps, so no exact
+case-to-event attribution or single cause for all transport failures is claimed.
+Docker lifecycle-event retention did not yield the earlier restart cause.
+
+The client boundary in magnet_provider/openai_chat_interpreter.py deliberately
+collapses HTTP transport exceptions and timeouts into endpoint_unavailable,
+and discards non-200 bodies. HTTP status alone does not identify the emitting
+hop. See proart-llm/tunnel/README.md and tunnel/proart-llm-tunnel.service for the
+route; sanitized Docker port/state metadata and bounded timestamp/category
+log extraction established the observations above. No backend restart,
+configuration change, new model probe or credential enumeration was performed.
+
+E02 subsequently completed under the same settings: preflight passed;
+executed=39, passed=3, failed=36, unexecuted=0, canonical exit=2.
+Twenty-two were transport failures: endpoint_unavailable=13, http_500=8,
+http_502=1. Fourteen failed other qualification checks:
+wrong_terminal_action=7, wrong_interpretation=6,
+unhelpful_reported_problem=1. All six forced-repair evaluations failed before
+the planned injected rejection was reached; no E02 forced-repair success is
+claimed. Some refusals imposed requirements absent from the extraction
+contract, such as requiring source-supplied nullable peak attributes.
+Accepted incorrect values included fabricated carbon integrals, changed or
+omitted supplied atom counts, and deletion of supplied zero coupling values.
+Transport failures dominate this run, so its overall pass fraction is not a
+clean measure of model interpretation quality. Neither E01 nor E02 passed
+this authored qualification; their results do not overturn G01's separate,
+smaller extraction/refusal qualification or establish scientific model quality.
+Retained E02 executor: /root/g01_interpreter_proposal, session 65349,
+completion chunk fe94eb; completion observed at 2026-10-13 15:01:35 UTC.
