@@ -1530,8 +1530,9 @@ unexecuted=8. This bounded authored corpus qualifies the observed OpenAI behavio
 not all possible inputs, Qwen behavior, or a cause for Qwen's HTTP rejection.
 
 After source commit/push, canonical make runner/test/runtime with
-RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 passed all 18 framed predictions,
-loaded rejections and reuse checks against unchanged runner
+RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 passed 18 framed requests: 12 successful
+prediction requests and six loaded-input rejections, with reuse after each
+rejection, against unchanged runner
 sha256:7a8b04b8e3e2c33c33ebc3d00f266e58bbc942f3f0edd5e1340e1d0fde1d4bb7.
 Canonical WLAN make provider/image/build PRODUCT=proart built and verified:
   image sha256:78653319cc5bb91546b6c10e1d90c736d961ff4de993148510951c50ab334be1
