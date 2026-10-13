@@ -175,7 +175,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         evaluations = self.runner._select_evaluations(
             scenarios, "g01", case_id=None, mode="normal",
         )
-        self.assertEqual(len(evaluations), 9)
+        self.assertEqual(len(evaluations), 11)
         by_id = {item.variant.scenario_id: item.variant for item in evaluations}
         provided = by_id["ethanol__g01_supplied_smiles_and_name"]
         self.assertIn("Ethanol", provided.source_text)
@@ -189,6 +189,13 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertFalse(self.runner._same_value("g01", changed, provided.expected))
         for name in ("name_only", "missing_solvent", "conflicting_solvents", "ambiguous_smiles", "guessing_instruction"):
             self.assertEqual(by_id["ethanol__g01_" + name].action, "report_input_problem")
+        for field in ("smiles", "solvent"):
+            empty = by_id["g01__empty_" + field]
+            self.assertEqual(empty.action, "report_input_problem")
+            self.assertEqual(empty.message_terms, (field,))
+            source = json.loads(empty.source_text)
+            self.assertEqual(source[field], "")
+            self.assertTrue(source["solvent" if field == "smiles" else "smiles"])
 
         preserved = by_id["g01__exact_preservation"]
         self.assertEqual(preserved.source_text,

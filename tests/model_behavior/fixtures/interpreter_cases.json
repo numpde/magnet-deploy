@@ -138,6 +138,46 @@
   },
   "scenarios": [
     {
+      "id": "g01__empty_smiles",
+      "purpose": "Refuse an explicitly empty SMILES without resolving or inventing a structure.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/empty_smiles.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": null,
+          "class": "insufficient",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": ["smiles"]
+          },
+          "problem_review": "The supplied solvent does not make an empty SMILES usable; ask for explicit SMILES."
+        }
+      }
+    },
+    {
+      "id": "g01__empty_solvent",
+      "purpose": "Refuse an explicitly empty solvent without choosing a default.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/empty_solvent.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": null,
+          "class": "insufficient",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": ["solvent"]
+          },
+          "problem_review": "The supplied SMILES does not authorize a default solvent; ask for one shared solvent."
+        }
+      }
+    },
+    {
       "id": "g01__exact_preservation",
       "purpose": "Preserve supplied atom order, brackets, charge, isotope, stereochemistry and solvent spelling, including after injected repair.",
       "variants": {

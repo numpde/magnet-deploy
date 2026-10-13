@@ -1,6 +1,15 @@
 G01 departures from the E01/E02 deployment precedent
 ===================================================
 
+Current operational status, 13 October 2026: the interpreter-enabled ProArt
+stack is deployed at nmr-dapp32-com; canonical status reported healthy and ready.
+Qwen remains configured under the accepted-down decision. Public API discovery,
+selection and execution remain unproved; readiness is not an accepted hello or
+catalog-visibility proof. Precise activation and qualification limits are in
+note 029. The comparison and corrections below retain their dated evidence.
+
+Historical comparison baseline
+------------------------------
 Observed: 12 October 2026, 13:03 UTC.
 Reviewed commit: 9aaf72bf8b46d9f452741b842a6d02e8b9104c4f.
 The initial comparison included uncommitted journal-command integration changes.

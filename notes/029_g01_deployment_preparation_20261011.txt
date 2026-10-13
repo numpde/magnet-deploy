@@ -1,16 +1,21 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: native rejection and replacement CPU/CUDA image proofs completed; public API integration incomplete and its live proof deferred. Scientific qualification remains separate.
-Combined ProArt preparation is now qualified locally: one complete E01/E02/G01
-hello and three native CPU Job successes. Note 030 records source/image identities,
-the maintained proof, cleanup and unresolved production-device/activation choices.
+Status: the interpreter-enabled ProArt stack is deployed at nmr-dapp32-com;
+the latest canonical activation/status checks reported healthy and ready.
+E01/E02 use CPU and G01 uses the saved Ada CUDA target. Native private proofs
+passed; OpenAI has bounded interpreter qualification. Qwen remains configured
+under the user's accepted-down decision, not a Qwen behavior qualification.
+Public API discovery, selection and execution remain unproved and pending
+authorized client/project context. Readiness does not prove accepted hello or
+catalog visibility. Scientific qualification remains separate. Precise current
+activation evidence is in this note's Authorized dapp32 activation section.
 Updated: 13 October 2026
 
 The user expanded the task to include public analysis-kind registration,
 discovery, selection and execution. Completion of the original local goal
 below is not completion of that expanded task. Live API workflow proof remains
-deferred until the user resumes it; credential/project discovery has not resumed.
+pending authorized client/project context; credential/project discovery has not resumed.
 
 Goal
 ----
@@ -1635,3 +1640,30 @@ Activation/readiness is proved, not a production Job or public API discovery,
 selection and execution. No such Job was submitted, and the stopped API-cause
 lookup and credential enumeration were not resumed. Qwen availability and its
 behavioral qualification remain limits, not blockers under the user's decision.
+
+Empty-field coverage follow-up, tests/docs only
+------------------------------------------------
+Source-aware gap review found a narrow omission: the prompt refuses empty
+supplied fields, but neither empty tool string nor an explicit empty source
+field had dedicated coverage. Added constructor negatives for smiles="" and
+solvent="", plus two authored JSON-looking sources with the other field valid.
+Both sources are interpreted as data, not decoded through a production shortcut.
+Their expected terminal action is report_input_problem with field-specific
+guidance. G01 now has eleven normal cases and one existing forced-repair case.
+Independent review and canonical installed unit checks passed (813 tests).
+
+Canonical interpreter/model-behavior ran only CASE=g01__empty_smiles and
+CASE=g01__empty_solvent, separately, MODE=normal, REPEATS=1, SHOW_MODEL_OUTPUT=0,
+using the existing E02 CONFIG_DIR. OpenAI and Gemma both passed both selected
+refusal cases in one turn, with zero constructor attempts. Qwen again failed
+its preflight with HTTP 400 and its selected case was unexecuted in each run.
+Each aggregate lane therefore failed: endpoint-check failures=1, executed=2,
+behavior failures=0, unexecuted=1. The accepted Qwen-down limit is preserved.
+
+Gemma was present in the operator test directory; its relative order with
+OpenAI differed between the two snapshots. This thread made no endpoint or
+credential changes. These two Gemma observations are not full qualification
+and do not update the frozen production bundle. No provider/runner input changed,
+and no rebuild or redeployment was performed. The notes' openings now distinguish
+recorded healthy/ready deployment from still-pending public API discovery,
+selection and execution; credential/project discovery was not resumed.

@@ -163,6 +163,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             json.dumps({**_INPUT, "extra": _PRIVATE}),
             json.dumps({"smiles": "CCO"}),
             json.dumps({"solvent": "CDCl3"}),
+            json.dumps({**_INPUT, "smiles": ""}),
+            json.dumps({**_INPUT, "solvent": ""}),
             json.dumps({**_INPUT, "solvent": None}),
             json.dumps({**_INPUT, "solvent": 1}),
             json.dumps({**_INPUT, "smiles": None}),
