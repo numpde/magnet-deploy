@@ -2,6 +2,24 @@ Implementer tendencies and review corrections
 ===========================================
 Date: 13 October 2026
 
+Authorship and reason for writing
+--------------------------------
+Written by the Codex assistant in the user's ra@fw session:
+  01a13169-df02-7b10-97ca-6c8050fc52a1, working from /tmp.
+This assistant inspected the local magnet-deploy checkout and historical logs,
+read and messaged the separate ra@proart supervisor thread ending cc75, and
+wrote this note. The ProArt supervisor and G01 implementer were subjects and
+sources of the review; they did not author this note.
+
+The user asked for the general tendencies of the "vanilla implementer", then
+requested a durable note in magnet-deploy/notes, precise evidence, and this
+attribution. The purpose is to preserve lessons from the G01/E01/E02 comparison
+so future work carries forward the intended capability, useful diagnostics and
+ownership decisions without making the user reconstruct the same history.
+The ra@fw assistant owns the wording and synthesis; independent read-only Codex
+agents reviewed its scope and evidence. The log and commit references below
+separate that synthesis from source facts and ProArt's reported runtime proofs.
+
 Purpose
 -------
 Record recurring failure modes discussed during G01 deployment supervision.
