@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from dataclasses import replace
 import importlib.util
 import io
@@ -677,13 +677,19 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                  self.assertRaises(SystemExit):
                 self.runner._arguments()
 
-    def test_endpoint_selection_cannot_be_combined_with_credential_free_listing(self) -> None:
+    def test_listing_with_endpoint_does_not_load_configuration_or_execute_models(self) -> None:
+        output = io.StringIO()
         with patch.object(sys, "argv", [str(RUNNER_PATH), "--implementation", "g01",
-                                       "--list", "--endpoint", "gemma"]), redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                self.runner._arguments()
+                                       "--list", "--endpoint", "unknown"]), \
+             patch.object(self.runner, "load_openai_chat_endpoint_specs") as load, \
+             patch.object(self.runner, "_run") as run, redirect_stdout(output):
+            result = self.runner.main()
+        self.assertEqual(result, 0)
+        load.assert_not_called()
+        run.assert_not_called()
+        self.assertIn("SUMMARY implementation=g01 ", output.getvalue())
 
-    def test_selected_endpoint_alone_is_bound_checked_and_evaluated(self) -> None:
+    def test_only_the_exact_selected_endpoint_spec_is_bound(self) -> None:
         """Prove selection before transport, not real model behavior."""
 
         selected = SimpleNamespace(configuration_id="gemma", model="gemma-4-12b")
@@ -711,10 +717,6 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             ))
         self.assertEqual(result, 0)
         self.assertEqual(bind.call_args.args[0], (selected,))
-        check.assert_awaited_once_with(endpoint)
-        observe.assert_awaited_once()
-        self.assertIs(observe.await_args.kwargs["endpoint"], endpoint)
-        release.assert_awaited_once()
 
     def test_unknown_endpoint_or_model_alias_is_rejected_before_http_activation(self) -> None:
         specs = (SimpleNamespace(configuration_id="gemma", model="gemma-4-12b"),)

@@ -108,7 +108,7 @@ for variable in REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS; do
 done
 
 : > "$docker_log"
-run_make IMPLEMENTATION=e02 LIST=1 CASE=zero_j_coupling MODE=normal
+run_make IMPLEMENTATION=e02 LIST=1 CASE=zero_j_coupling MODE=normal ENDPOINT=unknown
 assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e02'
@@ -116,6 +116,7 @@ assert_last_command_contains '--case zero_j_coupling'
 assert_last_command_contains '--mode normal'
 assert_last_command_contains '--network none'
 assert_last_command_contains '--list'
+assert_last_command_contains '--endpoint unknown'
 if tail -n 1 "$docker_log" | grep -Fq -- '/run/interpreter-config'; then
     printf '%s\n' 'LIST=1 unexpectedly mounted interpreter credentials.' >&2
     exit 2
@@ -130,7 +131,7 @@ grep -Fq 'IMPLEMENTATION must be set on the make command line.' "$diagnostic"
 [[ ! -s "$docker_log" ]]
 
 for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MOLECULE=' \
-    'ENDPOINT=' 'ENDPOINT=../escape' 'ENDPOINT=fixture LIST=1' \
+    'ENDPOINT=' 'ENDPOINT=../escape' \
     'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \
     'CASE=../escape' 'REQUEST_TIMEOUT_SECONDS=0' 'REQUEST_TIMEOUT_SECONDS=301' \
     'REQUEST_TIMEOUT_SECONDS=999999999999999999999999' 'REQUEST_TIMEOUT_SECONDS=1.5' \

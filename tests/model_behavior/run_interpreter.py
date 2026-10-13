@@ -874,8 +874,6 @@ def _arguments() -> argparse.Namespace:
     parser.set_defaults(show_model_output=True)
     parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
-    if arguments.list and arguments.endpoint is not None:
-        parser.error("--endpoint cannot be used with --list; listing cases does not load endpoint configuration")
     if not 1 <= arguments.request_timeout_seconds <= 300:
         parser.error("--request-timeout-seconds must be between 1 and 300")
     if not 1 <= arguments.interpretation_timeout_seconds <= 3600:

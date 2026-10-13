@@ -1667,3 +1667,49 @@ and do not update the frozen production bundle. No provider/runner input changed
 and no rebuild or redeployment was performed. The notes' openings now distinguish
 recorded healthy/ready deployment from still-pending public API discovery,
 selection and execution; credential/project discovery was not resumed.
+
+Worker-led Gemma-only qualification
+------------------------------------
+The user requested testing only Gemma and explicitly asked for the worker.
+The existing lane had no endpoint selector. Commit 9f4ea74 adds optional
+ENDPOINT=<configuration-id> to canonical Make, passed as --endpoint to the
+existing harness. Selection uses the exact id from the validated configuration
+snapshot before HTTP activation, endpoint binding or preflight. Unknown ids
+fail without requests during model execution; model aliases are not selector
+ids. Omission retains all-endpoint execution behavior. LIST inventories cases
+without resolving ENDPOINT or loading endpoint configuration.
+
+Focused independent review passed. Canonical unit checks passed (816 tests),
+as did check/interpreter-model-behavior and check/runner-selector, including
+literal Make capture, ambient/invalid selector rejection, selected-only effects,
+unknown-id zero activation and unchanged default behavior. A subsequent scope
+review removed an unnecessary LIST/ENDPOINT prohibition: the existing listing
+early return and network-disabled, credential-free lane already own that effect
+boundary. Its proof now supplies an unknown ENDPOINT and verifies no config load
+or model execution. Selection coverage retains the exact selected-spec binding
+and drops duplicated downstream orchestration call-count assertions. No endpoint, credential
+or production-runtime change was needed; no configuration copies were made.
+The corrected listing/selector boundaries passed the same canonical offline
+unit (816 tests), interpreter-lane and Make-selector checks. Listing assertions
+do not freeze the corpus count; corpus inventory has its own proof. No model
+rerun was needed because selection, transport and evaluation remained unchanged.
+
+The worker ran canonical interpreter/model-behavior with IMPLEMENTATION=g01,
+the existing E02 CONFIG_DIR, ENDPOINT=proart-llm-2-gemma-4-12b, MODE=all,
+REPEATS=1 and SHOW_MODEL_OUTPUT=0. Only that endpoint/model gemma-4-12b was checked
+and called. Preflight passed; all eleven normal evaluations passed in one turn:
+four supplied-value submissions and seven input-problem refusals. The existing
+exact-preservation forced-repair evaluation passed in two turns, with two
+constructor attempts, zero constructor rejections and exactly one injected
+rejection. The evaluator checked literal expected strings in the first and
+final constructed values, not merely a plausible final answer.
+
+Worker-reported canonical exit=0; endpoint_checks=1, endpoint_check_failures=0,
+executed=12, behavior_failures=0, unexecuted=0. Qwen/OpenAI were not called and
+their earlier evidence/limits are unchanged. This is bounded authored Gemma
+extraction, refusal and repair evidence, not scientific qualification or a
+production Job/public API workflow proof. No rebuild or redeployment occurred.
+Retained executor references: /root/g01_interpreter_proposal, exec session 96566;
+command chunk cd0dd5, preflight 144a53, forced repair a15386, case outputs 36f45b
+and a681a1, completion 8eb84b (exit 0). These reference the original worker run;
+no model rerun or captured model-response artifact was created for verification.

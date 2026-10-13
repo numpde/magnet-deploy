@@ -310,7 +310,7 @@ help:
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02|g01] [REPEATS=1]' \
 		'                                ENDPOINT=<configuration-id> tests only that endpoint; omitted tests all.' \
-		'                                ENDPOINT selects the TOML id, not the model name; cannot combine with LIST.' \
+		'                                ENDPOINT selects the TOML id, not the model name; LIST only inventories cases.' \
 		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
 		'       [REQUEST_TIMEOUT_SECONDS=25] [INTERPRETATION_TIMEOUT_SECONDS=240]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
@@ -776,9 +776,6 @@ interpreter/model-behavior:
 	fi; \
 	if [[ "$$list" != 0 && "$$list" != 1 ]]; then \
 		printf '%s\n' 'LIST must be 0 or 1.' >&2; exit 2; \
-	fi; \
-	if [[ "$$list" == 1 && -n "$$endpoint" ]]; then \
-		printf '%s\n' 'Cannot select interpreter endpoint with LIST=1: listing cases is credential-free and does not load endpoint configuration. Omit ENDPOINT when listing cases.' >&2; exit 2; \
 	fi; \
 	$(MAKE) --no-print-directory check/test-image; \
 	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
