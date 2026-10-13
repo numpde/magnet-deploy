@@ -175,8 +175,12 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         evaluations = self.runner._select_evaluations(
             scenarios, "g01", case_id=None, mode="normal",
         )
-        self.assertEqual(len(evaluations), 11)
+        self.assertEqual(len(evaluations), 12)
         by_id = {item.variant.scenario_id: item.variant for item in evaluations}
+        unsupported = by_id["g01__unsupported_solvent"]
+        self.assertEqual(unsupported.action, "report_input_problem")
+        self.assertEqual(unsupported.message_terms, ("solvent",))
+        self.assertNotIn("DMSO", self.runner.g01_submit_schema()["properties"]["solvent"]["enum"])
         provided = by_id["ethanol__g01_supplied_smiles_and_name"]
         self.assertIn("Ethanol", provided.source_text)
         expected = self.runner.G01InterpretationCapability().construct_interpretation({

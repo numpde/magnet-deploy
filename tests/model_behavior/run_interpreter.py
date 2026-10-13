@@ -49,7 +49,7 @@ from magnet_provider_bindings.g_01_nmr_forward.processor import (
     InterpretationCapability as G01InterpretationCapability,
     REPORT_INPUT_PROBLEM_DESCRIPTION as G01_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as G01_SUBMIT_DESCRIPTION,
-    SUBMIT_INTERPRETATION_VALUE_SCHEMA as G01_SUBMIT_SCHEMA,
+    submit_interpretation_value_schema as g01_submit_schema,
 )
 
 
@@ -228,7 +228,7 @@ def _binding(implementation: str) -> _Binding:
             implementation=implementation,
             report_description=G01_REPORT_DESCRIPTION,
             submit_description=G01_SUBMIT_DESCRIPTION,
-            submit_schema=G01_SUBMIT_SCHEMA,
+            submit_schema=g01_submit_schema(),
         )
     raise ValueError("implementation must be e01, e02 or g01")
 

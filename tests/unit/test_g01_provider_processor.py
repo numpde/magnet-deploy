@@ -7,12 +7,14 @@ The maintained runtime checker uses the same processor with the real worker.
 import asyncio
 from hashlib import sha256
 from importlib import metadata
+from importlib.resources import files
 import json
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import threading
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -139,7 +141,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_shared_solvent_requests_both_heads_and_preserves_exact_strings(self):
-        for solvent in ("CDCl3", "DMSO-d6", "  exact solvent label  "):
+        solvents = processor.submit_interpretation_value_schema()["properties"]["solvent"]["enum"]
+        for solvent in solvents:
             value = {**_INPUT, "solvent": solvent}
             # Ordinary JSON whitespace and member ordering are not a new input restriction.
             result, phases = await self._process(json.dumps(value, indent=2))
@@ -154,7 +157,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(document["schema_id"], processor.RESULT_SCHEMA_ID)
             self.assertEqual(document["provider_attempt_key"], "g01-test-attempt")
             self.assertEqual(phases, [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING])
-        self.assertEqual([request["request_id"] for request in self.requests], [1, 2, 3])
+        self.assertEqual([request["request_id"] for request in self.requests], list(range(1, len(solvents) + 1)))
         self.assertEqual(set(self.requests[0]), {"schema_id", "request_id", "model_input"})
 
     async def test_invalid_tool_values_are_not_prediction_inputs(self):
@@ -175,6 +178,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             json.dumps({**_INPUT, "smiles": "\ud800"}),
             json.dumps({**_INPUT, "solvent": float("nan")}),
             json.dumps({**_INPUT, "solvent": "\ud800"}),
+            *(json.dumps({**_INPUT, "solvent": solvent}) for solvent in
+              ("mixed", "not_known", " CDCl3 ", "DMSO", "chloroform", _PRIVATE)),
         )
         for text in inputs:
             with self.subTest(text_shape=len(text)):
@@ -184,6 +189,32 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.analysis.ensure_ready())
         self.assertIsInstance((await self._process())[0], AnalysisSucceeded)
         self.assertEqual(self.requests[0]["request_id"], 1)
+
+    async def test_unsupported_solvent_is_repaired_to_an_input_problem_without_prediction(self):
+        """Return unsupported source evidence to interpretation, without substituting a solvent."""
+
+        self.interpretation_value = {**_INPUT, "solvent": _PRIVATE}
+        prompts = []
+
+        async def reply(prompt):
+            prompts.append(prompt.copy())
+            if self.interpreter_sources:
+                self.input_problem = "Cannot predict NMR properties: provide a supported solvent label."
+            return await self._interpret(prompt)
+
+        self.analysis = AnalysisProcessor(
+            analysis_kind_ref="g01_local_fixture",
+            interpreter_endpoints=(InterpreterEndpoint("g01-test", "scripted", reply),),
+            interpretation_timeout_seconds=1, runner_backend=self.backend,
+        )
+        result, phases = await self._process(json.dumps(self.interpretation_value))
+        self.assertEqual(result.kind, "reported_input_problem")
+        self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+        self.assertEqual(self.requests, [])
+        self.assertEqual(len(prompts), 2)
+        feedback = " ".join(message.get("content") or "" for message in prompts[1][3:])
+        self.assertIn("supported single-solvent label", feedback)
+        self.assertNotIn(_PRIVATE, feedback)
 
     async def test_source_admission_rejects_before_interpretation_or_prediction(self):
         # Empty Job input is already rejected by VerifiedJobInput. Exercise
@@ -362,6 +393,27 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
 
 class G01ProviderInstallationTests(unittest.TestCase):
+    def test_installed_solvent_schema_uses_the_release_config_selected_original_resource(self):
+        """Bind the lightweight package to the fixed reviewed release, without a second vocabulary."""
+
+        root = Path("/reviewed-root/models/g_01_nmr_forward")
+        project = tomllib.loads((root / "pyproject.toml").read_text())
+        package = "magnet_provider_bindings.g_01_nmr_forward.solvent_vocabulary"
+        resource_path = project["tool"]["setuptools"]["package-dir"][package] + "/solvent_vocab.json"
+        # The reviewed config has one plain data.solvent_vocab scalar. This
+        # checks its packaging seam, not arbitrary operator YAML syntax.
+        selected = [line.removeprefix("  solvent_vocab: ") for line in
+                    (root / "runner/release/config.yaml").read_text().splitlines()
+                    if line.startswith("  solvent_vocab: ")]
+        self.assertEqual(["magnet/datasets/" + value for value in selected], [resource_path])
+        original = (root / resource_path).read_bytes()
+        self.assertEqual(files(package).joinpath("solvent_vocab.json").read_bytes(), original)
+        manifest = dict(line.split("  ", 1)[::-1] for line in
+                        (root / "runner/release/artifacts.sha256").read_text().splitlines())
+        self.assertEqual(sha256(original).hexdigest(), manifest[resource_path])
+        labels = processor.submit_interpretation_value_schema()["properties"]["solvent"]["enum"]
+        self.assertEqual(labels, sorted(json.loads(original)["label_to_id"].keys() - {"mixed", "not_known"}))
+
     def test_provider_is_installed_without_scientific_or_model_sdk_imports(self):
         files = metadata.distribution("magnet-runner-contract-g01").files
         self.assertIn("magnet_provider_bindings/g_01_nmr_forward/processor.py", {str(path) for path in files})

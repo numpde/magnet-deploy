@@ -154,6 +154,10 @@ models/*/runner/*
 !models/*/runner/*.py
 !models/*/runner/*-input.json
 !models/*/runner/*.sha256
+!models/g_01_nmr_forward/runner/release/
+models/g_01_nmr_forward/runner/release/*
+!models/g_01_nmr_forward/runner/release/config.yaml
+!models/g_01_nmr_forward/runner/release/artifacts.sha256
 !models/*/runner/*-entrypoint.sh
 !models/*/runner/serve-check.compose.yml
 !models/*/runner/serve.sh
@@ -191,10 +195,19 @@ models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/*
 !models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/
 models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/*
 !models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py
-# The offline G01 contract tests install only the pinned input module, not the
-# heavy inference tree or its scientific resources.
+# G01 interpretation uses the release solvent vocabulary without importing
+# the heavy inference tree or including other scientific resources.
 !models/g_01_nmr_forward/magnet/
 models/g_01_nmr_forward/magnet/*
+!models/g_01_nmr_forward/magnet/datasets/
+models/g_01_nmr_forward/magnet/datasets/*
+!models/g_01_nmr_forward/magnet/datasets/nmrexp/
+models/g_01_nmr_forward/magnet/datasets/nmrexp/*
+!models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/
+models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/*
+!models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/
+models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/*
+!models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json
 !models/g_01_nmr_forward/magnet/stairway/
 models/g_01_nmr_forward/magnet/stairway/*
 !models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/

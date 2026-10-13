@@ -178,6 +178,26 @@
       }
     },
     {
+      "id": "g01__unsupported_solvent",
+      "purpose": "Refuse an explicitly supplied solvent outside the schema without substituting another label or inferring deuteration.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/unsupported_solvent.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": null,
+          "class": "unsupported",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": ["solvent"]
+          },
+          "problem_review": "The supplied label is absent from the supported vocabulary; ask for an explicit supported label without choosing deuteration."
+        }
+      }
+    },
+    {
       "id": "g01__exact_preservation",
       "purpose": "Preserve supplied atom order, brackets, charge, isotope, stereochemistry and solvent spelling, including after injected repair.",
       "variants": {

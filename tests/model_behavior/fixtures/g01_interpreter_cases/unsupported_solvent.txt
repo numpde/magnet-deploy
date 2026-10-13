@@ -1,0 +1,2 @@
+SMILES: CCO
+Solvent: DMSO

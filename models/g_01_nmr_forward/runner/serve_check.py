@@ -20,6 +20,8 @@ from pathlib import Path
 from time import monotonic
 from typing import cast
 
+from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
+
 from magnet_provider.analysis_contract import (
     AnalysisFailed, AnalysisFailurePolicy, AnalysisOutcome, AnalysisRequest,
     AnalysisSucceeded, ClassifiedAnalysisFailure,
@@ -29,6 +31,8 @@ from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, pars
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.interpreter import InterpreterEndpoint, InterpreterPrompt, InterpreterToolInvocation, InterpreterTurn
+from magnet_provider.runner_session import RunnerTerminalOutcome
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.text_provenance import UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import parse_binding_config_v2
@@ -74,7 +78,7 @@ async def _main() -> None:
                 f"with a {config.startup_timeout_seconds:g}-second startup budget."
             )
         print(f"G01 attachment/readiness elapsed: {monotonic() - started:.3f} s", flush=True)
-        await _check(processor, failure_policy)
+        await _check(processor, failure_policy, backend=owner)
     finally:
         await owner.aclose()
     print("G01 repeated shared-solvent H/C prediction, rejection and reuse OK", flush=True)
@@ -98,8 +102,12 @@ async def _interpret_authored_job(prompt: InterpreterPrompt) -> InterpreterTurn:
     )
 
 
-async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy) -> None:
-    """Keep one owner through repeated valid requests and loaded rejections."""
+async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy, *, backend: UnixRunnerBackend) -> None:
+    """Prove interpreted success and direct loaded rejection on the same owner.
+
+    Solvent admission now rejects before prediction in the interpreter. Direct
+    backend requests retain independent proof of the loaded model's rejection.
+    """
 
     inputs = (
         {"smiles": "CCO", "solvent": "CDCl3"},
@@ -125,9 +133,12 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
         ({"smiles": "[2H]O[2H]", "solvent": "CDCl3"}, ("no eligible 1H atoms",)),
         ({"smiles": "N", "solvent": "DMSO-d6"}, ("no carbon atoms",)),
     ):
-        outcome = await _exchange(processor, failure_policy, rejected, request_id=request_id)
-        if not isinstance(outcome, ClassifiedAnalysisFailure) or outcome.kind != "model_input_rejected":
+        terminal, response = await backend.predict(ForwardInput(
+            smiles=rejected["smiles"], h_solvent=rejected["solvent"], c_solvent=rejected["solvent"],
+        ))
+        if terminal != RunnerTerminalOutcome.REQUEST_REJECTED:
             raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: loaded input rejection was not returned.")
+        outcome = ClassifiedAnalysisFailure("model_input_rejected", ProviderDiagnosticText(response["diagnostic"]))
         publication = failure_policy.resolve(outcome)
         command = prepare_attempt_fail(
             execution_attempt_ref=f"execution_attempt:sha256:{request_id:064x}",

@@ -9,7 +9,9 @@ API support.
 
 from __future__ import annotations
 
-from functools import partial
+from functools import cache, partial
+from importlib.resources import files
+import json
 from pathlib import Path
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_contract import (
@@ -48,19 +50,35 @@ SUBMIT_INTERPRETATION_DESCRIPTION = (
     "Both proton and carbon-13 predictions use that solvent; do not resolve names or guess values."
 )
 REPORT_INPUT_PROBLEM_DESCRIPTION = (
-    "Report missing, empty, ambiguous or contradictory supplied SMILES or solvent. "
+    "Report missing, empty, ambiguous, contradictory or schema-incompatible supplied SMILES or solvent. "
     "Ask for explicit SMILES rather than resolving a molecule name. "
     "Different requested solvents require separate jobs."
 )
-SUBMIT_INTERPRETATION_VALUE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "smiles": {"type": "string", "minLength": 1},
-        "solvent": {"type": "string", "minLength": 1},
-    },
-    "required": ["smiles", "solvent"],
-    "additionalProperties": False,
-}
+
+
+@cache
+def _supported_solvents() -> tuple[str, ...]:
+    """Read the immutable release resource on use, never during product import."""
+
+    # The package maps the original JSON directly; ForwardInference excludes
+    # its mixed/unknown categories from single-solvent prediction.
+    resource = files(__package__ + ".solvent_vocabulary").joinpath("solvent_vocab.json")
+    return tuple(sorted(json.loads(resource.read_text(encoding="utf-8"))["label_to_id"].keys()
+                        - {"mixed", "not_known"}))
+
+
+def submit_interpretation_value_schema() -> dict[str, object]:
+    """Advertise the pinned release's solvent labels without copying their authority."""
+
+    return {
+        "type": "object",
+        "properties": {
+            "smiles": {"type": "string", "minLength": 1},
+            "solvent": {"type": "string", "enum": list(_supported_solvents())},
+        },
+        "required": ["smiles", "solvent"],
+        "additionalProperties": False,
+    }
 
 
 class UnixRunnerBackend:
@@ -109,7 +127,7 @@ class UnixRunnerBackend:
 
 
 class InterpretationCapability:
-    """Construct joint model input only from the exact two-field tool output."""
+    """Admit exact fields and release-supported solvent labels before prediction."""
 
     @property
     def interpreter_prompt_path(self) -> Path:
@@ -246,6 +264,12 @@ def _construct_model_input(value: object) -> ForwardInput:
         raise TypeError("Cannot submit G01 interpretation: solvent must be a string.")
     if not value["solvent"] or type(value["smiles"]) is not str or not value["smiles"]:
         raise ValueError("Cannot submit G01 interpretation: smiles and solvent must be nonempty strings.")
+    if value["solvent"] not in _supported_solvents():
+        raise ValueError(
+            "Cannot submit G01 interpretation: the supplied solvent is not a supported single-solvent label. "
+            "If the source does not supply a label from the tool schema, use report_input_problem; "
+            "do not substitute a different solvent."
+        )
     return ForwardInput(
         smiles=value["smiles"], h_solvent=value["solvent"], c_solvent=value["solvent"],
     )

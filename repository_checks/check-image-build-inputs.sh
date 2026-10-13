@@ -233,6 +233,10 @@ cp -- "$source_root/models/g_01_nmr_forward/pyproject.toml" \
     "$fixture/models/g_01_nmr_forward/pyproject.toml"
 cp -- "$source_root/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py" \
     "$fixture/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/"
+solvent_resource=magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json
+mkdir -p "$fixture/models/g_01_nmr_forward/${solvent_resource%/*}"
+cp -- "$source_root/models/g_01_nmr_forward/$solvent_resource" \
+    "$fixture/models/g_01_nmr_forward/$solvent_resource"
 write_fixture models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/inference_canary.py $'NOT_PROVIDER_INPUT=1\n'
 write_fixture models/g_01_nmr_forward/runner/release/checkpoint_canary.pt $'NOT_PROVIDER_INPUT\n'
 revision=$(commit_fixture 'add independent G01 local product')
@@ -250,6 +254,7 @@ diff -qr "$work/provider-initial" "$work/provider-explicit-default" ||
     linux/amd64 g01_local "$work/provider-g01" >/dev/null
 assert_context_paths "$work/provider-g01" 'G01 provider context differs from its lightweight installed closure' \
     containers/provider/Dockerfile \
+    models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json \
     models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py \
     models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py \
     models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/session.py \
