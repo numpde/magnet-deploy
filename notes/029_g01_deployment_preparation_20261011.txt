@@ -1824,3 +1824,28 @@ this authored qualification; their results do not overturn G01's separate,
 smaller extraction/refusal qualification or establish scientific model quality.
 Retained E02 executor: /root/g01_interpreter_proposal, session 65349,
 completion chunk fe94eb; completion observed at 2026-10-13 15:01:35 UTC.
+
+Gemma disabled and dapp32 redeployed (2026-10-13)
+------------------------------------------------
+The user requested disabling Gemma by adding .disabled to its TOML filename.
+The three exact 06-llm-2-gemma-4-12b.toml files under the dapp32 E01/E02/G01
+operator endpoint directories were renamed to .toml.disabled; contents were
+unchanged. These ignored private files were not committed. The loader's .toml
+suffix filter excludes them. Other endpoint configuration was unchanged.
+
+At the user's subsequent request, canonical provider/deployment/up with
+DEPLOYMENT=nmr-dapp32-com and explicit local Docker socket succeeded, followed
+by a separate canonical provider/deployment/status reporting ready. Startup
+validation passed and the provider became healthy. New frozen inputs:
+secrets/deployments/nmr-dapp32-com/bundles/generation-mipgxQJbY5.
+Filename inspection found Gemma only with .toml.disabled in that bundle.
+The provider was recreated as
+85849abe11ba89d6ff3fb2693087cd567b12b5746989a1510b449ec9576a27ba,
+using the unchanged image
+sha256:78653319cc5bb91546b6c10e1d90c736d961ff4de993148510951c50ab334be1.
+All three runner container IDs and image IDs were retained, but their reported
+uptimes reset; uninterrupted runner operation is not claimed. E01/E02 retained
+CPU targets and G01 retained its CUDA target. Runner-session and terminal-outbox
+volumes remained listed. No image build, manual Compose workaround, state reset,
+Gemma backend stop or public Job submission was performed. Readiness establishes
+the deployment's startup contract, not interpreter reachability or qualification.
