@@ -1713,3 +1713,30 @@ Retained executor references: /root/g01_interpreter_proposal, exec session 96566
 command chunk cd0dd5, preflight 144a53, forced repair a15386, case outputs 36f45b
 and a681a1, completion 8eb84b (exit 0). These reference the original worker run;
 no model rerun or captured model-response artifact was created for verification.
+
+Worker-led E01/E02 Gemma-only comparison
+----------------------------------------
+The user then requested E01/E02 interpreter tests with Gemma. The worker ran
+both canonical interpreter/model-behavior lanes sequentially, with the same
+existing E02 CONFIG_DIR, ENDPOINT=proart-llm-2-gemma-4-12b, MODE=all, REPEATS=1,
+SHOW_MODEL_OUTPUT=0. Each selected only Gemma and passed preflight. Both Make
+commands exited 2; neither command was rerun. Existing transport retry policy
+was not changed, and no other endpoint, configuration or deployment was changed.
+
+E01: 11 evaluations executed, seven passed, four failed, 28 unexecuted.
+Failures: acetone__mnova_picked_peaks_table normal wrong_terminal_action
+(unavailable after three constructor rejections); ethanol__clear_table normal
+case_turn_limit_exceeded (three turns, two constructor rejections); the same
+case's forced repair forced_repair_not_two_turns (three turns, one constructor
+rejection and one injection); ethanol__missing_formula normal transport_http_500.
+The transport failure stopped the remaining evaluations. acetone__clear_prose
+forced repair passed in two turns with one injection and expected first/final
+values; this is partial repair evidence, not full E01 qualification.
+
+E02: one evaluation executed, zero passed, one failed, 38 unexecuted.
+Its first case, acetone__clear_prose normal, failed transport_endpoint_unavailable
+in one turn with no constructor attempts. No E02 forced-repair case ran.
+These classifications do not identify a backend cause; no cause probe or fix
+was attempted. G01's earlier bounded success does not qualify E01/E02.
+Retained executor references: /root/g01_interpreter_proposal; E01 session 24490,
+completion chunk aec034; E02 session 83278, completion chunk cbed15.
