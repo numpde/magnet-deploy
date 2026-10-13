@@ -1,0 +1,73 @@
+Implementer tendencies and review corrections
+===========================================
+Date: 13 October 2026
+
+Purpose
+-------
+Record recurring failure modes discussed during G01 deployment supervision.
+These are observations about this work and review heuristics for future slices,
+not claims about every coding agent or a diagnosis of the latest deployment.
+Use alongside notes/017_mo_20260729.txt and notes/029_g01_deployment_preparation_20261011.txt.
+
+The recurring weakness is accepting a defensible local stopping point before
+establishing the user's intended outcome. Small slices remain useful; their
+completion must stay distinct from completion of the capability they support.
+
+Tendencies
+----------
+1. Calling a slice complete before the capability is complete.
+   A successful build, healthy container or local lifecycle check becomes a
+   substitute for the intended workflow. State exactly what the evidence proves,
+   what remains, and whether the slice or the overall goal is complete.
+
+2. Copying code without carrying forward its lessons.
+   A new model borrows its predecessors' structure but misses the reasons behind
+   diagnostics, failure classification and ownership. Trace relevant corrections
+   and their tests; retain applicable behavior and explain real model differences.
+
+3. Satisfying one constraint by sacrificing another.
+   Privacy becomes diagnostic suppression; simplicity erases useful distinctions.
+   Preserve the requirements together: bounded actionable evidence, controlled
+   disclosure, honest outcome classification and ordinary rejection reuse.
+
+4. Testing the chosen implementation instead of the requirement.
+   A privacy test proves private text is absent without proving that a rejection
+   helps the caller correct input. Require observable product behavior, including
+   useful distinctions and the failure-to-recovery path, rather than assertions
+   that merely confirm the implementation's chosen shape.
+
+5. Turning a temporary workaround into maintained machinery.
+   An extra build path acquires interfaces and checks before its continuing
+   consumer is established. Identify the supported requirement and natural owner;
+   compare the maintained mechanism before retaining, consolidating or removing it.
+
+6. Moving to the next milestone before closing known gaps.
+   Live credential and project discovery can become the apparent blocker while
+   earlier preparation requirements remain unresolved. Follow the agreed priority
+   and dependency order; keep later proofs explicitly pending without using them
+   to displace the work that can be completed now.
+
+7. Making the user recover context and arbitrate routine decisions.
+   Questions arrive before existing configuration, precedent and authorization
+   have been traced. Investigate first, resolve ordinary choices from evidence,
+   and ask only for a genuinely missing decision or authority. An explicit
+   approval rejection must be respected and explained; it is not permission to
+   discover credentials through another route.
+
+Evidence and limits
+-------------------
+The August 25 E01/E02 discussion and commits e88e3fd, f3a2fdb and 43838ac
+established useful bounded rejection diagnostics and reusable workers. The G01
+runner in published snapshot 981cd16 discarded model-input reasons while its
+privacy test checked suppression. Later corrections were reported by the ProArt
+supervisor but were not available in the published refs inspected locally on
+12 October. This example establishes a repeated lesson, not a current defect.
+
+The wheelhouse question illustrates the need to establish a continuing consumer;
+it does not by itself establish that the machinery should be retained or deleted.
+The user subsequently prioritized actionable diagnostics above that question and
+deferred live user/project API proof until the earlier work was addressed.
+
+Review the actual current artifacts before applying these observations. Preserve
+strong existing patterns, avoid a new framework or blanket checklist, and use
+only the proof needed for the specific requirement and boundary being changed.
