@@ -90,6 +90,8 @@ from magnet_provider.provider_process import (
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_hello import (
     PreparedProviderHello,
+    ProviderHelloError,
+    ProviderHelloRejected,
     ProviderHelloUnavailable,
 )
 from magnet_provider.provider_policy import (
@@ -103,6 +105,7 @@ from magnet_provider.provider_product import (
     ProviderProduct,
 )
 from magnet_provider.provider_status import ProviderStatusBoard
+from magnet_provider.provider_supervision import run_process_operations
 from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
     ProviderSigningCredential,
@@ -301,6 +304,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         product = _product()
         cases = (
             ("healthcheck", "ready", 0, None),
+            ("healthcheck", "degraded:hello", 0, None),
+            ("status", "degraded:hello", 0, "degraded:hello"),
             ("healthcheck", "unready:processor", 1, None),
             ("status", "unready:processor", 0, "unready:processor"),
         )
@@ -1006,6 +1011,138 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hello_rejection_preserves_a_faster_configured_cadence(self) -> None:
+        configured = _multi_implementation_plan(_multi_implementation_product())
+        configured = replace(configured, shared=replace(
+            configured.shared, hello_publication_interval_seconds=0.5,
+        ))
+        stop = asyncio.Event()
+        pace = AsyncMock(return_value=True)
+        with patch("magnet_provider.provider_process._prepare_configured_provider_hello", return_value=sentinel.hello), self.assertLogs("magnet_provider", logging.WARNING) as logs:
+            result = await _publish_provider_hello(
+                pace, configured=configured,
+                provider_ref=_SIGNING_IDENTITY.provider_ref,
+                provider_client=Mock(publish_hello=AsyncMock(side_effect=ProviderHelloRejected())),
+                stop_event=stop, status_board=Mock(),
+            )
+        self.assertEqual(result, 0)
+        pace.assert_awaited_once_with(stop, 0.5)
+        self.assertIn("retry_interval_seconds='0.5'", logs.records[0].getMessage())
+
+    async def test_rejected_hello_retries_complete_latest_snapshot_and_recovers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = (Path(temporary) / "first.md", Path(temporary) / "second.md")
+            for path in paths:
+                path.write_text("original offering", encoding="utf-8")
+            configured = _multi_implementation_plan(_product_with_hello_descriptions(paths))
+            configured = replace(configured, shared=replace(
+                configured.shared, hello_publication_interval_seconds=3600,
+            ))
+            board = ProviderStatusBoard(
+                Path(temporary) / "status",
+                tuple(lane.implementation.identity.implementation_ref for lane in configured.lanes),
+                asyncio.Event(),
+            )
+            for ref in board.implementation_refs:
+                board.set_processor_ready(ref, True)
+                board.set_feed_available(ref, True)
+            client = Mock(publish_hello=AsyncMock(side_effect=(
+                ProviderHelloRejected(), ProviderHelloUnavailable(),
+                datetime(2026, 7, 29, tzinfo=UTC),
+            )))
+            intervals = []
+            statuses = []
+
+            async def pace(stop, interval):
+                intervals.append(interval)
+                statuses.append(board.path.read_text().strip())
+                for path in paths:
+                    path.write_text("latest offering", encoding="utf-8")
+                return len(intervals) == 3
+
+            with self.assertLogs("magnet_provider", logging.INFO) as logs:
+                result = await _publish_provider_hello(
+                    pace, configured=configured,
+                    provider_ref=_SIGNING_IDENTITY.provider_ref,
+                    provider_client=client, stop_event=board.stop_event,
+                    status_board=board,
+                )
+            self.assertEqual(result, 0)
+            self.assertEqual(intervals, [60, 60, 3600])
+            self.assertEqual(statuses, ["degraded:hello", "degraded:hello", "ready"])
+            self.assertEqual([
+                _hello_descriptions(call.args[0])
+                for call in client.publish_hello.await_args_list
+            ], [["original offering"] * 2, ["latest offering"] * 2, ["latest offering"] * 2])
+            self.assertEqual(logs.records[0].levelname, "WARNING")
+            self.assertIn("resource_not_found", logs.records[0].getMessage())
+            self.assertNotIn("original offering", logs.records[0].getMessage())
+
+    async def test_rejected_hello_does_not_cancel_lifecycle_lane_work(self) -> None:
+        configured = _multi_implementation_plan(_multi_implementation_product())
+        rejected = asyncio.Event()
+        completed = []
+        services = []
+        with tempfile.TemporaryDirectory() as temporary:
+            board = ProviderStatusBoard(Path(temporary) / "status", ("first", "second"), asyncio.Event())
+
+            async def publish(_command):
+                rejected.set()
+                raise ProviderHelloRejected()
+
+            async def pace(stop, _interval):
+                await stop.wait()
+                return True
+
+            for name in board.implementation_refs:
+                async def serve(_pace, *, status_board, name=name, **_arguments):
+                    await rejected.wait()
+                    completed.append(name)
+                    status_board.set_processor_ready(name, True)
+                    status_board.set_feed_available(name, True)
+                    if len(completed) == 2:
+                        status_board.stop_event.set()
+                    await status_board.stop_event.wait()
+                    return 0
+                services.append(Mock(identity=SimpleNamespace(implementation_ref=name), run=AsyncMock(side_effect=serve)))
+            client = Mock(publish_hello=AsyncMock(side_effect=publish))
+            with _process_patches_with_status(), patch(
+                "magnet_provider.provider_process._prepare_configured_provider_hello",
+                return_value=sentinel.complete_hello,
+            ), self.assertLogs("magnet_provider", logging.WARNING):
+                result = await asyncio.wait_for(run_process_operations(
+                    pace,
+                    operations=(
+                        ("hello", lambda supplied_pace: _publish_provider_hello(
+                            supplied_pace, configured=configured,
+                            provider_ref=_SIGNING_IDENTITY.provider_ref,
+                            provider_client=client, stop_event=board.stop_event,
+                            status_board=board,
+                        )),
+                        ("lifecycle", lambda supplied_pace: _run_provider_lifecycle(
+                            supplied_pace, configured=configured,
+                            credential=_signing_credential(), provider_client=client,
+                            services=tuple(services), status_board=board,
+                            forced_shutdown=asyncio.Event(),
+                        )),
+                    ), stop_event=board.stop_event,
+                ), timeout=1)
+            self.assertEqual(result, 0)
+            self.assertCountEqual(completed, ["first", "second"])
+            for service in services:
+                service.run.assert_awaited_once()
+
+    async def test_invalid_hello_receipt_still_fails_explicitly(self) -> None:
+        configured = _multi_implementation_plan(_multi_implementation_product())
+        client = Mock(publish_hello=AsyncMock(side_effect=ProviderHelloError("provider_ref_mismatch")))
+        with patch("magnet_provider.provider_process._prepare_configured_provider_hello", return_value=sentinel.hello):
+            with self.assertRaisesRegex(ProviderHelloError, "provider_ref_mismatch"):
+                await _publish_provider_hello(
+                    AsyncMock(), configured=configured,
+                    provider_ref=_SIGNING_IDENTITY.provider_ref, provider_client=client,
+                    stop_event=asyncio.Event(), status_board=Mock(),
+                )
+
     async def test_process_lifecycle_shares_attempt_ownership_across_operations(
         self,
     ) -> None:
@@ -1129,6 +1266,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     provider_ref=_signing_credential().identity.provider_ref,
                     provider_client=client,
                     stop_event=stop,
+                    status_board=Mock(),
                 )
 
         self.assertEqual(result, 0)

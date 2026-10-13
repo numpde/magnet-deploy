@@ -54,9 +54,27 @@ presence observation, so response loss does not require an idempotency key;
 the next complete publication reconciles the directory state.
 
 Delivery unavailability or uncertainty must not stop analysis lanes or become
-a scientific failure. Local request invariants and upstream response-contract
-drift remain process failures. The process parent owns the publisher task and
-must cancel and join it during shutdown.
+a scientific failure. A verified resource_not_found rejection of directory
+publication also leaves analysis lanes running: discovery and Attempt operations
+independently enforce execution authority. The publisher keeps retrying the
+complete configured snapshot; it does not probe subsets or guess which offering
+was rejected. The rejection does not establish the current remote snapshot.
+Local request invariants, authentication/authorization failures and upstream
+response-contract drift remain process failures. The process parent owns the
+publisher task and must cancel and join it during shutdown.
+
+After such a rejection, the publisher retries at the configured interval capped
+at 60 seconds, so API catalog repairs can become visible without waiting for an
+hourly heartbeat. Transport unavailability preserves that cadence and rejection
+state. An identity-bound successful receipt clears the rejection and restores
+the configured heartbeat interval.
+
+When every execution lane is ready but publication is rejected, operator status
+reports degraded:hello. Healthcheck succeeds because analysis service remains
+available; it does not certify directory publication. Execution unavailability,
+holds, reconciliation outages, fatal state and shutdown retain their existing
+stronger projections. A warning names complete publication failure, configured
+analysis-kind refs and retry cadence; the HTTP diagnostics retain API correlation.
 
 The HTTP adapter owns signing, canonical request bytes, response bounds, and
 response binding. It does not own publication cadence or retry policy.

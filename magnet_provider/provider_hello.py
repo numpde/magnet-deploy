@@ -33,6 +33,13 @@ class ProviderHelloError(ValueError):
         super().__init__(f"provider hello failed: {reason}")
 
 
+class ProviderHelloRejected(ProviderHelloError):
+    """The API rejected directory publication because a resource was not found."""
+
+    def __init__(self) -> None:
+        super().__init__("request_rejected")
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderHelloUnavailable:
     """No authoritative hello receipt was available."""

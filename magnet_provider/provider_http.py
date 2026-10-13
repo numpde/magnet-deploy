@@ -58,6 +58,7 @@ from magnet_provider.provider_hello import (
     MAX_PROVIDER_HELLO_RESPONSE_BYTES,
     PreparedProviderHello,
     ProviderHelloError,
+    ProviderHelloRejected,
     ProviderHelloUnavailable,
     parse_provider_hello_response,
 )
@@ -204,6 +205,14 @@ class ProviderHttpClient:
         )
         if _is_unavailable_response(status, problem):
             return ProviderHelloUnavailable()
+        if (
+            status == 404
+            and problem is not None
+            and problem.verified
+            and problem.problem_type == "urn:nmr-api:problem:not-found"
+            and problem.code == "resource_not_found"
+        ):
+            raise ProviderHelloRejected()
         reason = (
             "request_rejected" if problem is not None and problem.verified else "unexpected_response"
         )

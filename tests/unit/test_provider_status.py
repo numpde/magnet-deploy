@@ -40,6 +40,25 @@ _LANE_STATUS_PORTS = (
 
 
 class ProviderStatusTests(unittest.TestCase):
+    def test_rejected_hello_is_degraded_only_when_execution_is_ready(self) -> None:
+        board = _ready_status_board()
+        with patch("magnet_provider.provider_status._replace_status") as publish:
+            board.set_hello_rejected(True)
+            self.assertEqual(publish.call_args.args[1], "degraded:hello")
+            board.set_feed_available("e01", False)
+            self.assertEqual(publish.call_args.args[1], "unready:server_a")
+            board.set_feed_available("e01", True)
+            self.assertEqual(publish.call_args.args[1], "degraded:hello")
+            board.set_hello_rejected(False)
+            self.assertEqual(publish.call_args.args[1], "ready")
+            board.set_hello_rejected(True)
+            board.set_hold(implementation_ref="e01", status=ProviderHoldStatus.RECONCILIATION)
+            self.assertEqual(publish.call_args.args[1], "held:reconciliation")
+            board.publish_fatal()
+            self.assertEqual(publish.call_args.args[1], "unready:fatal")
+            board.publish_stopping()
+            self.assertEqual(publish.call_args.args[1], "stopping")
+
     def test_attempt_reconciliation_status_port_is_narrow_and_effect_free(self) -> None:
         ports = {"set_attempt_reconciliation_server_available": Mock()}
         board = SimpleNamespace(stop_event=asyncio.Event(), **ports)

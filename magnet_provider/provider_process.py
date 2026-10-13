@@ -55,6 +55,7 @@ from magnet_provider.provider_hello import (
     MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
     PreparedProviderHello,
     ProviderHelloAnalysisOffering,
+    ProviderHelloRejected,
     ProviderHelloUnavailable,
     prepare_provider_hello,
 )
@@ -94,6 +95,9 @@ _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
 _LOG_FORMAT = "%(levelname)s %(message)s"
+# A corrected API catalog should become visible without waiting for the hourly
+# directory heartbeat. This caps only retries of a verified rejected hello.
+_HELLO_REJECTION_RETRY_MAX_SECONDS = 60
 
 
 class _StartupValidationError(RuntimeError):
@@ -127,30 +131,50 @@ async def _publish_provider_hello(
     provider_ref: str,
     provider_client: ProviderHttpClient,
     stop_event: asyncio.Event,
+    status_board: ProviderStatusBoard,
 ) -> int:
     """Publish the current product presentation until process shutdown."""
 
     require_provider_pace(pace)
     if not isinstance(stop_event, asyncio.Event):
         raise TypeError("provider hello stop event is invalid")
+    interval = configured.shared.hello_publication_interval_seconds
     while not stop_event.is_set():
-        outcome = await provider_client.publish_hello(
-            _prepare_configured_provider_hello(configured, provider_ref)
-        )
-        # Each periodic response is a new observation. Load after the request so
-        # a policy change is visible at the next completed publication
-        # without consulting policy separately for its outcome branches.
-        event_logging = ProviderEventLogging.load()
-        if type(outcome) is ProviderHelloUnavailable:
-            event_logging.emit(_events.ProviderHelloUnavailable())
+        command = _prepare_configured_provider_hello(configured, provider_ref)
+        try:
+            outcome = await provider_client.publish_hello(command)
+        except ProviderHelloRejected:
+            status_board.set_hello_rejected(True)
+            interval = min(interval, _HELLO_REJECTION_RETRY_MAX_SECONDS)
+            ProviderEventLogging.load().emit(_events.ProviderHelloRejected(
+                analysis_kind_refs=tuple(
+                    lane.implementation.identity.analysis_kind_ref
+                    for lane in configured.lanes
+                ),
+                retry_interval_seconds=str(interval),
+                description=(
+                    "Cannot publish the complete provider announcement: the API "
+                    "returned resource_not_found. Analysis lanes continue using "
+                    "their independent feed and Attempt authorization. The "
+                    "complete configured announcement will be retried."
+                ),
+            ))
         else:
-            event_logging.emit(
-                _events.ProviderHelloPublished(accepted_at=outcome)
-            )
+            # A transport outage does not clear an observed rejection. Only an
+            # identity-bound successful receipt confirms publication recovery.
+            event_logging = ProviderEventLogging.load()
+            if type(outcome) is ProviderHelloUnavailable:
+                event_logging.emit(_events.ProviderHelloUnavailable())
+            else:
+                status_board.set_hello_rejected(False)
+                interval = configured.shared.hello_publication_interval_seconds
+                event_logging.emit(
+                    _events.ProviderHelloPublished(accepted_at=outcome)
+                )
         if await call_provider_pace(
             pace,
             stop_event,
-            configured.shared.hello_publication_interval_seconds,
+            interval,
         ):
             return 0
     return 0
@@ -318,6 +342,7 @@ async def _run_provider(
                     provider_ref=credential.identity.provider_ref,
                     provider_client=provider_client,
                     stop_event=stop_event,
+                    status_board=status_board,
                 ),
             ),
         )
@@ -689,7 +714,7 @@ def main(
                 status_value = read_provider_status(STATUS_PATH)
             except ValueError:
                 return 1
-            return 0 if status_value == "ready" else 1
+            return 0 if status_value in {"ready", "degraded:hello"} else 1
         case ["status"]:
             try:
                 status_value = read_provider_status(STATUS_PATH)

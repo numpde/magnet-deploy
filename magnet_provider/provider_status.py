@@ -34,7 +34,7 @@ _LANE_STATUS_PRECEDENCE = _HOLD_STATUS_PRECEDENCE + (
     "unready:analysis",
 )
 _STATUS_VALUES = frozenset(
-    (*_LANE_STATUS_PRECEDENCE, "ready", "stopping", "unready:fatal")
+    (*_LANE_STATUS_PRECEDENCE, "ready", "degraded:hello", "stopping", "unready:fatal")
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
 
@@ -188,6 +188,7 @@ class ProviderStatusBoard:
     _last_status: str | None = field(init=False, default=None, repr=False)
     _fatal: bool = field(init=False, default=False, repr=False)
     _stopping: bool = field(init=False, default=False, repr=False)
+    _hello_rejected: bool = field(init=False, default=False, repr=False)
     _attempt_reconciliation: _ProviderAttemptReconciliationStatusFacts = field(
         init=False,
         repr=False,
@@ -203,6 +204,11 @@ class ProviderStatusBoard:
     def set_processor_ready(self, implementation_ref: str, ready: bool, /) -> None:
         self._require_boolean(ready)
         self._lane(implementation_ref).processor_ready = ready
+        self._publish_projection()
+
+    def set_hello_rejected(self, rejected: bool, /) -> None:
+        self._require_boolean(rejected)
+        self._hello_rejected = rejected
         self._publish_projection()
 
     def set_attempt_reconciliation_server_available(
@@ -299,7 +305,7 @@ class ProviderStatusBoard:
             if candidate in statuses:
                 return candidate
         if statuses and all(status == "ready" for status in statuses):
-            return "ready"
+            return "degraded:hello" if self._hello_rejected else "ready"
         return None
 
     def _lane_status(self, implementation_ref: str) -> str | None:

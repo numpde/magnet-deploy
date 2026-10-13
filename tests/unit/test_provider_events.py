@@ -442,6 +442,17 @@ _EVENT_CASES = (
         "provider_event='provider_hello_unavailable'",
     ),
     (
+        events.ProviderHelloRejected(
+            analysis_kind_refs=("mol_from_1h_peaks", "peaks_from_mol"),
+            retry_interval_seconds="60.0",
+            description="The complete announcement will be retried.",
+        ),
+        "provider_event='provider_hello_rejected'; "
+        "analysis_kind_refs=('mol_from_1h_peaks', 'peaks_from_mol'); "
+        "retry_interval_seconds='60.0'; "
+        "description='The complete announcement will be retried.'",
+    ),
+    (
         events.ProviderHelloPublished(accepted_at=_AT),
         f"provider_event='provider_hello_published'; accepted_at='{_AT_TEXT}'",
     ),

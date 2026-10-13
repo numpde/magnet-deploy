@@ -48,6 +48,7 @@ from magnet_provider.provider_hello import (
     PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
     ProviderHelloAnalysisOffering,
     ProviderHelloError,
+    ProviderHelloRejected,
     ProviderHelloUnavailable,
     prepare_provider_hello,
 )
@@ -494,6 +495,22 @@ class ProviderHttpProfileTests(unittest.TestCase):
 
 
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_verified_not_found_hello_rejection_is_isolated(self) -> None:
+        with self.assertRaises(ProviderHelloRejected):
+            await _hello_with_response(_problem_response(404))
+        cases = (
+            _problem_response(400),
+            _problem_response(401),
+            _problem_response(403),
+            _problem_response(404, request_id_header="request:other"),
+            _problem_response(404, document_updates={"code": "unknown"}),
+        )
+        for response in cases:
+            with self.subTest(status=response.status_code):
+                with self.assertRaises(ProviderHelloError) as raised:
+                    await _hello_with_response(response)
+                self.assertNotIsInstance(raised.exception, ProviderHelloRejected)
+
     async def test_hello_separates_unavailability_from_rejection(self) -> None:
         cases = (
             (_problem_response(408), ProviderHelloUnavailable()),

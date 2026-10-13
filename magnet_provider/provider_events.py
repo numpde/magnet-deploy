@@ -859,6 +859,15 @@ class ProviderHelloUnavailable(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderHelloRejected(ProviderEvent):
+    EVENT_CODE = "provider_hello_rejected"
+
+    analysis_kind_refs: tuple[str, ...]
+    retry_interval_seconds: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderHelloPublished(ProviderEvent):
     EVENT_CODE = "provider_hello_published"
 
@@ -929,6 +938,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AnalysisRetryRecovered,
     AnalysisRetryCancelled,
     ProviderHelloUnavailable,
+    ProviderHelloRejected,
     ProviderHelloPublished,
     StartupValidated,
 )
