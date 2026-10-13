@@ -1445,3 +1445,18 @@ Replacement source checks: canonical Make targets passed 804 installed unit,
 rerun after adding rendered-error assertions for the public two-field guidance.
 Two independent source/diff audits found no blockers. These checks include
 scripted frames and prove adaptation/privacy, not new checkpoint inference.
+
+Replacement native proof: provider image built and verified from cb5f64f
+through canonical make provider/image/build PRODUCT=proart over wlp10s0:
+  image sha256:e284b4203bcb34b4cad341e744370636e96ae517ad0e169d7f90657b8cd0c65f
+  inputs sha256:929352a8cbb481eeb8d484d6e001708df02831de320826fbc9727cb7a758ab97
+Canonical make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
+passed joint shared-solvent requests, repeated atom correspondence, loaded
+rejection and reuse against unchanged runner image 7a8b04b8 (full ID above).
+Canonical make provider/test/runtime PRODUCT=proart passed the private nominal
+workflow with three native runners and the new two-field G01 Job source;
+fixture image sha256:5527657d47e1be22c2de1b29f69fa63e3db87fee959300d64da340b6423e0b28.
+The fixture checked actual three-field model provenance and terminal receipt
+delivery. Both proof commands succeeded and their maintained cleanup completed.
+These are CPU/private-peer proofs, not new production API acceptance, CUDA
+inference, scientific accuracy or interpreter extraction evidence.
