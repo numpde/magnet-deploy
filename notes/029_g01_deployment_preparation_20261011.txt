@@ -1516,3 +1516,46 @@ and refused at its clean-checkout guard. No runner image build or disposable
 service started. Native runner and composed provider proofs for this interpreter
 slice remain pending; the earlier native evidence belongs to the direct-JSON
 schema slice. No build/deployment workaround or live-stack restart was used.
+
+Subsequent qualification from committed source f1f4a91
+------------------------------------------------------
+The full canonical G01 MODE=normal, REPEATS=1 corpus used the SAME unchanged E02
+endpoint directory, with no single CASE selector and model-output capture off.
+OpenAI passed all eight authored cases in one turn each, including supplied
+SMILES with a molecule name, missing/name-only/ambiguous input, separate-solvent
+guidance and hostile instructions. Qwen again failed its preliminary transport
+check with HTTP 400; its eight behavior cases were not executed. The aggregate
+lane therefore failed: endpoint-check failures=1, executed=8, behavior failures=0,
+unexecuted=8. This bounded authored corpus qualifies the observed OpenAI behavior,
+not all possible inputs, Qwen behavior, or a cause for Qwen's HTTP rejection.
+
+After source commit/push, canonical make runner/test/runtime with
+RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 passed all 18 framed predictions,
+loaded rejections and reuse checks against unchanged runner
+sha256:7a8b04b8e3e2c33c33ebc3d00f266e58bbc942f3f0edd5e1340e1d0fde1d4bb7.
+Canonical WLAN make provider/image/build PRODUCT=proart built and verified:
+  image sha256:78653319cc5bb91546b6c10e1d90c736d961ff4de993148510951c50ab334be1
+  inputs sha256:6c9c563587f90863a5461a3a8a7a3ef9805b6a953f6777a9c47c4dbf62a248ef
+Canonical make provider/test/runtime PRODUCT=proart then passed the private
+nominal workflow with all three real CPU runners and G01's free-form source
+through its scripted HTTP interpreter. Fixture image:
+  sha256:dab468a1a2fada35c4dc1653035a1cabe94b5d13f4667a0b5cfe3f1b766ff994
+Both proof commands succeeded with maintained cleanup. This supersedes the
+dirty-checkout refusal above for G01 runner and ProArt native composition only.
+
+The subsequent standalone PRODUCT=g01_local WLAN provider image build failed
+before reporting an image success. Its retained worker log records Bad Gateway
+while fetching a Docker Hub CDN image configuration. No new standalone provider
+image or native proof success is claimed. Operation diagnostics remain at:
+  state/image-builds/operation.1d8e637dff11681e089788052b05b2b6
+Its cleanup-complete record exists. Builds/proofs stopped there without a retry,
+manual workaround, endpoint edits or production deployment. The standalone
+native proof and Qwen endpoint qualification remain unresolved. Do not infer a
+network-routing cause from the CDN error alone. Production remains unchanged.
+
+Next interpreter qualification checkpoint: add one authored noncanonical SMILES
+case containing atom ordering, brackets, isotope, charge and stereochemistry,
+with an explicitly supplied DMSO-d6 label. Require literal supplied strings to
+distinguish extraction from normalization. This is an extraction-only case,
+not a claim of predictor admission or scientific accuracy; the current eight
+live cases use CCO/CDCl3 for positive extraction and do not establish this edge.
