@@ -1910,3 +1910,39 @@ response. Per the user's stop-on-canonical-failure instruction, no retry,
 G01 runner build/runtime proof or deployment was attempted. Production remains
 on the previously recorded Gemma-disabled bundle and images. Another canonical
 build attempt requires user direction; no workaround was substituted.
+
+Successful canonical retry and activation (2026-10-13)
+------------------------------------------------------
+The user authorized retry. Canonical provider/image/build PRODUCT=proart and
+runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 both succeeded
+with IMAGE_BUILD_INTERFACE=wlp10s0. Permission-review timeouts occurred before
+command execution; each used the tool's one permitted retry, not a retry of a
+failed Make operation. No alternative build path was used.
+Both images record source revision d5e6928470427692225686cf2fc85420e4a5b434.
+Provider image: sha256:20361d59a74d958e9798072ec955b7e458f7afd51052d3e75a30da506b72ad85.
+Provider inputs: sha256:fadfe02dcfcbab7ad79e6bd34cd330d23053d84bf5c7a373584650b57c7f41a4.
+G01 image: sha256:8890dc20080feaf71a0a99a3e16789f7edb371dd81785e50ba675f57247de253.
+G01 runtime input identity remained
+sha256:f5019db35cf2dee9d7fbc26cd402771b21c4cbe32f60d7856ed9e9d2476a5aa2;
+the probe source changed, not the pinned inference/checkpoint runtime inputs.
+
+Canonical runner/test/runtime passed for the CUDA target with explicit Ada UUID
+GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. Attachment/readiness took 4.708 seconds;
+repeated shared-solvent H/C prediction, six direct native rejections and reuse
+succeeded. The canonical disposable project removed its runner and volume.
+This closes the updated native-proof limitation recorded above, without
+claiming numerical parity, scientific accuracy or training noninterference.
+
+Canonical provider/deployment/up DEPLOYMENT=nmr-dapp32-com then succeeded.
+Startup validation passed; separate provider/deployment/status reported ready
+and provider healthy after approximately two minutes. New frozen bundle:
+secrets/deployments/nmr-dapp32-com/bundles/generation-5bfcdtjUT3.
+Gemma appears only as .toml.disabled in each frozen endpoint directory.
+Provider container: aff32ece6ec997449cc911009c1c901327de356cc6f4e7182a86efa0570a28a0.
+G01 container: 6245745d0d372c1cba2e770d6492568b6f29a469b2275f258101d30a8612d3e6.
+E01/E02 retained their previously recorded images and container IDs; uptimes
+reset, so uninterrupted operation is not claimed. E01/E02 retained CPU targets,
+G01 retained CUDA, and runner-session/terminal-outbox volumes remained listed.
+No credential change, state reset, other endpoint change or public Job/replay
+was performed. The new G01 prompt and pre-prediction solvent admission are now
+active; the original failed Attempt was not retried or altered.
