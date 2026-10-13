@@ -1849,3 +1849,64 @@ CPU targets and G01 retained its CUDA target. Runner-session and terminal-outbox
 volumes remained listed. No image build, manual Compose workaround, state reset,
 Gemma backend stop or public Job submission was performed. Readiness establishes
 the deployment's startup contract, not interpreter reachability or qualification.
+
+G01 solvent admission and concise prompt (2026-10-13)
+-----------------------------------------------------
+The user requested peer workshopping, implementation and deployment. Source
+commit 7b8d405 replaces the verbose capability prompt with the reviewed general
+extraction/refusal contract. Shared system instructions still own untrusted
+source handling and one-tool-call repair. Exact copying remains required; no
+alias conversion, inferred deuteration or solvent-specific substitution was added.
+Reader review made the different-solvent refusal explicit rather than leaving
+the interpreter to choose a solvent. Sibling comparison found no solvent input
+in current NMRPeak/SECS interpreter contracts; their unrelated normalizers were
+not treated as authority for G01.
+
+The lightweight package maps the original release solvent_vocab.json directly
+into a resource namespace. No copied vocabulary, generator, new runner protocol
+or independent prompt list was introduced. A cached, use-time projection of
+label_to_id excludes the predictor's mixed/not_known categories; both tool enum
+and interpretation construction consume it. Product import remains resource-free.
+Unknown labels now receive private-safe interpreter correction before prediction;
+missing source-supported schema values require an input-problem report, not
+changing chemistry to satisfy the enum. Loaded molecular admission remains the
+predictor's responsibility. This advertises the pinned release vocabulary, not
+dynamically queried runner metadata or arbitrary-image compatibility.
+
+Installed-package tests bind resource bytes to the original source, release
+manifest hash and reviewed release config's selected path. They prove all
+advertised labels remain unchanged in both heads, unsupported labels receive
+correction without runner transmission, and feedback omits private input.
+Native checker coverage now distinguishes twelve interpreted successes from
+six direct loaded-model rejection requests on the same boot; the latter still
+prove independent runner admission and reuse. Its updated runtime proof has
+not yet run because the build step below failed.
+
+Canonical test/unit passed 818 tests. check/interpreter-model-behavior,
+check/image-build-inputs, g01-release/check and check/product-runner-inputs passed.
+The initial unit run found import-time resource I/O and missing release metadata
+in test context; both were corrected without relaxing the import invariant or
+admitting checkpoint bytes to routine tests. Peer audits also caught the image
+context fixture's missing vocabulary leaf; corrected capture/context checks passed.
+
+One OpenAI-only canonical G01 qualification passed all thirteen evaluations:
+twelve normal cases in one turn, including unsupported DMSO refusal with zero
+constructor attempts, and exact-preservation forced repair in two turns with
+one injected rejection. First and final values were checked unchanged. Preflight
+passed, no evaluations were skipped, canonical exit=0. Endpoint was
+codah-openai-gpt-5-6-luna, model gpt-5.6-luna; other endpoints were not called.
+Retained executor: /root/g01_interpreter_proposal, session 18048, command chunk
+bff041, completion fd7440. This is authored interpreter qualification, not a
+scientific prediction or public Job proof. No raw prompts/replies were committed.
+
+Canonical provider/image/build PRODUCT=proart IMAGE_BUILD_INTERFACE=wlp10s0
+failed before reporting any image success. BuildKit bootstrap encountered
+HTTP Bad Gateway while contacting registry-1.docker.io/v2/ for pinned
+moby/buildkit@sha256:946cf909534b789c9b84af75e6d4f8cb23c3b9cb387daec5ba0f4878a3e4647c.
+Retained operation: state/image-builds/operation.30981faa5c158bf30679074b9070a0f5;
+worker diagnostic: worker.b2ce7c733ca35560/002.log. Canonical Make exited 2.
+No source-compilation defect or routing cause is inferred from that registry
+response. Per the user's stop-on-canonical-failure instruction, no retry,
+G01 runner build/runtime proof or deployment was attempted. Production remains
+on the previously recorded Gemma-disabled bundle and images. Another canonical
+build attempt requires user direction; no workaround was substituted.
