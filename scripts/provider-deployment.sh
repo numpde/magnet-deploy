@@ -39,10 +39,6 @@ if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]
         *) fail 'Cannot select a provider product: PRODUCT must be default, g01_local or proart. No input capture or Docker operation was started.' ;;
     esac
 fi
-# ProArt packaging and initialization do not imply a qualified combined proof.
-if [[ "$provider_product_selection" == proart && "$action" == provider-check ]]; then
-    fail 'Cannot run the ProArt provider proof: a combined E01/E02/G01 runtime fixture is required. No input capture or Docker operation was started.'
-fi
 readonly provider_product_selection
 
 if [[ -n "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN:-}" && "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN}" != undefined ]]; then
@@ -1762,10 +1758,10 @@ run_provider_check() (
                     fi
                     evidence_status=0
                     # A failed disclosure assertion must not publish the raw
-                    # evidence it just detected. G01 product proofs keep logs
+                    # evidence it just detected. G01 and ProArt proofs keep logs
                     # private and retain service-state/cleanup diagnostics;
                     # default-product bounded log diagnostics are unchanged.
-                    if [[ "$provider_product_selection" != g01_local ]]; then
+                    if [[ "$provider_product_selection" == default ]]; then
                         run_provider_check_compose 60s logs --no-color --tail 80 \
                             fixture provider "${runner_services[@]}" >&2 || \
                             evidence_status=$?

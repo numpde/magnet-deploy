@@ -45,12 +45,6 @@ ifneq ($(filter-out help provider/image/build provider/test/runtime provider/dep
 $(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
 endif
 endif
-# Refuse this unsupported proof before its image prerequisite has engine effects.
-ifeq ($(PRODUCT_INPUT),proart)
-ifneq ($(filter provider/test/runtime,$(MAKECMDGOALS)),)
-$(error Cannot run the ProArt provider proof: a combined E01/E02/G01 runtime fixture is required)
-endif
-endif
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
@@ -220,7 +214,7 @@ help:
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT=default (also used when omitted), g01_local or proart selects its package.' \
 		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
-		'                                proart combines E01/E02/G01 under one identity; its runtime proof requires a combined fixture.' \
+		'                                proart combines E01/E02/G01 under one identity.' \
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
 		'                                Config, up, status, runner logs, credential install and journal archive read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
@@ -270,7 +264,8 @@ help:
 		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/test/runtime [PRODUCT=default|g01_local]' \
+		'  make provider/test/runtime [PRODUCT=default|g01_local|proart]' \
+		'                                ProArt proves a complete hello and one Job through each loaded CPU runner.' \
 		'                                default starts its reviewed lanes and completes one E01 Job in an isolated project.' \
 		'                                Targets come from the selected products/<product>/deployment.toml.example.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \

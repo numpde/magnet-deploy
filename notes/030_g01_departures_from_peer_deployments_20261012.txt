@@ -233,8 +233,23 @@ not prove a built ProArt provider, actual merged runtime or native inference.
 The first posture run exposed an omitted E01 template in the new test fixture;
 the corrected run passed. The input-fixture lane requires host ACL authority:
 its sandboxed run could not apply setfacl, while the approved host run passed.
-The unsupported combined runtime command is refused before image prerequisites
-until its separate fixture slice is supplied.
+At that packaging checkpoint, the unsupported combined runtime command was
+refused before image prerequisites. The next source slice supplies its fixture.
+
+Combined runtime source checkpoint: ProArt's private nominal peer supplies one
+Job per existing binding, requires one complete hello, checks each canonical
+start/progress/result and finishes only after three sent receipts and subsequent
+empty unattempted feeds. E01/E02 tool inputs pass their real interpretation and
+wire constructors; G01 terminal rows pass the existing prediction shape owner.
+Inverse candidates retain the existing indexed text/SMILES projections. The
+authored unit envelopes prove fixture assertions, not model execution or numerical
+quality. Failure cleanup publishes raw participant logs only for default; G01
+and ProArt retain private evidence. No shared deployment or runner policy changes.
+The installed suite passed 801 tests (13.611 s), posture 196 (62.861 s), and the
+image-input fixture passed. The first ProArt image build failed fetching pinned
+BuildKit from Docker Hub with HTTP 502; retained diagnostics are under
+state/image-builds/operation.0e17ff73c67776a875e61f808f5b3e78 and its cleanup receipt
+exists. No image success or native combined runtime proof is claimed here.
 
 Evidence:
   scripts/provider-deployment.sh: product selection; run_deployment_up

@@ -115,6 +115,10 @@ products/proart/provider/magnet_provider_products/*
 products/proart/provider/magnet_provider_products/proart/*
 !products/proart/provider/magnet_provider_products/proart/__init__.py
 !products/proart/provider/magnet_provider_products/proart/command.py
+!products/proart/provider/proof/
+products/proart/provider/proof/*
+!products/proart/provider/proof/provider_process_fixture.py
+!products/proart/provider/proof/provider-check.compose.yml
 !models/
 models/*
 !models/*/

@@ -167,6 +167,7 @@ COPY --chown=65532:65532 products/g01_local/provider/proof /reviewed-root/produc
 COPY --chown=65532:65532 products/proart/provider-deployment.toml /reviewed-root/products/proart/provider-deployment.toml
 COPY --chown=65532:65532 products/proart/deployment.toml.example /reviewed-root/products/proart/deployment.toml.example
 COPY --chown=65532:65532 products/proart/provider.toml.example /reviewed-root/products/proart/provider.toml.example
+COPY --chown=65532:65532 products/proart/provider/proof /reviewed-root/products/proart/provider/proof
 COPY --chown=65532:65532 models /reviewed-root/models
 
 USER 65532:65532

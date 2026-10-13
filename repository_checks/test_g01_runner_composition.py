@@ -266,6 +266,7 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
             ("g01_local", "nominal", False), ("g01_local", "g01-recovery", False),
             ("g01_local", "g01-terminal-replay", False), ("g01_local", "g01-start-replay", False),
             ("g01_local", "unlisted-proof", False), ("default", "nominal", True),
+            ("proart", "nominal", False), ("proart", "unlisted-proof", False),
         ):
             with self.subTest(product=product, scenario=scenario):
                 result = subprocess.run(["/bin/bash", "-c", script], env={
