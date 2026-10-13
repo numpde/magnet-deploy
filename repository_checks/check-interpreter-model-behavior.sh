@@ -57,6 +57,11 @@ assert_last_command_contains '--show-model-output'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
 
 : > "$docker_log"
+run_lane IMPLEMENTATION=g01
+assert_last_command_contains '--implementation g01'
+assert_last_command_contains 'dst=/run/interpreter-config,readonly'
+
+: > "$docker_log"
 run_lane SHOW_MODEL_OUTPUT=0
 assert_last_command_contains '--hide-model-output'
 if tail -n 1 "$docker_log" | grep -Fq -- '--show-model-output'; then

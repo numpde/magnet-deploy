@@ -1,4 +1,4 @@
-# Only the fake HTTPS API is a peer; G01 has no interpreter listener or key.
+# Private HTTPS API and scripted HTTP interpreter; no external model service.
 services:
   fixture:
     entrypoint:

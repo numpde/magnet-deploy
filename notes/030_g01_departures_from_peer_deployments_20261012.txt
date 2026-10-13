@@ -537,3 +537,17 @@ is running; the combined hello snapshot remains unaccepted. No new Job was
 submitted and no production API catalog state was inspected or changed.
 Confirm/install the API catalog row separately; the publisher can then recover
 without restarting the healthy analysis service. No new credential is needed.
+
+G01 interpreter endpoint selection, 13 October
+----------------------------------------------
+G01 now follows E02's shared OpenAIChatGenerationRuntime resource ownership and
+bounded interpreter repair/fallback. Its operator config deliberately differs:
+endpoint_config_directory explicitly selects a mounted implementation directory,
+instead of hardcoding an implementation-private endpoint root. First consumer:
+the combined dapp32 product reuses E02's already installed endpoints/credentials.
+This shares their ordered snapshot at preparation, not a mutable endpoint list,
+and creates no credential copies, alias registry or fallback directory.
+The path grammar is bounded to the implementation secret namespace; selecting
+a directory does not mount it. Existing product Compose authority and shared
+endpoint-file admission remain necessary. Standalone G01 has its own root and
+reviewed blank-key example; it cannot implicitly use another product's secrets.

@@ -1,4 +1,4 @@
-"""Exercise G01's prepared binding with one checkpoint-backed runner boot.
+"""Exercise G01's interpreted handoff with one checkpoint-backed runner boot.
 
 Adapt E02's dependency-light probe for shared-solvent H/C prediction requests,
 rejection and reuse. Atom correspondence must remain stable; numerical parity
@@ -6,12 +6,15 @@ and CUDA repeatability are separate proofs, not inferred from valid frames.
 Failure reasons are checked in rendered Attempt-fail command bytes. No command
 is sent and no API receipt is observed. This probe reads the reviewed in-tree config
 example, not IMPLEMENTATION.prepare's installed absolute operator document,
-and does not run AnalysisLaneService or publish provider hello.
+and does not run AnalysisLaneService or publish provider hello. An explicitly
+scripted interpreter keeps this runner proof offline and credential-free;
+the composed provider proof establishes the HTTP interpreter handoff.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
@@ -25,10 +28,13 @@ from magnet_provider.attempt_outcome import prepare_attempt_fail
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider.interpreter import InterpreterEndpoint, InterpreterPrompt, InterpreterToolInvocation, InterpreterTurn
 from magnet_provider.text_provenance import UserProvidedText
-from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION, prepare_binding
-from magnet_provider_bindings.g_01_nmr_forward.binding_config_v1 import parse_binding_config_v1
-from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor
+from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
+from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import parse_binding_config_v2
+from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor, UnixRunnerBackend
+from magnet_provider_bindings.g_01_nmr_forward.identity import IMPLEMENTATION_REF
+from magnet_runner_contracts.runner_g_01_nmr_forward.identity import RUNNER_SOCKET_NAME
 
 
 _PRIVATE = "private-g01-runtime-rejection-marker"
@@ -44,18 +50,24 @@ async def _main() -> None:
     """Close the constructed owner even if activation or prediction fails."""
 
     started = monotonic()
-    config = parse_binding_config_v1(
+    config = parse_binding_config_v2(
         (Path(__file__).parents[1] / "provider" / "g01.toml.example").read_bytes()
     )
     failure_policy = IMPLEMENTATION.parse_failure_policy(
         IMPLEMENTATION.failure_policy_path.read_bytes()
     )
-    prepared = prepare_binding(config)
-    owner = cast(AnalysisProcessor, prepared.construct_owner())
+    owner = UnixRunnerBackend(
+        socket_path=str(Path("/run/magnet/implementations") / IMPLEMENTATION_REF / RUNNER_SOCKET_NAME),
+        startup_timeout=config.startup_timeout_seconds,
+        request_timeout=config.request_timeout_seconds,
+    )
     try:
-        processor = cast(AnalysisProcessor, prepared.activate_owner(owner))
-        if processor is not owner:
-            raise AssertionError("Cannot complete G01 binding check: activation must retain the constructed processor owner.")
+        processor = AnalysisProcessor(
+            analysis_kind_ref=IMPLEMENTATION.identity.analysis_kind_ref,
+            interpreter_endpoints=(InterpreterEndpoint("g01-runner-proof", "scripted", _interpret_authored_job),),
+            interpretation_timeout_seconds=config.interpretation_timeout_seconds,
+            runner_backend=owner,
+        )
         if not await processor.ensure_ready():
             raise AssertionError(
                 "Cannot complete G01 runner check: runner attachment timed out "
@@ -66,6 +78,24 @@ async def _main() -> None:
     finally:
         await owner.aclose()
     print("G01 repeated shared-solvent H/C prediction, rejection and reuse OK", flush=True)
+
+
+async def _interpret_authored_job(prompt: InterpreterPrompt) -> InterpreterTurn:
+    """Submit authored fixture values; do not claim model extraction accuracy."""
+
+    # Shared interpretation places the immutable source after system and
+    # capability instructions; later repair messages must not replace it.
+    source = prompt[2]["content"]
+    arguments = {"value": json.loads(source)}
+    return InterpreterTurn(
+        assistant_message={"role": "assistant", "content": None, "tool_calls": [{
+            "id": "g01-runner-proof-call", "type": "function", "function": {
+                "name": "submit_interpretation", "arguments": json.dumps(arguments),
+            },
+        }]},
+        invocation=InterpreterToolInvocation("submit_interpretation", arguments),
+        tool_call_ids=("g01-runner-proof-call",),
+    )
 
 
 async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy) -> None:

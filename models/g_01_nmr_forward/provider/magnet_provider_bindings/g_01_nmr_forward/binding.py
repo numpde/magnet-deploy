@@ -1,11 +1,8 @@
-"""Declare G01's forward-prediction binding and resource-free activation plan.
+"""Compose shared OpenAI interpretation with G01's existing runner owner.
 
-Copy the declaration/document seam from
-models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py,
-without its interpreter. magnet_provider.analysis_implementation's
-prepare_document_analysis_implementation owns the bounded regular-file snapshot;
-this module owns its meaning. Public catalog activation and a provider product
-remain separate consumers, not implied by this binding.
+E02 supplies endpoint preparation and shared HTTP cleanup precedent. G01 owns
+its strict extraction capability and prediction boot; generic provider code
+still owns Job admission, Attempts and publication.
 """
 
 from functools import partial
@@ -23,12 +20,18 @@ from magnet_provider.local_input import LocalDocumentSpec
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import (
     POLICY_PATH, parse_analysis_failure_policy,
 )
-from magnet_provider_bindings.g_01_nmr_forward.binding_config_v1 import (
-    BindingConfig, MAXIMUM_DOCUMENT_BYTES, parse_binding_config_v1,
+from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import (
+    BindingConfig, MAXIMUM_DOCUMENT_BYTES, parse_binding_config_v2,
+)
+from magnet_provider.openai_chat_generation_runtime import OpenAIChatGenerationRuntime
+from magnet_provider.openai_chat_interpreter import (
+    OpenAIChatEndpointSpec, bind_openai_chat_endpoints, load_openai_chat_endpoint_specs,
 )
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF, IMPLEMENTATION_REF
 from magnet_provider_bindings.g_01_nmr_forward.processor import (
-    AnalysisProcessor, MAX_RESULT_BYTES, RESULT_SCHEMA_ID,
+    AnalysisProcessor, UnixRunnerBackend, MAX_RESULT_BYTES, RESULT_SCHEMA_ID,
+    SUBMIT_INTERPRETATION_DESCRIPTION, SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+    REPORT_INPUT_PROBLEM_DESCRIPTION,
 )
 from magnet_runner_contracts.runner_g_01_nmr_forward.identity import (
     RUNNER_REF, RUNNER_CONTRACT_ID, RUNNER_SOCKET_NAME,
@@ -43,36 +46,50 @@ _RUNNER_SOCKET_PATH = Path("/run/magnet/implementations") / IMPLEMENTATION_REF /
 
 
 def prepare_binding(config: BindingConfig, /) -> PreparedRuntimeActivation:
-    """Retain a resource-free factory for the single closable processor owner."""
+    """Snapshot endpoint configuration before creating the resource-free owner."""
 
-    # processor.AnalysisProcessor.__init__ cites the pinned CPython sources:
-    # constructing it opens no pipe/socket and starts no connector thread.
-    # magnet_provider.analysis_lane_service.AnalysisLaneService.activate records
-    # this owner before activate_owner; readiness later calls
-    # magnet_provider.single_runner_boot_owner.SingleRunnerBootOwner._open.
-    # The processor already closes that lifetime; another owner would mirror it.
+    try:
+        endpoint_specs = load_openai_chat_endpoint_specs(config.endpoint_config_directory)
+    except ValueError:
+        raise AnalysisImplementationPreparationError(
+            stage="endpoint_specs", reason="invalid_configuration",
+        ) from None
     return PreparedRuntimeActivation(
-        construct_owner=partial(
-            AnalysisProcessor, analysis_kind_ref=ANALYSIS_KIND_REF,
-            socket_path=str(_RUNNER_SOCKET_PATH),
-            startup_timeout=config.startup_timeout_seconds,
-            request_timeout=config.request_timeout_seconds,
-        ),
-        activate_owner=_activate_owner,
+        construct_owner=OpenAIChatGenerationRuntime,
+        activate_owner=partial(_activate_owner, config=config, endpoint_specs=endpoint_specs),
     )
 
 
-def _activate_owner(owner: AnalysisRuntimeOwner, /) -> ProviderAnalysisProcessor:
-    """Return the already-registered processor without acquiring another child."""
-
-    return cast(AnalysisProcessor, owner)
+def _activate_owner(
+    owner: AnalysisRuntimeOwner, /, *, config: BindingConfig,
+    endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
+) -> ProviderAnalysisProcessor:
+    runtime = cast(OpenAIChatGenerationRuntime, owner)
+    endpoints, backend = runtime.acquire(
+        bind_interpreter_endpoints=partial(
+            bind_openai_chat_endpoints, endpoint_specs, config.interpreter_call_policy,
+            submit_interpretation_description=SUBMIT_INTERPRETATION_DESCRIPTION,
+            submit_interpretation_value_schema=SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+            report_input_problem_description=REPORT_INPUT_PROBLEM_DESCRIPTION,
+        ),
+        open_generation_backend=partial(
+            UnixRunnerBackend, socket_path=str(_RUNNER_SOCKET_PATH),
+            startup_timeout=config.startup_timeout_seconds,
+            request_timeout=config.request_timeout_seconds,
+        ),
+    )
+    return AnalysisProcessor(
+        analysis_kind_ref=ANALYSIS_KIND_REF, interpreter_endpoints=endpoints.endpoints,
+        interpretation_timeout_seconds=config.interpretation_timeout_seconds,
+        runner_backend=backend,
+    )
 
 
 def _prepare_binding_document(raw: bytes) -> PreparedRuntimeActivation:
     """Keep parser/document content out of the generic startup diagnostic."""
 
     try:
-        config = parse_binding_config_v1(raw)
+        config = parse_binding_config_v2(raw)
     except (TypeError, ValueError):
         raise AnalysisImplementationPreparationError(
             stage="binding_config", reason="invalid_configuration",

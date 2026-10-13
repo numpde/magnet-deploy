@@ -1,0 +1,3 @@
+SMILES: CCO
+1H solvent: CDCl3
+13C solvent: DMSO-d6

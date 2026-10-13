@@ -83,6 +83,11 @@ _INTERPRETER_CONFIGURATIONS = {
         "api_key": "fixture-e02",
         "model": "scripted-e02",
     },
+    "g01": {
+        "configuration_id": "provider-e2e-g01",
+        "api_key": "fixture-g01",
+        "model": "scripted-g01",
+    },
 }
 _SOURCE_PATH = Path(
     "/reviewed-root/products/default/provider/proof/fixtures/"
@@ -132,8 +137,6 @@ def _initialize(output: Path) -> None:
     secrets.mkdir(mode=0o700)
     for implementation in PRODUCT.implementations:
         implementation_ref = implementation.identity.implementation_ref
-        if implementation_ref == "g01":
-            continue
         configuration = _INTERPRETER_CONFIGURATIONS[implementation_ref]
         _write_interpreter_config(
             secrets / implementation_ref,
@@ -147,8 +150,11 @@ def _initialize(output: Path) -> None:
     _write_e01_binding_config(implementations)
     _write_e02_binding_config(implementations)
     _write(implementations / "g01.toml", (
-        'schema_id = "magnet.provider.binding.g01.config.v1"\n\n[runner]\n'
+        'schema_id = "magnet.provider.binding.g01.config.v2"\n\n[runner]\n'
         "startup_timeout_seconds = 45\nrequest_timeout_seconds = 180\n"
+        '\n[interpreter]\nrequest_timeout_seconds = 90\nturn_timeout_seconds = 190\n'
+        'interpretation_timeout_seconds = 900\n'
+        'endpoint_config_directory = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"\n'
     ).encode("ascii"), mode=0o600)
     _write_tls_material(peer=peer, provider=provider)
 
@@ -373,7 +379,7 @@ def _jobs() -> tuple[_Job, ...]:
         (source, e01, encode_e01(E01InterpretationCapability().construct_interpretation(e01))),
         (b"C2H6O; 1H (400 MHz, CDCl3): 1.2 ppm (s, 3H); 13C (100 MHz, CDCl3): 50 ppm.\n",
          e02, encode_e02(E02InterpretationCapability().construct_interpretation(e02))),
-        (canonical_json_bytes(g01), g01, g01_wire),
+        (b"SMILES: CCO\nSolvent: CDCl3\n", g01, g01_wire),
     )
     return tuple(
         _Job(implementation, "job:proart-" + implementation.identity.implementation_ref,
@@ -669,7 +675,7 @@ class _Handler(_BaseHandler):
 
 
 class _OpenAIHandler(_BaseHandler):
-    """Return authored tool input for the exact E01/E02 fixture credential/model."""
+    """Return authored tool input for each exact fixture source/credential/model."""
 
     def do_POST(self):
         """Return authored tool input only for an exact fixture credential/model pair."""
@@ -685,6 +691,8 @@ class _OpenAIHandler(_BaseHandler):
                            job.implementation.identity.implementation_ref]["model"]]
             if len(matches) != 1:
                 raise ValueError("interpreter_selection")
+            if document.get("messages", [])[2].get("content") != matches[0].input.decode("utf-8"):
+                raise ValueError("interpreter_source")
             self._send({"choices": [{"message": {
                 "content": None, "role": "assistant", "tool_calls": [{
                     "function": {"arguments": json.dumps({"value": matches[0].semantic_input}),

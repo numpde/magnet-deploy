@@ -258,9 +258,11 @@ assert_context_paths "$work/provider-g01" 'G01 provider context differs from its
     models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.py \
     models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.toml \
     models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding_config_v1.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding_config_v2.py \
     models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/identity.py \
     models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/prompts/interpreter.md \
+    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/provider_input.py \
     models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/runner.py \
     models/g_01_nmr_forward/pyproject.toml \
     products/g01_local/provider-deployment.toml \

@@ -15,6 +15,7 @@ import httpx
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
+from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.interpreter import (
     InterpretationCapability,
     InterpreterEndpoint,
@@ -44,6 +45,12 @@ from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     SUBMIT_INTERPRETATION_DESCRIPTION as E02_SUBMIT_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA as E02_SUBMIT_SCHEMA,
 )
+from magnet_provider_bindings.g_01_nmr_forward.processor import (
+    InterpretationCapability as G01InterpretationCapability,
+    REPORT_INPUT_PROBLEM_DESCRIPTION as G01_REPORT_DESCRIPTION,
+    SUBMIT_INTERPRETATION_DESCRIPTION as G01_SUBMIT_DESCRIPTION,
+    SUBMIT_INTERPRETATION_VALUE_SCHEMA as G01_SUBMIT_SCHEMA,
+)
 
 
 _FIXTURE_ROOT = Path(__file__).with_name("fixtures")
@@ -51,12 +58,13 @@ _FIXTURE_PATH = _FIXTURE_ROOT / "interpreter_cases.json"
 _SOURCE_DIRECTORIES = {
     "e01_interpreter_cases",
     "e02_interpreter_cases",
+    "g01_interpreter_cases",
 }
 _REQUEST_TIMEOUT_SECONDS = 25
 _INTERPRETATION_TIMEOUT_SECONDS = 240
 _MAX_REPEATS = 10
 _MIN_REQUEST_START_INTERVAL_SECONDS = 5.0
-_IMPLEMENTATIONS = {"e01", "e02"}
+_IMPLEMENTATIONS = {"e01", "e02", "g01"}
 _ACTIONS = {"submit_interpretation", "report_input_problem"}
 _CATEGORIES = {
     "normative",
@@ -80,7 +88,7 @@ class _Binding:
 class _Variant:
     action: str
     category: str
-    expected: Client1HNmrInput | ClientNmrInput | None
+    expected: Client1HNmrInput | ClientNmrInput | ForwardInput | None
     forbidden: tuple[str, ...]
     forced_repair: bool
     implementation: str
@@ -214,7 +222,15 @@ def _binding(implementation: str) -> _Binding:
             submit_description=E02_SUBMIT_DESCRIPTION,
             submit_schema=E02_SUBMIT_SCHEMA,
         )
-    raise ValueError("implementation must be e01 or e02")
+    if implementation == "g01":
+        return _Binding(
+            capability_factory=lambda: cast(InterpretationCapability[object], G01InterpretationCapability()),
+            implementation=implementation,
+            report_description=G01_REPORT_DESCRIPTION,
+            submit_description=G01_SUBMIT_DESCRIPTION,
+            submit_schema=G01_SUBMIT_SCHEMA,
+        )
+    raise ValueError("implementation must be e01, e02 or g01")
 
 
 def _safe_id(value: object) -> str:
@@ -271,6 +287,10 @@ def _expected_value(implementation: str, value: object) -> object:
     if implementation == "e01":
         if type(interpreted) is not Client1HNmrInput:
             raise ValueError("E01 capability returned an unexpected value")
+        return interpreted
+    if implementation == "g01":
+        if type(interpreted) is not ForwardInput:
+            raise ValueError("G01 capability returned an unexpected value")
         return interpreted
     if type(interpreted) is not ClientNmrInput:
         raise ValueError("E02 capability returned an unexpected value")
@@ -356,7 +376,9 @@ def _load_variant(
         raise ValueError("forced repair requires a submitted interpretation")
     leaked_values = (source_text, *forbidden, *message_terms)
     record_name = source_records[source_record]
-    if any(record_name.casefold() in item.casefold() for item in leaked_values):
+    # Reconstruction cases must not reveal molecular identity. G01 instead
+    # extracts explicit values; a name-only refusal deliberately includes a name.
+    if implementation != "g01" and any(record_name.casefold() in item.casefold() for item in leaked_values):
         raise ValueError("source-record identity leaked into a case")
     return _Variant(
         action=action,
@@ -482,7 +504,7 @@ def _select_evaluations(
 def _same_value(
     implementation: str,
     actual: object | None,
-    expected: Client1HNmrInput | ClientNmrInput | None,
+    expected: Client1HNmrInput | ClientNmrInput | ForwardInput | None,
 ) -> bool:
     if implementation == "e01":
         return (
@@ -490,6 +512,8 @@ def _same_value(
             and type(expected) is Client1HNmrInput
             and actual == expected
         )
+    if implementation == "g01":
+        return type(actual) is ForwardInput and type(expected) is ForwardInput and actual == expected
     return (
         type(actual) is ClientNmrInput
         and type(expected) is ClientNmrInput
@@ -815,7 +839,7 @@ def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run the opt-in real-model interpreter behavior qualification.",
     )
-    parser.add_argument("--implementation", choices=("e01", "e02"), required=True)
+    parser.add_argument("--implementation", choices=("e01", "e02", "g01"), required=True)
     parser.add_argument("--config-dir", type=Path)
     parser.add_argument("--case")
     parser.add_argument(

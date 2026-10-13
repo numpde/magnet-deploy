@@ -1,8 +1,16 @@
-# The 45-second ceiling follows E02 binding_policy.RunnerPolicy; no interpreter.
+# The 45-second ceiling follows E02 binding_policy.RunnerPolicy.
 # Preserve serve_check._main's 45/180 budgets from deployment commit 0645376,
 # not a measured inference-time guarantee. Both deadlines are in seconds.
-schema_id = "magnet.provider.binding.g01.config.v1"
+schema_id = "magnet.provider.binding.g01.config.v2"
 
 [runner]
 startup_timeout_seconds = 45
 request_timeout_seconds = 180
+
+[interpreter]
+request_timeout_seconds = 90
+turn_timeout_seconds = 190
+interpretation_timeout_seconds = 900
+# Sharing a mounted implementation directory shares its endpoint ordering,
+# models and credentials. Missing selected configuration fails preparation.
+endpoint_config_directory = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"

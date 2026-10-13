@@ -1,7 +1,7 @@
 """Assert G01 provider delivery against private HTTPS peers and real inference.
 
 Copy the default product's ephemeral trust and canonical API-exchange seams,
-without its interpreter. This peer supplies two authored Jobs and accepts only
+with a private scripted HTTP interpreter. This peer supplies two authored Jobs and accepts only
 the corresponding prediction and fixed loaded-model rejection, or an opt-in
 output fault followed by a prediction from a replacement runner, or durable
 terminal replay after a lost response and provider process loss. It checks the
@@ -20,6 +20,7 @@ from enum import Enum
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
+import json
 from pathlib import Path
 import re
 import socket
@@ -185,8 +186,17 @@ def _initialize(output: Path) -> None:
         'maximum_retry_interval_seconds = 4\n'
     ).encode("utf-8"))
     _write(implementations / "g01.toml", (
-        'schema_id = "magnet.provider.binding.g01.config.v1"\n\n[runner]\n'
+        'schema_id = "magnet.provider.binding.g01.config.v2"\n\n[runner]\n'
         'startup_timeout_seconds = 45\nrequest_timeout_seconds = 180\n'
+        '\n[interpreter]\nrequest_timeout_seconds = 90\nturn_timeout_seconds = 190\n'
+        'interpretation_timeout_seconds = 900\n'
+        'endpoint_config_directory = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"\n'
+    ).encode("ascii"))
+    endpoint_directory = provider / "secrets/g01/openai-chat-completions.d"
+    endpoint_directory.mkdir(parents=True, mode=0o700)
+    _write(endpoint_directory / "00-fixture.toml", (
+        'id = "g01-local-proof"\nbase_url = "http://fixture:8080/v1"\n'
+        'api_key = "fixture-g01"\nmodel = "scripted-g01"\n'
     ).encode("ascii"))
     _write_tls_material(peer=peer, provider=provider)
 
@@ -246,7 +256,7 @@ class _Job:
 
     @property
     def raw_input(self) -> bytes:
-        return canonical_json_bytes(self.job_input)
+        return f'SMILES: {self.job_input["smiles"]}\nSolvent: {self.job_input["solvent"]}\n'.encode("utf-8")
 
     @property
     def fingerprint(self) -> str:
@@ -780,6 +790,55 @@ def _check_journal(directory: Path, *, confirmed: bool, fingerprint: str) -> int
     return 0
 
 
+class _OpenAIHandler(_Handler):
+    """Return authored extraction only for the known source and fixture route."""
+
+    def do_POST(self):
+        try:
+            if (urlsplit(self.path).path != "/v1/chat/completions"
+                    or self.headers.get("Authorization") != "Bearer fixture-g01"):
+                raise ValueError("interpreter_selection")
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 2 * 1024 * 1024:
+                raise ValueError("interpreter_body_length")
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError("interpreter_incomplete_body")
+            document = json.loads(raw)
+            if document.get("model") != "scripted-g01":
+                raise ValueError("interpreter_selection")
+            source = document["messages"][2]["content"]
+            matches = [job for job in self.server.server_a.jobs
+                       if job.raw_input.decode("utf-8") == source]
+            if not matches:
+                raise ValueError("interpreter_source")
+            self._send_json({"choices": [{"message": {
+                "role": "assistant", "content": None, "tool_calls": [{
+                    "id": "g01-local-proof-call", "type": "function", "function": {
+                        "name": "submit_interpretation",
+                        "arguments": json.dumps({"value": matches[0].job_input}),
+                    },
+                }],
+            }}]})
+        except Exception:
+            self.server.server_a.fail("invalid_interpreter_post")
+            self._send_status(500)
+
+
+class _OpenAIServer(ThreadingHTTPServer):
+    """Keep interpreter assertions under the private API campaign owner."""
+
+    daemon_threads = True
+
+    def __init__(self, address, server_a):
+        super().__init__(address, _OpenAIHandler)
+        self.server_a = server_a
+
+    def handle_error(self, request, client_address):
+        """Do not disclose private handler state through socketserver tracebacks."""
+        self.server_a.fail("interpreter_handler_failed")
+
+
 def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
     """Keep the peer available through post-receipt feed quiescence."""
 
@@ -796,14 +855,18 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
     if any(not (directory / name).is_file() or (directory / name).is_symlink() for name in holds):
         print("Cannot begin G01 provider proof: a required host-owned hold is missing or is not a regular file.", flush=True)
         return 1
-    server = _Server(("0.0.0.0", 8443), scenario=scenario, directory=directory)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(directory / "server.crt", directory / "server.key")
-    server.socket = context.wrap_socket(server.socket, server_side=True)
-    try:
-        server.serve_forever()
-    finally:
-        server.server_close()
+    with _Server(("0.0.0.0", 8443), scenario=scenario, directory=directory) as server:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(directory / "server.crt", directory / "server.key")
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        with _OpenAIServer(("0.0.0.0", 8080), server) as interpreter:
+            worker = threading.Thread(target=interpreter.serve_forever, daemon=True)
+            worker.start()
+            try:
+                server.serve_forever()
+            finally:
+                interpreter.shutdown()
+                worker.join()
     if server.failure is not None:
         print(f"Cannot complete G01 provider proof: private peer rejected an exchange ({server.failure}).", flush=True)
         return 1
@@ -835,7 +898,9 @@ def _healthcheck() -> int:
         context.verify_mode = ssl.CERT_NONE
         with socket.create_connection(("127.0.0.1", 8443), timeout=2) as connection:
             with context.wrap_socket(connection, server_hostname="fixture"):
-                return 0
+                pass
+        with socket.create_connection(("127.0.0.1", 8080), timeout=2):
+            return 0
     except OSError:
         return 1
 

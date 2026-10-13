@@ -26,4 +26,5 @@ namespaces = true
 "magnet_provider_bindings.g_01_nmr_forward" = [
     "about/*.md",
     "analysis_failure_policy.toml",
+    "prompts/*.md",
 ]

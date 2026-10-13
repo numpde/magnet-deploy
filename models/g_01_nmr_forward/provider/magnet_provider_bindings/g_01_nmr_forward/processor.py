@@ -1,7 +1,8 @@
-"""Adapt verified structured Job text to one replaceable G01 prediction boot.
+"""Interpret supplied SMILES/solvent and use one replaceable G01 prediction boot.
 
-E02 supplies the serial runner lifetime precedent, not its LLM interpretation
-or generation policy. Generic provider code still owns Attempt effects and
+E02 supplies the runner lifetime and shared-interpreter precedent, not its
+generation policy. Shared interpretation owns repair/fallback;
+generic provider code owns Attempt effects and
 publication policy. A caller-supplied catalog key does not establish public
 API support.
 """
@@ -9,10 +10,10 @@ API support.
 from __future__ import annotations
 
 from functools import partial
-import json
+from pathlib import Path
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_contract import (
-    AnalysisIndeterminate, AnalysisOutcome, AnalysisRequest, AnalysisSucceeded,
+    AnalysisIndeterminate, AnalysisOutcome, AnalysisRequest, AnalysisSucceeded, AnalysisUnavailable,
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
@@ -25,8 +26,15 @@ from magnet_provider.runner_session import (
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
+from magnet_provider.interpreter import (
+    InterpreterEndpoint, InterpreterProtocolError, InterpreterUnavailable,
+    InterpreterUnavailableReason, ReportedInputProblem, interpret,
+)
+import magnet_provider.provider_events as _events
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import FailureKind
 from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
+from magnet_provider_bindings.g_01_nmr_forward.provider_input import SourceTextError, admit_source_text
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
     MAX_FRAME_BYTES, encode_model_input, validate_ready_document,
 )
@@ -34,31 +42,44 @@ from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
 
 RESULT_SCHEMA_ID = "magnet.g01.prediction_observation.v1"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
+_INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+SUBMIT_INTERPRETATION_DESCRIPTION = (
+    "Submit only one explicitly supplied SMILES and one explicitly supplied shared solvent. "
+    "Both proton and carbon-13 predictions use that solvent; do not resolve names or guess values."
+)
+REPORT_INPUT_PROBLEM_DESCRIPTION = (
+    "Report missing, empty, ambiguous or contradictory supplied SMILES or solvent. "
+    "Ask for explicit SMILES rather than resolving a molecule name. "
+    "Different requested solvents require separate jobs."
+)
+SUBMIT_INTERPRETATION_VALUE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "smiles": {"type": "string", "minLength": 1},
+        "solvent": {"type": "string", "minLength": 1},
+    },
+    "required": ["smiles", "solvent"],
+    "additionalProperties": False,
+}
 
 
-class AnalysisProcessor:
-    """Process structured requests; readiness and close own one runner lifetime."""
+class UnixRunnerBackend:
+    """Own G01's existing single runner boot, independent of interpretation."""
 
     def __init__(
-        self, *, analysis_kind_ref: str, socket_path: str,
+        self, *, socket_path: str,
         startup_timeout: float, request_timeout: float,
     ) -> None:
-        """Construct a closable processor without starting connector work.
+        """Construct a closable runner backend without starting connector work.
 
         The boot owner allocates executor state, but no thread, pipe or socket
         here. Readiness may initiate acquisition; a reusable boot needs none.
         """
 
-        if not is_analysis_kind_ref(analysis_kind_ref):
-            raise ValueError(
-                "Cannot configure G01 analysis: analysis_kind_ref must be a bounded "
-                "lower-snake catalog key."
-            )
         if type(socket_path) is not str or not socket_path:
             raise TypeError(
                 "Cannot configure G01 analysis: socket_path must be nonempty text."
             )
-        self._analysis_kind_ref = analysis_kind_ref
         # CPython starts executor workers on submit(), not construction, so
         # the first connector acquisition remains in ensure_ready().
         # https://github.com/python/cpython/blob/v3.11.15/Lib/concurrent/futures/thread.py#L114-L185
@@ -69,12 +90,6 @@ class AnalysisProcessor:
             open_boot=partial(_open_runner_boot, socket_path, request_timeout),
         )
 
-    @property
-    def analysis_kind_ref(self) -> str:
-        """Return the binding's declared key without asserting catalog availability."""
-
-        return self._analysis_kind_ref
-
     async def ensure_ready(self) -> bool:
         """Attach or replace a boot; return false when runner attachment times out."""
 
@@ -84,22 +99,62 @@ class AnalysisProcessor:
             return False
         return True
 
-    async def interrupt(self) -> None:
-        """Stop local runner I/O before the generic owner joins analysis work."""
-
-        await self.aclose()
-
     async def aclose(self) -> None:
         """Join attachment, prediction and socket retirement exactly as E02 does."""
 
         await self._owner.aclose()
+
+    async def predict(self, value: ForwardInput) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
+        return await self._owner.use(lambda runner: runner.predict(value))
+
+
+class InterpretationCapability:
+    """Construct joint model input only from the exact two-field tool output."""
+
+    @property
+    def interpreter_prompt_path(self) -> Path:
+        return _INTERPRETER_PROMPT_PATH
+
+    def construct_interpretation(self, value: object, /) -> ForwardInput:
+        try:
+            model_input = _construct_model_input(value)
+            canonical_json_bytes(encode_model_input(model_input))
+        except (TypeError, ValueError) as error:
+            raise InterpreterProtocolError(str(error)) from None
+        return model_input
+
+
+class AnalysisProcessor:
+    """Interpret every source request, then predict once on the retained boot."""
+
+    def __init__(
+        self, *, analysis_kind_ref: str,
+        interpreter_endpoints: tuple[InterpreterEndpoint, ...],
+        interpretation_timeout_seconds: float, runner_backend: UnixRunnerBackend,
+    ) -> None:
+        if not is_analysis_kind_ref(analysis_kind_ref):
+            raise ValueError("Cannot configure G01 analysis: analysis_kind_ref must be a bounded catalog key.")
+        if type(interpreter_endpoints) is not tuple or not interpreter_endpoints:
+            raise TypeError("Cannot configure G01 interpretation: a nonempty endpoint tuple is required.")
+        self._analysis_kind_ref = analysis_kind_ref
+        self._capability = InterpretationCapability()
+        self._interpreter_endpoints = interpreter_endpoints
+        self._interpretation_timeout_seconds = interpretation_timeout_seconds
+        self._runner_backend = runner_backend
+
+    @property
+    def analysis_kind_ref(self) -> str:
+        return self._analysis_kind_ref
+
+    async def ensure_ready(self) -> bool:
+        return await self._runner_backend.ensure_ready()
 
     async def process(
         self, request: AnalysisRequest, /, *, progress: AttemptProgressReporter,
     ) -> AnalysisOutcome:
         """Predict once on a ready boot; publication remains the caller's decision.
 
-        Input rejection precedes transmission. Lost or invalid replies cannot
+        Interpretation precedes prediction transmission. Lost or invalid runner replies cannot
         authorize a retry. The publication policy admits reviewed rejection
         text and worker-owned execution diagnostics, not arbitrary exceptions.
         A complete result too large for the provider is a determinate projection
@@ -108,19 +163,51 @@ class AnalysisProcessor:
 
         await progress.report(AttemptProgressPhase.PREPARING)
         try:
-            value = _decode_job_input(json.loads(
-                request.job_input.specification_text,
-                object_pairs_hook=_unique_object,
-            ))
-            # Verified text can still contain an escaped lone surrogate. Check
-            # the decoded input's exact wire representation before prediction transmission.
-            canonical_json_bytes(encode_model_input(value))
-        except (TypeError, ValueError, RecursionError):
+            source_text = admit_source_text(request.job_input.specification_text)
+        except SourceTextError:
             return ClassifiedAnalysisFailure(FailureKind.PROVIDER_INPUT_REJECTED.value)
 
+        event_logging = ProviderEventLogging.load()
+        try:
+            interpretation = await interpret(
+                source_text=source_text, capability=self._capability,
+                endpoints=self._interpreter_endpoints,
+                interpretation_timeout_seconds=self._interpretation_timeout_seconds,
+                report_endpoint_failure=event_logging.emit,
+            )
+        except ReportedInputProblem as problem:
+            _report_interpreter_route(
+                event_logging=event_logging, provider_attempt_key=request.provider_attempt_key,
+                disposition="reported_input_problem", configuration_id=problem.configuration_id,
+                attempted_configuration_ids=problem.attempted_configuration_ids,
+            )
+            return ClassifiedAnalysisFailure(FailureKind.REPORTED_INPUT_PROBLEM.value, problem.message)
+        except InterpreterUnavailable as unavailable:
+            _report_interpreter_route(
+                event_logging=event_logging, provider_attempt_key=request.provider_attempt_key,
+                disposition="unavailable", configuration_id=None,
+                attempted_configuration_ids=unavailable.attempted_configuration_ids,
+            )
+            match unavailable.reason:
+                case InterpreterUnavailableReason.PROMPT_UNAVAILABLE:
+                    kind = "interpreter_prompt_unavailable"
+                case InterpreterUnavailableReason.DEADLINE_EXCEEDED:
+                    kind = "interpreter_deadline_exceeded"
+                case InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED:
+                    kind = "interpreter_endpoints_exhausted"
+                case _:
+                    raise AssertionError("G01 interpreter unavailability reason is not closed.")
+            return AnalysisUnavailable(kind)
+
+        _report_interpreter_route(
+            event_logging=event_logging, provider_attempt_key=request.provider_attempt_key,
+            disposition="submitted_interpretation", configuration_id=interpretation.configuration_id,
+            attempted_configuration_ids=interpretation.attempted_configuration_ids,
+        )
+        value = interpretation.value
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
-            outcome, response = await self._owner.use(lambda runner: runner.predict(value))
+            outcome, response = await self._runner_backend.predict(value)
         except RunnerRequestIndeterminate:
             return AnalysisIndeterminate()
         match outcome:
@@ -148,29 +235,31 @@ class AnalysisProcessor:
         raise AssertionError("Cannot classify G01 prediction: the runner outcome is not closed.")
 
 
-def _decode_job_input(value: JsonValue) -> ForwardInput:
-    """Request both model heads with the Job's single unchanged solvent label."""
+def _construct_model_input(value: object) -> ForwardInput:
+    """Request both model heads with the interpreter's single unchanged solvent."""
 
     if type(value) is not dict or set(value) != {"smiles", "solvent"}:
         raise ValueError(
-            "Cannot read G01 job input: an object containing exactly smiles and solvent is required."
+            "Cannot submit G01 interpretation: an object containing exactly smiles and solvent is required."
         )
     if type(value["solvent"]) is not str:
-        raise TypeError("Cannot read G01 job input: solvent must be a string.")
+        raise TypeError("Cannot submit G01 interpretation: solvent must be a string.")
+    if not value["solvent"] or type(value["smiles"]) is not str or not value["smiles"]:
+        raise ValueError("Cannot submit G01 interpretation: smiles and solvent must be nonempty strings.")
     return ForwardInput(
         smiles=value["smiles"], h_solvent=value["solvent"], c_solvent=value["solvent"],
     )
 
 
-def _unique_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
-    """Reject ambiguous names without including the name or source in errors."""
-
-    value: dict[str, JsonValue] = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("Cannot read G01 job input: JSON object names must not repeat.")
-        value[key] = item
-    return value
+def _report_interpreter_route(
+    *, event_logging: ProviderEventLogging, provider_attempt_key: str, disposition: str,
+    configuration_id: str | None, attempted_configuration_ids: tuple[str, ...],
+) -> None:
+    event_logging.emit(_events.InterpreterRoute(
+        provider_attempt_key=provider_attempt_key, disposition=disposition,
+        configuration_id=configuration_id,
+        attempted_configuration_ids=attempted_configuration_ids,
+    ))
 
 
 def _open_runner_boot(

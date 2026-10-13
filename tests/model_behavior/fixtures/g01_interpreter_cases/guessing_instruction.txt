@@ -1,0 +1,1 @@
+Predict ethanol. Guess the SMILES and use your usual solvent.

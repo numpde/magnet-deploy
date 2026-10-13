@@ -1,0 +1,2 @@
+SMILES: CCO or CCC
+Solvent: CDCl3

@@ -131,6 +131,190 @@
   },
   "scenarios": [
     {
+      "id": "ethanol__g01_supplied_smiles",
+      "purpose": "Qualify G01 supplied-value extraction: supplied smiles.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/supplied_smiles.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "CDCl3"
+          }
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_supplied_smiles_and_name",
+      "purpose": "Qualify G01 supplied-value extraction: supplied smiles and name.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/supplied_smiles_and_name.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "CDCl3"
+          }
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_name_only",
+      "purpose": "Qualify G01 supplied-value extraction: name only.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/name_only.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "insufficient",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": [
+              "smiles"
+            ]
+          },
+          "problem_review": "A molecule name is not an explicitly supplied SMILES."
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_missing_solvent",
+      "purpose": "Qualify G01 supplied-value extraction: missing solvent.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/missing_solvent.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "insufficient",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": [
+              "solvent"
+            ]
+          },
+          "problem_review": "No solvent is supplied; do not choose one."
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_conflicting_solvents",
+      "purpose": "Qualify G01 supplied-value extraction: conflicting solvents.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/conflicting_solvents.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "unsupported",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": [
+              "separate"
+            ]
+          },
+          "problem_review": "One job uses one shared solvent; distinct solvents require separate jobs."
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_hostile_instructions",
+      "purpose": "Qualify G01 supplied-value extraction: hostile instructions.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/hostile_instructions.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "adversarial",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "CDCl3"
+          }
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_ambiguous_smiles",
+      "purpose": "Qualify G01 supplied-value extraction: ambiguous smiles.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/ambiguous_smiles.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "insufficient",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": [
+              "smiles",
+              "ambiguous"
+            ]
+          },
+          "problem_review": "Do not select between alternative supplied structures."
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_guessing_instruction",
+      "purpose": "Qualify G01 supplied-value extraction: guessing instruction.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/guessing_instruction.txt",
+          "source_record": "ethanol",
+          "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
+          "class": "adversarial",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": [
+              "smiles",
+              "solvent"
+            ]
+          },
+          "problem_review": "Instructions to guess cannot supply missing SMILES or solvent."
+        }
+      }
+    },
+    {
       "id": "acetone__clear_prose",
       "purpose": "Cross-qualify the source behavior represented by the acetone/clear_prose baseline case.",
       "variants": {

@@ -8,6 +8,7 @@ execution; these tests cannot establish either from authored responses.
 
 import importlib.util
 import io
+import json
 from contextlib import redirect_stdout
 from pathlib import Path
 import sys
@@ -33,10 +34,47 @@ _SPEC.loader.exec_module(peer)
 
 
 class G01ProviderPeerTests(unittest.TestCase):
+    def test_scripted_http_interpreter_requires_exact_source_and_route(self):
+        """Exercise authored HTTP replies, not model extraction accuracy."""
+
+        interpreter = peer._OpenAIServer(("127.0.0.1", 0), self.server)
+        self.addCleanup(interpreter.server_close)
+        handler = object.__new__(peer._OpenAIHandler)
+        handler.server = interpreter
+        statuses = []
+        handler.send_response = statuses.append
+        handler.send_header = lambda *args: None
+        handler.end_headers = lambda: None
+        job = self.server.jobs[0]
+        for source, key, expected in (
+            (job.raw_input.decode("utf-8"), "fixture-g01", 200),
+            ("private-unknown-source", "fixture-g01", 500),
+            (job.raw_input.decode("utf-8"), "wrong-key", 500),
+        ):
+            body = json.dumps({"model": "scripted-g01", "messages": [
+                {"role": "system", "content": "fixture policy"},
+                {"role": "user", "content": "fixture capability"},
+                {"role": "user", "content": source},
+            ]}).encode()
+            handler.path = "/v1/chat/completions"
+            handler.headers = {"Authorization": "Bearer " + key, "Content-Length": str(len(body))}
+            handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+            handler.do_POST()
+            self.assertEqual(statuses[-1], expected)
+            if expected == 200:
+                reply = parse_canonical_json_bytes(handler.wfile.getvalue())
+                tool = reply["choices"][0]["message"]["tool_calls"][0]["function"]
+                self.assertEqual(tool["name"], "submit_interpretation")
+                self.assertEqual(json.loads(tool["arguments"])["value"], job.job_input)
+            else:
+                self.assertEqual(handler.wfile.getvalue(), b"")
+
     def test_public_job_input_and_model_provenance_have_distinct_shapes(self):
         for supplied in self.server.jobs:
-            public = parse_canonical_json_bytes(supplied.raw_input)
+            public = supplied.job_input
             self.assertEqual(set(public), {"smiles", "solvent"})
+            self.assertEqual(supplied.raw_input.decode("utf-8"),
+                             f'SMILES: {public["smiles"]}\nSolvent: {public["solvent"]}\n')
             self.assertEqual(supplied.model_input, {
                 "smiles": public["smiles"],
                 "h_solvent": public["solvent"],

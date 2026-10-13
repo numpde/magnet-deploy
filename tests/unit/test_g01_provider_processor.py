@@ -18,7 +18,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from magnet_provider.analysis_contract import (
-    AnalysisIndeterminate, AnalysisRequest, AnalysisSucceeded, ClassifiedAnalysisFailure,
+    AnalysisIndeterminate, AnalysisRequest, AnalysisSucceeded, AnalysisUnavailable, ClassifiedAnalysisFailure,
 )
 from magnet_provider.analysis_execution import (
     AnalysisExecutionError, AnalysisExecutionFailureReason,
@@ -27,13 +27,14 @@ from magnet_provider.analysis_execution import (
 from magnet_provider.attempt_progress import ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider.interpreter import InterpreterEndpoint, InterpreterToolInvocation, InterpreterTurn, InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.runner_session import (
     RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText, UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward import processor
-from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor
+from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor, UnixRunnerBackend, InterpretationCapability
 from magnet_runner_contracts.runner_g_01_nmr_forward import session
 
 
@@ -62,16 +63,24 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.reply = _response
         self.opened = patch.object(processor, "open_ready_runner_session", return_value=self.client)
         self.opened.start()
-        self.analysis = AnalysisProcessor(
-            analysis_kind_ref="g01_local_fixture", socket_path="/unused-fixture-socket",
+        self.backend = UnixRunnerBackend(
+            socket_path="/unused-fixture-socket",
             startup_timeout=1, request_timeout=0.5,
+        )
+        self.interpreter_sources = []
+        self.interpretation_value = None
+        self.input_problem = None
+        self.analysis = AnalysisProcessor(
+            analysis_kind_ref="g01_local_fixture",
+            interpreter_endpoints=(InterpreterEndpoint("g01-test", "scripted", self._interpret),),
+            interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
         self.thread = threading.Thread(target=self._peer, daemon=True)
         self.thread.start()
         self.assertTrue(await self.analysis.ensure_ready())
 
     async def asyncTearDown(self):
-        await self.analysis.aclose()
+        await self.backend.aclose()
         self.opened.stop()
         abandon_runner_socket(self.client)
         self.thread.join(4)
@@ -109,6 +118,26 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
         return result, progress.phases
 
+    async def _interpret(self, prompt):
+        """Return authored tool output; this fake does not establish extraction accuracy."""
+
+        self.interpreter_sources.append(prompt[2]["content"])
+        if self.input_problem is not None:
+            name, arguments = "report_input_problem", {"message": self.input_problem}
+        else:
+            value = self.interpretation_value
+            if value is None:
+                value = json.loads(prompt[2]["content"])
+            name, arguments = "submit_interpretation", {"value": value}
+        return InterpreterTurn(
+            assistant_message={"role": "assistant", "content": None, "tool_calls": [{
+                "id": "g01-test-call", "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)},
+            }]},
+            invocation=InterpreterToolInvocation(name, arguments),
+            tool_call_ids=("g01-test-call",),
+        )
+
     async def test_shared_solvent_requests_both_heads_and_preserves_exact_strings(self):
         for solvent in ("CDCl3", "DMSO-d6", "  exact solvent label  "):
             value = {**_INPUT, "solvent": solvent}
@@ -128,11 +157,9 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([request["request_id"] for request in self.requests], [1, 2, 3])
         self.assertEqual(set(self.requests[0]), {"schema_id", "request_id", "model_input"})
 
-    async def test_malformed_input_rejects_without_any_transmission_or_private_text(self):
+    async def test_invalid_tool_values_are_not_prediction_inputs(self):
         inputs = (
-            _PRIVATE, "null", "[]", "{}",
-            '{"smiles":"private-input-or-diagnostic","smiles":"CCO","solvent":"CDCl3"}',
-            '{"smiles":"CCO","solvent":"CDCl3","solvent":"DMSO-d6"}',
+            "null", "[]", "{}",
             json.dumps({**_INPUT, "extra": _PRIVATE}),
             json.dumps({"smiles": "CCO"}),
             json.dumps({"solvent": "CDCl3"}),
@@ -146,18 +173,66 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             json.dumps({**_INPUT, "smiles": "\ud800"}),
             json.dumps({**_INPUT, "solvent": float("nan")}),
             json.dumps({**_INPUT, "solvent": "\ud800"}),
-            '[' * 2000 + ']' * 2000,
         )
         for text in inputs:
             with self.subTest(text_shape=len(text)):
-                result, phases = await self._process(text)
-                self.assertEqual(result, ClassifiedAnalysisFailure("provider_input_rejected"))
-                self.assertNotIn(_PRIVATE, repr(result))
-                self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+                with self.assertRaises(InterpreterProtocolError):
+                    InterpretationCapability().construct_interpretation(json.loads(text))
         self.assertEqual(self.requests, [])
         self.assertTrue(await self.analysis.ensure_ready())
         self.assertIsInstance((await self._process())[0], AnalysisSucceeded)
         self.assertEqual(self.requests[0]["request_id"], 1)
+
+    async def test_source_admission_rejects_before_interpretation_or_prediction(self):
+        # Empty Job input is already rejected by VerifiedJobInput. Exercise
+        # capability admission only with sources that cross that prior boundary.
+        for text in ("\x00", "\x01", "\u200b", "x" * 16385):
+            result, phases = await self._process(text)
+            self.assertEqual(result, ClassifiedAnalysisFailure("provider_input_rejected"))
+            self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+        self.assertEqual(self.interpreter_sources, [])
+        self.assertEqual(self.requests, [])
+
+    async def test_freeform_and_json_sources_both_use_the_interpreter(self):
+        self.interpretation_value = _INPUT
+        for text in ("SMILES: CCO\nSolvent: CDCl3", json.dumps(_INPUT)):
+            self.assertIsInstance((await self._process(text))[0], AnalysisSucceeded)
+        self.assertEqual(self.interpreter_sources, ["SMILES: CCO\nSolvent: CDCl3", json.dumps(_INPUT)])
+        self.assertEqual(len(self.requests), 2)
+
+    async def test_reported_input_problem_does_not_invoke_prediction(self):
+        self.input_problem = "Cannot predict NMR properties: provide explicit SMILES and one shared solvent."
+        for text in ("ethanol in CDCl3", "SMILES: CCO", "SMILES: CCO; 1H solvent: CDCl3; 13C solvent: DMSO-d6"):
+            result, phases = await self._process(text)
+            self.assertEqual(result.kind, "reported_input_problem")
+            self.assertEqual(result.reported_message, self.input_problem)
+            self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+        self.assertEqual(self.requests, [])
+
+    async def test_interpreter_unavailability_is_retryable_before_prediction(self):
+        """Prove G01 outcome mapping; shared interpreter tests own deadline/fallback mechanics."""
+
+        for reason, kind in (
+            (InterpreterUnavailableReason.PROMPT_UNAVAILABLE, "interpreter_prompt_unavailable"),
+            (InterpreterUnavailableReason.DEADLINE_EXCEEDED, "interpreter_deadline_exceeded"),
+            (InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, "interpreter_endpoints_exhausted"),
+        ):
+            with patch.object(processor, "interpret", side_effect=InterpreterUnavailable(
+                reason, attempted_configuration_ids=("g01-test",),
+            )):
+                result, phases = await self._process()
+            self.assertEqual(result, AnalysisUnavailable(kind))
+            self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+        self.assertEqual(self.requests, [])
+
+    async def test_interpreter_route_events_do_not_publish_source_text(self):
+        self.interpretation_value = _INPUT
+        with self.assertLogs("magnet_provider", level="DEBUG") as logs:
+            await self._process(_PRIVATE)
+        rendered = "\n".join(logs.output)
+        self.assertIn("submitted_interpretation", rendered)
+        self.assertIn("g01-test", rendered)
+        self.assertNotIn(_PRIVATE, rendered)
 
     async def test_loaded_rejection_preserves_diagnostic_and_keeps_boot(self):
         diagnostic = "Cannot predict hydrogen: no eligible 1H atoms."
@@ -253,8 +328,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-        await self.analysis.interrupt()
-        await self.analysis.aclose()
+        await self.backend.aclose()
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
@@ -286,17 +360,17 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
 
 class G01ProviderInstallationTests(unittest.TestCase):
-    def test_provider_is_installed_without_scientific_or_interpreter_imports(self):
+    def test_provider_is_installed_without_scientific_or_model_sdk_imports(self):
         files = metadata.distribution("magnet-runner-contract-g01").files
         self.assertIn("magnet_provider_bindings/g_01_nmr_forward/processor.py", {str(path) for path in files})
         self.assertTrue(Path(processor.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()))
         result = subprocess.run([
             sys.executable, "-B", "-P", "-c",
             "import sys\n"
-            "for name in ('torch','torch_geometric','rdkit','omegaconf','numpy','inclusive','httpx','openai'):\n"
+            "for name in ('torch','torch_geometric','rdkit','omegaconf','numpy','inclusive','openai'):\n"
             "    sys.modules[name] = None\n"
-            "from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor\n"
-            "owner = AnalysisProcessor(analysis_kind_ref='g01_local_fixture', socket_path='/unused', startup_timeout=1, request_timeout=1)\n"
+            "from magnet_provider_bindings.g_01_nmr_forward.processor import UnixRunnerBackend\n"
+            "owner = UnixRunnerBackend(socket_path='/unused', startup_timeout=1, request_timeout=1)\n"
             "import asyncio\nasyncio.run(owner.aclose())\n",
         ], capture_output=True, text=True, check=False, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)

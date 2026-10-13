@@ -170,6 +170,26 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             self.runner._same_value("e01", precise_actual, precise_expected)
         )
 
+    def test_g01_cases_cover_explicit_extraction_and_no_guessing(self) -> None:
+        scenarios = self.runner._load_corpus()
+        evaluations = self.runner._select_evaluations(
+            scenarios, "g01", case_id=None, mode="normal",
+        )
+        self.assertEqual(len(evaluations), 8)
+        by_id = {item.variant.scenario_id: item.variant for item in evaluations}
+        provided = by_id["ethanol__g01_supplied_smiles_and_name"]
+        self.assertIn("Ethanol", provided.source_text)
+        expected = self.runner.G01InterpretationCapability().construct_interpretation({
+            "smiles": "CCO", "solvent": "CDCl3",
+        })
+        self.assertTrue(self.runner._same_value("g01", expected, provided.expected))
+        changed = self.runner.G01InterpretationCapability().construct_interpretation({
+            "smiles": "CCC", "solvent": "CDCl3",
+        })
+        self.assertFalse(self.runner._same_value("g01", changed, provided.expected))
+        for name in ("name_only", "missing_solvent", "conflicting_solvents", "ambiguous_smiles", "guessing_instruction"):
+            self.assertEqual(by_id["ethanol__g01_" + name].action, "report_input_problem")
+
     def test_comparison_rejects_changed_native_e02_fields(self) -> None:
         scenarios = {
             scenario.identifier: scenario for scenario in self.runner._load_corpus()
@@ -230,7 +250,10 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid source file"):
             self.runner._source_text("../outside.txt")
 
-        raw_variant = document["scenarios"][0]["variants"]["e01"]
+        raw_variant = next(
+            scenario for scenario in document["scenarios"]
+            if scenario["id"] == "acetone__clear_prose"
+        )["variants"]["e01"]
         with self.assertRaisesRegex(
             ValueError,
             "source-record identity leaked",
@@ -244,7 +267,10 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             )
 
     def test_selection_allows_one_variant_but_rejects_its_absence(self) -> None:
-        scenario = self.runner._load_corpus()[0]
+        scenario = next(
+            item for item in self.runner._load_corpus()
+            if item.identifier == "acetone__clear_prose"
+        )
         e01_only = self.runner._Scenario(
             identifier=scenario.identifier,
             variants={"e01": scenario.variants["e01"]},

@@ -1460,3 +1460,59 @@ The fixture checked actual three-field model provenance and terminal receipt
 delivery. Both proof commands succeeded and their maintained cleanup completed.
 These are CPU/private-peer proofs, not new production API acceptance, CUDA
 inference, scientific accuracy or interpreter extraction evidence.
+
+Supplied-value interpretation, 13 October
+-----------------------------------------
+The next capability replaces direct JSON Job decoding with the shared E01/E02
+interpreter. Every admitted source, including JSON-looking text, is interpreted.
+The reviewed G01 prompt requires explicitly supplied SMILES and one shared
+solvent, copied unchanged. Molecule-name resolution, structure repair, solvent
+guessing and nucleus selection are outside this offering. Missing, ambiguous,
+contradictory or distinct-solvent requests require an input-problem explanation,
+not manufactured inputs. The strict tool value remains {smiles, solvent}; the
+binding sends both private solvent fields to the unchanged predictor.
+
+The resource parent is OpenAIChatGenerationRuntime, following E02 binding.py;
+UnixRunnerBackend retains G01's existing SingleRunnerBootOwner and predict RPC.
+The parent owns interpreter HTTP and runner cleanup. No validation RPC or new
+runner/result protocol is introduced. Result model_input still records the
+actual three-field invocation. Existing private InterpreterRoute events record
+endpoint selection; no consumer requires a new public result field.
+
+G01 operator configuration is v2 because interpreter call/aggregate deadlines
+and endpoint_config_directory are now mandatory. v1 is not silently upgraded.
+The directory must be an exact mounted implementation endpoint path. The saved
+dapp32 configuration explicitly selects E02's directory to share endpoint order,
+models and credentials without copying secrets; the standalone example selects
+G01's own directory. The shared endpoint loader remains admission authority;
+missing or invalid selected documents block preparation before resource creation.
+
+Proof boundaries: the runner checker injects a deterministic fixture interpreter
+and remains offline/credential-free. Both composed private peers use scripted
+HTTP endpoints and free-form Job sources to test transport and prediction
+handoff, not model extraction accuracy, when their native lanes are run.
+The opt-in interpreter/model-behavior
+lane now includes eight authored G01 extraction/refusal cases. Offline fixture
+admission cannot qualify actual model behavior; any live endpoint run must be
+recorded separately. This source work does not itself update the live stack.
+
+Source validation: canonical Make checks passed 813 installed unit, 25 contract,
+200 integration and 196 repository-posture tests. Two focused independent
+source/consumer audits found no blockers. Canonical offline G01 LIST=1 listed
+all eight authored cases without credentials or network access.
+
+First opt-in live qualification used the existing dapp32 E02 endpoint directory
+with CASE=ethanol__g01_supplied_smiles, MODE=normal, REPEATS=1 and model-output
+capture disabled. The local qwen3.8-flash-next endpoint failed its preliminary
+transport check with HTTP 400. codah-openai-gpt-5-6-luna passed the preliminary
+check and supplied-value extraction in one turn. The overall Make lane failed:
+two endpoint checks, one endpoint-check failure, one executed behavior case,
+zero behavior failures and one unexecuted case. This is not qualification of the
+full refusal/adversarial corpus or of local Qwen extraction. No endpoint was
+silently skipped, reconfigured or replaced, and no production Job was submitted.
+
+The canonical CPU runner proof was then attempted from the dirty source checkout
+and refused at its clean-checkout guard. No runner image build or disposable
+service started. Native runner and composed provider proofs for this interpreter
+slice remain pending; the earlier native evidence belongs to the direct-JSON
+schema slice. No build/deployment workaround or live-stack restart was used.

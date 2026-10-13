@@ -22,7 +22,6 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from magnet_provider.analysis_runtime import PreparedRuntimeActivation
 from magnet_provider.runner_session import RunnerSessionClosed, abandon_runner_socket
 from magnet_provider_bindings.g_01_nmr_forward import processor as _PROCESSOR
 from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
@@ -43,14 +42,14 @@ class G01RunnerCompositionTests(unittest.TestCase):
         owner = SimpleNamespace(aclose=AsyncMock())
         failure = RuntimeError("scripted activation failure")
         activation = Mock(side_effect=failure)
-        prepared = PreparedRuntimeActivation(
-            construct_owner=Mock(return_value=owner), activate_owner=activation,
-        )
-        with patch.object(_CHECKER, "prepare_binding", return_value=prepared):
+        with patch.object(_CHECKER, "UnixRunnerBackend", return_value=owner), patch.object(
+            _CHECKER, "AnalysisProcessor", activation,
+        ):
             with self.assertRaises(RuntimeError) as caught:
                 _CHECKER.main()
         self.assertIs(caught.exception, failure)
-        activation.assert_called_once_with(owner)
+        activation.assert_called_once()
+        self.assertIs(activation.call_args.kwargs["runner_backend"], owner)
         owner.aclose.assert_awaited_once()
 
     def test_declared_volume_exposes_the_worker_socket_at_the_binding_path(self) -> None:

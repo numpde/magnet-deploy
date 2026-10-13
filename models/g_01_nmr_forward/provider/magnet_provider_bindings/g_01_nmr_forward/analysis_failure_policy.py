@@ -5,8 +5,9 @@ in models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/,
 omitting its local-only option. magnet_provider.controller._run_one_lifecycle
 selects through analysis_contract.AnalysisFailurePolicy.resolve;
 attempt_outcome.prepare_attempt_fail retains that code/message in canonical
-terminal bytes for delivery. Reviewed model rejection and worker-owned execution
-diagnostics may be forwarded; provider input/result limits use fixed messages.
+terminal bytes for delivery. Bounded interpreter input-problem explanations,
+reviewed model rejection and worker-owned execution diagnostics may be forwarded;
+provider input/result limits use fixed messages.
 """
 
 from enum import StrEnum
@@ -23,9 +24,10 @@ POLICY_PATH = Path(__file__).with_name("analysis_failure_policy.toml")
 
 
 class FailureKind(StrEnum):
-    """The four determinate classifications emitted by the G01 processor."""
+    """The determinate classifications emitted by the G01 processor."""
 
     PROVIDER_INPUT_REJECTED = "provider_input_rejected"
+    REPORTED_INPUT_PROBLEM = "reported_input_problem"
     MODEL_INPUT_REJECTED = "model_input_rejected"
     RUNNER_EXECUTION_FAILED = "runner_execution_failed"
     RESULT_TOO_LARGE = "result_too_large"
@@ -44,15 +46,15 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
         raise ValueError("Cannot read G01 failure policy: require only a [failures] table.")
     failures = document["failures"]
     if set(failures) != {kind.value for kind in FailureKind}:
-        raise ValueError("Cannot read G01 failure policy: all four processor failures must be covered exactly.")
+        raise ValueError("Cannot read G01 failure policy: every processor failure must be covered exactly.")
     return AnalysisFailurePolicy(tuple(_rule(kind, failures[kind.value]) for kind in FailureKind))
 
 
 def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
-    """Allow forwarding only at the reviewed model/worker diagnostic boundaries."""
+    """Forward only admitted interpreter explanations or model/worker diagnostics."""
 
     if (
-        kind in (FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
+        kind in (FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
         and type(value) is dict
         and set(value) == {"failure_code", "forward_failure_message"}
         and value["forward_failure_message"] is True
@@ -62,7 +64,8 @@ def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
     if type(value) is not dict or set(value) != {"failure_code", "failure_message"}:
         raise ValueError(
             f"Cannot read G01 failure policy: [{kind.value}] must contain only "
-            "failure_code and failure_message, or explicitly forward a model/worker diagnostic."
+            "failure_code and failure_message, or explicitly forward an admitted "
+            "interpreter explanation or model/worker diagnostic."
         )
     return AnalysisFailureRule(
         kind.value, AnalysisFailed(value["failure_code"], value["failure_message"]),

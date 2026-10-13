@@ -22,7 +22,7 @@ from magnet_provider.provider_process import _prepare_configured_provider_hello
 from magnet_provider_products.proart import PRODUCT
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import parse_e01_binding_config_v1
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import parse_binding_config_v1 as parse_e02
-from magnet_provider_bindings.g_01_nmr_forward.binding_config_v1 import parse_binding_config_v1 as parse_g01
+from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import parse_binding_config_v2 as parse_g01
 
 
 _PATH = Path("/reviewed-root/products/proart/provider/proof/provider_process_fixture.py")
@@ -121,7 +121,7 @@ class ProArtProviderPeerTests(unittest.TestCase):
             self.assertEqual(tuple(lane.implementation for lane in configured.lanes), PRODUCT.implementations)
             self.assertEqual({p.name for p in (root / "provider/implementations").iterdir()},
                              {"e01.toml", "e02.toml", "g01.toml"})
-            self.assertEqual({p.name for p in (root / "provider/secrets").iterdir()}, {"e01", "e02"})
+            self.assertEqual({p.name for p in (root / "provider/secrets").iterdir()}, {"e01", "e02", "g01"})
             for ref, parser in (("e01", parse_e01_binding_config_v1),
                                 ("e02", parse_e02), ("g01", parse_g01)):
                 parser((root / f"provider/implementations/{ref}.toml").read_bytes())
@@ -166,10 +166,14 @@ class ProArtProviderPeerTests(unittest.TestCase):
         self.handler.send_response = lambda status: self.statuses.append(status)
         self.handler.send_header = lambda *args: None
         self.handler.end_headers = lambda: None
-        for job in self.server.jobs[:2]:
+        for job in self.server.jobs:
             ref = job.implementation.identity.implementation_ref
             config = peer._INTERPRETER_CONFIGURATIONS[ref]
-            body = json.dumps({"model": config["model"]}).encode()
+            body = json.dumps({"model": config["model"], "messages": [
+                {"role": "system", "content": "fixture policy"},
+                {"role": "user", "content": "fixture capability"},
+                {"role": "user", "content": job.input.decode("utf-8")},
+            ]}).encode()
             self.handler.path = "/v1/chat/completions"
             self.handler.headers = {"Authorization": "Bearer " + config["api_key"],
                                     "Content-Length": str(len(body))}
@@ -181,8 +185,12 @@ class ProArtProviderPeerTests(unittest.TestCase):
             tool = reply["choices"][0]["message"]["tool_calls"][0]["function"]
             self.assertEqual(tool["name"], "submit_interpretation")
             self.assertEqual(json.loads(tool["arguments"])["value"], job.semantic_input)
-        for model in (peer._INTERPRETER_CONFIGURATIONS["e02"]["model"], "private-unknown-model"):
-            body = json.dumps({"model": model}).encode()
+        for model in (peer._INTERPRETER_CONFIGURATIONS["e01"]["model"], peer._INTERPRETER_CONFIGURATIONS["e02"]["model"], "private-unknown-model"):
+            body = json.dumps({"model": model, "messages": [
+                {"role": "system", "content": "fixture policy"},
+                {"role": "user", "content": "fixture capability"},
+                {"role": "user", "content": "private-unknown-source"},
+            ]}).encode()
             self.handler.headers = {"Authorization": "Bearer fixture-e01",
                                     "Content-Length": str(len(body))}
             self.handler.rfile = io.BytesIO(body)
@@ -191,6 +199,7 @@ class ProArtProviderPeerTests(unittest.TestCase):
             self.assertEqual(self.statuses[-1], 500)
             self.assertEqual(self.server.failure, "invalid_interpreter_post")
             self.assertNotIn(b"private-unknown-model", self.handler.wfile.getvalue())
+            self.assertNotIn(b"private-unknown-source", self.handler.wfile.getvalue())
 
     def test_duplicate_start_is_rejected(self):
         job = self.server.jobs[0]

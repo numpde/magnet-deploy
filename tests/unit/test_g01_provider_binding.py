@@ -26,33 +26,44 @@ from magnet_provider.provider_hello import (
     prepare_provider_hello,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
+from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy, OpenAIChatEndpointSpec
 from magnet_provider_bindings.g_01_nmr_forward import binding
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import (
     parse_analysis_failure_policy,
 )
-from magnet_provider_bindings.g_01_nmr_forward.binding_config_v1 import (
-    BindingConfig, MAXIMUM_DOCUMENT_BYTES, SCHEMA_ID, parse_binding_config_v1,
+from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import (
+    BindingConfig, MAXIMUM_DOCUMENT_BYTES, SCHEMA_ID, parse_binding_config_v2,
 )
 from magnet_runner_contracts.runner_g_01_nmr_forward.identity import RUNNER_CONTRACT_ID, RUNNER_REF
 
 
 _EXAMPLE = Path("/reviewed-root/models/g_01_nmr_forward/provider/g01.toml.example")
 _PRIVATE = "private-g01-operator-or-runner-marker"
+_CONFIG_FIELDS = {
+    "startup_timeout_seconds": 45, "request_timeout_seconds": 180,
+    "interpreter_call_policy": OpenAIChatCallPolicy(request_timeout_seconds=90, turn_timeout_seconds=190),
+    "interpretation_timeout_seconds": 900,
+    "endpoint_config_directory": Path("/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"),
+}
+_ENDPOINT_SPECS = (OpenAIChatEndpointSpec(
+    configuration_id="g01-test", base_url="https://fixture.invalid/v1",
+    api_key="fixture-key", model="scripted", reasoning_effort=None,
+),)
 
 
 class G01BindingConfigurationTests(unittest.TestCase):
     def test_example_and_exact_document_size_boundary(self):
         raw = _EXAMPLE.read_bytes()
-        expected = BindingConfig(startup_timeout_seconds=45, request_timeout_seconds=180)
-        self.assertEqual(parse_binding_config_v1(raw), expected)
+        expected = BindingConfig(**_CONFIG_FIELDS)
+        self.assertEqual(parse_binding_config_v2(raw), expected)
         padded = raw + b"\n#" + b"x" * (MAXIMUM_DOCUMENT_BYTES - len(raw) - 2)
         self.assertEqual(len(padded), 8192)
-        self.assertEqual(parse_binding_config_v1(padded), expected)
+        self.assertEqual(parse_binding_config_v2(padded), expected)
         for invalid in (b"", padded + b"x"):
             with self.subTest(size=len(invalid)), self.assertRaises(ValueError):
-                parse_binding_config_v1(invalid)
+                parse_binding_config_v2(invalid)
         with self.assertRaises(TypeError):
-            parse_binding_config_v1(raw.decode("utf-8"))
+            parse_binding_config_v2(raw.decode("utf-8"))
 
     def test_rejects_schema_shape_and_encoding_drift(self):
         raw = _EXAMPLE.read_bytes()
@@ -67,42 +78,67 @@ class G01BindingConfigurationTests(unittest.TestCase):
             raw.replace(b"request_timeout_seconds = 180", b"request_timeout_seconds = true"),
         ):
             with self.subTest(size=len(invalid)), self.assertRaises(ValueError):
-                parse_binding_config_v1(invalid)
+                parse_binding_config_v2(invalid)
 
     def test_deadlines_reject_nonfinite_nonpositive_and_nonbuiltin_numbers(self):
         class NumericSubclass(float):
             pass
 
-        for field in ("startup_timeout_seconds", "request_timeout_seconds"):
+        for field in ("startup_timeout_seconds", "request_timeout_seconds", "interpretation_timeout_seconds"):
             for value in (True, False, 0, -1, float("nan"), float("inf"), -float("inf"), 10**1000, NumericSubclass(1), "1"):
                 with self.subTest(field=field, type=type(value).__name__), self.assertRaises(ValueError):
                     BindingConfig(**{
-                        "startup_timeout_seconds": 45,
-                        "request_timeout_seconds": 180,
+                        **_CONFIG_FIELDS,
                         field: value,
                     })
         with self.assertRaises(ValueError):
-            BindingConfig(startup_timeout_seconds=45.001, request_timeout_seconds=180)
-        config = BindingConfig(startup_timeout_seconds=45, request_timeout_seconds=1)
+            BindingConfig(**{**_CONFIG_FIELDS, "startup_timeout_seconds": 45.001})
+        config = BindingConfig(**{**_CONFIG_FIELDS, "request_timeout_seconds": 1})
         self.assertIs(type(config.startup_timeout_seconds), float)
         self.assertIs(type(config.request_timeout_seconds), float)
 
+    def test_endpoint_directory_is_explicit_and_cannot_escape_the_mounted_namespace(self):
+        raw = _EXAMPLE.read_bytes()
+        original = str(_CONFIG_FIELDS["endpoint_config_directory"]).encode()
+        for path in (b"/tmp/endpoints", original + b"/", original + b"/extra",
+                     original.replace(b"/g01/", b"/g01/../e02/"),
+                     original.replace(b"/g01/", b"//g01/")):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                parse_binding_config_v2(raw.replace(original, path))
+        shared = parse_binding_config_v2(raw.replace(b"/g01/", b"/e02/"))
+        self.assertEqual(shared.endpoint_config_directory, Path(str(_CONFIG_FIELDS["endpoint_config_directory"]).replace("/g01/", "/e02/")))
+        with self.assertRaises(ValueError):
+            parse_binding_config_v2(raw.replace(b"config.v2", b"config.v1"))
+
 
 class G01BindingLifetimeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_construction_and_activation_acquire_no_live_resources(self):
+    async def asyncSetUp(self):
+        loader = patch.object(binding, "load_openai_chat_endpoint_specs", return_value=_ENDPOINT_SPECS)
+        self.loader = loader.start()
+        self.addCleanup(loader.stop)
+
+    async def test_unavailable_selected_endpoints_fail_before_owner_construction_without_private_details(self):
+        self.loader.side_effect = ValueError(_PRIVATE)
+        with patch.object(binding, "OpenAIChatGenerationRuntime") as constructor:
+            with self.assertRaises(AnalysisImplementationPreparationError) as caught:
+                binding.prepare_binding(parse_binding_config_v2(_EXAMPLE.read_bytes()))
+        self.assertEqual((caught.exception.stage, caught.exception.reason), ("endpoint_specs", "invalid_configuration"))
+        self.assertNotIn(_PRIVATE, "".join(traceback.format_exception(caught.exception)))
+        constructor.assert_not_called()
+
+    async def test_construction_acquires_no_live_resources_and_activation_has_a_separate_processor(self):
         """Measure within one live event loop, before readiness can attach."""
 
         descriptors = set(os.listdir("/proc/self/fd"))
         threads = set(threading.enumerate())
-        prepared = binding.prepare_binding(parse_binding_config_v1(_EXAMPLE.read_bytes()))
+        prepared = binding.prepare_binding(parse_binding_config_v2(_EXAMPLE.read_bytes()))
         owner = prepared.construct_owner()
         try:
             self.assertEqual(set(os.listdir("/proc/self/fd")), descriptors)
             self.assertEqual(set(threading.enumerate()), threads)
-            self.assertIs(prepared.activate_owner(owner), owner)
-            self.assertEqual(set(os.listdir("/proc/self/fd")), descriptors)
-            self.assertEqual(set(threading.enumerate()), threads)
-            self.assertEqual(owner.analysis_kind_ref, "peaks_from_mol")
+            processor = prepared.activate_owner(owner)
+            self.assertIsNot(processor, owner)
+            self.assertEqual(processor.analysis_kind_ref, "peaks_from_mol")
         finally:
             await owner.aclose()
 
@@ -117,7 +153,7 @@ class G01BindingLifetimeTests(unittest.IsolatedAsyncioTestCase):
         )
         owner = prepared.construct_owner()
         try:
-            self.assertIs(prepared.activate_owner(owner), owner)
+            self.assertEqual(prepared.activate_owner(owner).analysis_kind_ref, "peaks_from_mol")
         finally:
             await owner.aclose()
 
@@ -138,7 +174,7 @@ class G01BindingLifetimeTests(unittest.IsolatedAsyncioTestCase):
             opened.assert_called_once()
         owner = prepared.construct_owner()
         try:
-            self.assertIs(prepared.activate_owner(owner), owner)
+            self.assertEqual(prepared.activate_owner(owner).analysis_kind_ref, "peaks_from_mol")
         finally:
             await owner.aclose()
 
@@ -165,7 +201,7 @@ class G01BindingPublicationTests(unittest.TestCase):
             "provider_input_rejected": "input_rejected",
             "result_too_large": "result_too_large",
         }
-        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"model_input_rejected", "runner_execution_failed"})
+        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"reported_input_problem", "model_input_rejected", "runner_execution_failed"})
         for kind, code in expected_codes.items():
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(_PRIVATE)))
@@ -181,7 +217,7 @@ class G01BindingPublicationTests(unittest.TestCase):
                 self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
                 if kind == "provider_input_rejected":
                     message = document["failure_message"]
-                    for fact in ("exactly smiles and solvent", "both strings", "same solvent", "1H", "13C", "separate jobs"):
+                    for fact in ("non-empty UTF-8 text", "16384 bytes", "control characters", "newline or tab"):
                         self.assertIn(fact, message)
                     for obsolete in ("h_solvent", "c_solvent", "null"):
                         self.assertNotIn(obsolete, message)
@@ -191,6 +227,7 @@ class G01BindingPublicationTests(unittest.TestCase):
 
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         for kind, code, reason in (
+            ("reported_input_problem", "input_rejected", "Cannot predict NMR properties: supply explicit SMILES and one shared solvent."),
             ("model_input_rejected", "input_rejected", "Cannot predict hydrogen: no eligible 1H atoms."),
             ("runner_execution_failed", "runner_execution_failed", "Cannot project G01 prediction result: numerical values must be finite."),
         ):

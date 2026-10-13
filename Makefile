@@ -270,7 +270,7 @@ help:
 		'                                Targets come from the selected products/<product>/deployment.toml.example.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
 		'                                g01_local checks provider HTTPS delivery of a CPU prediction and loaded-model rejection.' \
-		'                                No interpreter; uses its built local-product image and CPU runner.' \
+		'                                Private scripted interpreter, local-product image and CPU runner.' \
 		'  make provider/test/g01-recovery' \
 		'                                Prove checkpoint output failure, runner retirement (70 or owner-loss 72),' \
 		'                                same-image container replacement, then a new Job prediction.' \
@@ -305,7 +305,7 @@ help:
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
-		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02] [REPEATS=1]' \
+		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02|g01] [REPEATS=1]' \
 		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
 		'       [REQUEST_TIMEOUT_SECONDS=25] [INTERPRETATION_TIMEOUT_SECONDS=240]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
@@ -742,8 +742,8 @@ interpreter/model-behavior:
 	elif [[ "$${INTERPRETER_LIST_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
 		printf '%s\n' 'LIST must be set on the make command line.' >&2; exit 2; \
 	fi; \
-	if [[ "$$implementation" != e01 && "$$implementation" != e02 ]]; then \
-		printf '%s\n' 'IMPLEMENTATION must be e01 or e02.' >&2; exit 2; \
+	if [[ "$$implementation" != e01 && "$$implementation" != e02 && "$$implementation" != g01 ]]; then \
+		printf '%s\n' 'IMPLEMENTATION must be e01, e02 or g01.' >&2; exit 2; \
 	fi; \
 	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
 		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
