@@ -1598,3 +1598,40 @@ Together with the earlier eight cases, this supplies bounded OpenAI extraction,
 refusal and repair evidence. Qwen behavior remains unqualified; the cause of
 its HTTP rejection and production activation remain unresolved. No endpoint
 edits, credential copies or production restart were performed.
+
+Authorized dapp32 activation, 13 October
+-----------------------------------------
+The user confirmed Qwen is currently down, accepted that outage, and required
+it to remain an interpreter provider. Preserve the active endpoint order;
+Qwen's earlier disabled-alternative comment is historical, not current intent.
+Its HTTP 400 and unexecuted qualification cases remain recorded; no cause or
+Qwen behavioral success is inferred. The existing shared runtime advances on
+endpoint transport failure and uses the next configured endpoint. OpenAI's
+bounded qualification is evidence for that route, not an every-endpoint-green
+gate or a reason to disable Qwen. Focused peer audits found no further concrete
+source/workflow blocker; no backend or shared request policy was changed.
+
+Canonical make provider/deployment/up DEPLOYMENT=nmr-dapp32-com succeeded.
+Startup validation passed; all three runner health gates and provider health
+passed. The deployed ProArt provider is:
+  image sha256:78653319cc5bb91546b6c10e1d90c736d961ff4de993148510951c50ab334be1
+  inputs sha256:6c9c563587f90863a5461a3a8a7a3ef9805b6a953f6777a9c47c4dbf62a248ef
+  build source f1f4a911e3e0877db47d023c5e176e9ccb399b54
+Later qualification commits change tests/notes, not these immutable inputs.
+The canonical frozen operator bundle is generation-p3zFh3WuXX under the protected
+dapp32 secret bundle directory; no secret values are recorded here.
+
+Post-activation canonical status reported provider running/healthy and ready.
+E01/E02 retain cpu-x86_64 and G01 retains cuda13-x86_64 on the saved Ada UUID
+GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. All three runner container IDs and image
+IDs match the pre-activation status, but their uptime reset: the canonical
+workflow restarted runners and replaced the provider. This is not a claim that
+the runners were uninterrupted. The terminal-outbox volume and saved product,
+resources, signing credential, endpoint order and generation windows were
+preserved. No training process or training configuration was targeted; this
+does not establish measured training non-interference.
+
+Activation/readiness is proved, not a production Job or public API discovery,
+selection and execution. No such Job was submitted, and the stopped API-cause
+lookup and credential enumeration were not resumed. Qwen availability and its
+behavioral qualification remain limits, not blockers under the user's decision.

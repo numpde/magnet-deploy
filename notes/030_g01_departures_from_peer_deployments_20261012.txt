@@ -551,3 +551,14 @@ The path grammar is bounded to the implementation secret namespace; selecting
 a directory does not mount it. Existing product Compose authority and shared
 endpoint-file admission remain necessary. Standalone G01 has its own root and
 reviewed blank-key example; it cannot implicitly use another product's secrets.
+
+Later dapp32 activation checkpoint, 13 October
+----------------------------------------------
+The interpreter-enabled provider from f1f4a91 was activated through canonical
+Make after the user accepted Qwen's outage while requiring it to remain
+configured. Post-start canonical status is running/healthy and ready, replacing
+the earlier observed degraded:hello status as the current readiness observation.
+This is not evidence that the API catalog cause was diagnosed, nor a public
+discovery/selection/execution proof. The stopped API-cause lookup was not
+resumed. Precise image/input/bundle and bounded qualification evidence are in
+note 029's Authorized dapp32 activation section.
