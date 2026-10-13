@@ -86,6 +86,8 @@ override INTERPRETER_MOLECULE_INPUT := $(value MOLECULE)
 override INTERPRETER_MOLECULE_INPUT_ORIGIN := $(origin MOLECULE)
 override INTERPRETER_CASE_INPUT := $(value CASE)
 override INTERPRETER_CASE_INPUT_ORIGIN := $(origin CASE)
+override INTERPRETER_ENDPOINT_INPUT := $(value ENDPOINT)
+override INTERPRETER_ENDPOINT_INPUT_ORIGIN := $(origin ENDPOINT)
 override INTERPRETER_MODE_INPUT := $(value MODE)
 override INTERPRETER_MODE_INPUT_ORIGIN := $(origin MODE)
 override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT := $(value SHOW_MODEL_OUTPUT)
@@ -118,7 +120,7 @@ override G01_CONFIG_INPUT := $(value G01_CONFIG)
 override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
@@ -133,6 +135,7 @@ export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRE
 export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_CASE_INPUT INTERPRETER_CASE_INPUT_ORIGIN
 export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN
 export INTERPRETER_LIST_INPUT INTERPRETER_LIST_INPUT_ORIGIN
+export INTERPRETER_ENDPOINT_INPUT INTERPRETER_ENDPOINT_INPUT_ORIGIN
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
@@ -306,6 +309,8 @@ help:
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02|g01] [REPEATS=1]' \
+		'                                ENDPOINT=<configuration-id> tests only that endpoint; omitted tests all.' \
+		'                                ENDPOINT selects the TOML id, not the model name; cannot combine with LIST.' \
 		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
 		'       [REQUEST_TIMEOUT_SECONDS=25] [INTERPRETATION_TIMEOUT_SECONDS=240]' \
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
@@ -724,6 +729,15 @@ interpreter/model-behavior:
 	elif [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
 		printf '%s\n' 'CASE must be set on the make command line.' >&2; exit 2; \
 	fi; \
+	endpoint=''; \
+	if [[ "$${INTERPRETER_ENDPOINT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
+		endpoint="$${INTERPRETER_ENDPOINT_INPUT:-}"; \
+		if ! [[ "$$endpoint" =~ ^[a-z0-9][a-z0-9._-]{0,127}$$ ]]; then \
+			printf '%s\n' 'Cannot select interpreter endpoint: ENDPOINT must be a 1..128-character configuration id using lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.' >&2; exit 2; \
+		fi; \
+	elif [[ "$${INTERPRETER_ENDPOINT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
+		printf '%s\n' 'ENDPOINT must be set on the make command line.' >&2; exit 2; \
+	fi; \
 	mode=all; \
 	if [[ "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
 		mode="$${INTERPRETER_MODE_INPUT:-}"; \
@@ -763,12 +777,16 @@ interpreter/model-behavior:
 	if [[ "$$list" != 0 && "$$list" != 1 ]]; then \
 		printf '%s\n' 'LIST must be 0 or 1.' >&2; exit 2; \
 	fi; \
+	if [[ "$$list" == 1 && -n "$$endpoint" ]]; then \
+		printf '%s\n' 'Cannot select interpreter endpoint with LIST=1: listing cases is credential-free and does not load endpoint configuration. Omit ENDPOINT when listing cases.' >&2; exit 2; \
+	fi; \
 	$(MAKE) --no-print-directory check/test-image; \
 	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
 	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
 	model_behavior_args=(--implementation "$$implementation" --mode "$$mode" --repeats "$$repeats"); \
 	model_behavior_args+=(--request-timeout-seconds "$$request_timeout" --interpretation-timeout-seconds "$$total_timeout"); \
 	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
+	if [[ -n "$$endpoint" ]]; then model_behavior_args+=(--endpoint "$$endpoint"); fi; \
 	if [[ "$$show_model_output" == 1 ]]; then \
 		model_behavior_args+=(--show-model-output); \
 	else \

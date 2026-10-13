@@ -8,7 +8,7 @@ mkdir -p "$temporary_root/bin" "$temporary_root/interpreter-config"
 cp "$repo_root/repository_checks/fixtures/fake-interpreter-lane-docker.sh" \
     "$temporary_root/bin/docker"
 chmod 755 "$temporary_root/bin/docker"
-unset IMPLEMENTATION MODE MOLECULE CASE REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
+unset IMPLEMENTATION MODE MOLECULE CASE ENDPOINT REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
 
 docker_log="$temporary_root/docker.log"
 diagnostic="$temporary_root/diagnostic"
@@ -62,6 +62,27 @@ assert_last_command_contains '--implementation g01'
 assert_last_command_contains 'dst=/run/interpreter-config,readonly'
 
 : > "$docker_log"
+run_lane IMPLEMENTATION=g01 ENDPOINT=proart-llm-2-gemma-4-12b
+assert_last_command_contains '--endpoint proart-llm-2-gemma-4-12b'
+
+: > "$docker_log"
+if ENDPOINT=fixture run_lane > /dev/null 2> "$diagnostic"; then
+    printf '%s\n' 'ambient ENDPOINT unexpectedly selected an endpoint' >&2
+    exit 2
+fi
+grep -Fq 'ENDPOINT must be set on the make command line.' "$diagnostic"
+[[ ! -s "$docker_log" ]]
+
+: > "$docker_log"
+literal_endpoint='ENDPOINT=$(shell touch '"$temporary_root"'/expanded)'
+if run_lane "$literal_endpoint" > /dev/null 2> "$diagnostic"; then
+    printf '%s\n' 'Make syntax unexpectedly passed endpoint validation' >&2
+    exit 2
+fi
+[[ ! -e "$temporary_root/expanded" && ! -s "$docker_log" ]]
+grep -Fq 'Cannot select interpreter endpoint:' "$diagnostic"
+
+: > "$docker_log"
 run_lane SHOW_MODEL_OUTPUT=0
 assert_last_command_contains '--hide-model-output'
 if tail -n 1 "$docker_log" | grep -Fq -- '--show-model-output'; then
@@ -109,6 +130,7 @@ grep -Fq 'IMPLEMENTATION must be set on the make command line.' "$diagnostic"
 [[ ! -s "$docker_log" ]]
 
 for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MOLECULE=' \
+    'ENDPOINT=' 'ENDPOINT=../escape' 'ENDPOINT=fixture LIST=1' \
     'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \
     'CASE=../escape' 'REQUEST_TIMEOUT_SECONDS=0' 'REQUEST_TIMEOUT_SECONDS=301' \
     'REQUEST_TIMEOUT_SECONDS=999999999999999999999999' 'REQUEST_TIMEOUT_SECONDS=1.5' \

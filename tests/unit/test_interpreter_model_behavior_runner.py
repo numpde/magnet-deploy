@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 import importlib.util
 import io
@@ -676,6 +676,64 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                                           "--interpretation-timeout-seconds", total]), \
                  self.assertRaises(SystemExit):
                 self.runner._arguments()
+
+    def test_endpoint_selection_cannot_be_combined_with_credential_free_listing(self) -> None:
+        with patch.object(sys, "argv", [str(RUNNER_PATH), "--implementation", "g01",
+                                       "--list", "--endpoint", "gemma"]), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                self.runner._arguments()
+
+    def test_selected_endpoint_alone_is_bound_checked_and_evaluated(self) -> None:
+        """Prove selection before transport, not real model behavior."""
+
+        selected = SimpleNamespace(configuration_id="gemma", model="gemma-4-12b")
+        other = SimpleNamespace(configuration_id="other", model="gemma-4-12b")
+        endpoint = self.runner.InterpreterEndpoint("gemma", "gemma-4-12b", AsyncMock())
+        release = AsyncMock()
+        bound = SimpleNamespace(endpoints=(endpoint,), join_response_releases=release)
+        check = AsyncMock(return_value=self.runner._EndpointCheck(duration_ms=1, transport_failure=None))
+        observe = AsyncMock(return_value=self.runner._Observation(
+            action="report_input_problem", constructor_attempts=0, constructor_rejections=0,
+            duration_ms=1, injected_rejections=0, message=None, model_outputs=(),
+            passed=True, reason="ok", transport_failure=None, turns=1, value=None,
+        ))
+        evaluations = self.runner._select_evaluations(
+            self.runner._load_corpus(), "g01", case_id="g01__empty_smiles", mode="normal",
+        )
+        with patch.object(self.runner, "load_openai_chat_endpoint_specs", return_value=(other, selected)), \
+             patch.object(self.runner.httpx, "AsyncClient", _AsyncClient), \
+             patch.object(self.runner, "bind_openai_chat_endpoints", return_value=bound) as bind, \
+             patch.object(self.runner, "_check_endpoint", check), \
+             patch.object(self.runner, "_observe", observe), redirect_stdout(io.StringIO()):
+            result = asyncio.run(self.runner._run(
+                binding=self.runner._binding("g01"), config_dir=Path("/unused"),
+                evaluations=evaluations, repeats=1, show_model_output=False, endpoint_id="gemma",
+            ))
+        self.assertEqual(result, 0)
+        self.assertEqual(bind.call_args.args[0], (selected,))
+        check.assert_awaited_once_with(endpoint)
+        observe.assert_awaited_once()
+        self.assertIs(observe.await_args.kwargs["endpoint"], endpoint)
+        release.assert_awaited_once()
+
+    def test_unknown_endpoint_or_model_alias_is_rejected_before_http_activation(self) -> None:
+        specs = (SimpleNamespace(configuration_id="gemma", model="gemma-4-12b"),)
+        for selector in ("unknown", "gemma-4-12b", ""):
+            with self.subTest(selector=selector), \
+                 patch.object(self.runner, "load_openai_chat_endpoint_specs", return_value=specs), \
+                 patch.object(self.runner.httpx, "AsyncClient") as client, \
+                 patch.object(self.runner, "bind_openai_chat_endpoints") as bind, \
+                 patch.object(self.runner, "_check_endpoint", AsyncMock()) as check, \
+                 patch.object(self.runner, "_observe", AsyncMock()) as observe:
+                with self.assertRaisesRegex(ValueError, "no endpoint requests were sent"):
+                    asyncio.run(self.runner._run(
+                        binding=self.runner._binding("g01"), config_dir=Path("/unused"),
+                        evaluations=(), repeats=1, show_model_output=False, endpoint_id=selector,
+                    ))
+                client.assert_not_called()
+                bind.assert_not_called()
+                check.assert_not_awaited()
+                observe.assert_not_awaited()
 
     def test_quiet_mode_suppresses_endpoint_diagnostics(self) -> None:
         scenarios = {

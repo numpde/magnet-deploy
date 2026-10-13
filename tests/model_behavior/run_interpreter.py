@@ -711,9 +711,18 @@ async def _run(
     evaluations: tuple[_Evaluation, ...],
     repeats: int,
     show_model_output: bool,
+    endpoint_id: str | None = None,
     request_timeout_seconds: int = _REQUEST_TIMEOUT_SECONDS,
     interpretation_timeout_seconds: int = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> int:
+    endpoint_specs = load_openai_chat_endpoint_specs(config_dir)
+    if endpoint_id is not None:
+        endpoint_specs = tuple(spec for spec in endpoint_specs if spec.configuration_id == endpoint_id)
+        if not endpoint_specs:
+            raise ValueError(
+                "Cannot select interpreter endpoint: --endpoint does not match a configured id. "
+                "Check the id field in CONFIG_DIR; no endpoint requests were sent."
+            )
     # Two HTTP attempts plus backoff/cleanup must fit inside a turn. Keep the
     # overall interpretation budget independent so slow models stay bounded.
     turn_timeout_seconds = 2 * request_timeout_seconds + 10
@@ -743,7 +752,7 @@ async def _run(
             )
         )
         endpoints = bind_openai_chat_endpoints(
-            load_openai_chat_endpoint_specs(config_dir),
+            endpoint_specs,
             OpenAIChatCallPolicy(
                 request_timeout_seconds=request_timeout_seconds,
                 turn_timeout_seconds=turn_timeout_seconds,
@@ -842,6 +851,7 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--implementation", choices=("e01", "e02", "g01"), required=True)
     parser.add_argument("--config-dir", type=Path)
     parser.add_argument("--case")
+    parser.add_argument("--endpoint", help="Select one configured endpoint by its TOML id, not its model name.")
     parser.add_argument(
         "--mode",
         choices=("all", "normal", "forced_repair"),
@@ -864,6 +874,8 @@ def _arguments() -> argparse.Namespace:
     parser.set_defaults(show_model_output=True)
     parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
+    if arguments.list and arguments.endpoint is not None:
+        parser.error("--endpoint cannot be used with --list; listing cases does not load endpoint configuration")
     if not 1 <= arguments.request_timeout_seconds <= 300:
         parser.error("--request-timeout-seconds must be between 1 and 300")
     if not 1 <= arguments.interpretation_timeout_seconds <= 3600:
@@ -902,6 +914,7 @@ def main() -> int:
                 evaluations=evaluations,
                 repeats=arguments.repeats,
                 show_model_output=arguments.show_model_output,
+                endpoint_id=arguments.endpoint,
                 request_timeout_seconds=arguments.request_timeout_seconds,
                 interpretation_timeout_seconds=arguments.interpretation_timeout_seconds,
             )
