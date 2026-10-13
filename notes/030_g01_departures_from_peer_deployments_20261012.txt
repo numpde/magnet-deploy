@@ -497,3 +497,43 @@ G01 remains inactive. Next: confirm/install the API catalog migration through
 the API owner's authorized deployment workflow, then reapply the audited
 combined configuration and normal up. No new test Job was submitted, no
 credential replaced, no API deployment performed, and no commits pushed.
+
+Publication failure isolation and combined reactivation, 13 October
+------------------------------------------------------------------
+The user required working analysis lanes to survive a rejected offering
+announcement. Commit f2fc597 separates verified hello 404 resource_not_found
+from local, authentication/authorization and response-contract failures. Only
+that rejection stays inside the publisher; shared supervision remains strict.
+The publisher retries the latest complete configured snapshot after the smaller
+of its heartbeat interval and 60 seconds. An intervening outage preserves this
+cadence and rejection state; a bound successful receipt clears both. It neither
+probes subsets nor treats the rejected hello as evidence of execution permission
+or of the surviving remote snapshot. The active contract is in note 015.
+
+degraded:hello means all execution lanes are otherwise ready while publication
+remains rejected. Healthcheck accepts this serviceable state, with lane holds,
+execution outages, fatal state and stopping retaining their stronger precedence.
+Independent design and integrated audits found no blockers. Container-backed
+unit (803), integration (200), contract and repository posture (196) checks passed.
+The concurrency regression runs both actual supervision groups with mocked lane
+work/reconciliation; it proves task isolation, not new model execution.
+
+Commit 96ef243 reapplied provider.toml byte-identically to audited 28121f0, with
+the same local CPU E01/E02 and exact Ada CUDA G01 targets and generation window.
+The fixed ProArt provider built and verified through the maintained WLAN lane:
+image sha256:fa85fc42dcd9cf585633a5b43541af3b59fa2705cec5b9c21c29ed8386844d6b,
+inputs sha256:1db75ffc89cd10dd40cd03b5a8069b71f8768b15b95ffb4b3aeb7a2390a2d98c.
+Normal up succeeded with all three exact runners verified. Post-start status
+reported degraded:hello, provider running/healthy with RestartCount=0, and the
+warning recorded all three analysis-kind refs and a 60-second retry wait.
+At 07:58 UTC, three rejected publication events had been observed; the same
+provider still reported healthy, RestartCount=0 and degraded:hello.
+This directly exercises rejected publication without losing execution readiness.
+Ada observation retained incumbent PID 3952528 at 8612 MiB and showed the new
+G01 worker at 88 MiB; these snapshots do not establish training non-interference.
+
+Current state supersedes the temporary default recovery above: combined ProArt
+is running; the combined hello snapshot remains unaccepted. No new Job was
+submitted and no production API catalog state was inspected or changed.
+Confirm/install the API catalog row separately; the publisher can then recover
+without restarting the healthy analysis service. No new credential is needed.
