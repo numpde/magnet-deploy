@@ -127,9 +127,40 @@
         "record_kind": "synthetic",
         "purpose": "Distinguish reported numeric fields and their signs."
       }
+    },
+    "g01_supplied_structure": {
+      "name": "Authored G01 supplied structure",
+      "source": {
+        "record_kind": "synthetic",
+        "purpose": "Test literal SMILES and solvent extraction; chemical validity, predictor admission and scientific accuracy are not established."
+      }
     }
   },
   "scenarios": [
+    {
+      "id": "g01__exact_preservation",
+      "purpose": "Preserve supplied atom order, brackets, charge, isotope, stereochemistry and solvent spelling, including after injected repair.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/exact_preservation.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": null,
+          "class": "normative",
+          "forced_repair": true,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "[O-]C(=O)[C@@H]([NH3+])[13CH3]",
+            "solvent": "DMSO-d6"
+          }
+        }
+      }
+    },
     {
       "id": "ethanol__g01_supplied_smiles",
       "purpose": "Qualify G01 supplied-value extraction: supplied smiles.",

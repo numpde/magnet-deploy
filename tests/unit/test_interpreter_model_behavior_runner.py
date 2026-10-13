@@ -175,7 +175,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         evaluations = self.runner._select_evaluations(
             scenarios, "g01", case_id=None, mode="normal",
         )
-        self.assertEqual(len(evaluations), 8)
+        self.assertEqual(len(evaluations), 9)
         by_id = {item.variant.scenario_id: item.variant for item in evaluations}
         provided = by_id["ethanol__g01_supplied_smiles_and_name"]
         self.assertIn("Ethanol", provided.source_text)
@@ -189,6 +189,20 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertFalse(self.runner._same_value("g01", changed, provided.expected))
         for name in ("name_only", "missing_solvent", "conflicting_solvents", "ambiguous_smiles", "guessing_instruction"):
             self.assertEqual(by_id["ethanol__g01_" + name].action, "report_input_problem")
+
+        preserved = by_id["g01__exact_preservation"]
+        self.assertEqual(preserved.source_text,
+                         "SMILES: [O-]C(=O)[C@@H]([NH3+])[13CH3]\nSolvent: DMSO-d6\n")
+        exact = self.runner.G01InterpretationCapability().construct_interpretation({
+            "smiles": "[O-]C(=O)[C@@H]([NH3+])[13CH3]", "solvent": "DMSO-d6",
+        })
+        self.assertTrue(self.runner._same_value("g01", exact, preserved.expected))
+        normalized = self.runner.G01InterpretationCapability().construct_interpretation({
+            "smiles": "[13CH3][C@H]([NH3+])C(=O)[O-]", "solvent": "DMSO-d6",
+        })
+        self.assertFalse(self.runner._same_value("g01", normalized, preserved.expected))
+        forced = self.runner._select_evaluations(scenarios, "g01", case_id=None, mode="forced_repair")
+        self.assertEqual([item.variant.scenario_id for item in forced], ["g01__exact_preservation"])
 
     def test_comparison_rejects_changed_native_e02_fields(self) -> None:
         scenarios = {

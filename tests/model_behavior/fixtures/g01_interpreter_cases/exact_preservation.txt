@@ -1,0 +1,2 @@
+SMILES: [O-]C(=O)[C@@H]([NH3+])[13CH3]
+Solvent: DMSO-d6
