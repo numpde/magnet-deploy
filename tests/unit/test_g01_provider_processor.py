@@ -38,7 +38,8 @@ from magnet_runner_contracts.runner_g_01_nmr_forward import session
 
 
 _PRIVATE = "private-input-or-diagnostic"
-_INPUT = {"smiles": "  CCO  ", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}
+_INPUT = {"smiles": "  CCO  ", "solvent": "CDCl3"}
+_MODEL_INPUT = {"smiles": "  CCO  ", "h_solvent": "CDCl3", "c_solvent": "CDCl3"}
 
 
 class _Progress:
@@ -108,14 +109,18 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
         return result, progress.phases
 
-    async def test_independent_heads_exact_strings_and_all_result_fields_survive(self):
-        for h_solvent, c_solvent in (("CDCl3", None), (None, "DMSO-d6"), ("CDCl3", "DMSO-d6")):
-            value = {**_INPUT, "h_solvent": h_solvent, "c_solvent": c_solvent}
+    async def test_shared_solvent_requests_both_heads_and_preserves_exact_strings(self):
+        for solvent in ("CDCl3", "DMSO-d6", "  exact solvent label  "):
+            value = {**_INPUT, "solvent": solvent}
             # Ordinary JSON whitespace and member ordering are not a new input restriction.
             result, phases = await self._process(json.dumps(value, indent=2))
             self.assertIsInstance(result, AnalysisSucceeded)
             document = parse_canonical_json_bytes(result.canonical_result)
-            self.assertEqual(document["model_input"], value)
+            expected = {"smiles": value["smiles"], "h_solvent": solvent, "c_solvent": solvent}
+            self.assertEqual(document["model_input"], expected)
+            self.assertEqual(self.requests[-1]["model_input"], expected)
+            self.assertTrue(document["prediction"]["h_atom_indices"])
+            self.assertTrue(document["prediction"]["c_atom_indices"])
             self.assertEqual(document["prediction"], _response(self.requests[-1])["result"])
             self.assertEqual(document["schema_id"], processor.RESULT_SCHEMA_ID)
             self.assertEqual(document["provider_attempt_key"], "g01-test-attempt")
@@ -126,12 +131,21 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def test_malformed_input_rejects_without_any_transmission_or_private_text(self):
         inputs = (
             _PRIVATE, "null", "[]", "{}",
-            '{"smiles":"private-input-or-diagnostic","smiles":"CCO","h_solvent":"CDCl3","c_solvent":null}',
+            '{"smiles":"private-input-or-diagnostic","smiles":"CCO","solvent":"CDCl3"}',
+            '{"smiles":"CCO","solvent":"CDCl3","solvent":"DMSO-d6"}',
             json.dumps({**_INPUT, "extra": _PRIVATE}),
-            json.dumps({**_INPUT, "h_solvent": None, "c_solvent": None}),
-            json.dumps({**_INPUT, "h_solvent": 1}),
+            json.dumps({"smiles": "CCO"}),
+            json.dumps({"solvent": "CDCl3"}),
+            json.dumps({**_INPUT, "solvent": None}),
+            json.dumps({**_INPUT, "solvent": 1}),
+            json.dumps({**_INPUT, "smiles": None}),
+            json.dumps({**_INPUT, "nuclei": ["1H"]}),
+            json.dumps({"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "CDCl3"}),
+            json.dumps({"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": None}),
+            json.dumps({"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
             json.dumps({**_INPUT, "smiles": "\ud800"}),
-            json.dumps({**_INPUT, "h_solvent": float("nan")}),
+            json.dumps({**_INPUT, "solvent": float("nan")}),
+            json.dumps({**_INPUT, "solvent": "\ud800"}),
             '[' * 2000 + ']' * 2000,
         )
         for text in inputs:
@@ -245,12 +259,12 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.requests), 1)
 
     async def test_exact_provider_cap_and_one_byte_over_have_different_outcomes(self):
-        base_response = _response({"request_id": 1, "model_input": _INPUT})
+        base_response = _response({"request_id": 1, "model_input": _MODEL_INPUT})
         base_response["result"]["projected_atom_mapped_cxsmiles"] = ""
         base_document = {
             "schema_id": processor.RESULT_SCHEMA_ID,
             "provider_attempt_key": "g01-test-attempt",
-            "model_input": _INPUT,
+            "model_input": _MODEL_INPUT,
             "prediction": base_response["result"],
         }
         empty_size = len(canonical_json_bytes(base_document))

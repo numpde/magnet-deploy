@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from functools import partial
 import json
+from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_contract import (
     AnalysisIndeterminate, AnalysisOutcome, AnalysisRequest, AnalysisSucceeded,
     ClassifiedAnalysisFailure,
@@ -27,7 +28,7 @@ from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import FailureKind
 from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
-    MAX_FRAME_BYTES, decode_model_input, encode_model_input, validate_ready_document,
+    MAX_FRAME_BYTES, encode_model_input, validate_ready_document,
 )
 
 
@@ -107,7 +108,7 @@ class AnalysisProcessor:
 
         await progress.report(AttemptProgressPhase.PREPARING)
         try:
-            value = decode_model_input(json.loads(
+            value = _decode_job_input(json.loads(
                 request.job_input.specification_text,
                 object_pairs_hook=_unique_object,
             ))
@@ -145,6 +146,20 @@ class AnalysisProcessor:
                     return ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value)
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, result)
         raise AssertionError("Cannot classify G01 prediction: the runner outcome is not closed.")
+
+
+def _decode_job_input(value: JsonValue) -> ForwardInput:
+    """Request both model heads with the Job's single unchanged solvent label."""
+
+    if type(value) is not dict or set(value) != {"smiles", "solvent"}:
+        raise ValueError(
+            "Cannot read G01 job input: an object containing exactly smiles and solvent is required."
+        )
+    if type(value["solvent"]) is not str:
+        raise TypeError("Cannot read G01 job input: solvent must be a string.")
+    return ForwardInput(
+        smiles=value["smiles"], h_solvent=value["solvent"], c_solvent=value["solvent"],
+    )
 
 
 def _unique_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:

@@ -366,13 +366,14 @@ def _jobs() -> tuple[_Job, ...]:
             )
         },
     }
-    g01 = {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}
+    g01 = {"smiles": "CCO", "solvent": "CDCl3"}
+    g01_wire = {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "CDCl3"}
     source = _SOURCE_PATH.read_bytes()
     values = (
         (source, e01, encode_e01(E01InterpretationCapability().construct_interpretation(e01))),
         (b"C2H6O; 1H (400 MHz, CDCl3): 1.2 ppm (s, 3H); 13C (100 MHz, CDCl3): 50 ppm.\n",
          e02, encode_e02(E02InterpretationCapability().construct_interpretation(e02))),
-        (canonical_json_bytes(g01), g01, g01),
+        (canonical_json_bytes(g01), g01, g01_wire),
     )
     return tuple(
         _Job(implementation, "job:proart-" + implementation.identity.implementation_ref,

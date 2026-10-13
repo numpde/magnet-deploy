@@ -33,6 +33,16 @@ _SPEC.loader.exec_module(peer)
 
 
 class G01ProviderPeerTests(unittest.TestCase):
+    def test_public_job_input_and_model_provenance_have_distinct_shapes(self):
+        for supplied in self.server.jobs:
+            public = parse_canonical_json_bytes(supplied.raw_input)
+            self.assertEqual(set(public), {"smiles", "solvent"})
+            self.assertEqual(supplied.model_input, {
+                "smiles": public["smiles"],
+                "h_solvent": public["solvent"],
+                "c_solvent": public["solvent"],
+            })
+
     def setUp(self):
         self.server = peer._Server(("127.0.0.1", 0))
         self.addCleanup(self.server.server_close)

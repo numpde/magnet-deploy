@@ -22,7 +22,7 @@ drain_timeout_seconds = 330
 
 [hello]
 display_name = "`Magnet` by R.A."
-description = "Proposes candidate molecular structures from a formula and proton or proton/carbon-13 NMR peaks (E01/E02), and predicts proton and/or carbon-13 NMR properties from molecular SMILES (G01). Each offering describes its supported inputs and scientific limits."
+description = "Proposes candidate molecular structures from a formula and proton or proton/carbon-13 NMR peaks (E01/E02), and predicts proton and carbon-13 NMR properties from molecular SMILES in one shared solvent (G01). Each offering describes its supported inputs and scientific limits."
 publication_interval_seconds = 3600
 
 [attempt_reconciliation]

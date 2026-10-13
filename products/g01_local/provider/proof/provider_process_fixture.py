@@ -235,12 +235,18 @@ class _Job:
     job_ref: str
     attempt_ref: str
     created_at: str
-    model_input: dict
+    job_input: dict
     attempt: _Attempt | None = None
 
     @property
+    def model_input(self) -> dict:
+        return {"smiles": self.job_input["smiles"],
+                "h_solvent": self.job_input["solvent"],
+                "c_solvent": self.job_input["solvent"]}
+
+    @property
     def raw_input(self) -> bytes:
-        return canonical_json_bytes(self.model_input)
+        return canonical_json_bytes(self.job_input)
 
     @property
     def fingerprint(self) -> str:
@@ -258,9 +264,9 @@ class _Server(ThreadingHTTPServer):
         self.start_replay_condition = threading.Condition(self.lock)
         self.jobs = (
             _Job("job:g01-prediction", "execution_attempt:sha256:" + "1" * 64,
-                 "2026-07-17T01:00:02Z", {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                 "2026-07-17T01:00:02Z", {"smiles": "CCO", "solvent": "CDCl3"}),
             _Job("job:g01-rejection", "execution_attempt:sha256:" + "2" * 64,
-                 "2026-07-17T01:00:01Z", {"smiles": _PRIVATE_MARKER, "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                 "2026-07-17T01:00:01Z", {"smiles": _PRIVATE_MARKER, "solvent": "CDCl3"}),
         )
         self.scenario = scenario
         self.directory = directory
@@ -269,33 +275,33 @@ class _Server(ThreadingHTTPServer):
         if scenario is _Scenario.PROJECTION_RECOVERY:
             self.jobs = (
                 _Job("job:g01-output-fault", "execution_attempt:sha256:" + "3" * 64,
-                     "2026-07-17T01:00:02Z", {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                     "2026-07-17T01:00:02Z", {"smiles": "CCO", "solvent": "CDCl3"}),
                 _Job("job:g01-replacement-prediction", "execution_attempt:sha256:" + "4" * 64,
-                     "2026-07-17T01:00:01Z", {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                     "2026-07-17T01:00:01Z", {"smiles": "CO", "solvent": "CDCl3"}),
             )
         elif scenario is _Scenario.TERMINAL_REPLAY:
             self.jobs = (
                 _Job(_REPLAY_JOB, _REPLAY_ATTEMPT, "2026-07-17T01:00:02Z",
-                     {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                     {"smiles": "CCO", "solvent": "CDCl3"}),
                 _Job(_NEXT_JOB, _NEXT_ATTEMPT, "2026-07-17T01:00:01Z",
-                     {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                     {"smiles": "CO", "solvent": "CDCl3"}),
             )
         elif scenario is _Scenario.START_REPLAY:
             self.jobs = (
                 _Job(_START_JOB, "execution_attempt:sha256:" + "7" * 64, "2026-07-17T01:00:02Z",
-                     {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                     {"smiles": "CCO", "solvent": "CDCl3"}),
                 _Job(_AFTER_START_JOB, "execution_attempt:sha256:" + "8" * 64, "2026-07-17T01:00:01Z",
-                     {"smiles": "CO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}),
+                     {"smiles": "CO", "solvent": "CDCl3"}),
             )
         elif scenario is _Scenario.NAMED_REPLACEMENT:
             # Keep input fixed across distinct Jobs: replacement evidence must
             # not conflate a changed artifact with a changed molecular request.
-            model_input = {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"}
+            job_input = {"smiles": "CCO", "solvent": "CDCl3"}
             self.jobs = (
                 _Job("job:g01-before-artifact-replacement", "execution_attempt:sha256:" + "9" * 64,
-                     "2026-07-17T01:00:02Z", model_input.copy()),
+                     "2026-07-17T01:00:02Z", job_input.copy()),
                 _Job("job:g01-after-artifact-replacement", "execution_attempt:sha256:" + "a" * 64,
-                     "2026-07-17T01:00:01Z", model_input.copy()),
+                     "2026-07-17T01:00:01Z", job_input.copy()),
             )
         self.hello_observed = False
         self.feed_views: list[bool] = []

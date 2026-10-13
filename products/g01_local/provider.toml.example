@@ -20,8 +20,10 @@ drain_timeout_seconds = 330
 
 [hello]
 display_name = "Magnet G01 forward-NMR provider"
-description = """G01 predicts proton and/or carbon-13 NMR properties from molecular SMILES.
-Each requested nucleus has its own supported solvent label. An atom index i
+description = """G01 predicts proton and carbon-13 NMR properties from molecular SMILES in one
+shared solvent. Provide a JSON object with exactly smiles and solvent, both
+strings. Both nuclei are always requested; use separate jobs for different
+solvents. An atom index i
 corresponds to map number i+1 in the returned projected CXSMILES, not to an
 original-input index; use CXSMILES-aware parsing that preserves hydrogens.
 Results include shifts in ppm for eligible atoms. For each eligible hydrogen

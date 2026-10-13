@@ -2,7 +2,7 @@
 # analysis_failure_policy.py owns the complete classification/field contract.
 [failures.provider_input_rejected]
 failure_code = "input_rejected"
-failure_message = "Cannot predict NMR properties: provide a JSON object containing exactly smiles, h_solvent and c_solvent. SMILES must be a string. Each solvent must be a string or null, and at least one solvent must be a string."
+failure_message = "Cannot predict NMR properties: provide a JSON object containing exactly smiles and solvent, both strings. The same solvent is used for proton (1H) and carbon-13 (13C) predictions. For different solvents, submit separate jobs."
 
 [failures.model_input_rejected]
 failure_code = "input_rejected"

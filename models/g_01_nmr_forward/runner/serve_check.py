@@ -1,6 +1,6 @@
 """Exercise G01's prepared binding with one checkpoint-backed runner boot.
 
-Adapt E02's dependency-light probe for independent H/C prediction requests,
+Adapt E02's dependency-light probe for shared-solvent H/C prediction requests,
 rejection and reuse. Atom correspondence must remain stable; numerical parity
 and CUDA repeatability are separate proofs, not inferred from valid frames.
 Failure reasons are checked in rendered Attempt-fail command bytes. No command
@@ -17,7 +17,6 @@ from pathlib import Path
 from time import monotonic
 from typing import cast
 
-from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_contract import (
     AnalysisFailed, AnalysisFailurePolicy, AnalysisOutcome, AnalysisRequest,
     AnalysisSucceeded, ClassifiedAnalysisFailure,
@@ -30,7 +29,6 @@ from magnet_provider.text_provenance import UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION, prepare_binding
 from magnet_provider_bindings.g_01_nmr_forward.binding_config_v1 import parse_binding_config_v1
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor
-from magnet_runner_contracts.runner_g_01_nmr_forward.session import encode_model_input
 
 
 _PRIVATE = "private-g01-runtime-rejection-marker"
@@ -67,39 +65,35 @@ async def _main() -> None:
         await _check(processor, failure_policy)
     finally:
         await owner.aclose()
-    print("G01 repeated H/C/joint prediction, rejection and reuse OK", flush=True)
+    print("G01 repeated shared-solvent H/C prediction, rejection and reuse OK", flush=True)
 
 
 async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy) -> None:
     """Keep one owner through repeated valid requests and loaded rejections."""
 
     inputs = (
-        ForwardInput("CCO", "CDCl3", None),
-        ForwardInput("CCO", None, "DMSO-d6"),
-        ForwardInput("CCO", "CDCl3", "DMSO-d6"),
+        {"smiles": "CCO", "solvent": "CDCl3"},
+        {"smiles": "CCO", "solvent": "DMSO-d6"},
+        {"smiles": "CCO", "solvent": "CDCl3"},
     )
     results = [await _predict(processor, failure_policy, value, request_id=index) for index, value in enumerate(inputs, 1)]
     joint = results[-1]
-    for single, index_field in zip(results[:2], ("h_atom_indices", "c_atom_indices")):
-        if (
-            single["projected_atom_mapped_cxsmiles"] != joint["projected_atom_mapped_cxsmiles"]
-            or single[index_field] != joint[index_field]
-        ):
-            raise AssertionError("Cannot complete G01 runner check: single-head and joint atom correspondence differ.")
+    for result in results[:2]:
+        _require_correspondence(result, joint, request_id=3)
     for index, (value, baseline) in enumerate(zip(inputs, results), len(inputs) + 1):
         repeated = await _predict(processor, failure_policy, value, request_id=index)
         _require_correspondence(repeated, baseline, request_id=index)
 
     request_id = 2 * len(inputs) + 1
     for rejected, reason_facts in (
-        (ForwardInput("CCO", _PRIVATE + "-h-solvent", None), ("h_solvent does not identify a supported single solvent",)),
-        (ForwardInput(_PRIVATE + "-smiles", "CDCl3", None), ("molecular input could not be projected or encoded",)),
-        (ForwardInput("CCO", None, _PRIVATE + "-c-solvent"), ("c_solvent does not identify a supported single solvent",)),
+        ({"smiles": "CCO", "solvent": _PRIVATE + "-solvent"}, ("h_solvent does not identify a supported single solvent",)),
+        ({"smiles": _PRIVATE + "-smiles", "solvent": "CDCl3"}, ("molecular input could not be projected or encoded",)),
+        ({"smiles": "CCO", "solvent": "mixed"}, ("h_solvent does not identify a supported single solvent",)),
         # Carbon count alone exceeds the reviewed release's 160-atom limit;
         # native hydrogen projection may increase it further.
-        (ForwardInput("C" * 161, "CDCl3", None), ("exceeds", "max_graph_atoms=160 ", "after hydrogen projection")),
-        (ForwardInput("[2H]O[2H]", "CDCl3", None), ("no eligible 1H atoms",)),
-        (ForwardInput("N", None, "DMSO-d6"), ("no carbon atoms",)),
+        ({"smiles": "C" * 161, "solvent": "CDCl3"}, ("exceeds", "max_graph_atoms=160 ", "after hydrogen projection")),
+        ({"smiles": "[2H]O[2H]", "solvent": "CDCl3"}, ("no eligible 1H atoms",)),
+        ({"smiles": "N", "solvent": "DMSO-d6"}, ("no carbon atoms",)),
     ):
         outcome = await _exchange(processor, failure_policy, rejected, request_id=request_id)
         if not isinstance(outcome, ClassifiedAnalysisFailure) or outcome.kind != "model_input_rejected":
@@ -126,11 +120,11 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
 
 async def _exchange(
     processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy,
-    value: ForwardInput, *, request_id: int,
+    value: dict[str, JsonValue], *, request_id: int,
 ) -> AnalysisOutcome:
     """Carry structured input through verified Job facts, without API activation."""
 
-    raw = canonical_json_bytes(encode_model_input(value))
+    raw = canonical_json_bytes(value)
     request = AnalysisRequest(
         provider_attempt_key=f"g01-runtime-check-{request_id}",
         job_input=VerifiedJobInput(
@@ -150,7 +144,7 @@ async def _exchange(
 
 async def _predict(
     processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy,
-    value: ForwardInput, *, request_id: int,
+    value: dict[str, JsonValue], *, request_id: int,
 ) -> dict[str, JsonValue]:
     """Require success without printing returned predictions or diagnostics."""
 

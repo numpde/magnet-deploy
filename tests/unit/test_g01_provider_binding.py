@@ -179,6 +179,12 @@ class G01BindingPublicationTests(unittest.TestCase):
                 self.assertEqual(document["failure_code"], code)
                 self.assertEqual(document["failure_message"], publication.failure_message)
                 self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
+                if kind == "provider_input_rejected":
+                    message = document["failure_message"]
+                    for fact in ("exactly smiles and solvent", "both strings", "same solvent", "1H", "13C", "separate jobs"):
+                        self.assertIn(fact, message)
+                    for obsolete in ("h_solvent", "c_solvent", "null"):
+                        self.assertNotIn(obsolete, message)
 
     def test_model_and_worker_reasons_render_in_terminal_bytes(self):
         """Render admitted outer text; private causes are not provider inputs."""

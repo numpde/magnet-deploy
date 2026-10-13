@@ -1417,3 +1417,31 @@ proof and the API check/test projects; the exact builder-cache query found no
 remaining builder. These are scoped cleanup observations, not global host state.
 Existing deployments, old journal evidence and prior images were not changed.
 Public workflow and all credential/project discovery remain deferred.
+
+Shared-solvent public input, 13 October
+--------------------------------------
+The user replaced the public G01 Job input with exactly two string fields:
+  {"smiles": "CCO", "solvent": "CDCl3"}
+Every Job requests both 1H and 13C predictions in that solvent. There is no
+nuclei selection, null omission or separate-solvent field; use separate Jobs
+for different solvents. Old three-field inputs are rejected before prediction,
+without a compatibility decoder. This is a breaking public-input change.
+
+The provider binding owns adaptation to the unchanged private ForwardInput:
+both h_solvent and c_solvent receive the exact shared string. The submitted
+Job bytes still own the input fingerprint; result.model_input records the
+actual three-field model invocation, not an echo of public input. Private
+runner/result schemas and pinned upstream model source remain unchanged.
+Existing internal single-head coverage remains relevant to that private model
+contract; the binding's native checker now exercises public joint requests in
+shared solvents, repeated atom correspondence, loaded rejection and boot reuse.
+G01 and ProArt peer fixtures distinguish public Job input from model provenance.
+Historical independent-head/public-input proofs above describe their old
+contract; they are not evidence for this replacement. Validation and deployment
+evidence for the replacement must be recorded separately.
+
+Replacement source checks: canonical Make targets passed 804 installed unit,
+25 contract, 200 integration and 196 repository posture tests. Unit tests were
+rerun after adding rendered-error assertions for the public two-field guidance.
+Two independent source/diff audits found no blockers. These checks include
+scripted frames and prove adaptation/privacy, not new checkpoint inference.

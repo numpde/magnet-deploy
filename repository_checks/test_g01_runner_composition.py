@@ -67,24 +67,24 @@ class G01RunnerCompositionTests(unittest.TestCase):
     def test_one_session_sends_all_eighteen_inputs_and_closes(self) -> None:
         requests, output = self._run_main()
         baseline = [
-            {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": None},
-            {"smiles": "CCO", "h_solvent": None, "c_solvent": "DMSO-d6"},
-            {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "DMSO-d6"},
+            {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
+            {"smiles": "CCO", "h_solvent": "DMSO-d6", "c_solvent": "DMSO-d6"},
+            {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
         ]
         self.assertEqual([request["request_id"] for request in requests], list(range(1, 19)))
         self.assertEqual([request["model_input"] for request in requests], [
             *baseline, *baseline,
-            {"smiles": "CCO", "h_solvent": "private-g01-runtime-rejection-marker-h-solvent", "c_solvent": None},
+            {"smiles": "CCO", "h_solvent": "private-g01-runtime-rejection-marker-solvent", "c_solvent": "private-g01-runtime-rejection-marker-solvent"},
             baseline[-1],
-            {"smiles": "private-g01-runtime-rejection-marker-smiles", "h_solvent": "CDCl3", "c_solvent": None},
+            {"smiles": "private-g01-runtime-rejection-marker-smiles", "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
             baseline[-1],
-            {"smiles": "CCO", "h_solvent": None, "c_solvent": "private-g01-runtime-rejection-marker-c-solvent"},
+            {"smiles": "CCO", "h_solvent": "mixed", "c_solvent": "mixed"},
             baseline[-1],
-            {"smiles": "C" * 161, "h_solvent": "CDCl3", "c_solvent": None},
+            {"smiles": "C" * 161, "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
             baseline[-1],
-            {"smiles": "[2H]O[2H]", "h_solvent": "CDCl3", "c_solvent": None},
+            {"smiles": "[2H]O[2H]", "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
             baseline[-1],
-            {"smiles": "N", "h_solvent": None, "c_solvent": "DMSO-d6"},
+            {"smiles": "N", "h_solvent": "DMSO-d6", "c_solvent": "DMSO-d6"},
             baseline[-1],
         ])
         self.assertIn("attachment/readiness elapsed", output)
@@ -219,7 +219,7 @@ def _response(request, *, fail):
         reasons = {
             7: "ForwardInference: cannot predict: h_solvent does not identify a supported single solvent.",
             9: "ForwardInference: cannot predict: the molecular input could not be projected or encoded for this model.",
-            11: "ForwardInference: cannot predict: c_solvent does not identify a supported single solvent.",
+            11: "ForwardInference: cannot predict: h_solvent does not identify a supported single solvent.",
             13: "ForwardInference: cannot predict: graph_atoms=485 exceeds self.max_graph_atoms=160 after hydrogen projection.",
             15: "ForwardInference: cannot predict hydrogen: after hydrogen projection there are no eligible 1H atoms.",
             17: "ForwardInference: cannot predict carbon: after hydrogen projection there are no carbon atoms.",
