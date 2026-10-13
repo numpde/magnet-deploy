@@ -219,8 +219,8 @@ mechanism and bindings, leaving default and g01_local unchanged. The new proart
 package and examples must agree on all three lanes and publish one complete
 hello. Its CPU initialization example follows both existing products: init
 actually copies CPU selections, which require operator review before activation.
-This chooses neither production devices nor capacity. Combined runtime proof is
-the next closure slice; packaging tests alone do not establish inference.
+This chooses neither production devices nor capacity. Packaging tests alone do
+not establish inference; the separate native combined proof is recorded below.
 Live API work, credential/project discovery, production activation and further
 publication remain deferred.
 
@@ -249,7 +249,74 @@ The installed suite passed 801 tests (13.611 s), posture 196 (62.861 s), and the
 image-input fixture passed. The first ProArt image build failed fetching pinned
 BuildKit from Docker Hub with HTTP 502; retained diagnostics are under
 state/image-builds/operation.0e17ff73c67776a875e61f808f5b3e78 and its cleanup receipt
-exists. No image success or native combined runtime proof is claimed here.
+exists. At that checkpoint, no image success or native combined runtime proof
+had been established.
+
+Native combined qualification: completed 13 October 2026, before 06:12 UTC,
+with clean source b9312a17aae0af2535c4f693b51d7553b89e2858. The maintained
+make provider/test/runtime PRODUCT=proart command passed against its private
+HTTPS peer and scripted E01/E02 interpreters, using three loaded CPU runners.
+The peer required one complete E01/E02/G01 hello, three canonical terminal
+successes with matching inputs/provenance/structure, sent receipts and subsequent
+empty feeds. The dispatcher also required clean provider exit and owner-loss
+exit 72 from each runner. This is native composition/execution evidence, not
+live API acceptance, scientific qualification or power-loss durability proof.
+
+Qualified immutable images and selected input identities:
+  ProArt provider:
+    image sha256:1d2121b20a1979afb733560bba9625dc8921db18d49cd659dca354b47c4e2878
+    inputs sha256:33351185c15bdc0c8a5fa012926739375fe3cf0d056918fca2e47463907397de
+  E01 CPU:
+    image sha256:bce1fc71025f945f718d3370025cf7a4ff88858763dd17fb7108038e186b4d33
+    inputs sha256:0b7b4548419248312cc4c6802cf7bde24e92ff578834344c69434d59078a3fbe
+  E02 CPU:
+    image sha256:500d6f03deba57c5e9b465816332b4dfe31a763ede25cb802e94c210625e1ce4
+    inputs sha256:5596a2a079977b4a36fef041f6ea57cb9cba7c2c42ccd106500bb135bd1de12d
+  G01 CPU: reused the qualified image/input pair recorded in note 029,
+    image sha256:7a8b04b8e3e2c33c33ebc3d00f266e58bbc942f3f0edd5e1340e1d0fde1d4bb7
+    inputs sha256:1cb88d4a8103d8679447b8017bd0928bd529953772f0a8db538811807a76a3f5
+  Reviewed private-peer/test image:
+    sha256:b66c7f7532e612f59583e5b0cfa032d7a2ecaca894b1f5a6ade8283e68dd1626
+The provider/E01/E02 artifacts were built from a01d4ed4df60e9052e6c51ceb04f3d08448f9cd8
+through IMAGE_BUILD_INTERFACE=wlp10s0 and the shared selected-builder cache.
+b9312a1 folds source-intent-only fixture docstrings into that local commit; these
+excluded proof-source changes do not change selected provider/runner inputs.
+The local lightweight tag build/proart-20261013-a01d4ed retains the original
+build commit named by those three image labels, rather than relying on reflog
+retention after the amendment. This tag has not been published.
+The registry retry succeeded without routing fallback. E01/E02 CPU images were
+missing initially; preflight rejected them without starting disposable services.
+
+The maintained lane rendered actual Compose, froze it privately and started
+that snapshot. The proof finished before the planned resource inspector ran:
+effective Docker resource/device fields were not independently observed. Source
+ceilings for the four native services are 13 CPU units, 12 GiB + 256 MiB memory
+and 832 PIDs; the proof fixture adds 1 CPU, 128 MiB and 64 PIDs. These are limits,
+not reservations, capacity measurements or evidence of training non-interference.
+CPU examples remain executable copied configuration requiring operator review
+before activation; actual ProArt device assignments remain unresolved.
+
+At 06:12 UTC, exact-label queries for project
+magnet-deploy-dcc899b3a9b9-provider-8cdb08d0bf96-check found no containers,
+volumes or networks. This is scoped cleanup evidence, not a global residue claim.
+Independent contract/privacy reviews and sequential anti-slop/code-beauty passes
+found no remaining actionable source issues after the recorded corrections.
+Local preparation is qualified; live API work, credential/project discovery,
+production activation and new publication remain deferred.
+Qualification is evidence, not rollout approval. Operator review of actual
+targets/configuration and explicit authorization are required before activation.
+
+Combined authority and evidence owners:
+  products/proart/provider-deployment.toml
+  products/proart/provider/magnet_provider_products/proart/__init__.py
+  products/proart/provider.toml.example; deployment.toml.example
+  products/proart/provider/proof/provider_process_fixture.py
+  products/proart/provider/proof/provider-check.compose.yml
+  tests/unit/test_proart_provider_product.py
+  tests/unit/test_proart_provider_process_fixture.py
+  repository_checks/check-image-build-inputs.sh
+  repository_checks/test_container_posture.py: ProArt initialization
+  scripts/provider-deployment.sh: run_provider_check; finish_provider_check
 
 Evidence:
   scripts/provider-deployment.sh: product selection; run_deployment_up
@@ -381,7 +448,7 @@ new facts; retain the distinction between source changes and runtime proof.
 
 Current follow-up ordering, 13 October:
 Diagnostic corrections, wheelhouse retirement and local catalog/binding proofs
-are complete within the limits in note 029. The product/identity choice above is
-settled; qualify the combined product through maintained lanes. Do not treat this as
+are complete within the limits in note 029. Local combined product qualification
+is complete; production device/configuration choices remain unresolved. Do not treat this as
 permission to resume the deferred live API workflow or credential/project
 discovery. Overall end-to-end completion remains unproved.

@@ -2,6 +2,9 @@ G01 deployment preparation: goal and working method
 ==================================================
 
 Status: native rejection and replacement CPU/CUDA image proofs completed; public API integration incomplete and its live proof deferred. Scientific qualification remains separate.
+Combined ProArt preparation is now qualified locally: one complete E01/E02/G01
+hello and three native CPU Job successes. Note 030 records source/image identities,
+the maintained proof, cleanup and unresolved production-device/activation choices.
 Updated: 13 October 2026
 
 The user expanded the task to include public analysis-kind registration,
