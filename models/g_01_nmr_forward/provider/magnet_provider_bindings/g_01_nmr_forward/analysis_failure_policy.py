@@ -43,7 +43,7 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
     except (UnicodeError, tomllib.TOMLDecodeError):
         raise ValueError("Cannot read G01 failure policy: valid UTF-8 TOML is required.") from None
     if set(document) != {"failures"} or type(document["failures"]) is not dict:
-        raise ValueError("Cannot read G01 failure policy: require only a [failures] table.")
+        raise ValueError("Cannot read G01 failure policy: the document must contain only a [failures] table.")
     failures = document["failures"]
     if set(failures) != {kind.value for kind in FailureKind}:
         raise ValueError("Cannot read G01 failure policy: every processor failure must be covered exactly.")
@@ -53,8 +53,9 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
 def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
     """Forward only admitted interpreter explanations or model/worker diagnostics."""
 
+    can_forward = kind in (FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
     if (
-        kind in (FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
+        can_forward
         and type(value) is dict
         and set(value) == {"failure_code", "forward_failure_message"}
         and value["forward_failure_message"] is True
@@ -62,10 +63,11 @@ def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
         return AnalysisFailureRule(kind.value, ReportedFailurePublication(value["failure_code"]))
 
     if type(value) is not dict or set(value) != {"failure_code", "failure_message"}:
+        permitted = "failure_code and failure_message; this failure requires fixed public text"
+        if can_forward:
+            permitted = "failure_code and failure_message, or failure_code and forward_failure_message=true"
         raise ValueError(
-            f"Cannot read G01 failure policy: [{kind.value}] must contain only "
-            "failure_code and failure_message, or explicitly forward an admitted "
-            "interpreter explanation or model/worker diagnostic."
+            f"Cannot read G01 failure policy: [failures.{kind.value}] must contain only {permitted}."
         )
     return AnalysisFailureRule(
         kind.value, AnalysisFailed(value["failure_code"], value["failure_message"]),

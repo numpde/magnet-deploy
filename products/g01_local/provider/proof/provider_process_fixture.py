@@ -68,7 +68,7 @@ _PRIVATE_MARKER = "private-g01-rejection-marker"
 _MODEL_REJECTION_DIAGNOSTIC = (
     "ForwardInference: cannot predict: the molecular input could not be projected or encoded for this model."
 )
-_PROJECTION_FAILURE_DIAGNOSTIC = "Cannot project G01 prediction result: numerical values must be finite."
+_PROJECTION_FAILURE_DIAGNOSTIC = "Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite."
 _STARTED_AT = "2026-07-17T01:00:03Z"
 _COMMITTED_AT = "2026-07-17T01:00:04Z"
 _DISPLAY_NAME = "Local G01 proof"

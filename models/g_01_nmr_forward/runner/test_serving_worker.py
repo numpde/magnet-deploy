@@ -218,16 +218,24 @@ class ServingWorkerTests(unittest.TestCase):
 
     def test_bad_projection_encoding_and_oversize_send_failure_before_success(self):
         for case, result in (
-            ("native_type", replace(self.result, h_shifts_ppm=("1",) * len(self.result.h_atom_indices))),
+            ("native_type", replace(self.result, h_shifts_ppm=(_PRIVATE,) * len(self.result.h_atom_indices))),
             ("utf8", replace(self.result, projected_atom_mapped_cxsmiles="\ud800")),
             ("frame_cap", replace(self.result, projected_atom_mapped_cxsmiles="x" * (MAX_FRAME_BYTES + 1))),
         ):
             inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=lambda _: result)
             with self.subTest(case=case):
-                with self._session(inference) as (client, statuses, _):
-                    outcome, response = self._exchange(client, _request())
-                    self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
-                    self.assertEqual(response["schema_id"], PREDICT_FAILED_SCHEMA_ID)
+                with self.assertLogs("magnet_runner.worker", level="ERROR") as logs:
+                    with self._session(inference) as (client, statuses, _):
+                        outcome, response = self._exchange(client, _request())
+                        self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
+                        self.assertEqual(response["schema_id"], PREDICT_FAILED_SCHEMA_ID)
+                if case == "native_type":
+                    self.assertIn("Cannot return a predicted numerical value", response["diagnostic"])
+                    self.assertIn("unsupported format", response["diagnostic"])
+                    rendered = canonical_json_bytes(response).decode() + "\n".join(logs.output)
+                    self.assertNotIn(_PRIVATE, rendered)
+                    for fact in ("request_id=1", "phase=projection", "error_type=ServingExecutionError"):
+                        self.assertIn(fact, rendered)
                 self.assertEqual(statuses, [worker.EXECUTION_FAILURE_STATUS])
 
     def test_rdkit_stderr_and_private_causes_are_not_published_and_logs_restore(self):

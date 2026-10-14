@@ -151,9 +151,9 @@ def _result_document(result: ForwardResult) -> dict[str, JsonValue]:
     """Preserve every native field's role before decimal-text conversion."""
 
     if type(result) is not ForwardResult:
-        raise ServingExecutionError("Cannot project G01 prediction result: an exact ForwardResult is required.")
+        raise ServingExecutionError("Cannot return NMR predictions: the model returned an unsupported result format.")
     if type(result.projected_atom_mapped_cxsmiles) is not str:
-        raise ServingExecutionError("Cannot project G01 atom correspondence: native CXSMILES must be text.")
+        raise ServingExecutionError("Cannot return atom correspondence: the returned molecular structure is not text.")
     document = {
         "projected_atom_mapped_cxsmiles": result.projected_atom_mapped_cxsmiles,
         "h_atom_indices": _native_vector(result.h_atom_indices, element_type=int),
@@ -166,7 +166,7 @@ def _result_document(result: ForwardResult) -> dict[str, JsonValue]:
     }
     # Native additions need an explicit wire decision; never silently omit them.
     if set(document) != {field.name for field in fields(result)}:
-        raise ServingExecutionError("Cannot project G01 prediction result: every native field needs a wire projection.")
+        raise ServingExecutionError("Cannot return NMR predictions: the model output does not match the result fields this service supports.")
     return document
 
 
@@ -174,7 +174,7 @@ def _native_vector(value: object, *, element_type: type) -> list[JsonValue]:
     """Preserve native index/label tuples without erasing element types."""
 
     if type(value) is not tuple or any(type(item) is not element_type for item in value):
-        raise ServingExecutionError("Cannot project G01 indices or labels: a native tuple with the required element type is needed.")
+        raise ServingExecutionError("Cannot return atom indices or multiplicity labels: the model returned them in an unsupported format.")
     return list(value)
 
 
@@ -182,7 +182,7 @@ def _decimal_vector(value: object) -> list[JsonValue]:
     """Convert a native float tuple, not an already formatted wire vector."""
 
     if type(value) is not tuple:
-        raise ServingExecutionError("Cannot project G01 numerical result: a native float tuple is required.")
+        raise ServingExecutionError("Cannot return predicted numerical values: the model returned them in an unsupported format.")
     return [_decimal_float(item) for item in value]
 
 
@@ -190,7 +190,7 @@ def _decimal_rows(value: object) -> list[JsonValue]:
     """Convert each native numerical row without changing row structure."""
 
     if type(value) is not tuple:
-        raise ServingExecutionError("Cannot project G01 numerical rows: a native tuple of float tuples is required.")
+        raise ServingExecutionError("Cannot return J candidates or count probabilities: the model returned them in an unsupported format.")
     return [_decimal_vector(row) for row in value]
 
 
@@ -203,10 +203,10 @@ def _decimal_float(value: object) -> str:
     """
 
     if type(value) is not float:
-        raise ServingExecutionError("Cannot project G01 numerical result: a built-in float is required.")
+        raise ServingExecutionError("Cannot return a predicted numerical value: it has an unsupported format.")
     decimal = Decimal(str(value))
     if not decimal.is_finite():
-        raise ServingExecutionError("Cannot project G01 prediction result: numerical values must be finite.")
+        raise ServingExecutionError("Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite.")
     rendered = format(decimal, "f")
     if "." in rendered:
         rendered = rendered.rstrip("0").rstrip(".")

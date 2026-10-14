@@ -44,13 +44,13 @@ class ProjectionFailureCheckTests(unittest.TestCase):
         self.assertEqual(documents[1]["schema_id"], session.PREDICT_FAILED_SCHEMA_ID)
         self.assertEqual(
             documents[1]["diagnostic"],
-            "Cannot project G01 prediction result: numerical values must be finite.",
+            "Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite.",
         )
         session.validate_predict_response(documents[1], request)
         rendered = repr(documents) + "\n".join(logs.output)
         self.assertIn("event=native_prediction_returned", rendered)
         self.assertIn("phase=projection", rendered)
-        self.assertIn("numerical values must be finite", "\n".join(logs.output))
+        self.assertIn("a predicted value is not a number (NaN) or is infinite", "\n".join(logs.output))
         self.assertNotIn(check.PRIVATE_SENTINEL, rendered)
 
     def test_non_native_result_does_not_claim_prediction_returned(self):

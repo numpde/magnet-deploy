@@ -283,7 +283,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([request["request_id"] for request in self.requests], [1, 2])
 
     async def test_execution_failure_preserves_worker_diagnostic_and_retires_boot(self):
-        diagnostic = "Cannot project G01 prediction result: numerical values must be finite."
+        diagnostic = "Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite."
         self.reply = lambda request: {
             **_failure(request, session.PREDICT_FAILED_SCHEMA_ID), "diagnostic": diagnostic,
         }

@@ -65,7 +65,7 @@ def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
     if type(raw) is not bytes:
         raise TypeError("Cannot read G01 binding configuration: UTF-8 TOML bytes are required.")
     if not raw or len(raw) > MAXIMUM_DOCUMENT_BYTES:
-        raise ValueError("Cannot read G01 binding configuration: require 1 through 8192 bytes.")
+        raise ValueError("Cannot read G01 binding configuration: the document must contain 1 through 8192 bytes.")
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError):
@@ -73,7 +73,7 @@ def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
         raise ValueError("Cannot read G01 binding configuration: valid UTF-8 TOML is required.") from None
     if set(document) != {"schema_id", "runner", "interpreter"}:
         raise ValueError(
-            "Cannot read G01 binding configuration: require only schema_id, [runner] and [interpreter]."
+            "Cannot read G01 binding configuration: the document must contain exactly schema_id, [runner] and [interpreter]."
         )
     if document["schema_id"] != SCHEMA_ID:
         raise ValueError(
@@ -102,7 +102,7 @@ def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
     if type(directory) is not str or _ENDPOINT_DIRECTORY.fullmatch(directory) is None:
         raise ValueError(
             "Cannot read G01 binding configuration: endpoint_config_directory must be "
-            "an exact mounted implementation endpoint-directory path."
+            "/run/secrets/magnet-provider/implementations/<implementation>/openai-chat-completions.d."
         )
     return BindingConfig(
         startup_timeout_seconds=runner["startup_timeout_seconds"],

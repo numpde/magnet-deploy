@@ -2,7 +2,7 @@
 # analysis_failure_policy.py owns the complete classification/field contract.
 [failures.provider_input_rejected]
 failure_code = "input_rejected"
-failure_message = "Cannot read the prediction request: provide non-empty UTF-8 text of at most 16384 bytes without control characters other than newline or tab."
+failure_message = "Cannot read the prediction request: provide non-empty UTF-8 text of at most 16384 bytes without control or Unicode formatting characters other than newline or tab."
 
 [failures.reported_input_problem]
 failure_code = "input_rejected"

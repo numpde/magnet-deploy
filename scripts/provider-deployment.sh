@@ -1519,7 +1519,7 @@ verify_g01_recovery_retirement() {
     # The source-frame excerpt can repeat the reason; require the owning log
     # line to contain the correlated phase, error type and admitted diagnostic.
     while IFS= read -r line; do
-        if [[ "$line" == *phase=projection*error_type=ServingExecutionError*'numerical values must be finite'* ]]; then
+        if [[ "$line" == *phase=projection*error_type=ServingExecutionError*'a predicted value is not a number (NaN) or is infinite'* ]]; then
             authored_failure=true
             break
         fi

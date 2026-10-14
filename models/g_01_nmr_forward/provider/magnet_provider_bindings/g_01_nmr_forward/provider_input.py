@@ -24,5 +24,5 @@ def admit_source_text(value: UserProvidedText, /) -> UserProvidedText:
     if any(character == "\x00" or (
         unicodedata.category(character) in {"Cc", "Cf"} and character not in {"\n", "\t"}
     ) for character in value):
-        raise SourceTextError("Prediction request text contains a forbidden control character.")
+        raise SourceTextError("Prediction request text contains a forbidden control or Unicode formatting character.")
     return value

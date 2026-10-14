@@ -29,7 +29,7 @@ from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy, OpenAIChatEndpointSpec
 from magnet_provider_bindings.g_01_nmr_forward import binding
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import (
-    parse_analysis_failure_policy,
+    FailureKind, parse_analysis_failure_policy,
 )
 from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import (
     BindingConfig, MAXIMUM_DOCUMENT_BYTES, SCHEMA_ID, parse_binding_config_v2,
@@ -217,7 +217,7 @@ class G01BindingPublicationTests(unittest.TestCase):
                 self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
                 if kind == "provider_input_rejected":
                     message = document["failure_message"]
-                    for fact in ("non-empty UTF-8 text", "16384 bytes", "control characters", "newline or tab"):
+                    for fact in ("non-empty UTF-8 text", "16384 bytes", "control or Unicode formatting characters", "newline or tab"):
                         self.assertIn(fact, message)
                     for obsolete in ("h_solvent", "c_solvent", "null"):
                         self.assertNotIn(obsolete, message)
@@ -229,7 +229,7 @@ class G01BindingPublicationTests(unittest.TestCase):
         for kind, code, reason in (
             ("reported_input_problem", "input_rejected", "Cannot predict NMR properties: supply explicit SMILES and one shared solvent."),
             ("model_input_rejected", "input_rejected", "Cannot predict hydrogen: no eligible 1H atoms."),
-            ("runner_execution_failed", "runner_execution_failed", "Cannot project G01 prediction result: numerical values must be finite."),
+            ("runner_execution_failed", "runner_execution_failed", "Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite."),
         ):
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(reason)))
@@ -259,6 +259,25 @@ class G01BindingPublicationTests(unittest.TestCase):
                 parse_analysis_failure_policy(invalid)
         with self.assertRaises(TypeError):
             parse_analysis_failure_policy(raw.decode("utf-8"))
+
+    def test_policy_errors_offer_only_repairs_allowed_for_the_failure_kind(self):
+        forwarded = {FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED,
+                     FailureKind.RUNNER_EXECUTION_FAILED}
+        for kind in FailureKind:
+            tables = []
+            for entry in FailureKind:
+                rule = ("forward_failure_message = false" if entry == kind
+                        else 'failure_message = "Fixed public failure."')
+                code = _PRIVATE if entry == kind else "input_rejected"
+                tables.append(f'[failures.{entry.value}]\nfailure_code = "{code}"\n{rule}\n')
+            with self.subTest(kind=kind), self.assertRaises(ValueError) as caught:
+                parse_analysis_failure_policy("\n".join(tables).encode())
+            message = str(caught.exception)
+            self.assertIn(f"[failures.{kind.value}]", message)
+            self.assertIn("failure_code and failure_message", message)
+            self.assertEqual("forward_failure_message=true" in message, kind in forwarded)
+            self.assertEqual("fixed public text" in message, kind not in forwarded)
+            self.assertNotIn(_PRIVATE, message)
 
     def test_startup_errors_render_only_closed_preparation_evidence(self):
         """Render the real wrapper: decoder context must not disclose its bytes."""

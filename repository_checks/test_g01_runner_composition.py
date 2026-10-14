@@ -332,7 +332,7 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
         script = 'fail() { printf "%s\\n" "$@" >&2; exit 2; }\n' + match.group() + '\nverify_g01_recovery_retirement "$STATUS" "$LOGS"'
         native = (
             "event=native_prediction_returned\n"
-            "phase=projection error_type=ServingExecutionError numerical values must be finite\n"
+            "phase=projection error_type=ServingExecutionError a predicted value is not a number (NaN) or is infinite\n"
         )
         worker_exit = "event=worker_exited returncode=70"
         owner_loss = "event=owner_session_lost worker_returncode=-15"
@@ -346,9 +346,9 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
             ("72", "event=native_prediction_returned\n" + owner_loss, False),
             ("70", native + worker_exit + "\nprivate-g01-projection-fault", False),
             ("72", native + owner_loss + "\nprivate-g01-projection-fault", False),
-            ("70", native.replace(" numerical values must be finite", "") + worker_exit, False),
+            ("70", native.replace(" a predicted value is not a number (NaN) or is infinite", "") + worker_exit, False),
             ("72", native.replace("error_type=ServingExecutionError", "error_type=RuntimeError") + owner_loss, False),
-            ("70", native.replace(" numerical values must be finite", "\nnumerical values must be finite") + worker_exit, False),
+            ("70", native.replace(" a predicted value is not a number (NaN) or is infinite", "\na predicted value is not a number (NaN) or is infinite") + worker_exit, False),
         ):
             with self.subTest(status=status, accepted=accepted):
                 result = subprocess.run(["/bin/bash", "-c", script], env={"STATUS": status, "LOGS": logs},
