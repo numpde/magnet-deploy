@@ -221,7 +221,9 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         # capability admission only with sources that cross that prior boundary.
         for text in ("\x00", "\x01", "\u200b", "x" * 16385):
             result, phases = await self._process(text)
-            self.assertEqual(result, ClassifiedAnalysisFailure("provider_input_rejected"))
+            self.assertEqual(result.kind, "provider_input_rejected")
+            self.assertTrue(result.reported_message.startswith("Cannot prepare the prediction request:"))
+            self.assertIn("16385" if len(text) > 16384 else f"U+{ord(text):04X}", result.reported_message)
             self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
         self.assertEqual(self.interpreter_sources, [])
         self.assertEqual(self.requests, [])

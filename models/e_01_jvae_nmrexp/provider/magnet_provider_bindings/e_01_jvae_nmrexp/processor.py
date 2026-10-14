@@ -22,6 +22,7 @@ from magnet_provider.analysis_contract import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
@@ -276,9 +277,10 @@ class E01AnalysisProcessor:
             source_text = admit_provider_input(
                 request.job_input.specification_text
             )
-        except ProviderInputError:
+        except ProviderInputError as error:
             return ClassifiedAnalysisFailure(
                 E01FailureKind.PROVIDER_INPUT_REJECTED.value,
+                ProviderDiagnosticText(str(error)),
             )
 
         try:

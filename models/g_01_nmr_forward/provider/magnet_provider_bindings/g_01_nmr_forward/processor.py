@@ -182,8 +182,10 @@ class AnalysisProcessor:
         await progress.report(AttemptProgressPhase.PREPARING)
         try:
             source_text = admit_source_text(request.job_input.specification_text)
-        except SourceTextError:
-            return ClassifiedAnalysisFailure(FailureKind.PROVIDER_INPUT_REJECTED.value)
+        except SourceTextError as error:
+            return ClassifiedAnalysisFailure(
+                FailureKind.PROVIDER_INPUT_REJECTED.value, ProviderDiagnosticText(str(error)),
+            )
 
         event_logging = ProviderEventLogging.load()
         try:

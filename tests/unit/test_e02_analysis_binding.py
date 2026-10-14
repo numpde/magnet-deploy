@@ -20,6 +20,7 @@ from magnet_provider.analysis_contract import (
     AnalysisUnavailable,
     ClassifiedAnalysisFailure,
 )
+from magnet_provider.attempt_outcome import prepare_attempt_fail
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.interpreter import (
@@ -393,6 +394,24 @@ class InterpretationCapabilityTests(unittest.TestCase):
         self.assertIsNone(raised.exception.__cause__)
 
 class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_admission_reason_reaches_terminal_bytes_before_interpretation(self):
+        backend = _Backend(sentinel.unused)
+        with patch(f"{_MODULE}.interpret", new=AsyncMock()) as interpret:
+            outcome = await _processor(backend).process(_request("source\rtext"), progress=_Progress())
+        interpret.assert_not_awaited()
+        self.assertEqual(backend.calls, [])
+        policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
+        publication = policy.resolve(outcome)
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+            failure_code=publication.failure_code, failure_message=publication.failure_message,
+        )
+        document = parse_canonical_json_bytes(command.canonical_body)
+        self.assertEqual(document["failure_code"], "input_rejected")
+        self.assertIn("U+000D", document["failure_message"])
+        self.assertIn("position 7", document["failure_message"])
+        self.assertNotIn("source", document["failure_message"])
+
     async def test_success_preserves_interpretation_and_execution_evidence(
         self,
     ) -> None:
@@ -816,8 +835,7 @@ def _binding_config() -> BindingConfig:
     )
 
 
-def _request() -> AnalysisRequest:
-    text = "molecular formula and both spectra"
+def _request(text: str = "molecular formula and both spectra") -> AnalysisRequest:
     raw = text.encode("utf-8")
     return AnalysisRequest(
         provider_attempt_key="e02-test-attempt",

@@ -1,0 +1,27 @@
+Failure transparency in reviewed Magnet boundaries (2026-10-14)
+==============================================================
+
+The user requested fixes after a source review of 8477890. The governing
+direction is maximum useful explanation with credentials and other actual
+sensitive material excluded, as recorded in sibling NMRPeak note
+006_maximum_error_transparency_20261014.txt. Producer authorship and uncertainty
+must qualify explanations instead of erasing them.
+
+Admission
+---------
+
+E01, E02, and G01 retain their existing admission constraints and machine
+classifications. Their errors now identify the actual constraint, measured
+UTF-8 byte count and limit, or Unicode code point and character position counted
+from 1. No submitted text is copied. The processor carries that provider-owned
+explanation into the existing failure-policy forwarding rule and canonical
+Attempt failure command. G01 result-size publication remains a fixed rule.
+
+This changes future reports only. Retained terminal commands and historical
+Attempt rows must not be rewritten. Admission tests exercise the packaged
+producer and policy, processor early return, and canonical terminal bytes;
+they do not establish live API delivery or GUI presentation.
+
+This work addresses the reviewed admission, endpoint-adapter, and G01 worker
+boundaries. It is not an inventory of every failure surface or an implementation
+of durable diagnostic retention beyond the existing terminal lifecycle.

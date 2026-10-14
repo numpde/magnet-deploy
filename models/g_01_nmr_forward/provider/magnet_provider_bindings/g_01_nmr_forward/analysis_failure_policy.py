@@ -7,7 +7,7 @@ selects through analysis_contract.AnalysisFailurePolicy.resolve;
 attempt_outcome.prepare_attempt_fail retains that code/message in canonical
 terminal bytes for delivery. Bounded interpreter input-problem explanations,
 reviewed model rejection and worker-owned execution diagnostics may be forwarded;
-provider input/result limits use fixed messages.
+provider admission diagnostics are forwarded; result limits use fixed messages.
 """
 
 from enum import StrEnum
@@ -51,9 +51,9 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
 
 
 def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
-    """Forward only admitted interpreter explanations or model/worker diagnostics."""
+    """Forward provider admission, interpreter, and model/worker diagnostics."""
 
-    can_forward = kind in (FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
+    can_forward = kind in (FailureKind.PROVIDER_INPUT_REJECTED, FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
     if (
         can_forward
         and type(value) is dict

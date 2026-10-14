@@ -1,7 +1,7 @@
 [failures.provider_input_rejected]
 submit_failure_to_api = true
 failure_code = "input_rejected"
-failure_message = "The submitted analysis input is not supported."
+forward_failure_message = true
 
 [failures.reported_input_problem]
 submit_failure_to_api = true

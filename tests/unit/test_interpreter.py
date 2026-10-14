@@ -377,6 +377,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(processor.analysis_kind_ref, ANALYSIS_KIND_REF)
         self.assertEqual(outcome.kind, "provider_input_rejected")
+        self.assertIn("U+000D", outcome.reported_message)
+        self.assertIn("position 8", outcome.reported_message)
         self.assertEqual(call.prompts, [])
         self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
@@ -1374,7 +1376,8 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
 
         fixed = policy.resolve(
             ClassifiedAnalysisFailure(
-                E01FailureKind.PROVIDER_INPUT_REJECTED.value
+                E01FailureKind.PROVIDER_INPUT_REJECTED.value,
+                ProviderDiagnosticText("Cannot prepare input: U+000D at character 8."),
             )
         )
         forwarded = policy.resolve(
@@ -1407,7 +1410,7 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         self.assertEqual(fixed.failure_code, "input_rejected")
         self.assertEqual(
             fixed.failure_message,
-            "The submitted analysis input is not supported.",
+            "Cannot prepare input: U+000D at character 8.",
         )
         self.assertIs(type(forwarded), AnalysisFailed)
         assert forwarded is not None

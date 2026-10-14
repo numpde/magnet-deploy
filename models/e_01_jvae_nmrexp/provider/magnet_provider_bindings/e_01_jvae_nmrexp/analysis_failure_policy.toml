@@ -2,7 +2,7 @@
 # Provider input admission is deterministic and caller-correctable.
 submit_failure_to_api = true
 failure_code = "input_rejected"
-failure_message = "The submitted analysis input is not supported."
+forward_failure_message = true
 
 [failures.reported_input_problem]
 # The interpreter deliberately chose its caller-problem tool.

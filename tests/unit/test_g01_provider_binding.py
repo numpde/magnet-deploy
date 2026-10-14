@@ -198,10 +198,9 @@ class G01BindingPublicationTests(unittest.TestCase):
 
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         expected_codes = {
-            "provider_input_rejected": "input_rejected",
             "result_too_large": "result_too_large",
         }
-        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"reported_input_problem", "model_input_rejected", "runner_execution_failed"})
+        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"provider_input_rejected", "reported_input_problem", "model_input_rejected", "runner_execution_failed"})
         for kind, code in expected_codes.items():
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(_PRIVATE)))
@@ -215,18 +214,13 @@ class G01BindingPublicationTests(unittest.TestCase):
                 self.assertEqual(document["failure_code"], code)
                 self.assertEqual(document["failure_message"], publication.failure_message)
                 self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
-                if kind == "provider_input_rejected":
-                    message = document["failure_message"]
-                    for fact in ("non-empty UTF-8 text", "16384 bytes", "control or Unicode formatting characters", "newline or tab"):
-                        self.assertIn(fact, message)
-                    for obsolete in ("h_solvent", "c_solvent", "null"):
-                        self.assertNotIn(obsolete, message)
 
     def test_model_and_worker_reasons_render_in_terminal_bytes(self):
         """Render admitted outer text; private causes are not provider inputs."""
 
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         for kind, code, reason in (
+            ("provider_input_rejected", "input_rejected", "Cannot prepare input: U+000D at character 8."),
             ("reported_input_problem", "input_rejected", "Cannot predict NMR properties: supply explicit SMILES and one shared solvent."),
             ("model_input_rejected", "input_rejected", "Cannot predict hydrogen: no eligible 1H atoms."),
             ("runner_execution_failed", "runner_execution_failed", "Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite."),
@@ -261,7 +255,7 @@ class G01BindingPublicationTests(unittest.TestCase):
             parse_analysis_failure_policy(raw.decode("utf-8"))
 
     def test_policy_errors_offer_only_repairs_allowed_for_the_failure_kind(self):
-        forwarded = {FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED,
+        forwarded = {FailureKind.PROVIDER_INPUT_REJECTED, FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED,
                      FailureKind.RUNNER_EXECUTION_FAILED}
         for kind in FailureKind:
             tables = []
