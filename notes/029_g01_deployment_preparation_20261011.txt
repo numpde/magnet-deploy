@@ -2119,3 +2119,29 @@ provider/deployment/up, partial image activation or runtime proof followed.
 The existing deployment was not replaced; no credential, checkpoint, endpoint,
 GPU selector, durable-state or training change was made. Retain the failed
 operation diagnostics; a new canonical attempt requires user direction.
+
+Authorized retry and dapp32 activation (2026-10-14)
+--------------------------------------------------
+The user authorized retry. Canonical G01 runner/image/build, with the same
+CUDA13 target, explicit local Docker socket and WLAN interface, succeeded:
+image sha256:bb3dd1de3d3d4f9e35007b4722221736217a3113d0a75de335f708912fb28304,
+inputs sha256:e2a0762773ef2de85c7ed96e2131986061408be9adc30d8e6b19153544dd70ce,
+revision f924269b89c1a8946b966f320eb76ba749d6844c.
+The provider/E01/E02 images recorded above were reused: the intervening commit
+changed only notes, not their content identities. No alternate build path was used.
+
+Canonical provider/deployment/up DEPLOYMENT=nmr-dapp32-com passed startup
+validation, recreated all four services and reported ready. Separate canonical
+provider/deployment/status confirmed the expected image/input identities,
+provider healthy, all services running, retained runner-session and terminal-
+outbox volumes, and ready. Frozen bundle:
+secrets/deployments/nmr-dapp32-com/bundles/generation-nTx63GIDZU.
+Provider container d74737893227499d3e346a596795fac4981de3f985c14693358b490c728e08ed;
+G01 container 2b63079a0bf0cb876070867ed49bee5d7e8bff256883e66cd0b2e499732d233d;
+E01 container c9e369d4c35a71b807af733dd642ff94ef95e8c11663d612fe310d1928757481;
+E02 container 511543e113f16c3dfac634dd03dbb4b109fbc602add1f0194f4d21fad2ab8b64.
+The reviewed supervisor/G01 text changes are now active. CPU/CUDA selectors,
+credentials, checkpoint and operator endpoint configuration were not edited.
+Readiness is not public Job execution or scientific proof; no additional model
+test, public Job, state reset or training action was performed. Services restarted,
+so uninterrupted operation is not claimed.
