@@ -1946,3 +1946,31 @@ G01 retained CUDA, and runner-session/terminal-outbox volumes remained listed.
 No credential change, state reset, other endpoint change or public Job/replay
 was performed. The new G01 prompt and pre-prediction solvent admission are now
 active; the original failed Attempt was not retried or altered.
+
+G01 reader-facing text review (2026-10-14)
+-----------------------------------------
+The user requested thorough improve-user-facing-text review. The first bounded
+slice covered G01's shipped capability prompt, hello and failure surfaces;
+repository-wide scope was asked separately. A context-isolated NMR reader found
+missing solvent acceptance rules and undefined atom eligibility in the hello.
+Source review verified collator.nucleus_layout selects ordinary H isotopes 0/1
+on any element and all carbon atoms. The explicit-H release requires both groups
+and limits the projected graph to 160 atoms. ForwardInference sorts eight J
+candidates descending and assigns output atom maps as result index plus one.
+
+The revised hello states those input/output limits within 1002 characters.
+A fresh reader correctly understood required SMILES/shared solvent, exact-copy
+rules, atom eligibility, output identity and uncalibrated reported-J limits.
+Independent source-aware review matched that reading to implementation. Rendered
+hello tests preserve its canonical serialization and bind the atom limit to the
+reviewed release config without freezing prose wrapping. Canonical test/unit
+passed 818 tests, including the final reviewer-requested whitespace-normalization
+correction to the atom-limit assertion. No product behavior changed.
+
+The concise capability prompt and fixed publication failures were accurate and
+left unchanged. Two unresolved reader-facing gaps remain: the full supported
+solvent vocabulary lacks a public lookup on this surface, and upstream-owned
+forwarded predictor errors still expose internal input names and projection
+terminology. No false lookup path, copied-source edit or generic message
+translation was introduced. This is a wording-only change; no image rebuild,
+deployment, model call, credential operation or training action was performed.
