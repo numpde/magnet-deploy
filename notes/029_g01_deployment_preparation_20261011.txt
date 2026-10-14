@@ -1974,3 +1974,92 @@ forwarded predictor errors still expose internal input names and projection
 terminology. No false lookup path, copied-source edit or generic message
 translation was introduced. This is a wording-only change; no image rebuild,
 deployment, model call, credential operation or training action was performed.
+
+G01 error-message coverage and revisions (2026-10-14)
+----------------------------------------------------
+The user clarified that the review must cover G01 in this repository, not sibling
+repositories. Two independent source-aware peers reviewed the provider and
+runner responsibility cones; isolated NMR readers interpreted existing and final
+public messages before receiving implementation evidence. This pass is broader
+than the preceding hello-only edit, but it does not claim every finding is fixed.
+
+Coverage and delivery boundaries reviewed:
+- binding.py and binding_config_v2.py: configuration/endpoint/policy preparation,
+  TOML, schema/table/field rules, deadlines and mounted endpoint paths. Direct
+  parser diagnostics differ from redacted operator startup stage/reason events.
+- analysis_failure_policy.py/.toml and provider_input.py: all five determinate
+  outcome kinds, fixed/forwarded publication, text/encoding/size/character limits.
+- processor.py: configuration, interpretation construction/repair, closed
+  outcome assertions, native rejection and execution/indeterminate mappings.
+- runner.py, runner_g_01_nmr_forward/session.py and copied client_input.py:
+  request-ID exhaustion, independent private H/C input, readiness, frames,
+  correlation, diagnostic bounds, result fields/indices/rows/decimal text.
+- runner-entrypoint.sh, serve.sh and check-inputs.sh: invocation/device/deadline
+  inputs, filesystem/source/release/lock/image identity and Compose checks.
+- serving_worker.py: trusted startup causes, device verification, eight public
+  output-format/value guards, generic failure, transport/session errors and
+  retirement. Public frames omit private causes; operator logs retain phase,
+  request ID, error type and the fixed last source frame.
+- checkpoint_check.py, projection_failure_check.py and serve_check.py: proof
+  readiness, load/invocation/forwarding counts, native/wire fidelity, synthetic
+  fault, rendered privacy, reuse and correspondence failures.
+- copied predict.py/molecules.py and consumed native leaves: six native public
+  rejection families, model/resource bounds, nonfinite native output and private
+  graph/tensor errors. Unused training guards are not live G01 error surfaces.
+- consumed shared owner_session_supervisor: numeric budgets, socket/ownership,
+  lifecycle, worker termination and diagnostic disclosure; findings below.
+
+Source revision 02b7909 revises eight worker-owned public messages to name the
+blocked result and model-output defect rather than ForwardResult, native tuples,
+Python float types or wire projection. NaN is explained as not a number; no
+input blame, scientific conclusion, partial-delivery or retry promise is added.
+Classes, guards, failure codes, request/phase correlation, retirement and generic
+fallback are unchanged. Recovery-proof fixtures/gates were updated to consume
+the new actual diagnostic, not an obsolete phrase. A final reader ambiguity about
+whose formats differ was resolved by naming model output and service-supported
+result fields; fresh teach-back then matched the source boundary.
+
+The fixed public input rejection and private admission error now acknowledge
+Unicode formatting characters as well as controls, matching the existing Cc/Cf
+check. Failure-policy errors name [failures.<kind>] and suggest forwarding only
+for the three kinds that permit it; the other two require fixed public text.
+Admission and diagnostic guidance share one permission decision. Configuration
+errors now state exact table membership and the mounted path template. Accurate
+private protocol, startup, generic execution, size-limit and proof messages were
+retained rather than rewritten for stylistic uniformity. Interpreter explanations
+may intentionally quote source; no universal no-source-disclosure claim is made.
+
+Final canonical test/unit passed 819 tests. check/container-posture passed 196
+repository tests, including current G01 recovery-gate mutations. Image-input
+context and product-runner release checks passed. The added policy test exercises
+illegal forwarding for all five kinds and proves received private values are not
+echoed. Publication tests exercise real canonical Attempt-failure serialization.
+
+Canonical runner/image/build RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 with
+IMAGE_BUILD_INTERFACE=wlp10s0 passed the three native worker/checker test modules
+owned by Dockerfile.runner and produced a verified image:
+sha256:dd2f99a3c908ebe0b9c449821c4b392dc028d192bda064cb7ee12c87b6dad5d3,
+inputs sha256:50dedd5819eb6820fcde9f19ee3a4c9647c4b5ea9b7e8dec855980b8ed802d2f.
+Its recorded revision is the original unpublished
+17423a241f96f3b331b4df2462b9b9e6005064d6, before the provider-only permission
+deduplication was folded into 02b7909. Native worker/test bytes did not change
+in that correction; final provider tests ran afterward. The worker test now
+places a private marker in malformed numerical output and proves the actual
+failure frame, safe diagnostic/logs, correlation and exit-70 retirement.
+This is CPU build/test evidence, not GPU, scientific or production proof.
+
+Unresolved findings, not silently patched:
+1. Six copied predictor rejection families still expose native input names and
+   graph-projection terminology; the molecular parse/feature rejection remains
+   grouped. render_magnet_closure.sh pins byte-exact upstream blobs and hashes.
+   There is no reviewed local overlay seam. Changing those messages requires a
+   source-owned revision and reviewed repin, not a string mapper or fabricated
+   taxonomy; no sibling or copied scientific source was changed here.
+2. The shared supervisor's float parsing can echo malformed/unbounded operator
+   timeout text through its exception diagnostic. Its termination-timeout text
+   also claims nontermination where the observed fact is failure to reap within
+   the budgets. Correct these at that shared owner, not by duplicating validation
+   in G01's shell; a G01-only edit was not used to modify every consuming lane.
+The public full-solvent lookup gap from the earlier reader review also remains.
+No image activation, GPU proof, live model call, public Job, credential operation,
+state reset or training action occurred. The revised text is not deployed.
