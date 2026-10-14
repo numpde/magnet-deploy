@@ -2089,3 +2089,33 @@ ownership of lifecycle proof. Canonical test/unit passed 821 tests.
 Canonical check/container-posture passed 196 tests; check/image-build-inputs and
 check/product-runner-inputs also passed.
 No deployment, native-source repin or training action is part of this follow-up.
+
+Requested dapp32 redeployment stopped at G01 build (2026-10-14)
+-------------------------------------------------------------
+Canonical provider/deployment/status initially reported nmr-dapp32-com ready
+with its previously recorded images and persistent volumes. Saved selectors
+remain PRODUCT=proart, E01/E02 cpu-x86_64 and G01 cuda13-x86_64 on the same Ada
+UUID. Independent review confirmed all three runners consume the changed
+shared supervisor, so the requested update builds all three plus the provider.
+
+With explicit local Docker socket and IMAGE_BUILD_INTERFACE=wlp10s0, canonical
+provider/image/build and E01/E02 runner/image/build succeeded at revision
+cdf32d4bf701c76525667e9a978ad25bc9b90632:
+Provider image sha256:6e40ed5f0620410c6a55abdcc9de359aa1d7bb23e3341ec8dfa48e64734a4f12,
+inputs sha256:0c868a7374b71e7f051a7b5694faa2ca789f4ee9e1f7362ca90a3d9c3036320f.
+E01 image sha256:1227997e29f08958df72a046fef8f59da9e7fad31436b15712f8b9e8f7a84e24,
+inputs sha256:8f9936297dc6a920c533fcde2d9d1f8b58f2650641c3a7623dad4203a21e996f.
+E02 image sha256:a76957d9f6c03b26e1bf18b6db37d48b4bee2f48475dffa0fd3293edf77753d4,
+inputs sha256:79d4330d2d3ba78d0255b5d73ea7b0ef3b218d934d0b3b5b89a8fb59261703aa.
+
+Canonical G01 CUDA13 runner/image/build failed with Make exit 2 during pinned
+moby/buildkit bootstrap, before source compilation or image success. Diagnostic:
+state/image-builds/operation.1847ed44c1dbb24794a65ba4599d8e44/worker.f7ff4da37ed790d2/002.log.
+The registry-1.docker.io manifest request returned Bad Gateway; proxy.log also
+records a device-bound connection OSError without request contents. These facts
+do not establish a source defect or the underlying registry/routing cause.
+Per the user's stop-on-canonical-failure rule, no retry, alternate build,
+provider/deployment/up, partial image activation or runtime proof followed.
+The existing deployment was not replaced; no credential, checkpoint, endpoint,
+GPU selector, durable-state or training change was made. Retain the failed
+operation diagnostics; a new canonical attempt requires user direction.
