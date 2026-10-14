@@ -1,0 +1,55 @@
+"""Check credential exclusion and readable evidence at bounded diagnostic sinks."""
+
+import unittest
+
+from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
+
+
+class DiagnosticTextTests(unittest.TestCase):
+    def test_credentials_are_removed_before_display_truncation(self):
+        key = "fixture-key-with-a-long-secret-suffix"
+        rendered = diagnostic_text("Cause: " + key + " details " * 20, secrets=(key,), maximum_chars=48)
+        self.assertIn("Cause: [redacted]", rendered)
+        self.assertIn("[truncated]", rendered)
+        self.assertNotIn("fixture-key", rendered)
+
+    def test_obvious_credentials_survive_neither_structured_nor_freeform_text(self):
+        for value in (
+            'Reason remains; {"api_key": "fixture-private-value"}',
+            r'Reason remains; {"password": "prefix\"fixture-private-value"}',
+            r'Reason remains; {"password": "prefix\"fixture-private-value',
+            'Reason remains; {"authorization": "Basic fixture-private-value"}',
+            'Reason remains; Bearer fixture-private-value',
+            'Reason remains; password="fixture-private-value"',
+            'Reason remains; https://user:fixture-private-value@example.test/path',
+            'Reason remains; https://example.test/?X-Amz-Signature=fixture-private-value',
+            'Reason remains; https://example.test/?sig=fixture-private-value',
+            'Reason remains; Cookie: session=fixture-private-value; other=fixture-private-value',
+            'Reason remains; -----BEGIN PRIVATE KEY-----\nfixture-private-value\n-----END PRIVATE KEY-----',
+        ):
+            with self.subTest(value=value):
+                rendered = diagnostic_text(value)
+                self.assertIn("Reason remains", rendered)
+                self.assertIn("redacted", rendered)
+                self.assertNotIn("fixture-private-value", rendered)
+
+    def test_controls_and_surrogates_remain_literal_text(self):
+        rendered = diagnostic_text("Constraint\x1b[31m\n\0\ud800 failed")
+        self.assertIn("Constraint", rendered)
+        self.assertIn("failed", rendered)
+        self.assertNotIn("\x1b", rendered)
+        self.assertNotIn("\n", rendered)
+        self.assertNotIn("\0", rendered)
+        rendered.encode("utf-8", errors="strict")
+
+    def test_cause_and_context_are_distinct_and_cycles_cannot_hang(self):
+        cause = ValueError("field count was 3")
+        error = RuntimeError("operation stopped")
+        error.__cause__ = cause
+        self.assertIn("caused by ValueError: field count was 3", exception_diagnostic(error))
+        error.__cause__ = None
+        error.__suppress_context__ = False
+        error.__context__ = cause
+        self.assertIn("while handling ValueError: field count was 3", exception_diagnostic(error))
+        cause.__cause__ = error
+        self.assertIn("cyclic", exception_diagnostic(error))

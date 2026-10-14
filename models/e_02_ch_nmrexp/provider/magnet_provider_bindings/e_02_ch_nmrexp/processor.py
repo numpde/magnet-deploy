@@ -313,6 +313,7 @@ class AnalysisProcessor:
                     self._interpretation_timeout_seconds
                 ),
                 report_endpoint_failure=event_logging.emit,
+                provider_attempt_key=request.provider_attempt_key,
                 admit_interpretation=self._admit_model_input,
             )
         except ReportedInputProblem as problem:

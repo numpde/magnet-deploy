@@ -58,9 +58,10 @@ class InterpreterProtocolError(ValueError):
 class InterpreterTransportError(RuntimeError):
     """One endpoint failed with an operational classification."""
 
-    def __init__(self, reason: str = "unclassified") -> None:
+    def __init__(self, reason: str = "unclassified", *, diagnostic: str | None = None) -> None:
         self.reason = _require_failure_reason(reason)
-        super().__init__(self.reason)
+        self.diagnostic = diagnostic
+        super().__init__(self.reason if diagnostic is None else f"{self.reason}: {diagnostic}")
 
 
 class InterpreterUnavailableReason(StrEnum):
@@ -263,6 +264,7 @@ async def interpret(
     interpretation_timeout_seconds: float,
     report_endpoint_failure: Callable[[_events.InterpreterEndpointFailed], None],
     admit_interpretation: InterpretationAdmission[T] | None = None,
+    provider_attempt_key: str | None = None,
 ) -> InterpretationResult[T]:
     """Return one typed interpretation using bounded repair and fallback.
 
@@ -324,7 +326,9 @@ async def interpret(
                             report_endpoint_failure,
                             endpoint.configuration_id,
                             failure_kind="transport",
+                            provider_attempt_key=provider_attempt_key,
                             failure_reason=error.reason,
+                            diagnostic=error.diagnostic,
                         )
                         break
                     if type(assistant) is not InterpreterTurn:
@@ -335,6 +339,7 @@ async def interpret(
                             report_endpoint_failure,
                             endpoint.configuration_id,
                             failure_kind="protocol",
+                            provider_attempt_key=provider_attempt_key,
                             failure_reason=error.reason,
                         )
                         break
@@ -363,6 +368,7 @@ async def interpret(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
                                 failure_kind="admission",
+                                provider_attempt_key=provider_attempt_key,
                                 failure_reason=rejection.diagnostic,
                                 failure_state=(
                                     "repair_exhausted"
@@ -386,6 +392,7 @@ async def interpret(
                                 report_endpoint_failure,
                                 endpoint.configuration_id,
                                 failure_kind="protocol",
+                                provider_attempt_key=provider_attempt_key,
                                 failure_reason=error.reason,
                                 failure_state=(
                                     "repair_exhausted"
@@ -425,6 +432,7 @@ async def interpret(
                 report_endpoint_failure,
                 attempted[-1],
                 failure_kind="timeout",
+                provider_attempt_key=provider_attempt_key,
                 failure_reason="aggregate_timeout",
             )
         raise InterpreterUnavailable(
@@ -466,6 +474,8 @@ def _report_endpoint_failure(
     failure_kind: str,
     failure_reason: str,
     failure_state: str | None = None,
+    diagnostic: str | None = None,
+    provider_attempt_key: str | None = None,
 ) -> None:
     """Project validated endpoint identity and closed facts for its destination."""
 
@@ -475,6 +485,8 @@ def _report_endpoint_failure(
             failure_kind=failure_kind,
             failure_reason=failure_reason,
             failure_state=failure_state,
+            diagnostic=diagnostic,
+            provider_attempt_key=provider_attempt_key,
         )
     )
 

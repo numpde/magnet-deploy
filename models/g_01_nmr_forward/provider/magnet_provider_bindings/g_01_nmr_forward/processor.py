@@ -194,6 +194,7 @@ class AnalysisProcessor:
                 endpoints=self._interpreter_endpoints,
                 interpretation_timeout_seconds=self._interpretation_timeout_seconds,
                 report_endpoint_failure=event_logging.emit,
+                provider_attempt_key=request.provider_attempt_key,
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(

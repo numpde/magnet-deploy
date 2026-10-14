@@ -269,6 +269,8 @@ class InterpreterEndpointFailed(ProviderEvent):
     configuration_id: str
     failure_kind: str
     failure_reason: str
+    diagnostic: str | None = _event_field(omit_if_none=True, default=None)
+    provider_attempt_key: str | None = _event_field(omit_if_none=True, default=None)
     failure_state: str | None = _event_field(omit_if_none=True, default=None)
 
 

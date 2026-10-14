@@ -19,6 +19,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.interpreter import (
     MAX_INTERPRETER_ENDPOINTS,
@@ -41,6 +42,7 @@ _MAX_HTTP_ATTEMPTS = 2
 _MAX_CONFIG_BYTES = 64 * 1024
 _MAX_CONFIG_DIRECTORY_ENTRIES = 32
 _MAX_RESPONSE_BYTES = 256 * 1024
+_MAX_ERROR_RESPONSE_BYTES = 16 * 1024
 _RETRY_DELAY_SECONDS = 1.0
 # OpenAI documents 401 as permanent. This deployment has also observed it
 # intermittently among successful calls, so one retry is cheaper and more
@@ -162,53 +164,58 @@ class _OpenAIChatCall:
         deadline = (
             asyncio.get_running_loop().time() + self._policy.turn_timeout_seconds
         )
+        status: int | None = None
+        diagnostic: str | None = None
         try:
-            async with asyncio.timeout_at(deadline):
-                for attempt in range(_MAX_HTTP_ATTEMPTS):
-                    final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
-                    try:
-                        # A stalled request must leave time for the promised
-                        # retry. The enclosing turn deadline remains the owner
-                        # of both attempts, their backoff, and cleanup.
-                        async with asyncio.timeout(
-                            self._policy.request_timeout_seconds
-                        ):
-                            status, response_body = await self._post_once(
-                                request_body,
-                                deadline=deadline,
-                            )
-                    except (httpx.TransportError, TimeoutError):
-                        if final_attempt:
-                            raise
-                    else:
-                        if status == 200:
-                            if response_body is None:
-                                raise InterpreterTransportError(
-                                    "response_too_large"
-                                )
-                            break
-                        if final_attempt or status not in _RETRYABLE_HTTP_STATUSES:
-                            raise InterpreterTransportError(f"http_{status}")
+            for attempt in range(_MAX_HTTP_ATTEMPTS):
+                final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
+                status = None
+                try:
+                    status, response_body, diagnostic = await self._post_once(
+                        request_body, deadline=deadline,
+                    )
+                except (httpx.TransportError, TimeoutError):
+                    if final_attempt:
+                        raise
+                else:
+                    if status == 200:
+                        if response_body is None:
+                            raise InterpreterTransportError("response_too_large")
+                        break
+                    if final_attempt or status not in _RETRYABLE_HTTP_STATUSES:
+                        raise InterpreterTransportError(f"http_{status}", diagnostic=diagnostic)
 
-                    # Retrying here, rather than in generic interpretation,
-                    # keeps endpoint fallback and protocol repair independent
-                    # of OpenAI-specific operational failures. The sleep and
-                    # both attempts remain inside the one advertised deadline.
-                    await asyncio.sleep(_RETRY_DELAY_SECONDS)
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        await asyncio.sleep(_RETRY_DELAY_SECONDS)
+                except TimeoutError as error:
+                    if status is not None:
+                        diagnostic = diagnostic_text(
+                            (diagnostic or "") + " The retry did not start before the turn deadline.",
+                            secrets=(self._spec.api_key,), maximum_chars=4096,
+                        )
+                        raise InterpreterTransportError(f"http_{status}", diagnostic=diagnostic) from error
+                    raise
         except (httpx.TransportError, TimeoutError) as error:
-            raise InterpreterTransportError("endpoint_unavailable") from error
+            raise InterpreterTransportError(
+                "endpoint_unavailable",
+                diagnostic=exception_diagnostic(error, secrets=(self._spec.api_key,), maximum_chars=4096),
+            ) from error
 
         try:
             return _parse_completion(response_body)
         except (UnicodeError, ValueError, TypeError, RecursionError) as error:
-            raise InterpreterTransportError("invalid_response_envelope") from error
+            raise InterpreterTransportError(
+                "invalid_response_envelope",
+                diagnostic=exception_diagnostic(error, secrets=(self._spec.api_key,), maximum_chars=4096),
+            ) from error
 
     async def _post_once(
         self,
         body: dict[str, object],
         *,
         deadline: float,
-    ) -> tuple[int, bytes | None]:
+    ) -> tuple[int, bytes | None, str | None]:
         request = self._http_client.build_request(
             "POST",
             self._spec.url,
@@ -219,18 +226,70 @@ class _OpenAIChatCall:
             timeout=None,
         )
         response: httpx.Response | None = None
+        response_body: bytes | None = None
+        diagnostic: str | None = None
+        phase = "sending the request"
         try:
-            response = await self._http_client.send(request, stream=True)
-            status = response.status_code
-            if status != 200:
-                response_body: bytes | None = b""
-            else:
-                response_body = await _read_bounded_response(response)
+            async with asyncio.timeout_at(min(
+                deadline, asyncio.get_running_loop().time() + self._policy.request_timeout_seconds,
+            )):
+                response = await self._http_client.send(request, stream=True)
+                status = response.status_code
+                phase = "reading the response body"
+                try:
+                    response_body = await _read_bounded_response(
+                        response, maximum_bytes=_MAX_RESPONSE_BYTES if status == 200 else _MAX_ERROR_RESPONSE_BYTES,
+                    )
+                except Exception as error:
+                    if status == 200:
+                        raise
+                    self._schedule_response_release(response, deadline=deadline)
+                    return status, response_body, _http_error_diagnostic(
+                        response, response_body, api_key=self._spec.api_key,
+                        unavailable=f"reading the error body failed: {exception_diagnostic(error, secrets=(self._spec.api_key,))}",
+                    )
+                if status != 200:
+                    diagnostic = _http_error_diagnostic(response, response_body, api_key=self._spec.api_key)
+                phase = "releasing the response"
+                try:
+                    await response.aclose()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    # A received rejection remains authoritative if release fails.
+                    self._schedule_response_release(response, deadline=deadline)
+                    if status != 200:
+                        diagnostic = diagnostic_text(
+                            (diagnostic or "") + " Response release failed: "
+                            + exception_diagnostic(error, secrets=(self._spec.api_key,)),
+                            secrets=(self._spec.api_key,), maximum_chars=4096,
+                        )
+                return status, response_body, diagnostic
+        except TimeoutError:
+            if response is not None:
+                self._schedule_response_release(response, deadline=deadline)
+            if response is not None and response.status_code != 200:
+                if phase == "releasing the response":
+                    return response.status_code, response_body, diagnostic_text(
+                        (diagnostic or "") + " Response release timed out.",
+                        secrets=(self._spec.api_key,), maximum_chars=4096,
+                    )
+                return response.status_code, response_body, _http_error_diagnostic(
+                    response, response_body, api_key=self._spec.api_key,
+                    unavailable=f"{phase} timed out",
+                )
+            raise
         except asyncio.CancelledError:
             if response is not None:
                 self._schedule_response_release(response, deadline=deadline)
             raise
         except (httpx.TransportError, httpx.DecodingError) as error:
+            if response is not None and response.status_code != 200:
+                self._schedule_response_release(response, deadline=deadline)
+                return response.status_code, response_body, _http_error_diagnostic(
+                    response, response_body, api_key=self._spec.api_key,
+                    unavailable=f"{phase} failed: {exception_diagnostic(error, secrets=(self._spec.api_key,))}",
+                )
             if response is not None:
                 release = self._schedule_response_release(
                     response,
@@ -263,21 +322,6 @@ class _OpenAIChatCall:
                 await asyncio.shield(release)
             raise
 
-        try:
-            # The enclosing turn timeout already owns this deadline. A nested
-            # timeout at the same instant would make cancellation ownership
-            # depend on asyncio's internal cancellation-count ordering.
-            await response.aclose()
-        except asyncio.CancelledError:
-            self._schedule_response_release(response, deadline=deadline)
-            raise
-        except Exception:
-            # This path is reachable for statuses whose body we deliberately
-            # ignore. Preserve that authoritative status while retrying the
-            # raw stream release in the background.
-            self._schedule_response_release(response, deadline=deadline)
-        return status, response_body
-
     def _schedule_response_release(
         self,
         response: httpx.Response,
@@ -295,9 +339,11 @@ class _OpenAIChatCall:
         return release
 
 
-async def _read_bounded_response(response: httpx.Response) -> bytes | None:
+async def _read_bounded_response(
+    response: httpx.Response, *, maximum_bytes: int = _MAX_RESPONSE_BYTES,
+) -> bytes | None:
     body = bytearray()
-    remaining = _MAX_RESPONSE_BYTES + 1
+    remaining = maximum_bytes + 1
     async for chunk in response.aiter_bytes():
         if not chunk:
             continue
@@ -309,6 +355,46 @@ async def _read_bounded_response(response: httpx.Response) -> bytes | None:
         body.extend(chunk)
         remaining -= len(chunk)
     return bytes(body)
+
+
+def _http_error_diagnostic(
+    response: httpx.Response, body: bytes | None, *, api_key: str,
+    unavailable: str | None = None,
+) -> str:
+    """Select endpoint-owned error facts; never return a raw response dump."""
+
+    parts = [f"Model endpoint returned HTTP {response.status_code}."]
+    request_id = response.headers.get("x-request-id") or response.headers.get("request-id")
+    if request_id:
+        parts.append("Request ID: " + diagnostic_text(request_id, secrets=(api_key,), maximum_chars=256))
+    if body is None:
+        if unavailable is None:
+            parts.append(f"Error detail unavailable: the error response exceeded {_MAX_ERROR_RESPONSE_BYTES} bytes.")
+    else:
+        try:
+            document = json.loads(body)
+        except (UnicodeError, ValueError, RecursionError):
+            parts.append("Error detail unavailable: the response did not contain readable JSON.")
+        else:
+            fields = document.get("error") if type(document) is dict else None
+            if type(fields) is dict:
+                facts = []
+                for name in ("type", "code", "param", "message"):
+                    value = fields.get(name)
+                    if type(value) in (str, int, float, bool):
+                        text = value if type(value) is str else json.dumps(value)
+                        facts.append(f"{name}=" + diagnostic_text(
+                            text, secrets=(api_key,), maximum_chars=3072 if name == "message" else 256,
+                        ))
+                if facts:
+                    parts.append("Endpoint-reported fields (not independently verified): " + "; ".join(facts))
+                else:
+                    parts.append("Error detail unavailable: no readable endpoint error fields were supplied.")
+            else:
+                parts.append("Error detail unavailable: no endpoint error object was supplied.")
+    if unavailable:
+        parts.append("Error detail unavailable: " + unavailable + ".")
+    return diagnostic_text(" ".join(parts), secrets=(api_key,), maximum_chars=4096)
 
 
 def load_openai_chat_endpoint_specs(

@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from magnet_provider.provider_events import InterpreterEndpointFailed, render_provider_event
 from magnet_provider.interpreter import InterpreterTransportError
 from magnet_provider.local_input import (
     LocalInputFailureReason,
@@ -41,6 +42,122 @@ _REPORT_DESCRIPTION = "Report why the fixture value is unavailable."
 
 
 class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_long_endpoint_reason_and_escaped_credential_are_safe_in_event(self):
+        key = "ZXQAUTH-prefix-and-private-suffix"
+        for message in (
+            "Constraint remains; " + "x" * 3030 + key + " explanatory tail",
+            r'Constraint remains; {"password": "prefix\"fixture-private-tail"}',
+        ):
+            async def handle(_):
+                return httpx.Response(400, json={"error": {"message": message}})
+            async with _loaded_endpoints(handle, api_key=key) as owner:
+                with self.assertRaises(InterpreterTransportError) as caught:
+                    await owner.endpoints[0].call([])
+            rendered = render_provider_event(InterpreterEndpointFailed(
+                configuration_id="fixture", failure_kind="transport", failure_reason=caught.exception.reason,
+                diagnostic=caught.exception.diagnostic, provider_attempt_key="fixture-attempt",
+            ))
+            self.assertIn("Constraint remains", rendered)
+            self.assertNotIn("ZXQAUTH", rendered)
+            self.assertNotIn("fixture-private-tail", rendered)
+            if len(message) > 3072:
+                self.assertIn("truncated", rendered)
+            else:
+                self.assertIn("redacted", rendered)
+
+    async def test_optional_error_stream_failure_keeps_rejection_and_cause(self):
+        for error in (httpx.ReadError("partial response delivery"), RuntimeError("response iterator failed")):
+            class FailedError(httpx.AsyncByteStream):
+                async def __aiter__(self):
+                    raise error
+                    yield b"unreachable"
+                async def aclose(self):
+                    pass
+            async def handle(_):
+                return httpx.Response(400, stream=FailedError())
+            async with _loaded_endpoints(handle) as owner:
+                with self.assertRaises(InterpreterTransportError) as caught:
+                    await owner.endpoints[0].call([])
+            self.assertEqual(caught.exception.reason, "http_400")
+            self.assertIn(str(error), caught.exception.diagnostic)
+
+    async def test_error_stream_caller_cancellation_is_not_reclassified(self):
+        started = asyncio.Event()
+        class CancelledErrorBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                started.set()
+                await asyncio.Future()
+                yield b"unreachable"
+            async def aclose(self):
+                pass
+        async def handle(_):
+            return httpx.Response(400, stream=CancelledErrorBody())
+        async with _loaded_endpoints(handle) as owner:
+            call = asyncio.create_task(owner.endpoints[0].call([]))
+            await started.wait()
+            call.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await call
+
+    async def test_http_error_keeps_unknown_reason_and_redacts_key_before_bounding(self):
+        async def handle(_):
+            return httpx.Response(400, headers={"x-request-id": "request-fixture"}, json={"error": {
+                "message": "Carbon-13 constraint failed; secret is a credential; diagnostic survives.",
+                "type": "vendor_new_type", "code": "never_seen_before", "param": "tools",
+            }})
+        async with _loaded_endpoints(handle) as owner:
+            with self.assertRaises(InterpreterTransportError) as caught:
+                await owner.endpoints[0].call([])
+        self.assertEqual(caught.exception.reason, "http_400")
+        diagnostic = caught.exception.diagnostic
+        for fact in ("Carbon-13", "diagnostic survives", "vendor_new_type", "never_seen_before", "tools", "request-fixture", "[redacted]"):
+            self.assertIn(fact, diagnostic)
+        self.assertNotIn("secret", diagnostic)
+
+    async def test_error_body_timeout_preserves_received_status_without_retry(self):
+        calls = 0
+        class SlowError(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                await asyncio.Future()
+                yield b"unreachable"
+            async def aclose(self):
+                pass
+        async def handle(_):
+            nonlocal calls
+            calls += 1
+            return httpx.Response(400, stream=SlowError())
+        async with _loaded_endpoints(handle, request_timeout=0.01, turn_timeout=1.05) as owner:
+            with self.assertRaises(InterpreterTransportError) as caught:
+                await owner.endpoints[0].call([])
+        self.assertEqual(caught.exception.reason, "http_400")
+        self.assertIn("detail unavailable", caught.exception.diagnostic)
+        self.assertIn("timed out", caught.exception.diagnostic)
+        self.assertEqual(calls, 1)
+
+    async def test_malformed_error_body_is_not_dumped(self):
+        async def handle(_):
+            return httpx.Response(400, content=b"<html>unbounded private response</html>")
+        async with _loaded_endpoints(handle) as owner:
+            with self.assertRaises(InterpreterTransportError) as caught:
+                await owner.endpoints[0].call([])
+        self.assertIn("detail unavailable", caught.exception.diagnostic)
+        self.assertNotIn("<html>", caught.exception.diagnostic)
+
+    async def test_network_cause_survives_in_redacted_diagnostic(self):
+        async def handle(request):
+            try:
+                raise OSError("TLS certificate verification failed; Bearer fixture-token")
+            except OSError as cause:
+                raise httpx.ConnectError("connecting to model service", request=request) from cause
+        with patch("magnet_provider.openai_chat_interpreter.asyncio.sleep", new=AsyncMock()):
+            async with _loaded_endpoints(handle) as owner:
+                with self.assertRaises(InterpreterTransportError) as caught:
+                    await owner.endpoints[0].call([])
+        self.assertEqual(caught.exception.reason, "endpoint_unavailable")
+        self.assertIn("TLS certificate verification failed", caught.exception.diagnostic)
+        self.assertIn("caused by", caught.exception.diagnostic)
+        self.assertNotIn("fixture-token", caught.exception.diagnostic)
+
     async def test_loads_resource_free_redacted_specs_in_filename_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             directory = Path(temporary_directory)
@@ -502,7 +619,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                                     raised.exception.reason,
                                     expected_reason,
                                 )
-                                self.assertNotIn("private", str(raised.exception))
+                                self.assertIn("private", raised.exception.diagnostic)
 
                 self.assertEqual(requests, len(responses))
                 self.assertEqual(sleep.await_count, len(responses) - 1)
@@ -902,10 +1019,11 @@ async def _loaded_endpoints(
     request_timeout: float = 4,
     turn_timeout: float = 10,
     value_schema: dict[str, object] = _SUBMIT_VALUE_SCHEMA,
+    api_key: str = "secret",
 ) -> AsyncIterator[OpenAIChatEndpoints]:
     with tempfile.TemporaryDirectory() as temporary_directory:
         directory = Path(temporary_directory)
-        _write_config(directory / "10-only.toml")
+        _write_config(directory / "10-only.toml", api_key=api_key)
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler)
         ) as client:

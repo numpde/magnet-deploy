@@ -22,6 +22,32 @@ Attempt rows must not be rewritten. Admission tests exercise the packaged
 producer and policy, processor early return, and canonical terminal bytes;
 they do not establish live API delivery or GUI presentation.
 
+Endpoint failures
+-----------------
+
+The OpenAI-compatible adapter reads at most 16384 error-response bytes and
+selects endpoint error message/type/code/parameter plus request identity.
+Unfamiliar scalar codes are retained. Explanations are attributed to the
+endpoint and are not represented as independently established diagnoses.
+The configured API key and recognizable credential forms are redacted before
+escaping controls or truncating text. Network explanations retain explicit
+causes and distinguish implicit exception context.
+
+The existing machine classification remains separate from diagnostic prose.
+Final endpoint failures emit bounded operator evidence correlated to the
+provider Attempt in E01, E02, and G01. Retryable endpoint failures continue to
+drive unavailability rather than terminal input rejection; the public progress
+contract still carries its established condition code. Changing that API
+contract or adding durable operator evidence is outside this bounded fix.
+
+A received HTTP rejection remains authoritative when its optional body cannot
+be read or its response cannot be released. Request deadlines have one owner;
+external cancellation propagates. Backoff remains bounded by the turn deadline.
+Intermediate HTTP retry history after successful recovery and observations
+lost to caller-owned aggregate cancellation are not recorded by this slice.
+Bounded mock HTTP tests and actual operator-event rendering prove these local
+paths, not live endpoint behavior or diagnostic persistence across log rotation.
+
 This work addresses the reviewed admission, endpoint-adapter, and G01 worker
 boundaries. It is not an inventory of every failure surface or an implementation
 of durable diagnostic retention beyond the existing terminal lifecycle.

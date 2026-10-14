@@ -895,7 +895,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_transport_failure_falls_back_without_protocol_repair(self) -> None:
-        primary = _MutatingEndpointCall(InterpreterTransportError())
+        primary = _MutatingEndpointCall(InterpreterTransportError(diagnostic="Model endpoint reported: certificate verification failed."))
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
         with self.assertLogs(
@@ -921,6 +921,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             "configuration_id='remote'",
             "failure_kind='transport'",
             "failure_reason='unclassified'",
+            "certificate verification failed",
+            "provider_attempt_key='e01-test-attempt'",
         ):
             self.assertIn(fact, messages[0])
         for fact in (
