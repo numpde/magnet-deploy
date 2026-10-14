@@ -4,7 +4,8 @@ Like checkpoint_check.py, this opt-in worker scopes its hook to one process.
 Only the projection boundary changes: a copied native result receives a NaN
 shift after inference, exercising the worker's authored finite-value rejection.
 This does not establish that native inference produced nonfinite output. The
-private chained sentinel must never enter failure frames or participant logs.
+synthetic bearer credential in the cause must never enter failure frames or
+participant logs; the surrounding cause remains useful operator evidence.
 """
 
 from dataclasses import replace
@@ -31,7 +32,7 @@ def _fail_projection(result):
             result, h_shifts_ppm=(float("nan"), *result.h_shifts_ppm[1:]),
         ))
     except worker.ServingExecutionError as error:
-        raise error from RuntimeError(PRIVATE_SENTINEL)
+        raise error from RuntimeError(f"Synthetic projection failure: Bearer {PRIVATE_SENTINEL}")
 
 
 def main() -> int:

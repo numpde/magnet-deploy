@@ -51,6 +51,8 @@ class ProjectionFailureCheckTests(unittest.TestCase):
         self.assertIn("event=native_prediction_returned", rendered)
         self.assertIn("phase=projection", rendered)
         self.assertIn("a predicted value is not a number (NaN) or is infinite", "\n".join(logs.output))
+        self.assertIn("Synthetic projection failure", rendered)
+        self.assertIn("redacted", rendered)
         self.assertNotIn(check.PRIVATE_SENTINEL, rendered)
 
     def test_non_native_result_does_not_claim_prediction_returned(self):

@@ -48,6 +48,35 @@ lost to caller-owned aggregate cancellation are not recorded by this slice.
 Bounded mock HTTP tests and actual operator-event rendering prove these local
 paths, not live endpoint behavior or diagnostic persistence across log rotation.
 
+G01 worker failures
+-------------------
+
+Unexpected prediction, projection, and encoding exceptions now carry their
+type, useful explanation, and explicit cause or implicit exception context in
+an attributed failure frame. The existing request identity and worker retirement
+status remain unchanged. Reviewed projection and model-rejection outer messages
+remain the public explanation; their related evidence is not substituted for
+those messages.
+
+Operator logs keep sanitized traceback and chained-cause evidence without
+locals, bounded to 8192 characters per evidence field. Wire diagnostics retain
+the existing 1024-character limit. Startup and session exceptions also use the
+sanitized operator renderer. The session catch sends no further frame because
+prior success or failure bytes may already have been partially transmitted.
+
+The repository's runner composition declares no credential environment or
+secret mount.
+Its renderer removes recognizable credential forms in otherwise useful text;
+this is not a guarantee of detecting every arbitrary secret. Native scientific
+facts are not automatically withheld. The projection-fault fixture now embeds
+an explicit synthetic bearer credential in its cause, so its existing no-leak
+checks test credential exclusion rather than blanket suppression of a cause.
+
+The CPU runner's embedded tests exercise real socket framing, correlated
+failure selection, retirement, cause retention, redaction, bounded literal
+text, and partial-send behavior with synthetic inference. They do not prove
+live API delivery, GUI rendering, CUDA behavior, or durable operator evidence.
+
 This work addresses the reviewed admission, endpoint-adapter, and G01 worker
 boundaries. It is not an inventory of every failure surface or an implementation
 of durable diagnostic retention beyond the existing terminal lifecycle.

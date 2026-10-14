@@ -278,7 +278,7 @@ class ServingWorkerTests(unittest.TestCase):
         wrong_device = replace(_inference(), device=torch.device("meta"))
         wrong_buffer = _inference()
         wrong_buffer.model.register_buffer("wrong_device", torch.empty(1, device="meta"))
-        for inference, failure in ((None, ValueError("checkpoint layer shapes are incompatible")), (wrong_device, None), (wrong_buffer, None)):
+        for inference, failure in ((None, ValueError("checkpoint layer shapes are incompatible; password=fixture-startup-secret; \x1b[31m")), (wrong_device, None), (wrong_buffer, None)):
             client, server = socket.socketpair()
             client.settimeout(5)
             with client, self.assertLogs("magnet_runner.worker", level="INFO") as logs:
@@ -288,22 +288,98 @@ class ServingWorkerTests(unittest.TestCase):
                 rendered = "\n".join(logs.output)
                 self.assertIn("error_type=ValueError", rendered)
                 self.assertIn("checkpoint layer shapes are incompatible" if failure else "loaded model state", rendered)
+                self.assertNotIn("fixture-startup-secret", rendered)
+                self.assertNotIn("\x1b", rendered)
 
-    def test_execution_logs_failure_location_without_private_messages_or_causes(self):
+    def test_unexpected_execution_reason_and_cause_survive_with_credential_redaction(self):
         def fail_prediction(_):
-            raise RuntimeError(_PRIVATE) from ValueError(_PRIVATE)
+            raise RuntimeError("prediction layer dimensions mismatch") from ValueError(
+                "expected 4 values, received 3; Bearer fixture-worker-token"
+            )
 
         inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=fail_prediction)
         with self.assertLogs("magnet_runner.worker", level="INFO") as logs:
             with self._session(inference) as (client, statuses, _):
                 outcome, response = self._exchange(client, _request(smiles=_PRIVATE))
                 self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
-                self.assertEqual(response["diagnostic"], worker._FAILURE)
+                for fact in ("G01", "reported", "prediction", "RuntimeError", "prediction layer dimensions mismatch", "caused by", "expected 4 values, received 3"):
+                    self.assertIn(fact, response["diagnostic"])
             rendered = "\n".join(logs.output)
             self.assertIn("request_id=1 phase=prediction error_type=RuntimeError", rendered)
             self.assertIn("fail_prediction", rendered)
-            self.assertNotIn(_PRIVATE, rendered + canonical_json_bytes(response).decode())
+            self.assertIn("expected 4 values, received 3", rendered)
+            self.assertIn("redacted", rendered)
+            self.assertNotIn("fixture-worker-token", rendered + canonical_json_bytes(response).decode())
         self.assertEqual(statuses, [worker.EXECUTION_FAILURE_STATUS])
+
+    def test_unexpected_diagnostic_controls_and_size_do_not_block_failure_frame(self):
+        def fail_prediction(_):
+            raise RuntimeError("tensor constraint failed\x1b[31m\x00\ud800" + "x" * 10000)
+        inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=fail_prediction)
+        with self.assertLogs("magnet_runner.worker", level="INFO") as logs:
+            with self._session(inference) as (client, statuses, _):
+                outcome, response = self._exchange(client, _request())
+                self.assertIs(outcome, RunnerTerminalOutcome.EXECUTION_FAILED)
+                self.assertIn("tensor constraint failed", response["diagnostic"])
+                self.assertIn("truncated", response["diagnostic"])
+                self.assertLessEqual(len(response["diagnostic"]), MAX_FAILURE_MESSAGE_CHARS)
+            self.assertLessEqual(max(map(len, logs.output)), 10 * 1024)
+            rendered = "\n".join(logs.output) + response["diagnostic"]
+            for unsafe in ("\x1b", "\x00", "\ud800"):
+                self.assertNotIn(unsafe, rendered)
+            rendered.encode("utf-8", errors="strict")
+        self.assertEqual(statuses, [worker.EXECUTION_FAILURE_STATUS])
+
+    def test_session_exception_retains_explanation_chain_without_secret(self):
+        def fail_session(*args, **kwargs):
+            raise RuntimeError("frame decoding failed") from ValueError(
+                "declared frame length exceeded limit; password=fixture-session-secret"
+            )
+        client, server = socket.socketpair()
+        with client, server, patch.object(worker.socket, "socket", return_value=server), \
+                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=server.fileno(), device="cpu")), \
+                patch.object(worker.logging, "basicConfig"), \
+                patch.object(worker, "serve", side_effect=fail_session), \
+                self.assertLogs("magnet_runner.worker", level="ERROR") as logs:
+            self.assertEqual(worker.main(), 1)
+        rendered = "\n".join(logs.output)
+        self.assertIn("frame decoding failed", rendered)
+        self.assertIn("declared frame length exceeded limit", rendered)
+        self.assertIn("RuntimeError", rendered)
+        self.assertNotIn("fixture-session-secret", rendered)
+
+    def test_partial_failure_send_retains_primary_cause_without_another_frame(self):
+        class PartialFailurePort:
+            def __init__(self):
+                self.calls, self.accepted, self.closed = [], b"", False
+            def sendall(self, frame):
+                self.calls.append(frame)
+                if len(self.calls) == 1:
+                    self.accepted += frame
+                else:
+                    self.accepted += frame[:5]
+                    raise OSError("failure frame delivery interrupted; Bearer fixture-delivery-token")
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                self.closed = True
+        def fail_prediction(_):
+            raise RuntimeError("primary model allocation failed")
+        port = PartialFailurePort()
+        inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=fail_prediction)
+        with patch.object(worker.socket, "socket", return_value=port), \
+                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=123, device="cpu")), \
+                patch.object(worker.logging, "basicConfig"), \
+                patch.object(worker, "_load_inference", return_value=inference), \
+                patch.object(worker, "receive_document", return_value=_request()), \
+                self.assertLogs("magnet_runner.worker", level="ERROR") as logs:
+            self.assertEqual(worker.main(), 1)
+        self.assertEqual(len(port.calls), 2)
+        self.assertEqual(port.accepted, port.calls[0] + port.calls[1][:5])
+        self.assertTrue(port.closed)
+        self.assertIn("failure frame delivery interrupted", logs.output[-1])
+        self.assertIn("primary model allocation failed", logs.output[-1])
+        self.assertNotIn("fixture-delivery-token", "\n".join(logs.output))
 
     def test_partial_success_send_closes_without_a_second_terminal_frame(self):
         class PartialSocket:
@@ -316,7 +392,7 @@ class ServingWorkerTests(unittest.TestCase):
                     self.accepted += frame
                 else:
                     self.accepted += frame[:5]
-                    raise OSError(_PRIVATE)
+                    raise OSError("socket connection reset; Bearer fixture-wire-token")
 
             def __enter__(self):
                 return self
@@ -335,7 +411,8 @@ class ServingWorkerTests(unittest.TestCase):
         self.assertEqual(len(connection.calls), 2)
         self.assertEqual(connection.accepted, connection.calls[0] + connection.calls[1][:5])
         self.assertTrue(connection.closed)
-        self.assertNotIn(_PRIVATE, "\n".join(logs.output))
+        self.assertIn("socket connection reset", "\n".join(logs.output))
+        self.assertNotIn("fixture-wire-token", "\n".join(logs.output))
 
 
 if __name__ == "__main__":

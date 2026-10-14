@@ -29,7 +29,7 @@ from magnet.stairway.g_01_nmr_forward.predict import (
 from magnet_provider.canonical_json import (
     CanonicalJsonTypeError, CanonicalJsonValueError, JsonValue,
 )
-from magnet_provider.failure_message import truncate_failure_message
+from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet_provider.runner_session import RunnerSessionClosed, RunnerSessionError
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
     PREDICT_FAILED_SCHEMA_ID, PREDICT_REJECTED_SCHEMA_ID,
@@ -44,14 +44,14 @@ EXECUTION_DEVICES = ("cpu", "cuda:0")
 _COMPONENT_ROOT = Path("/opt/g01")
 _LOGGER = logging.getLogger("magnet_runner.worker")
 _LOGGER.addHandler(logging.NullHandler())
-_FAILURE = "Cannot return an NMR prediction: model execution or output handling failed."
 
 
 class ServingExecutionError(RuntimeError):
     """Carry a worker-authored projection reason admitted for publication.
 
-    Arbitrary native, protocol and encoding exceptions are not wrapped into
-    this type: their messages or causes may contain private input.
+    Other native, protocol and encoding exceptions retain their own type and
+    attributed explanation. Causes of this reviewed projection error remain
+    available as redacted operator evidence.
     """
 
 
@@ -69,10 +69,11 @@ def serve(connection: socket.socket, *, device: str) -> int:
         _require_loaded_device(inference, expected=torch.device(device))
     except Exception as error:
         # Startup handles trusted image artifacts before accepting caller input.
-        # Its full cause is operator evidence, never a wire diagnostic.
+        # Its cause is operator evidence; startup emits no failure frame.
         _LOGGER.error(
             "Cannot start G01 prediction worker: model loading or device verification failed; "
-            "error_type=%s; no readiness was sent.", type(error).__name__, exc_info=True,
+            "error_type=%s; no readiness was sent. Failure evidence: %s",
+            type(error).__name__, _operator_failure_evidence(error),
         )
         return 1
     return _serve_loaded(connection, inference=inference)
@@ -122,7 +123,7 @@ def _serve_loaded(connection: socket.socket, *, inference: ForwardInference) -> 
             send_document(connection, {
                 "schema_id": PREDICT_REJECTED_SCHEMA_ID,
                 "request_id": request_id,
-                "diagnostic": truncate_failure_message(str(error)),
+                "diagnostic": diagnostic_text(str(error)),
             })
             _LOGGER.info("event=request_rejected request_id=%d", request_id)
             continue
@@ -213,18 +214,27 @@ def _decimal_float(value: object) -> str:
     return "0" if rendered == "-0" else rendered
 
 
-def _finish_failure(connection: socket.socket, *, request_id: int, phase: str, error: Exception) -> int:
-    """Publish an admitted worker reason or generic fallback, then retire."""
+def _operator_failure_evidence(error: Exception) -> str:
+    """Keep traceback and chain evidence without locals or executable controls."""
 
-    diagnostic = truncate_failure_message(str(error)) if isinstance(error, ServingExecutionError) else _FAILURE
-    # The pinned serving path does not execute caller-supplied code. A last
-    # source frame identifies the failed operation without exception text,
-    # locals or chained molecular causes that can contain private input.
+    trace = traceback.TracebackException.from_exception(error, capture_locals=False)
+    return diagnostic_text("".join(trace.format(chain=True)), maximum_chars=8192)
+
+
+def _finish_failure(connection: socket.socket, *, request_id: int, phase: str, error: Exception) -> int:
+    """Publish a bounded worker explanation and retain fuller operator evidence."""
+
+    if isinstance(error, ServingExecutionError):
+        diagnostic = diagnostic_text(str(error))
+    else:
+        diagnostic = diagnostic_text(
+            f"Cannot return an NMR prediction. G01 worker reported during {phase}: " + exception_diagnostic(error, maximum_chars=4096),
+        )
     _LOGGER.error(
         "Cannot complete G01 prediction: request_id=%d phase=%s error_type=%s; "
-        "this worker boot is retiring. %s Last failure location:\n%s",
+        "this worker boot is retiring. %s Failure evidence: %s",
         request_id, phase, type(error).__name__, diagnostic,
-        "".join(traceback.format_tb(error.__traceback__, limit=-1)),
+        _operator_failure_evidence(error),
     )
     send_document(connection, {
         "schema_id": PREDICT_FAILED_SCHEMA_ID,
@@ -237,8 +247,8 @@ def main() -> int:
     """Close the inherited session and report its terminal process status.
 
     Owner closure returns 72, classified execution failure 70, and startup or
-    unexpected failure 1. Session exception text remains suppressed because
-    malformed payloads may contain private input; startup logs precede input.
+    unexpected failure 1. Session failures retain redacted operator evidence;
+    no further response is sent because a previous frame may be partial.
     """
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s", force=True)
@@ -252,8 +262,12 @@ def main() -> int:
             return serve(connection, device=arguments.device)
     except RunnerSessionClosed:
         return 72
-    except Exception:
-        _LOGGER.error("Cannot continue G01 prediction worker: session handling failed; this worker is exiting.")
+    except Exception as error:
+        _LOGGER.error(
+            "Cannot continue G01 prediction worker: session handling failed; "
+            "this worker is exiting. error_type=%s; Failure evidence: %s",
+            type(error).__name__, _operator_failure_evidence(error),
+        )
         return 1
 
 
