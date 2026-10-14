@@ -29,6 +29,52 @@ WAIT_SECONDS = 5
 
 
 class OwnerSessionSupervisorTests(unittest.TestCase):
+    def test_cli_timeout_errors_do_not_echo_the_invalid_operand(self) -> None:
+        invalid = "private-timeout-marker\n" + "x" * 4096
+        for index, name in enumerate(("terminate_grace_seconds", "kill_wait_seconds")):
+            with self.subTest(name=name):
+                budgets = ["1", "1"]
+                budgets[index] = invalid
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        __file__,
+                        "private-supervisor",
+                        "/unused/owner.sock",
+                        *budgets,
+                        "--",
+                        "unused-worker",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=WAIT_SECONDS,
+                )
+
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("event=supervisor_failed", result.stderr)
+                self.assertIn(f"{name} must be a number of seconds", result.stderr)
+                self.assertNotIn("private-timeout-marker", result.stderr)
+                self.assertNotIn("x" * 4096, result.stderr)
+
+    def test_shutdown_timeout_reports_unreaped_worker_not_known_liveness(self) -> None:
+        final_timeout = subprocess.TimeoutExpired("worker", 1)
+        worker = Mock(
+            pid=123,
+            poll=Mock(return_value=None),
+            wait=Mock(
+                side_effect=[subprocess.TimeoutExpired("worker", 0), final_timeout]
+            ),
+        )
+
+        with self.assertRaises(owner_session_supervisor.WorkerTerminationTimeout) as raised:
+            owner_session_supervisor._terminate_worker(
+                worker, terminate_grace_seconds=0, kill_wait_seconds=1
+            )
+
+        self.assertIn("worker process 123 was not reaped", str(raised.exception))
+        self.assertIn("termination and kill wait budgets", str(raised.exception))
+        self.assertIs(raised.exception.__cause__, final_timeout)
+
     def test_each_model_launcher_supplies_its_owned_socket_identity(self) -> None:
         launchers = (
             (

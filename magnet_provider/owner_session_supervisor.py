@@ -357,8 +357,16 @@ def _terminate_worker(
         return worker.wait(timeout=kill_wait_seconds)
     except subprocess.TimeoutExpired as error:
         raise WorkerTerminationTimeout(
-            f"worker process {worker.pid} did not terminate"
+            f"worker process {worker.pid} was not reaped within the termination "
+            "and kill wait budgets"
         ) from error
+
+
+def _parse_timeout(name: str, text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        raise ValueError(f"{name} must be a number of seconds") from None
 
 
 def _require_timeout(name: str, value: float, *, allow_zero: bool) -> None:
@@ -398,8 +406,10 @@ def main(socket_path: str, argv: Sequence[str] | None = None) -> int:
         return serve_one_owned_worker(
             socket_path=socket_path,
             worker_argv=arguments[3:],
-            terminate_grace_seconds=float(arguments[0]),
-            kill_wait_seconds=float(arguments[1]),
+            terminate_grace_seconds=_parse_timeout(
+                "terminate_grace_seconds", arguments[0]
+            ),
+            kill_wait_seconds=_parse_timeout("kill_wait_seconds", arguments[1]),
             shutdown_fd=shutdown_read_fd,
         )
     except OwnerSessionLost as error:

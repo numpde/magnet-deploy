@@ -2063,3 +2063,29 @@ Unresolved findings, not silently patched:
 The public full-solvent lookup gap from the earlier reader review also remains.
 No image activation, GPU proof, live model call, public Job, credential operation,
 state reset or training action occurred. The revised text is not deployed.
+
+Shared supervisor diagnostic follow-up (2026-10-14)
+------------------------------------------------
+The second finding above is now fixed at its shared owner in
+magnet_provider/owner_session_supervisor.py. main converts each CLI timeout with
+_parse_timeout, which replaces only float conversion ValueError text with the
+fixed setting name and the numeric-seconds requirement, suppressing the raw
+conversion cause. _require_timeout remains the sole finite/range validator;
+there is no G01 shell validator or new exception classification.
+
+_terminate_worker now reports that the worker was not reaped within the
+termination and kill wait budgets. Neither wait timeout establishes whether the
+worker remains alive. TERM/KILL behavior, exit statuses, exception class and the
+final TimeoutExpired cause are unchanged. An independent operator reader correctly
+distinguished missing exit-status collection from confirmed process liveness;
+source-aware peer review found no blocker in the actual diff.
+
+Two tests in tests/unit/test_owner_session_supervisor.py prove distinct failures:
+actual CLI stderr for both malformed timeout operands omits private/unbounded
+input, and a simulated double wait timeout produces the truthful diagnostic with
+its original final cause. No parser-helper duplicate, finite/range matrix or
+TERM/KILL/wait-call bookkeeping was added. Existing real-process tests retain
+ownership of lifecycle proof. Canonical test/unit passed 821 tests.
+Canonical check/container-posture passed 196 tests; check/image-build-inputs and
+check/product-runner-inputs also passed.
+No deployment, native-source repin or training action is part of this follow-up.
