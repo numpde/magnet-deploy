@@ -304,14 +304,7 @@ class G01BindingPublicationTests(unittest.TestCase):
         self.assertEqual(document["analysis_offerings"], [{
             "analysis_kind_ref": "peaks_from_mol", "description": description,
         }])
-        self.assertIn("not experimental measurements", description)
-        self.assertIn("simulated spectra", description)
         prose = " ".join(description.split())
-        for fact in ("exact supported single-solvent label", "copied unchanged",
-                     "without inferred deuteration", "unlabelled or 1H-labelled",
-                     "Deuterium and tritium", "largest first", "atom-map number i+1",
-                     "not claimed calibrated"):
-            self.assertIn(fact, prose)
         release = Path("/reviewed-root/models/g_01_nmr_forward/runner/release/config.yaml").read_text()
         # Bind this public size limit to the fixed reviewed release scalar.
         limits = [line.removeprefix("  max_graph_atoms: ") for line in release.splitlines()

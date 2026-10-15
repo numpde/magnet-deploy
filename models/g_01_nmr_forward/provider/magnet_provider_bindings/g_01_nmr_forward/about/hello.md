@@ -1,15 +1,18 @@
-G01 predicts proton and carbon-13 NMR properties from explicit SMILES and one
-shared solvent. Use an exact supported single-solvent label, such as CDCl3.
-Molecule names are not converted to SMILES; solvent labels are copied unchanged,
-without inferred deuteration. Different solvents require separate jobs.
+Predicts proton and carbon-13 chemical shifts from a molecular structure.
 
-Every job requests both nuclei. The hydrogen-expanded molecule must contain
-carbon and ordinary hydrogen (unlabelled or 1H-labelled), with at most 160 atoms.
-Deuterium and tritium are excluded from proton outputs. Shifts are in ppm; each
-ordinary hydrogen also has eight J candidates (Hz, largest first), probabilities
-for 0–8 reported J values, and a multiplicity label.
+Provide one SMILES string and an exact supported solvent label, such as CDCl3.
+Molecule names are not converted to SMILES; solvent deuteration is not inferred.
+Both nuclei are predicted in that solvent; use separate jobs for different solvents.
+
+The molecule must contain carbon and unlabelled or 1H-labelled hydrogen, with
+at most 160 atoms including hydrogens. Deuterium and tritium receive no proton
+predictions.
+
+Shifts are in ppm. Each eligible hydrogen also has eight J candidates (Hz,
+largest first), a multiplicity label, and probabilities for each possible
+count of J values in a peak report (0–8). J candidates are not established couplings
+and have no assigned partners. Probability calibration is unverified.
+Predictions are not experimental measurements or simulated spectra.
 
 Result atom index i maps to atom-map number i+1 in the returned CXSMILES, not the
-input index; preserve explicit hydrogens when parsing it. J candidates are not
-established couplings or assigned partners. Count probabilities are not claimed
-calibrated. Predictions are not experimental measurements or simulated spectra.
+input index. Preserve explicit hydrogens when parsing it.
