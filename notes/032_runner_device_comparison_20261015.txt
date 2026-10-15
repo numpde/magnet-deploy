@@ -5,7 +5,8 @@ G01 was faster on CPU for every measured case on ProArt, including a synthetic
 158-atom graph near its configured 160-atom limit. CPU is the better candidate
 for this runner's measured serial workload. This does not select a device for
 E01/E02, establish scientific equivalence, or measure a representative job mix.
-The live nmr-dapp32-com deployment was left on its saved CUDA target.
+The measurement left nmr-dapp32-com on its saved CUDA target. The subsequent
+authorized CPU deployment is recorded below.
 
 Measured configuration
 ----------------------
@@ -166,6 +167,17 @@ numerical/scientific acceptance criteria, whether a campaign requires an
 exclusive GPU or explicitly measures shared service operation, and the
 latency/throughput benefit needed to justify a target change. An energy claim
 requires a separate measurement. None of these is silently inferred from the
-speed table, and this measurement does not change ProArt's saved target.
+speed table, and the measurement did not change ProArt's saved target.
 Post-campaign inspection confirmed a clean ProArt checkout at the measured
 revision, the same running provider/G01 containers, and a healthy provider.
+
+Subsequent authorized CPU deployment, 2026-10-15
+----------------------------------------------
+Changed only G01's saved target in ProArt's private deployment.toml to
+cpu-x86_64 and removed its gpu_device assignment. The prior configuration is
+retained at /tmp/proart-g01-cpu-target-vclk9r00/deployment.toml on ProArt.
+The normal provider/deployment/up workflow validated startup, gracefully
+stopped the provider, replaced G01 with the measured CPU image above, and
+reported ready with a healthy provider and all three runners running.
+The frozen bundle is generation-ZjmlKVxI9p. E01/E02 retained their CPU images;
+the provider retained its existing image. Executable revision remains 53c2a4a.
