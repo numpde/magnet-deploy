@@ -1,0 +1,171 @@
+Runner CPU/GPU comparison: ProArt measurement and proposed shared lane
+====================================================================
+
+G01 was faster on CPU for every measured case on ProArt, including a synthetic
+158-atom graph near its configured 160-atom limit. CPU is the better candidate
+for this runner's measured serial workload. This does not select a device for
+E01/E02, establish scientific equivalence, or measure a representative job mix.
+The live nmr-dapp32-com deployment was left on its saved CUDA target.
+
+Measured configuration
+----------------------
+Date: 2026-10-15. Checkout: 53c2a4acb8b93f8bf71a3e1f978e8f9bfd0555db.
+CPU: AMD Ryzen 9 7900X. GPU: NVIDIA RTX 2000 Ada Generation, UUID
+GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. NVIDIA driver: 580.159.03.
+The other installed GPU was not used.
+Both containers: 4 CPU quota, 4 GiB RAM with swap disabled, OMP_NUM_THREADS=4,
+observed Torch intra-op threads=4, no network, read-only root, non-root image
+user, dropped capabilities, no deployment volumes or credentials.
+CPU Torch: 2.12.0+cpu. CUDA Torch: 2.12.0+cu130.
+
+CPU image:
+  sha256:b46a1a83657b158fbe3ecaa1812b188a0bdd9cc889e06464fd3c55ed57d5f562
+  inputs sha256:45d95ce3b52f3c6e51cdc5eed650fbf7ffb12ace814fc3d6675ff9e79b522ce6
+CUDA image:
+  sha256:89624e8b3dd5ed381fd0826b4ff2630aba6980b31bb193161b0acf73cf378407
+  inputs sha256:842c2bf169b2e07b200242ecb5298ce9872e118cb707ae15b447fb746811863e
+Both builds passed their 30 worker tests. Checkpoint and configuration bytes
+were identical between all measured CPU/CUDA processes:
+  checkpoint a2e7de140148faa73f32bf99e63728c762917d9b9cd6ebf7ba9c1f4885c9deab
+  config     4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829
+
+Method and scope
+----------------
+Two cohorts each used three fresh processes per device, with CPU/CUDA order
+alternated between boots. Each process loaded through serving_worker._load_inference
+and checked the loaded device. Every case requested both H and C with CDCl3.
+The first ethanol request was timed separately. Two full corpus warmups
+preceded 20 measured passes with rotating case order: 60 samples/case/device.
+The first cohort has five cases; the second has ethanol plus C32/C52 alkanes.
+There were 480 warm samples/device across both cohorts; repeated samples
+within a boot are not independent process starts.
+
+The timer covers native prediction, actual worker result projection, response
+validation and canonical framing to a sink. It also includes harness request
+construction/encoding. This is harness latency, not measured socket round-trip
+or exact production request latency. Native prediction already materializes
+outputs on CPU; explicit CUDA synchronization before/after native prediction
+ensures unfinished device work is not omitted. No batching, concurrency, API,
+LLM interpretation, model training, or production-job input was exercised.
+
+Warm harness latency in milliseconds; p95 uses the nearest-rank definition:
+
+  Case              Explicit atoms   CPU median/p95   CUDA median/p95
+  ethanol                     9       1.643 / 1.712    2.326 / 2.363
+  acetone                    10       1.663 / 1.712    2.381 / 2.472
+  aspirin                    21       2.038 / 2.084    2.735 / 2.791
+  caffeine                   24       2.193 / 2.248    2.886 / 2.917
+  hexadecane                 50       3.489 / 3.571    4.163 / 4.287
+  C32 alkane                 98       5.629 / 5.916    6.136 / 6.238
+  C52 alkane                158       8.273 / 8.636    8.666 / 9.012
+
+The second cohort's repeated ethanol control measured 1.668 / 1.741 ms CPU
+and 2.340 / 2.364 ms CUDA. No crossover was observed. Synthetic long chains
+extend graph-size coverage; they do not characterize every allowed topology.
+Native-only medians for the initial equal-weight cohort were 1.754 ms CPU and
+2.455 ms CUDA. Full harness medians were 2.039 and 2.739 ms respectively.
+
+Initial-cohort process-to-loaded time: CPU 4.118-4.245 s; CUDA 4.680-4.820 s.
+This starts at the probe's first Python statement and includes imports, not
+interpreter/container launch or runner-entrypoint artifact verification.
+Model load/device check alone: CPU 34-35 ms; CUDA 120-126 ms.
+First ethanol harness request: CPU 5.48-7.33 ms; CUDA 263-266 ms.
+Maximum process RSS across both cohorts: CPU about 357 MiB, CUDA 1363 MiB.
+CUDA peak Torch allocation was about 8.8 MiB and reservation 22 MiB; these
+allocator values exclude driver/context memory and are not total GPU usage.
+GPU sharing was permitted: the initial snapshot showed 8715 MiB already used.
+Before/after utilization snapshots do not prove absence of contention during
+the samples. Initial-cohort host load averages were about 1.6-1.8 on 24 logical
+CPUs. No unrelated process was stopped. These were service-host measurements,
+not an exclusive hardware campaign or an energy measurement.
+
+Output comparison
+-----------------
+Compare exact graph correspondence, index roles and labels separately from
+floating-point outputs. Only the first measured result for each case in each
+boot was retained for comparison; later timed outputs were not compared.
+Across all boot pairs in each cohort, those retained graph strings, atom index
+vectors, multiplicity labels and nested output shapes matched.
+Maximum absolute differences across both cohorts were 1.91e-6 ppm for H shifts,
+3.05e-5 ppm for C shifts, 3.58e-6 Hz for J candidates and 9.24e-7 for count
+probabilities. Numerical closeness is not a scientific acceptance criterion.
+GPU execution may vary at the last bit between fresh boots.
+
+Temporary probes and per-boot receipts, including authored-case outputs, are
+retained on ProArt and copied to the coordinator host at:
+  /tmp/g01-device-comparison.IW6bCIFf/
+  initial: measure.py, cpu-{1,2,3}.json, cuda-{1,2,3}.json
+  size: size/cpu-{1,2,3}.json, size/cuda-{1,2,3}.json
+The size probe is measure-size.py on ProArt and
+/tmp/g01-device-size-measure.py on the coordinator host.
+Probe SHA-256 digests:
+  initial b9213ae1b969309786f57da7145e676fe66be516c5b429acb79627ec3c8e599b
+  size    82907ca8542245432451cd8ab410bd108cf9f829e201621026c7be08a5c14d80
+These temporary paths are not durable artifact storage. Only reviewed
+aggregate facts belong in this note; raw model outputs are not committed.
+
+Formalization proposal: shared orchestration, runner-owned workloads
+------------------------------------------------------------------
+A dedicated opt-in make runner/compare lane should accept a runner and two
+existing targets, with explicit GPU selection where needed. E01/E02/G01 are
+the first consumers. No new default test hardware/network requirement, live
+deployment mutation, or generic plugin framework is needed. This note proposes
+the lane; it does not introduce an implemented command.
+
+Reuse committed image/input selection, target/GPU admission, isolated Compose
+project/session volume, bounded lifecycle and cleanup from the existing
+runner/test/runtime orchestration in scripts/provider-deployment.sh. Use the
+ordinary worker command and resource/device declarations from runner/serve.compose.yml
+and runner/targets/*/serve.compose.yml. Each runner owns reviewed authored
+cases and invokes its existing binding/backend and protocol validators, so
+the shared host layer never reimplements inference policy or wire formats.
+
+Do not report current runner/test/runtime elapsed time as production speed.
+G01's check overlay selects checkpoint instrumentation and one CPU/thread.
+E01/E02 checks use tiny deterministic greedy generation; production generation
+policy is different. Reuse correctness checks as prerequisites, then measure
+ordinary serving with the actual binding policy and controlled Attempt keys.
+
+Measure start-to-READY, first request, warm serial completed-response latency
+and corpus throughput separately. Keep multiple boots, alternating target
+order, stated cache conditions, identical CPU/memory/thread budgets, case
+identities and per-request status/timing. Completed response timing covers
+device completion and framing/socket costs. Internal timing is an optional
+explanation, not a replacement for this boundary. Report failures/rejections
+alongside latency; never discard them as inconvenient samples.
+
+Receipts should identify revision, image/input IDs, checkpoint/config/corpus
+hashes, policy/seed provenance, ordered cases, hardware/driver, actual resource
+settings, GPU sharing/load observations, individual samples, correctness
+results and cleanup outcome. Store safe metrics and IDs by default. Keep any
+explicitly retained raw output private; do not derive fixtures from live jobs.
+Scientific parity remains runner-owned: G01 needs graph identity and numerical
+differences; E01/E02 sampling needs appropriate output-quality criteria rather
+than requiring byte equality from a shared seed across CPU/CUDA.
+
+Related sibling work inspected
+------------------------------
+secs-repro/make/candidate-qualification.mk and tools/qualify_candidate_index.py
+are the closest operational precedent: bounded offline production containers,
+pinned sample profiles, exact receipts, cgroup memory peaks and GPU contention
+checks. They qualify a GPU candidate-index build, not deployed runner targets.
+Reuse their evidence discipline, not their candidate-specific implementation.
+ProArt also retains SECS batch/autocast benchmarks under /tmp; their useful
+mechanics include warmups, CUDA synchronization and output comparisons.
+
+magnet/src/magnet/utils/timing.py (also vendored in E01/E02) supplies opt-in
+process counters; it does not synchronize CUDA or own a serving benchmark.
+magnet's epoch-timing and decoder benchmark scripts measure other workloads.
+pytorch-rocm-test/001_benchmark.py compares matrix multiplication and combines
+transfer/initialization/computation; it cannot answer this serving question.
+
+Open decisions before implementing the lane
+------------------------------------------
+Choose a reviewed workload range and repeat budget per runner, model-owned
+numerical/scientific acceptance criteria, whether a campaign requires an
+exclusive GPU or explicitly measures shared service operation, and the
+latency/throughput benefit needed to justify a target change. An energy claim
+requires a separate measurement. None of these is silently inferred from the
+speed table, and this measurement does not change ProArt's saved target.
+Post-campaign inspection confirmed a clean ProArt checkout at the measured
+revision, the same running provider/G01 containers, and a healthy provider.
