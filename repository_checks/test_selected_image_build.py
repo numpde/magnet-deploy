@@ -300,6 +300,92 @@ class SelectedImageBuildCommandTests(unittest.TestCase):
         self.assertIn("pipe cleanup failed", output.getvalue())
 
 
+class SelectedImageBuildBuilderAcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.build = _BUILD.NativeBuild(self.root, {
+            "checkout": str(self.root), "engine_id": "engine-one", "token": _TOKEN,
+            "home": str(self.root), "podman_binary": "/usr/bin/podman",
+        }, "worker")
+        self.image = {"Id": "1" * 64, "Os": "linux", "Architecture": "amd64",
+                      "Config": {"User": "1000:1000"}}
+        self.cached = True
+        imported = copy.deepcopy(self.image)
+        imported["Id"] = _IMAGE
+        imported["Config"].update({"Entrypoint": ["rootlesskit", "buildkitd"],
+                                   "Volumes": {"/home/user/.local/share/buildkit": {}}})
+        self.build.command = Mock(side_effect=self.native_command)
+        self.build.docker = Mock(side_effect=[b"", json.dumps([imported]).encode()])
+        policy = patch.object(_BUILD, "anonymous_registry_policy")
+        policy.start()
+        self.addCleanup(policy.stop)
+
+    def native_command(self, argv, operation, **kwargs):
+        if argv[2] == "images":
+            return _IMAGE.encode() if self.cached else b""
+        if argv[2] == "pull":
+            return b""
+        if argv[2:4] == ["image", "inspect"]:
+            return json.dumps([self.image]).encode()
+        if argv[2] == "save":
+            (self.root / "builder.tar").write_bytes(b"fixture archive")
+            return b""
+        self.fail(f"Unexpected native command: {argv}")
+
+    def test_cached_builder_is_verified_and_imported_without_pulling(self):
+        self.assertEqual(self.build.acquire_builder(), _IMAGE)
+        lookup, inspect, save = self.build.command.call_args_list
+        self.assertEqual(lookup.args[0], ["/usr/bin/podman", "--remote=false", "images", "--quiet", _BUILD.BUILDER_IMAGE])
+        self.assertEqual(inspect.args[0], ["/usr/bin/podman", "--remote=false", "image", "inspect", _BUILD.BUILDER_IMAGE])
+        self.assertEqual(save.args[0][-1], _IMAGE)
+        self.assertEqual(self.build.docker.call_args_list[1].args, ("image", "inspect", _IMAGE))
+        self.assertFalse((self.root / "builder.tar").exists())
+
+    def test_absent_builder_is_pulled_from_the_pinned_source_before_verification(self):
+        self.cached = False
+        self.assertEqual(self.build.acquire_builder(), _IMAGE)
+        lookup, pull, inspect, save = self.build.command.call_args_list
+        self.assertEqual(pull.args[0], ["/usr/bin/podman", "--remote=false", "pull",
+            "--quiet", "--platform", _BUILD.PLATFORM, "--tls-verify=true",
+            "--authfile", str(self.root / "auth.json"), "--cert-dir", str(self.root / "certs"),
+            _BUILD.BUILDER_IMAGE])
+        self.assertEqual(inspect.args[0], ["/usr/bin/podman", "--remote=false", "image", "inspect", _BUILD.BUILDER_IMAGE])
+
+    def test_invalid_local_image_is_rejected_before_docker_import(self):
+        self.image["Config"]["User"] = "0:0"
+        with self.assertRaises(_BUILD.BuildError):
+            self.build.acquire_builder()
+        self.assertEqual(self.build.command.call_count, 2)
+        self.build.docker.assert_not_called()
+
+    def test_lookup_or_inspection_failure_does_not_pull(self):
+        failure = _BUILD.BuildError("fixture: local image storage failed")
+        for command in ("images", "image"):
+            def fail_local_command(argv, operation, **kwargs):
+                if argv[2] == command:
+                    raise failure
+                return self.native_command(argv, operation, **kwargs)
+
+            self.build.command.reset_mock()
+            self.build.command.side_effect = fail_local_command
+            with self.subTest(command=command), self.assertRaises(_BUILD.BuildError) as caught:
+                self.build.acquire_builder()
+            self.assertIs(caught.exception, failure)
+            self.assertFalse(any(call.args[0][2] == "pull" for call in self.build.command.call_args_list))
+            self.build.docker.assert_not_called()
+
+    def test_failed_pull_stops_acquisition(self):
+        failure = _BUILD.BuildError("fixture: native acquisition failed")
+        self.build.command.side_effect = [b"", failure]
+        with self.assertRaises(_BUILD.BuildError) as caught:
+            self.build.acquire_builder()
+        self.assertIs(caught.exception, failure)
+        self.assertEqual(self.build.command.call_count, 2)
+        self.build.docker.assert_not_called()
+
+
 class SelectedImageBuildManagerTests(unittest.TestCase):
     def command(self, argv):
         return {"type": "a(sasbttttuii)", "data": [[argv[0], argv, False, 0, 0, 0, 0, 0, 0, 0]]}

@@ -2145,3 +2145,20 @@ credentials, checkpoint and operator endpoint configuration were not edited.
 Readiness is not public Job execution or scientific proof; no additional model
 test, public Job, state reset or training action was performed. Services restarted,
 so uninterrupted operation is not claimed.
+
+Pinned builder cache selection (2026-10-15)
+------------------------------------------
+Named-interface builds now look up the exact pinned BUILDER_IMAGE in Podman's
+local storage before acquisition. Only a successful empty lookup permits a
+pull; lookup and inspection failures stop the build. Cached and acquired
+images both pass the existing platform, rootless-user and Docker archive
+handoff checks. The local lookup uses images --quiet with the pinned digest;
+ProArt's Podman 4.9.3 does not support --policy on pull.
+
+A native ProArt probe exercised the patched acquire_builder with an unreachable
+registry proxy. Cached acquisition verified and imported the pinned image;
+an absent digest attempted acquisition and preserved the registry failure.
+An unusable local store failed during lookup. This proves builder acquisition,
+not an entire image build without network access.
+The focused offline test_selected_image_build.py lane passed all 58 tests,
+including cache reuse, cold acquisition, invalid metadata and lookup failures.

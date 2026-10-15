@@ -784,8 +784,10 @@ class NativeBuild:
         """
         anonymous_registry_policy(self.plan["home"])
         podman = self.plan["podman_binary"]
-        self.command([podman, "--remote=false", "pull", "--quiet", "--platform", PLATFORM, "--tls-verify=true",
-            "--authfile", str(self.root / "auth.json"), "--cert-dir", str(self.root / "certs"), BUILDER_IMAGE], "builder acquisition", timeout=600)
+        cached = self.command([podman, "--remote=false", "images", "--quiet", BUILDER_IMAGE], "builder cache lookup")
+        if not cached.strip():
+            self.command([podman, "--remote=false", "pull", "--quiet", "--platform", PLATFORM, "--tls-verify=true",
+                "--authfile", str(self.root / "auth.json"), "--cert-dir", str(self.root / "certs"), BUILDER_IMAGE], "builder acquisition", timeout=600)
         image = json.loads(self.command([podman, "--remote=false", "image", "inspect", BUILDER_IMAGE], "builder image admission"))
         if not isinstance(image, list) or len(image) != 1:
             raise BuildError("Cannot admit the pinned builder: native image inspection did not report one image. No builder was requested.")
