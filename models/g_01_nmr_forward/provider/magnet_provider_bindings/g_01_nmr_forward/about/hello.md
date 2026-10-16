@@ -1,31 +1,10 @@
-Predicts proton and carbon-13 chemical shifts from a molecular structure.
+Predicts proton and carbon-13 shifts (ppm). In development (2026-10-16).
 
-This model is still in development (as of 2026-10-16).
+Provide one SMILES string and one shared solvent, exactly:
+CDCl3, DMSO-d6, CD3OD, CD3COCD3, CD2Cl2, C6D6, CD3CN, D2O, THF-d8, PhMe-d8, DMF-d7, pyridine-d5, C2D2Cl4, CF3CO2D, CD3CO2D.
+No molecule-name conversion or solvent aliases. Different solvents require separate jobs.
+Requires carbon and unlabelled or 1H-labelled hydrogen; at most 160 atoms including all hydrogens. No proton predictions for deuterium/tritium. Spectrometer frequency is unused.
 
-Input:
+Each eligible hydrogen also gets eight J candidates (Hz, largest first), a multiplicity label and probabilities for 0–8 J values in a peak report. J candidates have no assigned partners and are not established couplings. Probability calibration is unverified. Predictions are neither measurements nor simulated spectra.
 
-Provide one SMILES string and one solvent using an exact label from this list:
-CDCl3, DMSO-d6, CD3OD, CD3COCD3, CD2Cl2, C6D6, CD3CN, D2O,
-THF-d8, PhMe-d8, DMF-d7, pyridine-d5, C2D2Cl4, CF3CO2D, CD3CO2D.
-Solvent names or non-deuterated formulas are not recognized:
-`chloroform` and `CHCl3` are not changed to `CDCl3`.
-Both nuclei are predicted in that solvent; use separate jobs for different solvents.
-
-Molecule names are not converted to SMILES.
-
-The molecule must contain carbon and unlabelled or 1H-labelled hydrogen, with 
-at most 160 atoms including hydrogens. 
-Deuterium and tritium receive no proton predictions.
-
-Spectrometer frequency is not used in the prediction.
-
-Output:
-
-Shifts are in ppm. Each eligible hydrogen also has eight J candidates (Hz,
-largest first), a multiplicity label, and probabilities for each possible
-count of J values in a peak report (0–8). J candidates are not established couplings
-and have no assigned partners. Probability calibration is unverified.
-Predictions are not experimental measurements or simulated spectra.
-
-Result atom index i maps to atom-map number i+1 in the returned CXSMILES, not the
-input index. Preserve explicit hydrogens when parsing it.
+Zero-based result atom index i maps to atom-map number i+1 in returned CXSMILES, not input indices. Parse with explicit hydrogens preserved.
