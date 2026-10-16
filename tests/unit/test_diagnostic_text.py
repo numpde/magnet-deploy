@@ -6,6 +6,31 @@ from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnosti
 
 
 class DiagnosticTextTests(unittest.TestCase):
+    def test_message_free_mode_preserves_locations_and_causes_without_values(self):
+        """Startup lacks a complete secret set, so even innocent-looking text is omitted."""
+
+        class HostileError(RuntimeError):
+            def __str__(self):
+                raise AssertionError("must not render private exception values")
+
+        try:
+            try:
+                raise ValueError("unlabelled-private-input")
+            except ValueError as cause:
+                raise HostileError("api_key=private-key") from cause
+        except HostileError as error:
+            rendered = exception_diagnostic(error, include_messages=False)
+            error.__cause__.__cause__ = error
+            cyclic = exception_diagnostic(error, include_messages=False, maximum_chars=512)
+        self.assertIn("HostileError at ", rendered)
+        self.assertIn("caused by ValueError at ", rendered)
+        self.assertIn("test_message_free_mode", rendered)
+        self.assertNotIn("private", rendered)
+        self.assertNotIn("api_key", rendered)
+        self.assertNotIn(__file__, rendered)
+        self.assertIn("cyclic", cyclic)
+        self.assertLessEqual(len(cyclic), 512)
+
     def test_credentials_are_removed_before_display_truncation(self):
         key = "fixture-key-with-a-long-secret-suffix"
         rendered = diagnostic_text("Cause: " + key + " details " * 20, secrets=(key,), maximum_chars=48)

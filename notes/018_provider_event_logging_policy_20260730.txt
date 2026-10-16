@@ -78,10 +78,10 @@ codes are explicit operator contracts, not values derived from Python class
 names.
 
 Successful occurrence construction also proves the complete operator record
-is bounded. Individual text and string-enum facts admit at most 4,096 UTF-8
+is bounded. Individual text and string-enum facts admit at most 256 KiB of UTF-8
 bytes; integers fit signed 64-bit range; string tuples admit at most 64 items
 and 4,096 cumulative UTF-8 bytes; and the complete rendered event admits at
-most 16,384 UTF-8 bytes. Rendering later recomputes through the same compiled
+most 512 KiB of UTF-8. Rendering later recomputes through the same compiled
 fact contracts. No rendered message or rendering state is retained on the
 occurrence.
 
@@ -123,6 +123,42 @@ producer still owns:
 The event catalogue rejects non-scalar carriers and owns single-line
 rendering. This does not make arbitrary text safe: selecting INFO instead of
 DEBUG cannot make unsafe evidence suitable for an occurrence.
+
+Shared startup diagnostics (2026-10-16)
+---------------------------------------
+
+The run and validate-startup commands retain their existing failure events and
+exit status. Known input owners provide bounded, input-free explanations:
+provider_process._read_regular_file distinguishes unavailable, nonregular and
+oversized files and names the file's purpose, not its private path. TLS setup
+distinguishes file, ASCII decoding and OpenSSL certificate rejection. Hello
+presentation validators in provider_hello.py report the rejected constraint,
+including actual character counts and limits. Per-offering failures carry the
+owning implementation and analysis-kind references in the existing identity
+fields. Failure-policy preparation retains the mechanical reader's reason.
+
+The shared command catch must not discard unexpected failures, but cannot
+safely publish arbitrary exception messages: a parser can quote private input
+without a recognizable credential marker. diagnostic_text.exception_diagnostic
+therefore has a message-free mode used at these CLI boundaries. It reports
+exception types, explicit causes or unsuppressed handling context, and the
+last four module/function/line locations per exception. Cause traversal and
+rendered length are bounded. It does not call exception __str__, read locals
+or source excerpts, or publish filesystem paths. Type/location evidence is for
+source investigation, not proof of a particular input defect or effect state.
+inspect-config-identity uses the same evidence for parser and unexpected
+failures, preserves its rejection/runtime exit distinction and returns no
+identity on failure. No HTTP payload, retry rule or lifecycle outcome changes.
+
+The initiating deployment failure was the G01 offering's 1,337-character
+description exceeding the existing 1,024-character limit. This diagnostic
+change does not shorten that description or relax the limit. Offline startup
+validation blocks replacement before stopping the healthy old deployment.
+
+Independent review also identified a separate pre-existing behavior question:
+an explicitly configured empty CA file reaches ssl.create_default_context
+with cadata="", which Python treats as absent and loads default roots. Rejecting
+empty configured trust material is a behavior change, not resolved here.
 
 Good practice
 -------------

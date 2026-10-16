@@ -251,11 +251,11 @@ def _load_failure_policy(
             implementation.failure_policy_path,
             maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
         )
-    except LocalInputSnapshotError:
+    except LocalInputSnapshotError as error:
         raise AnalysisImplementationPreparationStartupError(
             implementation.identity,
             preparation_stage="failure_policy",
-            detail="input_unavailable",
+            detail=error.reason.value,
         ) from None
     try:
         policy = implementation.parse_failure_policy(raw)

@@ -18,6 +18,24 @@ from magnet_provider.provider_hello import (
 
 
 class ProviderHelloTests(unittest.TestCase):
+    def test_text_rejections_explain_constraints_without_echoing_contents(self) -> None:
+        """Different presentation defects need different fixes, not one opaque code."""
+
+        cases = (
+            (None, ("string",)),
+            ("", ("empty",)),
+            ("private-description-" + "x" * 1317, ("1337", "1024", "characters")),
+            ("private\0value", ("U+0000", "8", "counted from 1")),
+            ("private\ud800value", ("U+D800", "8")),
+        )
+        for value, facts in cases:
+            with self.subTest(facts=facts), self.assertRaises(ProviderHelloError) as raised:
+                ProviderHelloAnalysisOffering("peaks_from_mol", value)
+            self.assertEqual(raised.exception.reason, "invalid_analysis_description")
+            for fact in facts:
+                self.assertIn(fact, raised.exception.detail)
+            self.assertNotIn("private", raised.exception.detail)
+
     def test_prepares_one_complete_ordered_snapshot(self) -> None:
         command = _command(
             ProviderHelloAnalysisOffering("second_kind", "Second analysis."),

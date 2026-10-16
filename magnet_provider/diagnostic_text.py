@@ -1,6 +1,7 @@
 """Render endpoint and worker explanations without exposing credential text."""
 
 import re
+from collections import deque
 
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 
@@ -56,19 +57,50 @@ def diagnostic_text(
 def exception_diagnostic(
     error: BaseException, /, *, secrets: tuple[str, ...] = (),
     maximum_chars: int = MAX_FAILURE_MESSAGE_CHARS,
+    include_messages: bool = True,
 ) -> str:
-    """Describe actual messages and cause relationships without request objects."""
+    """Describe causes, with message-free locations for private-input boundaries.
+
+    Startup uses include_messages=False because arbitrary parser exceptions
+    may quote private configuration not covered by the redaction patterns.
+    That mode never calls exception __str__, reads locals or source lines, or
+    emits file paths. Module/function identifiers locate the failure.
+    """
 
     parts: list[str] = []
     seen: set[int] = set()
     current: BaseException | None = error
     while current is not None and id(current) not in seen and len(seen) < 16:
         seen.add(id(current))
-        try:
-            message = str(current)
-        except Exception:
-            message = "[exception explanation unavailable]"
-        parts.append(f"{type(current).__name__}: {message}")
+        if include_messages:
+            try:
+                message = str(current)
+            except Exception:
+                message = "[exception explanation unavailable]"
+            parts.append(f"{type(current).__name__}: {message}")
+        else:
+            locations: deque[str] = deque(maxlen=4)
+            trace = current.__traceback__
+            while trace is not None:
+                module = trace.tb_frame.f_globals.get("__name__")
+                function = trace.tb_frame.f_code.co_name
+                # Code identifiers locate the failure without co_filename,
+                # which can contain a private operator pathname.
+                if (
+                    type(module) is str
+                    and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]{0,159}", module)
+                    and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}|<module>", function)
+                ):
+                    locations.append(f"{module}.{function}:{trace.tb_lineno}")
+                trace = trace.tb_next
+            name = type(current).__name__
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name) is None:
+                name = "Exception"
+            location = (
+                " at " + " -> ".join(locations)
+                if locations else " (no code location available)"
+            )
+            parts.append(name + location)
         if current.__cause__ is not None:
             parts.append("; caused by ")
             current = current.__cause__

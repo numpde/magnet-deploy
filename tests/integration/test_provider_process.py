@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import tokenize
 from types import SimpleNamespace
 import unittest
 from typing import cast
@@ -146,6 +147,58 @@ _SIGNING_IDENTITY = ProviderSigningIdentity(
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
+    def test_hello_failures_reach_both_command_renderers_with_owner_and_facts(self) -> None:
+        """A failing offering must be identifiable without copying its private contents."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = Path(directory) / 'first.md', Path(directory) / 'second.md'
+            first.write_text('First offering', encoding='utf-8')
+            product = _product_with_hello_descriptions((first, second))
+            configured = _multi_implementation_plan(product)
+            cases = (
+                (b'x' * 1337, ('1337', '1024', 'characters')),
+                (b'private-offering\xff', ('UTF-8',)),
+                (None, ('could not be read',)),
+            )
+
+            async def prepare(*_args, **_kwargs):
+                _prepare_configured_provider_hello(configured, _SIGNING_IDENTITY.provider_ref)
+
+            for raw, facts in cases:
+                if raw is None:
+                    second.unlink(missing_ok=True)
+                else:
+                    second.write_bytes(raw)
+                for command, operation in (('run', '_run_provider'), ('validate-startup', '_validate_startup')):
+                    with self.subTest(command=command, facts=facts), patch(
+                        f'magnet_provider.provider_process.{operation}', side_effect=prepare,
+                    ), patch('magnet_provider.provider_process._configure_process_logging'), self.assertLogs('magnet_provider', level='ERROR') as logs:
+                        self.assertEqual(main(product, [command, '/unused', '--maximum-shutdown-drain-seconds', '330']), 2)
+                    _level, fields = _logged_event(logs.records[0])
+                    self.assertEqual(fields['error.stage'], 'provider_hello')
+                    self.assertEqual(fields['error.identity.implementation_ref'], product.implementations[1].identity.implementation_ref)
+                    self.assertEqual(fields['error.identity.analysis_kind_ref'], product.implementations[1].identity.analysis_kind_ref)
+                    for fact in facts:
+                        self.assertIn(fact, fields['error.detail'])
+                    self.assertNotIn('private-offering', logs.output[0])
+                    self.assertNotIn(directory, logs.output[0])
+
+    def test_tls_failures_distinguish_encoding_certificate_and_file_limits(self) -> None:
+        """These defects need different repairs and must not become one invalid-CA label."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'private-certificate.pem'
+            config = replace(_process_plan(drain_timeout=330).shared, server_a_tls_ca_certificate_path=path)
+            for contents, fact in ((b'private\xff', 'ASCII'), (b'private-certificate', 'OpenSSL'), (b'x' * 65537, '65536-byte')):
+                with self.subTest(fact=fact):
+                    path.write_bytes(contents)
+                    with self.assertRaises(_StartupValidationError) as raised:
+                        _load_server_tls_trust(config)
+                    self.assertEqual(raised.exception.stage, 'server_a_tls_trust')
+                    self.assertIn(fact, raised.exception.detail)
+                    self.assertNotIn('private', raised.exception.detail)
+                    self.assertNotIn(directory, raised.exception.detail)
+
     def test_journal_archive_uses_same_dispatch_for_default_and_g01(self) -> None:
         """Prove PRODUCT/argument routing, not an authenticated API archive."""
 
@@ -255,6 +308,12 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn(private, stderr.getvalue())
                     self.assertNotIn("Traceback", stderr.getvalue())
                     self.assertIn("No identity was returned", stderr.getvalue())
+                    self.assertIn(type(error).__name__ + " at ", stderr.getvalue())
+                    self.assertIn("provider_process._inspect_config_identity:", stderr.getvalue())
+                    if expected == 2:
+                        self.assertIn("configuration validation failed", stderr.getvalue())
+                    else:
+                        self.assertIn("during product_policy", stderr.getvalue())
 
     def test_startup_stages_are_open_but_log_safe(self) -> None:
         future = _StartupValidationError(
@@ -492,7 +551,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("provider_event='startup_validation_failed'", result.stderr)
         self.assertIn("error.stage='provider_config'", result.stderr)
-        self.assertIn("provider local file is unreadable", result.stderr)
+        self.assertIn("provider configuration", result.stderr)
+        self.assertIn("could not be read", result.stderr)
         self.assertNotIn("/private/missing-provider.toml", result.stderr)
 
     def test_product_command_owns_its_usage_name(self) -> None:
@@ -637,33 +697,35 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[:2], ["tls", "profile"])
         self.assertCountEqual(events[2:], ["hello", "implementation"])
 
-    def test_escaped_process_failure_uses_content_free_event(self) -> None:
-        arguments = [
-            "run",
-            "/private/provider.toml",
-            "--maximum-shutdown-drain-seconds",
-            "330",
-        ]
-        with patch(
-            "magnet_provider.provider_process._run_provider",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("private startup or runtime detail"),
-        ), patch(
-            "magnet_provider.provider_process._configure_process_logging"
-        ), self.assertLogs(
-            "magnet_provider",
-            level="ERROR",
-        ) as logs:
-            exit_code = main(_product(), arguments)
+    def test_escaped_command_failures_identify_type_and_location_not_private_values(self) -> None:
+        """Both CLI commands must remain diagnosable without printing their inputs."""
 
-        self.assertEqual(exit_code, 2)
-        self.assertEqual(
-            [
-                (record.levelname, record.getMessage())
-                for record in logs.records
-            ],
-            [("ERROR", "provider_event='process_failed'")],
-        )
+        error = RuntimeError("unlabelled-private-startup-value")
+        cause_type = type("E" * 128, (RuntimeError,), {})
+        for _ in range(16):
+            try:
+                raise cause_type("private cause")
+            except RuntimeError as cause:
+                cause.__cause__ = error.__cause__
+                error.__cause__ = cause
+        for command, operation, event in (
+            ("run", "_run_provider", "process_failed"),
+            ("validate-startup", "_validate_startup", "startup_validation_failed"),
+        ):
+            arguments = [command, "/private/provider.toml", "--maximum-shutdown-drain-seconds", "330"]
+            with self.subTest(command=command), patch(
+                f"magnet_provider.provider_process.{operation}", new_callable=AsyncMock,
+                side_effect=error,
+            ), patch("magnet_provider.provider_process._configure_process_logging"), self.assertLogs("magnet_provider", level="ERROR") as logs:
+                self.assertEqual(main(_product(), arguments), 2)
+            _level, fields = _logged_event(logs.records[0])
+            self.assertEqual(fields["provider_event"], event)
+            self.assertEqual(fields["error.stage"], "unexpected_exception")
+            self.assertIn("RuntimeError at ", fields["error.detail"])
+            self.assertRegex(fields["error.detail"], r"[a-z_][a-z0-9_.]*:[0-9]+")
+            self.assertLessEqual(len(fields["error.detail"].encode("utf-8")), 4096)
+            self.assertNotIn("unlabelled-private", logs.output[0])
+            self.assertNotIn("/private/provider.toml", logs.output[0])
 
     def test_config_shape_errors_remain_bounded(self) -> None:
         without_observation_policy = _CONFIG.replace(
@@ -851,16 +913,16 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
     def test_local_reader_preserves_bounded_error_messages(self) -> None:
         cases = (
-            (LocalInputFailureReason.TOO_LARGE, "provider local file is too large"),
-            (LocalInputFailureReason.UNREADABLE, "provider local file is unreadable"),
-            (LocalInputFailureReason.NOT_REGULAR, "provider local file is unreadable"),
+            (LocalInputFailureReason.TOO_LARGE, "16-byte limit"),
+            (LocalInputFailureReason.UNREADABLE, "could not be read"),
+            (LocalInputFailureReason.NOT_REGULAR, "not a regular file"),
         )
         for reason, message in cases:
             with self.subTest(reason=reason.value), patch(
                 "magnet_provider.provider_process.read_bounded_regular_file",
                 side_effect=LocalInputSnapshotError(reason),
             ):
-                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                with self.assertRaisesRegex(ValueError, message):
                     _read_regular_file(Path("unused"), maximum_bytes=16)
 
     def test_server_a_local_trust_fails_at_its_startup_boundary(self) -> None:
@@ -1658,9 +1720,18 @@ def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, object]]:
 
 
 def _event_message_facts(message: str) -> dict[str, object]:
+    # A semicolon inside a quoted diagnostic is text, not a fact separator.
+    separators = [
+        token.start[1]
+        for token in tokenize.generate_tokens(io.StringIO(message).readline)
+        if token.type == tokenize.OP and token.string == ";"
+    ]
+    starts = [0] + [position + 1 for position in separators]
+    ends = separators + [len(message)]
     return {
         name: ast.literal_eval(value)
-        for field in message.split("; ")
+        for start, end in zip(starts, ends)
+        for field in (message[start:end].strip(),)
         for name, value in (field.split("=", 1),)
     }
 

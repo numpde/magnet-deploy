@@ -28,8 +28,14 @@ _RESPONSE_FIELDS = {"accepted_at", "provider_ref", "schema_id"}
 class ProviderHelloError(ValueError):
     """The local presentation, publication, or untrusted receipt is invalid."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, *, detail: str | None = None) -> None:
+        """Keep the stable reason separate from reviewed input-free explanations.
+
+        Only local presentation validators supply detail; response parsing
+        retains reason codes without copying untrusted response contents.
+        """
         self.reason = reason
+        self.detail = detail
         super().__init__(f"provider hello failed: {reason}")
 
 
@@ -57,6 +63,7 @@ class ProviderHelloAnalysisOffering:
             self.description,
             maximum_characters=MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
             reason="invalid_analysis_description",
+            field="analysis offering description",
         )
 
 
@@ -76,29 +83,46 @@ def prepare_provider_hello(
     """Prepare one complete presentation snapshot in caller-supplied order."""
 
     if not is_provider_ref(provider_ref):
-        raise ProviderHelloError("invalid_provider_ref")
+        raise ProviderHelloError(
+            "invalid_provider_ref",
+            detail="Cannot prepare provider announcement: the provider reference has an invalid resource-reference format.",
+        )
     _require_text(
         display_name,
         maximum_characters=_MAX_DISPLAY_NAME_CHARACTERS,
         reason="invalid_display_name",
+        field="provider display name",
     )
     _require_text(
         description,
         maximum_characters=MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
         reason="invalid_description",
+        field="provider description",
     )
     if type(analysis_offerings) is not tuple:
-        raise ProviderHelloError("invalid_analysis_offerings")
+        raise ProviderHelloError(
+            "invalid_analysis_offerings",
+            detail="Cannot prepare provider announcement: analysis offerings must be a tuple of validated offering records.",
+        )
     if len(analysis_offerings) > _MAX_ANALYSIS_OFFERINGS:
-        raise ProviderHelloError("too_many_analysis_offerings")
+        raise ProviderHelloError(
+            "too_many_analysis_offerings",
+            detail=f"Cannot prepare provider announcement: it contains {len(analysis_offerings)} offerings; the limit is {_MAX_ANALYSIS_OFFERINGS}.",
+        )
     if any(
         type(item) is not ProviderHelloAnalysisOffering
         for item in analysis_offerings
     ):
-        raise ProviderHelloError("invalid_analysis_offerings")
+        raise ProviderHelloError(
+            "invalid_analysis_offerings",
+            detail="Cannot prepare provider announcement: each analysis offering must be a validated offering record.",
+        )
     refs = tuple(item.analysis_kind_ref for item in analysis_offerings)
     if len(set(refs)) != len(refs):
-        raise ProviderHelloError("duplicate_analysis_kind_ref")
+        raise ProviderHelloError(
+            "duplicate_analysis_kind_ref",
+            detail="Cannot prepare provider announcement: more than one offering names the same analysis kind.",
+        )
     body = canonical_json_bytes(
         {
             "analysis_offerings": [
@@ -145,14 +169,28 @@ def parse_provider_hello_response(
     return accepted_at
 
 
-def _require_text(value: object, *, maximum_characters: int, reason: str) -> None:
-    if (
-        type(value) is not str
-        or not value
-        or len(value) > maximum_characters
-        or any(
-            character == "\0" or 0xD800 <= ord(character) <= 0xDFFF
-            for character in value
+def _require_text(
+    value: object, *, maximum_characters: int, reason: str, field: str,
+) -> None:
+    """Explain the rejected constraint without reproducing presentation contents."""
+
+    prefix = f"Cannot prepare provider announcement: {field}"
+    if type(value) is not str:
+        raise ProviderHelloError(reason, detail=f"{prefix} must be a string.")
+    if not value:
+        raise ProviderHelloError(reason, detail=f"{prefix} must not be empty.")
+    if len(value) > maximum_characters:
+        raise ProviderHelloError(
+            reason,
+            detail=f"{prefix} contains {len(value)} characters; the limit is {maximum_characters}.",
         )
-    ):
-        raise ProviderHelloError(reason)
+    for position, character in enumerate(value, start=1):
+        if character == "\0" or 0xD800 <= ord(character) <= 0xDFFF:
+            raise ProviderHelloError(
+                reason,
+                detail=(
+                    f"{prefix} contains forbidden Unicode U+{ord(character):04X} "
+                    f"at character {position}, counted from 1. "
+                    "NUL and surrogate code points are not permitted."
+                ),
+            )

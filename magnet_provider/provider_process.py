@@ -26,6 +26,8 @@ from magnet_provider.terminal_delivery import deliver_terminal_command
 from magnet_provider.terminal_reconciliation import reconcile_terminal_command
 from magnet_provider.terminal_conditions import publish_terminal_condition
 import magnet_provider.provider_events as _events
+from magnet_provider.diagnostic_text import exception_diagnostic
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.run_outcome import (
     is_terminal_delivery_uncertainty, is_terminal_reconciliation_evidence,
     is_authoritative_terminal_outcome, FatalRunError,
@@ -55,6 +57,7 @@ from magnet_provider.provider_hello import (
     MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
     PreparedProviderHello,
     ProviderHelloAnalysisOffering,
+    ProviderHelloError,
     ProviderHelloRejected,
     ProviderHelloUnavailable,
     prepare_provider_hello,
@@ -109,7 +112,10 @@ class _StartupValidationError(RuntimeError):
     they can enter the production log.
     """
 
-    def __init__(self, *, stage: str, detail: str) -> None:
+    def __init__(
+        self, *, stage: str, detail: str,
+        identity: AnalysisImplementationIdentity | None = None,
+    ) -> None:
         # Stages are local ownership labels, not a centrally enumerated state
         # machine. Their shared grammar keeps direct log rendering safe without
         # making every new startup boundary update a second authority.
@@ -121,6 +127,7 @@ class _StartupValidationError(RuntimeError):
             raise TypeError("startup validation detail must be non-empty text")
         self.stage = stage
         self.detail = detail
+        self.identity = identity
         super().__init__(f"{stage}: {detail}")
 
 
@@ -453,26 +460,47 @@ def _prepare_configured_provider_hello(
 ) -> PreparedProviderHello:
     """Read the current presentation in configured lane order."""
 
-    offerings = tuple(
-        ProviderHelloAnalysisOffering(
-            analysis_kind_ref=(
-                lane.implementation.identity.analysis_kind_ref
-            ),
-            description=_read_regular_file(
+    offerings = []
+    for lane in configured.lanes:
+        identity = lane.implementation.identity
+        try:
+            raw = _read_regular_file(
                 lane.implementation.hello_description_path,
-                maximum_bytes=(
-                    4 * MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS
-                ),
-            ).decode("utf-8"),
+                maximum_bytes=4 * MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
+                purpose="analysis offering description",
+            )
+        except ValueError as error:
+            raise _StartupValidationError(
+                stage="provider_hello", identity=identity, detail=str(error),
+            ) from None
+        try:
+            description = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise _StartupValidationError(
+                stage="provider_hello", identity=identity,
+                detail="Cannot prepare provider announcement: the analysis offering description is not valid UTF-8.",
+            ) from None
+        try:
+            offerings.append(ProviderHelloAnalysisOffering(
+                identity.analysis_kind_ref, description,
+            ))
+        except ProviderHelloError as error:
+            raise _StartupValidationError(
+                stage="provider_hello", identity=identity,
+                detail=error.detail or "Cannot prepare provider announcement: the analysis offering violates its presentation contract.",
+            ) from None
+    try:
+        return prepare_provider_hello(
+            provider_ref=provider_ref,
+            display_name=configured.shared.hello_display_name,
+            description=configured.shared.hello_description,
+            analysis_offerings=tuple(offerings),
         )
-        for lane in configured.lanes
-    )
-    return prepare_provider_hello(
-        provider_ref=provider_ref,
-        display_name=configured.shared.hello_display_name,
-        description=configured.shared.hello_description,
-        analysis_offerings=offerings,
-    )
+    except ProviderHelloError as error:
+        raise _StartupValidationError(
+            stage="provider_hello",
+            detail=error.detail or "Cannot prepare provider announcement: the presentation violates its local contract.",
+        ) from None
 
 
 def _load_startup_inputs(
@@ -546,12 +574,29 @@ def _load_server_tls_trust(
             raw = _read_regular_file(
                 ca_path,
                 maximum_bytes=_CA_CERTIFICATE_MAX_BYTES,
+                purpose="Server A TLS CA certificate",
             )
-            verify = ssl.create_default_context(cadata=raw.decode("ascii"))
-        except (UnicodeError, ValueError, ssl.SSLError):
+        except ValueError as error:
             raise _StartupValidationError(
                 stage="server_a_tls_trust",
-                detail="Server A TLS CA certificate is unreadable or invalid",
+                detail=str(error),
+            ) from None
+        try:
+            certificate = raw.decode("ascii")
+        except UnicodeDecodeError:
+            raise _StartupValidationError(
+                stage="server_a_tls_trust",
+                detail="Cannot load Server A TLS trust: the CA certificate is not ASCII-encoded PEM text.",
+            ) from None
+        try:
+            verify = ssl.create_default_context(cadata=certificate)
+        except ssl.SSLError as error:
+            reason = getattr(error, "reason", None)
+            if type(reason) is not str or re.fullmatch(r"[A-Z0-9_]{1,80}", reason) is None:
+                reason = "certificate_parse_failed"
+            raise _StartupValidationError(
+                stage="server_a_tls_trust",
+                detail=f"Cannot load Server A TLS trust: OpenSSL rejected the CA certificate ({reason}).",
             ) from None
     return verify
 
@@ -571,21 +616,38 @@ def _open_server_http_client(
 def _inspect_config_identity(product: ProviderProduct, path: Path) -> int:
     """Inspect with the installed product's rules, without activating runtimes."""
 
+    phase = "local_file"
     try:
-        raw = read_bounded_regular_file(path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES)
+        raw = _read_regular_file(
+            path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES,
+            purpose="provider configuration",
+        )
+        phase = "product_policy"
         identity = product.configure(raw).signing_identity
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as error:
+        # Only the mechanical reader owns a reviewed input-free explanation.
+        # A decoder's TypeError/ValueError may reproduce its private document.
+        if phase == "local_file":
+            detail = str(error)
+        else:
+            detail = (
+                "Product configuration validation failed. "
+                f"{exception_diagnostic(error, include_messages=False, maximum_chars=4096)}. "
+                "Exception messages and local values are omitted because they may contain private inputs."
+            )
         print(
             f"Cannot inspect signing identity for product {product.product_id}: "
-            f"the configuration must be a readable regular file of at most {PROVIDER_CONFIG_MAX_BYTES} bytes "
-            "and satisfy this product's configuration rules. No identity was returned.",
+            f"{detail} No identity was returned.",
             file=sys.stderr,
         )
         return 2
-    except Exception:
+    except Exception as error:
         print(
             f"Cannot inspect signing identity for product {product.product_id}: "
-            "an unexpected error prevented configuration validation. No identity was returned.",
+            f"unexpected failure during {phase}: "
+            f"{exception_diagnostic(error, include_messages=False, maximum_chars=4096)}. "
+            "Exception messages and local values are omitted because they may contain private inputs. "
+            "No identity was returned.",
             file=sys.stderr,
         )
         return 1
@@ -601,7 +663,7 @@ def _load_config(
 ) -> ConfiguredProvider:
     """Read the configured file and delegate its document contract."""
 
-    raw = _read_regular_file(path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES)
+    raw = _read_regular_file(path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES, purpose="provider configuration")
     configured = product.configure(raw)
     # Product decoders cannot grant more shutdown authority than deployment.
     require_shutdown_drain_limit(
@@ -616,19 +678,30 @@ def _load_signing_credential(path: Path) -> ProviderSigningCredential:
     raw = _read_regular_file(
         path,
         maximum_bytes=PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
+        purpose="provider signing credential",
     )
     return parse_provider_signing_credential(raw)
 
 
-def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
+def _read_regular_file(
+    path: Path, *, maximum_bytes: int, purpose: str = "provider local input",
+) -> bytes:
     """Read a bounded regular file without following links or blocking on devices."""
 
     try:
         return read_bounded_regular_file(path, maximum_bytes=maximum_bytes)
     except LocalInputSnapshotError as error:
         if error.reason is LocalInputFailureReason.TOO_LARGE:
-            raise ValueError("provider local file is too large") from None
-        raise ValueError("provider local file is unreadable") from None
+            raise ValueError(
+                f"Cannot read {purpose}: the file exceeds the {maximum_bytes}-byte limit."
+            ) from None
+        if error.reason is LocalInputFailureReason.NOT_REGULAR:
+            raise ValueError(
+                f"Cannot read {purpose}: the input is not a regular file."
+            ) from None
+        raise ValueError(
+            f"Cannot read {purpose}: the file is unavailable or could not be read."
+        ) from None
 
 
 def _usage(program_name: str) -> int:
@@ -771,9 +844,22 @@ def main(
                     command,
                     stage=error.stage,
                     detail=error.detail,
+                    implementation_ref=error.identity.implementation_ref if error.identity else None,
+                    analysis_kind_ref=error.identity.analysis_kind_ref if error.identity else None,
                 )
-            except Exception:
-                failure_event = _command_failure_event(command)
+            except Exception as error:
+                operation = "run provider" if command == "run" else "validate provider startup"
+                failure_event = _command_failure_event(
+                    command,
+                    stage="unexpected_exception",
+                    detail=(
+                        f"Cannot {operation}: "
+                        # Keep command diagnostics under 4,096 bytes, including
+                        # the operation and privacy explanation.
+                        f"{exception_diagnostic(error, include_messages=False, maximum_chars=3072)}. "
+                        "Exception messages and local values are omitted because they may contain private inputs."
+                    ),
+                )
             # Command failure is observed only after the operation has ended.
             # Load once here so subtype-specific evidence and the command's
             # destination cannot see different policy snapshots.

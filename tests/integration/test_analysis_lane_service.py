@@ -361,20 +361,25 @@ class AnalysisLaneStartupTests(unittest.TestCase):
         self.assertEqual(raised.exception.detail, "invalid_parser_result")
         preparer.assert_not_called()
 
-    def test_unreadable_failure_policy_has_implementation_evidence(self) -> None:
+    def test_failure_policy_read_failure_has_implementation_and_reason(self) -> None:
         implementation = _fixture_implementation()
 
-        with patch(
-            "magnet_provider.analysis_lane_service.read_bounded_regular_file",
-            side_effect=LocalInputSnapshotError(LocalInputFailureReason.UNREADABLE),
-        ), self.assertRaises(
-            AnalysisImplementationPreparationStartupError
-        ) as raised:
-            _load_failure_policy(implementation)
+        for reason in (
+            LocalInputFailureReason.UNREADABLE,
+            LocalInputFailureReason.NOT_REGULAR,
+            LocalInputFailureReason.TOO_LARGE,
+        ):
+            with self.subTest(reason=reason), patch(
+                "magnet_provider.analysis_lane_service.read_bounded_regular_file",
+                side_effect=LocalInputSnapshotError(reason),
+            ), self.assertRaises(
+                AnalysisImplementationPreparationStartupError
+            ) as raised:
+                _load_failure_policy(implementation)
 
-        self.assertIs(raised.exception.identity, implementation.identity)
-        self.assertEqual(raised.exception.preparation_stage, "failure_policy")
-        self.assertEqual(raised.exception.detail, "input_unavailable")
+            self.assertIs(raised.exception.identity, implementation.identity)
+            self.assertEqual(raised.exception.preparation_stage, "failure_policy")
+            self.assertEqual(raised.exception.detail, reason.value)
         implementation.parse_failure_policy.assert_not_called()
 
     def test_lane_policy_projects_the_complete_generation_identity(self) -> None:
