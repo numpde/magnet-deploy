@@ -150,6 +150,11 @@ images, or operator-owned secrets is a separate administrative decision. Use
 `down` for normal cleanup; complete host retirement requires those retained
 resources to be reviewed and removed explicitly.
 
+For NVIDIA driver, Container Toolkit, or host kernel upgrades, follow the
+[host GPU upgrade procedure](notes/004_runner_declaration_and_target_locks_20260714.txt).
+Stop affected deployments before the upgrade and exercise each deployment's
+CUDA runner/GPU pairings before restarting it.
+
 The supported verification command is:
 
 ```text

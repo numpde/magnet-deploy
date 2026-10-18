@@ -208,3 +208,34 @@ base class, inheritance, matrix generator, shared CUDA catalog, universal lock,
 or ARG-driven multi-model Dockerfile. Small target-Dockerfile duplication keeps
 materially different indexes and platform facts explicit. Extract it only when
 a later real target demonstrates a better common boundary.
+
+Host GPU software upgrades
+--------------------------
+
+Host administration owns the NVIDIA driver and NVIDIA Container Toolkit;
+each runner image owns its locked PyTorch and CUDA user-space libraries.
+Before changing the driver, Container Toolkit, or host kernel, stop each
+affected named deployment:
+
+  make provider/deployment/down DEPLOYMENT=<name>
+
+After the host upgrade and any required reboot, run the existing checkpoint-backed
+proof on that host for each runner/GPU pairing used by those deployments:
+
+  nvidia-smi --query-gpu=uuid,name --format=csv
+  make runner/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>
+
+Replace GPU-<uuid> with the full UUID saved in the deployment's gpu_device.
+Repeat with RUNNER=e_02_ch_nmrexp or RUNNER=g_01_nmr_forward when deployed
+on CUDA. Use the clean committed checkout and matching prebuilt images intended
+for that deployment, and the prepared test base described by make help.
+The proof uses disposable networkless services and no API credentials; it does
+not restart a deployment. It establishes the exercised inference path, not
+scientific approval or live API acceptance. CPU deployments need no GPU proof.
+
+Once all required proofs for a named deployment pass, start that deployment
+with its usual provider/deployment/up command and inspect
+provider/deployment/status and provider/logs. Verify fresh provider registration
+with the API separately. If a proof fails, leave the affected deployment stopped
+until the failure is resolved. Successful nvidia-smi output alone does not
+establish that the runner can execute its model.
