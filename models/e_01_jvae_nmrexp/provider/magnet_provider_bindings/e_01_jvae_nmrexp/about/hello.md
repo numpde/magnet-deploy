@@ -13,7 +13,7 @@ correctness.
 
 Request verbosity: low | medium | max. Low includes structures and scores;
 medium (default) adds parsed NMR input;
-max includes all fields, including tokens. This only filters result fields.
+max includes all fields, including tokens.
 
 Trained on a subset of experimental data from NMRExp
 (CC BY 4.0):

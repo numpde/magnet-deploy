@@ -9,4 +9,4 @@ Eligible hydrogens get multiplicities, eight J candidates (Hz, largest first) an
 
 Zero-based index i maps to atom-map i+1 in CXSMILES, not input indices. Keep explicit H when parsing.
 
-verbosity: low | medium | max. Low: shifts and multiplicities; medium (default): adds J candidates and count probabilities; max: all fields. Field filtering only.
+verbosity: low | medium | max. Low: shifts and multiplicities; medium (default): adds J candidates and count probabilities; max: all fields.
