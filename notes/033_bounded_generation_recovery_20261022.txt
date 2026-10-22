@@ -71,8 +71,14 @@ The private runner_generation_retry_started event retains the Attempt key and
 the owned reason execution_failed or response_unconfirmed, even if replay
 succeeds. It announces replacement waiting, not a successful restart or replay.
 The protocol has no typed OOM reason. The new event neither infers one from
-exception text nor copies arbitrary exception text/input into the operator log.
-Original worker diagnostics remain in the existing runner failure log.
+exception text nor renders transport exceptions or scientific requests. After
+the 2026-10-23 diagnostic follow-up, a classified execution failure also carries
+its worker diagnostic through the existing diagnostic_text redactor and display
+bound. Response loss has no worker explanation and omits that field. This is
+the existing private operator sink; no diagnostic is added to successful public
+results. Native workers receive no credential grants. Recognizable secret forms
+are redacted; no pattern can identify every arbitrary secret in worker text.
+Original worker tracebacks remain in the existing runner failure log.
 
 Qualification
 -------------
@@ -127,3 +133,62 @@ missing witnesses fail the proof. It makes no GPU or scientific prediction.
 After adding this proof, make test/unit passed all 842 tests, bash -n and
 git diff --check passed, and Docker inventory confirmed no proof containers
 or volumes remained.
+
+Portable recovery rules and diagnostic follow-up (2026-10-23)
+----------------------------------------------------------
+The discussion with the NMRNet owner identified these reusable boundaries:
+
+* Replay only an explicitly pure computation, at most once, inside the original
+  Attempt. Keep the admitted scientific request bytes, model selection, seed
+  and settings fixed. A new connection may need new transport correlation or
+  preparation tokens; those do not authorize reinterpreting or regenerating input.
+* The computation owner decides replay eligibility. A generic worker failure
+  reply may include admission or protocol faults in another implementation;
+  it is not automatically equivalent to Magnet's classified execution failure.
+  Cancellation, malformed responses, input rejection and result assembly after
+  a returned prediction do not authorize replay. Never wrap an entire Job or
+  API controller in this computation loop.
+* Replacement requires the existing owner's complete retirement proof. A closed
+  socket alone is insufficient. Magnet relies on joined stream work plus its
+  reviewed Docker restart fence; NMRNet uses exact host allocation retirement,
+  channel observation and capacity consumption. Port that requirement, not
+  Magnet's supervisor or Docker restart policy. Unconfirmed retirement stops
+  replacement. The current owner must retain partial replacement allocations
+  across timeout, cancellation and concurrent close.
+* Preserve the initiating fault even when the replacement succeeds. Use the
+  existing recipient-aware diagnostic owner and redact before display bounds;
+  retain independent cleanup/replacement failures without claiming they caused
+  the earlier computation failure. Appending unreserved traceback graphs to a
+  successful scientific result can exhaust its evidence allowance after costly
+  inference. Prefer the existing private notice rather than a second journal.
+* Response loss is an observation, not an OOM diagnosis. A synthetic kernel OOM
+  qualification must witness a cgroup oom_kill increment and the killed process
+  or exact container before its owner removes that evidence. A SIGKILL alone is
+  insufficient. Compare replayed scientific bytes and retirement ordering, and
+  bound executions. The synthetic proof establishes lifecycle recovery, not
+  real-model memory capacity, numerical equivalence or GPU OOM behavior.
+
+The concrete Magnet improvement adds an optional redacted, bounded diagnostic
+to the existing retry-start event for execution_failed. Previously an eventually
+successful retry left only a generic reason in provider logs, requiring the
+operator to find its explanation in separate runner stderr. Both inverse stage
+backends now preserve that explanation with the Attempt key before waiting for
+replacement. Recovery control, native worker protocols, public bytes and the
+two-execution bound are unchanged.
+
+Remaining diagnostic limit: RunnerSession currently suppresses the initiating
+EOF, truncated-frame or OSError cause when it raises RunnerRequestIndeterminate;
+the aggregate response deadline also supplies no cause. For response_unconfirmed
+the retry event therefore retains only that owned uncertainty reason, not a
+specific I/O explanation. This follow-up preserves classified worker explanations
+only; it does not claim complete preservation of every initiating fault. Any
+later I/O diagnostic change must preserve uncertainty and use the authorized
+private renderer without publishing socket paths or arbitrary exception text.
+
+Verification of this worker-diagnostic milestone: all 853 installed unit tests
+passed, then make test passed 1,281 offline checks (201 repository, 853 unit,
+25 contract, 202 integration). Logs: /tmp/magnet-recovery-diagnostic-unit.log
+and /tmp/magnet-recovery-diagnostic-test.log. Independent source-aware review
+covered both backends, the event, rendered private logs, privacy assertions and
+this note. No native image build, deployment, live model request or new OOM run
+is claimed for this diagnostic-only change.

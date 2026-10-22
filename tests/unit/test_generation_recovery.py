@@ -87,7 +87,10 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                             "execution_failed" if interruption == "failure" else "response_unconfirmed",
                             logs.output[0],
                         )
-                        self.assertNotIn("private-worker-marker", logs.output[0])
+                        if interruption == "failure":
+                            self.assertIn("private-worker-marker", logs.output[0])
+                        else:
+                            self.assertNotIn("diagnostic=", logs.output[0])
                         self.assertEqual(len(server.requests), 3)
                         first, replay = server.requests[1:]
                         self.assertEqual((first["request_id"], replay["request_id"]), (2, 1))
@@ -96,6 +99,26 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                             {key: value for key, value in replay.items() if key != "request_id"},
                         )
                         self.assertLess(server.lifecycle.index("retired:0"), server.lifecycle.index("ready:1"))
+
+    async def test_recovered_failure_diagnostic_is_redacted_and_bounded_in_operator_event(self):
+        for stage in _STAGES:
+            with self.subTest(stage=stage.name):
+                async with _running(stage, (("failure",), ("success",))) as (backend, server):
+                    server.failure_diagnostic = "Allocator failed; api_key=retry-secret\n" + "\t" * 980
+                    with self.assertLogs("magnet_provider.provider_event_logging", level="WARNING") as logs:
+                        result = await _generate(backend, stage)
+                    self.assertIs(type(result), stage.succeeded)
+                    self.assertEqual(len(logs.output), 1)
+                    message = logs.output[0]
+                    self.assertIn("recovery-attempt", message)
+                    self.assertIn("Allocator failed", message)
+                    self.assertIn("[redacted]", message)
+                    self.assertIn("[truncated]", message)
+                    self.assertNotIn("retry-secret", message)
+                    self.assertNotIn("\n", message)
+                    self.assertNotIn("\t", message)
+                    self.assertLess(len(message), 2200)
+                    self.assertEqual(len(server.requests), 2)
 
     async def test_verbosity_reaches_each_worker_without_changing_scientific_request(self):
         for stage in _STAGES:
@@ -234,6 +257,7 @@ class _Boots:
         self.request_received = threading.Event()
         self.stopped = threading.Event()
         self.requests = []
+        self.failure_diagnostic = "private-worker-marker"
         self.lifecycle = []
         self.errors = []
         self.thread = threading.Thread(target=self.serve, daemon=True)
@@ -298,7 +322,7 @@ class _Boots:
             }[outcome]
             return {
                 "schema_id": schema, "request_id": request["request_id"],
-                "diagnostic": "private-worker-marker",
+                "diagnostic": self.failure_diagnostic,
             }
         return {
             "schema_id": wire.GENERATE_RESPONSE_SCHEMA_ID,

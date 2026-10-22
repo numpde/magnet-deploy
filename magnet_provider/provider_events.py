@@ -386,6 +386,7 @@ class RunnerGenerationRetryStarted(ProviderEvent):
 
     provider_attempt_key: str
     reason: str
+    diagnostic: str | None = _event_field(omit_if_none=True, default=None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

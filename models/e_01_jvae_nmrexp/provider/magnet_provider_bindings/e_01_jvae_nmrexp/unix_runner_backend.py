@@ -9,6 +9,7 @@ from typing import cast
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.result_verbosity import ResultVerbosity
+from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.canonical_json import (
     JsonValue,
 )
@@ -115,6 +116,7 @@ class E01UnixRunnerBackend:
             ProviderEventLogging.load().emit(RunnerGenerationRetryStarted(
                 provider_attempt_key=provider_attempt_key,
                 reason=reason,
+                diagnostic=None if failure is None else diagnostic_text(failure.diagnostic),
             ))
             # use() already retired and joined the old session. In the reviewed
             # Docker composition a new READY follows retirement of its container.
