@@ -264,3 +264,31 @@ worker input, wire protocol or recovery behavior.
 The existing localhost provider and E01/E02 containers retain their earlier
 images, are running with zero restarts, and were not redeployed for this work.
 The new implementation remains uncommitted in the working tree.
+
+Offering help follow-up
+----------------------
+The user subsequently requested a commit; b07d4ed contains the implementation
+and qualification evidence above. A separately requested wording follow-up adds
+brief verbosity syntax, the medium default and preset differences to all three
+analysis offering descriptions. E01/E02 explain structures/scores, parsed NMR
+input and complete fields including tokens. G01 explains shifts/multiplicities,
+J candidates/count probabilities and complete fields. These are field filters.
+The descriptions retain scientific input requirements and caveats, including
+G01 peak-report count semantics, isotope eligibility and CXSMILES mapping.
+
+Final description lengths including trailing newline: E01 948, E02 980, G01
+1,023 characters, within the native 1,024-character limit. This changes packaged
+provider offering inputs only. The earlier native image receipts qualify the
+earlier description bytes; they do not claim these revised descriptions were
+built into production images or published. No deployment or live call is part
+of this wording follow-up.
+
+The initial wording passed all 852 installed unit tests
+(/tmp/magnet-verbosity-offering-unit.log). After final phrasing refinements,
+the maintained test image was rebuilt and 27 installed product tests plus 15
+G01 binding tests passed via a temporary make target using the existing Compose
+test runner. These include the complete three-offering hello serialization and
+G01's native description limit. Log: /tmp/magnet-verbosity-offering-final.log.
+No tests asserting incidental prose were added. git diff --check passes.
+Independent source-aware copy review approved the final preset descriptions
+and clarified that G01 parsing must preserve explicit hydrogens for atom maps.
