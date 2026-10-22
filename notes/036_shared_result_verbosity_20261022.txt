@@ -292,3 +292,34 @@ G01's native description limit. Log: /tmp/magnet-verbosity-offering-final.log.
 No tests asserting incidental prose were added. git diff --check passes.
 Independent source-aware copy review approved the final preset descriptions
 and clarified that G01 parsing must preserve explicit hydrogens for atom maps.
+
+Local deployment (2026-10-23, Africa/Nairobi)
+-------------------------------------------
+The user requested local deployment after QA commit fa322d2. The saved localhost
+deployment selects product default and E01/E02 cpu-x86_64. Its API origin remains
+https://nmr.localhost:10443. All three images were built from committed revision
+fa322d2b5a3ccd288a88b9cd267646e0ba4c12e8 using the maintained make build lane with
+IMAGE_BUILD_INTERFACE=system. Embedded worker suites passed E01 9 and E02 8 tests.
+
+Deployed identities:
+  provider inputs sha256:d4fceba6a1fcfcad9682fdc87bfe2811859b6e386d1625692afb89354b876ffb
+  provider image  sha256:6c293353f1d61a3c28022a218f4f3b57153feee58cf1bb819df13b7bee0ca8c5
+  E01 inputs sha256:608475cb6bc10e5e5f89842358c37ce8bd9ccbb9fc02b99a1057ce687598b063
+  E01 image  sha256:ed4057f46e97858b147ac64c40398dd40b591e56db1f242e92f6154b99a0207a
+  E02 inputs sha256:afd8fdbb38016035b086bee84719da8a91c305a2c93fbb6dbb06e0720c4e3db2
+  E02 image  sha256:25eba32bd907195f0fcda80bbdbc1f7bdefce318566b78235f1eaa7043831c94
+
+make provider/deployment/up/localhost DEPLOYMENT=localhost with the existing
+edge CA completed its graceful replacement and reported ready. Both runners
+passed startup readiness, the provider became healthy, and maintained status
+confirmed all running image identities above. All three containers had zero
+restarts. The provider logged provider_hello_published with API accepted_at
+2026-10-22T21:42:05.076228Z. Direct inspection of these exact containers confirmed
+json-file logging with max-file=3 and max-size=10m for stdout/stderr retention.
+
+Logs: /tmp/magnet-local-deploy-provider-build.log,
+/tmp/magnet-local-deploy-e01-build.log, /tmp/magnet-local-deploy-e02-build.log,
+and /tmp/magnet-local-deploy-up.log. This deploys E01/E02 verbosity, offering
+help and recovery diagnostics. G01 is outside this saved deployment. No new
+inference Job or live interpreter request was submitted; startup/registration
+does not itself establish a fresh result-filter, OOM or scientific-output proof.
