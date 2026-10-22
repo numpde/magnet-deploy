@@ -635,7 +635,7 @@ class _ServerAHandler(_BaseHandler):
             result_schema_id=document.get("result_schema_id"),
             canonical_result=canonical_result,
         )
-        result = parse_canonical_json_bytes(canonical_result)
+        result = json.loads(canonical_result)
         if (
             prepared.canonical_body != body
             or prepared.execution_attempt_ref != _EXECUTION_ATTEMPT_REF

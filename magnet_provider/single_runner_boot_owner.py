@@ -85,6 +85,10 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         self._closing_boot: _BootT | None = None
         self._boot_close_task: asyncio.Task[None] | None = None
 
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
+
     async def ensure_ready(self) -> None:
         """Ensure one loaded boot is attached and reusable."""
 

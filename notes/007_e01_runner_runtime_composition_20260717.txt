@@ -1,6 +1,10 @@
 E01 runner runtime composition
 ==============================
 
+2026-10-22 update: notes/033_bounded_generation_recovery_20261022.txt supersedes
+the no-replay behavior below for E01/E02 generation. Their Unix backends now
+permit one replay after replacement readiness within the same Attempt.
+
 Historical implementation record: this note describes the original July 2026
 runner composition. The current semantic backend boundary and renamed Unix
 adapter are documented in `notes/000_analysis_lifecycle.html` and

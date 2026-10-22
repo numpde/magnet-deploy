@@ -32,10 +32,10 @@ from magnet.stairway.e_02_ch_nmrexp.data.transform_preprocess_nmr import (
     preprocess_nmr_entries,
 )
 from magnet.stairway.e_02_ch_nmrexp.dataloader.collator import collate_nmr
-from magnet.stairway.e_02_ch_nmrexp.generation.candidates import (
+from magnet.generation import (
     DecodeConfig,
     GeneratedCandidate,
-    ranked_generation_candidates,
+    generate_candidates,
 )
 from magnet.stairway.e_02_ch_nmrexp.model.model import SkyTowerModel
 from magnet.tokenizers.from_inventory import (
@@ -348,11 +348,12 @@ class NmrInference:
         )
         with torch.inference_mode():
             encoding = self.model.encode_nmr(**model_input)
-            return ranked_generation_candidates(
-                model=self.model,
+            candidates, = generate_candidates(
+                decoder=self.model.decoder,
                 encoder_hidden_states=self.model.decoder_sources(encoding),
                 tokenizer=self.tokenizer,
                 token_contract=self.token_contract,
                 decode=decode,
                 seed=seed,
             )
+            return candidates

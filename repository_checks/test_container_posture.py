@@ -326,7 +326,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "FAKE_DOCKER_IMAGE_INPUT_ID": input_id,
             "FAKE_DOCKER_IMAGE_REVISION": "2" * 40,
             "FAKE_DOCKER_RUNNER_REF": "e_01_jvae_nmrexp",
-            "FAKE_DOCKER_RUNNER_CONTRACT_ID": "magnet.e01.runner.v2",
+            "FAKE_DOCKER_RUNNER_CONTRACT_ID": "magnet.e01.runner.v3",
             "FAKE_DOCKER_RUNNER_TARGET": "cuda13-x86_64",
         }
 
@@ -337,7 +337,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 reference,
                 input_id,
                 "e_01_jvae_nmrexp",
-                "magnet.e01.runner.v2",
+                "magnet.e01.runner.v3",
                 "cpu-x86_64",
             ],
             env=environment,
@@ -353,7 +353,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
         forged = subprocess.run(
             [str(resolver), "runner", reference, input_id,
-             "e_01_jvae_nmrexp", "magnet.e01.runner.v2", "cpu-x86_64"],
+             "e_01_jvae_nmrexp", "magnet.e01.runner.v3", "cpu-x86_64"],
             env=environment | {"FAKE_DOCKER_RUNNER_TARGET": "cpu-x86_64|"},
             check=False,
             capture_output=True,

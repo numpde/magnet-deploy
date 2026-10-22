@@ -375,7 +375,8 @@ help:
 		'  make check/g01-provider-peer  Check private G01 peer protocol/state assertions offline; no model execution.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
-		'  make test/integration         Run fake-backed lifecycle tests.'
+		'  make test/integration         Run fake-backed lifecycle tests.' \
+		'  make test/generation-oom      Prove E01/E02 replay after a real 64 MiB container OOM (opt-in).'
 
 runner/list:
 	@scripts/list-runner-targets.sh
@@ -586,6 +587,14 @@ test/unit test/contract test/integration: override TEST_SUITE = $(@F)
 $(INSTALLED_TEST_TARGETS): check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner "/test-suites/$(TEST_SUITE)"
+
+.PHONY: test/generation-oom
+test/generation-oom:
+	@$(NON_ROOT_GUARD); \
+	unset DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH; \
+	export DOCKER_CONTEXT=default; \
+	$(MAKE) --no-print-directory check/test-image; \
+	bash scripts/test-generation-oom.sh
 
 check/image-build-inputs:
 	@repository_checks/check-image-build-inputs.sh

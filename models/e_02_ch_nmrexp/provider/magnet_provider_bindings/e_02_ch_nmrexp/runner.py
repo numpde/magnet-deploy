@@ -56,13 +56,15 @@ class Runner:
         *,
         client_input: ClientNmrInput,
         provider_attempt_key: str,
+        result_context: dict[str, JsonValue],
+        maximum_result_bytes: int,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         request: dict[str, JsonValue] = {
             "decode": _decode_policy(),
             "model_input": encode_model_input(client_input),
             "request_id": self._take_request_id(),
-            "return_token_ids": False,
-            "return_tokens": False,
+            "result_context": result_context,
+            "maximum_result_bytes": maximum_result_bytes,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
             "seed": _seed_for(provider_attempt_key),
         }
@@ -107,6 +109,7 @@ def _decode_policy() -> dict[str, JsonValue]:
     return {
         "do_sample": True,
         "max_new_tokens": 96,
+        "min_new_tokens": 1,
         "num_beams": 1,
         "num_return_sequences": 100,
         "temperature": "0.9",

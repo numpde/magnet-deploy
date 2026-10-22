@@ -249,6 +249,7 @@ def generation_scores_from_outputs(
         model: Any,
         outputs: Any,
         *,
+        token_scores: tuple[Tensor, ...],
         input_len: int,
         eos_token_id: Optional[int] = None,
         pad_token_id: Optional[int] = None,
@@ -263,8 +264,10 @@ def generation_scores_from_outputs(
 
         Args:
             model: Model used for generation (must implement `compute_transition_scores`).
-            outputs: Output from `model.generate`. Must be created with
-                `return_dict_in_generate=True` and `output_scores=True`.
+            outputs: Output from `model.generate`, supplying sequences and beam
+                ancestry when present (use `return_dict_in_generate=True`).
+            token_scores: Per-step logits or processed scores to normalize and
+                reduce. The caller owns this choice and any vocabulary masking.
             input_len (int): Length of the input prompt (e.g., `input_ids.shape[1]`).
                 Used to slice generated tokens from the full sequence.
             eos_token_id (int, optional): EOS token ID. If provided, scores after the
@@ -289,8 +292,8 @@ def generation_scores_from_outputs(
     if not hasattr(outputs, 'sequences'):
         raise TypeError("outputs must have .sequences (use return_dict_in_generate=True).")
 
-    if not hasattr(outputs, 'scores') or (outputs.scores is None) or (len(outputs.scores) == 0):
-        raise TypeError("outputs must have .scores (use output_scores=True).")
+    if len(token_scores) == 0:
+        raise ValueError("generation_scores_from_outputs: token_scores is empty")
 
     cfg = getattr(model, "config", None)
 
@@ -312,7 +315,7 @@ def generation_scores_from_outputs(
     # This aligns the scores with the generated sequence using beam indices if present.
     token_logp = model.compute_transition_scores(
         outputs.sequences,
-        outputs.scores,
+        token_scores,
         beam_indices=getattr(outputs, 'beam_indices', None),
         normalize_logits=normalize_logits,
     )  # (R, T)
@@ -378,10 +381,8 @@ def generation_scores_from_outputs(
             mask = mask & (gen_tokens != pad_token_id)
 
     # 4. Aggregation
-    # Cast mask to float for calculation
-    mask_f = mask.to(token_logp.dtype)
-
-    sequence_logp = (token_logp * mask_f).sum(dim=1)
+    # Excluded transitions can be -inf; multiplying them by zero yields NaN.
+    sequence_logp = token_logp.masked_fill(~mask, 0).sum(dim=1)
 
     # Cast sequence_len to explicit integer for downstream sanity
     sequence_len = mask.sum(dim=1).to(torch.long)

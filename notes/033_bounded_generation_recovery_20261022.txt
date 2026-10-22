@@ -1,0 +1,129 @@
+Bounded E01/E02 generation recovery
+==================================
+
+2026-10-22
+
+Contract
+--------
+E01UnixRunnerBackend.generate and E02 UnixRunnerBackend.generate allow two
+generation executions at most within one call and the same API Attempt.
+After the first classified execution failure or unconfirmed runner response,
+the backend waits for replacement readiness and replays generation once.
+Success, input/request rejection, protocol failure and cancellation do not
+trigger replay. Closing the backend prevents recovery from opening a new boot.
+
+The interpreted input is already frozen by the stage's client-input types.
+runner.py derives the seed from the unchanged provider_attempt_key and supplies
+the implementation's fixed decode policy on both executions. Correlation IDs
+belong to each transport boot and may differ. The checkpoint and inference
+code remain those of the deployment's fixed runner image; replacing that
+deployment during an active request is outside this recovery contract.
+
+Replay safety follows from generation having no external effects: the worker
+computes candidates and sends its response to the provider. The provider owns
+subsequent API publication. A seed preserves the requested computation; it
+does not promise bitwise-identical GPU results. The interpreter is not invoked
+again, and no Job, Attempt or terminal API command is recreated by this loop.
+
+Retirement authority
+--------------------
+SingleRunnerBootOwner.use detaches failed/non-reusable sessions and joins local
+exchange work before returning or raising. RunnerSession closes the old stream.
+The supervisor accepts one owner, unlinks that listener and holds its runtime
+directory lock while supervising the worker. Owner loss triggers TERM/KILL and
+reaping; a worker execution failure exits with status 70.
+
+The complete process fence is the reviewed Docker composition, not the lock
+alone. Each runner serve.compose.yml has restart: unless-stopped, init: true
+and a private PID namespace. Its command runs owner_session_supervisor.py.
+The old container and its remaining processes retire before Docker restarts
+that same container and a new worker can send READY. The supervisor releases
+its lock even if reaping times out; a standalone supervisor replacement would
+therefore not supply this exceptional-path guarantee. Do not treat a fake
+server or arbitrary same-UID endpoint as proof of process retirement.
+
+Owners inspected:
+  magnet_provider/owner_session_supervisor.py:
+    supervise_owned_worker, serve_one_owned_worker, _terminate_worker
+  magnet_provider/single_runner_boot_owner.py: use, _detach, ensure_ready
+  magnet_provider/runner_session.py: exchange, _retire_and_join
+  models/{e_01_jvae_nmrexp,e_02_ch_nmrexp}/runner/serve.compose.yml
+  models/{e_01_jvae_nmrexp,e_02_ch_nmrexp}/runner/Dockerfile.runner
+  models/{e_01_jvae_nmrexp,e_02_ch_nmrexp}/provider/
+    magnet_provider_bindings/<stage>/{runner,unix_runner_backend}.py
+
+Limits and outcomes
+-------------------
+Replacement waiting uses the existing startup_timeout; each generation exchange
+uses request_timeout and existing cancellation/join behavior. There is no third
+execution, delay policy, reduced candidate count or altered token limit.
+
+If replacement readiness times out after a classified failure, return that
+failure. If the first response was unconfirmed, retain GenerationIndeterminate.
+A second classified failure is terminal; a second unconfirmed response remains
+indeterminate. The existing Attempt reconciler closes abandoned in-progress
+Attempts with provider_execution_interrupted; it does not rerun generation.
+Persistent OOM consequently finishes as failure or interruption rather than
+looping forever. A provider-process crash loses this in-memory recovery call;
+durable generation replay across provider restarts is not implemented.
+
+The private runner_generation_retry_started event retains the Attempt key and
+the owned reason execution_failed or response_unconfirmed, even if replay
+succeeds. It announces replacement waiting, not a successful restart or replay.
+The protocol has no typed OOM reason. The new event neither infers one from
+exception text nor copies arbitrary exception text/input into the operator log.
+Original worker diagnostics remain in the existing runner failure log.
+
+Qualification
+-------------
+Strategy discussed with session 01a135fd-7aa4-7031-b29f-1c8505fbdc6c, then closed.
+Independent source review found no actionable lifecycle or privacy defects.
+
+tests/unit/test_generation_recovery.py uses actual E01/E02 request framing and
+backend sessions with synthetic Unix-socket peers. It checks preserved payloads
+across boot-local correlation IDs; retirement before replacement publication;
+failure, EOF and timeout recovery; exhaustion; replacement deadlines; rejection
+and protocol exclusions; cancellation; and close. These peers model lifecycle
+ordering, not Docker or Torch OOM. Existing supervisor process tests separately
+exercise real child termination/reaping.
+
+make test passed in the reviewed offline installed-package containers:
+  repository/container posture: 201 tests
+  unit: 842 tests
+  contract: 25 tests
+  integration: 202 tests
+The lane also passed its release identities, image inputs and operator checks.
+Independent final source review found no actionable defects. git diff --check
+passed. No host Python test fallback was used.
+
+No live deployment, GPU OOM, memory-capacity qualification or scientific
+candidate-equivalence evaluation is implied. That recovery slice did not import the
+new shared generator or alter source closures. The subsequent import and
+result-transport simplification are recorded in note 034.
+
+Opt-in container OOM proof
+-------------------------
+make test/generation-oom passed for E01 and E02 on 2026-10-22. It uses the
+installed test image, actual supervisor and generation backends, and a synthetic
+worker. The runner has 64 MiB RAM with zero additional swap. On the first
+generation request the worker touches and retains memory until the kernel
+kills it. A test-only request record survives in the disposable tmpfs volume;
+the replacement worker returns a valid synthetic result on the second request.
+
+Each case required memory.events oom_kill to increase by exactly one, a reaped
+worker status of -9, two identical validated generation requests and successful
+backend recovery. Docker's restart count was 2 in both cases: it includes the
+subsequent owner-close restart as well as the OOM restart. No host command
+restarts the runner; its policy is unless-stopped.
+
+This is an opt-in default-local-Docker management lane, outside make test.
+The host alone controls Docker; neither participant receives its socket.
+Both participants are network-isolated, non-root, read-only, capability-free,
+CPU/PID/memory/log bounded, with no host source mounts, credentials or devices.
+The client has 128 MiB RAM; its wait is bounded at 75 seconds. Cleanup removes
+only the created container receipts and unique proof volume, on success or
+failure. The lane needs cgroup v2 memory counters and swap-limit enforcement;
+missing witnesses fail the proof. It makes no GPU or scientific prediction.
+After adding this proof, make test/unit passed all 842 tests, bash -n and
+git diff --check passed, and Docker inventory confirmed no proof containers
+or volumes remained.

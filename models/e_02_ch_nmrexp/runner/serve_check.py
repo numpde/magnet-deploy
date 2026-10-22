@@ -1,66 +1,167 @@
-"""Prove one loaded E02 runner boot through its public session contract."""
+"""Exercise the provider-to-runner production composition with one real boot."""
 
 from __future__ import annotations
 
+import asyncio
+from hashlib import sha256
+import json
+import math
 from time import monotonic
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
-from magnet_provider.runner_session import (
-    RunnerTerminalOutcome,
-    abandon_runner_socket,
-    open_ready_runner_session,
+
+from magnet_provider.analysis_contract import (
+    AnalysisRequest,
+    AnalysisSucceeded,
+)
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from magnet_provider.attempt_outcome import prepare_attempt_complete
+from magnet_provider.canonical_json import parse_canonical_json_bytes
+from base64 import b64decode
+from magnet_provider_bindings.e_02_ch_nmrexp.processor import AnalysisProcessor
+from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
+    UnixRunnerBackend,
 )
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.identity import (
     RUNNER_SOCKET_PATH,
 )
-from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
-    GENERATE_REQUEST_SCHEMA_ID,
-    MAX_FRAME_BYTES,
-    encode_model_input,
-    receive_document,
-    send_document,
-    validate_generate_response,
-    validate_ready_document,
+from magnet_provider.interpreter import (
+    InterpreterEndpoint,
+    InterpreterToolInvocation,
+    InterpreterTurn,
 )
+from magnet_provider.job_input import VerifiedJobInput
+
+
+_SOURCE_TEXT = "composition check input"
+
+
+async def _check() -> None:
+    interpreted = _model_input()
+    backend = UnixRunnerBackend(
+        socket_path=RUNNER_SOCKET_PATH,
+        # This proof owns the measured provider-attach boundary. Inference may
+        # still consume the independent request timeout below.
+        startup_timeout=45,
+        request_timeout=180,
+    )
+    try:
+        # Time the provider-owned readiness boundary, after Compose has already
+        # started this check container; Docker setup is not runner boot time.
+        attach_started = monotonic()
+        await backend.ensure_ready()
+        attach_seconds = monotonic() - attach_started
+        print(
+            "provider attach-to-ready (Docker startup excluded): "
+            f"{attach_seconds:.3f} s",
+            flush=True,
+        )
+
+        async def interpreter_call(
+            prompt: list[dict[str, object]],
+        ) -> InterpreterTurn:
+            if (
+                [message.get("role") for message in prompt]
+                != ["system", "user", "user"]
+                or prompt[-1].get("content") != _SOURCE_TEXT
+            ):
+                raise AssertionError("processor passed unexpected interpreter facts")
+            arguments = {"value": interpreted.as_json_dict()}
+            assistant_message: dict[str, object] = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "serve-check-call",
+                        "type": "function",
+                        "function": {
+                            "name": "submit_interpretation",
+                            "arguments": json.dumps(arguments),
+                        },
+                    }
+                ],
+            }
+            return InterpreterTurn(
+                assistant_message=assistant_message,
+                invocation=InterpreterToolInvocation(
+                    "submit_interpretation",
+                    arguments,
+                ),
+                tool_call_ids=("serve-check-call",),
+            )
+
+        processor = AnalysisProcessor(
+            interpreter_endpoints=(
+                InterpreterEndpoint(
+                    "serve-check",
+                    "scripted",
+                    interpreter_call,
+                ),
+            ),
+            interpretation_timeout_seconds=30,
+            generation_backend=backend,
+        )
+        progress = _RecordingProgress()
+        result = await processor.process(
+            _analysis_request(),
+            progress=progress,
+        )
+        if type(result) is not AnalysisSucceeded:
+            raise AssertionError("production composition did not return success")
+        document = json.loads(result.canonical_result)
+        candidates = document["candidates"]
+        assert candidates
+        for candidate in candidates:
+            assert math.isfinite(candidate["log_probability"])
+            assert type(candidate["token_count"]) is int and candidate["token_count"] > 0
+            assert type(candidate["terminated"]) is bool
+            assert {"token_ids", "tokens", "smiles"} <= candidate.keys()
+        means = [row["log_probability"] / row["token_count"] for row in candidates]
+        assert means == sorted(means, reverse=True)
+        command = prepare_attempt_complete(
+            execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+            result_schema_id=result.result_schema_id, canonical_result=result.canonical_result,
+        )
+        assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.canonical_result
+        if progress.phases != [
+            AttemptProgressPhase.PREPARING,
+            AttemptProgressPhase.RUNNING,
+        ]:
+            raise AssertionError("processor progress phases drifted")
+    finally:
+        # Closing the Unix backend is the production shutdown signal. The
+        # host check subsequently requires the supervisor's owner-loss status.
+        await backend.aclose()
+
+
+def _analysis_request() -> AnalysisRequest:
+    exact_input = _SOURCE_TEXT.encode("utf-8")
+    return AnalysisRequest(
+        provider_attempt_key="serve-check-succeeded",
+        job_input=VerifiedJobInput(
+            job_ref="job:serve-check",
+            input_fingerprint="sha256:" + sha256(exact_input).hexdigest(),
+            input_byte_length=len(exact_input),
+            specification_text=_SOURCE_TEXT,
+        ),
+    )
+
+
+class _RecordingProgress:
+    def __init__(self) -> None:
+        self.phases: list[AttemptProgressPhase] = []
+
+    async def report(self, phase: AttemptProgressPhase) -> None:
+        self.phases.append(phase)
 
 
 def main() -> None:
-    connection = open_ready_runner_session(
-        RUNNER_SOCKET_PATH,
-        startup_deadline=monotonic() + 60,
-        maximum_frame_bytes=MAX_FRAME_BYTES,
-        validate_ready=validate_ready_document,
-    )
-    request = {
-        "decode": {
-            "do_sample": False,
-            "max_new_tokens": 16,
-            "num_beams": 1,
-            "num_return_sequences": 1,
-            "temperature": "1",
-            "top_k": None,
-            "top_p": None,
-            "use_cache": True,
-        },
-        "model_input": encode_model_input(_model_input()),
-        "request_id": 1,
-        "return_token_ids": True,
-        "return_tokens": True,
-        "schema_id": GENERATE_REQUEST_SCHEMA_ID,
-        "seed": 1,
-    }
-    try:
-        send_document(connection, request)
-        response = receive_document(connection)
-        if validate_generate_response(response, request) is not RunnerTerminalOutcome.SUCCEEDED:
-            raise AssertionError("runner did not return a successful generation")
-    finally:
-        abandon_runner_socket(connection)
-    print("runner session composition OK", flush=True)
+    asyncio.run(_check())
+    print("provider-to-runner composition OK", flush=True)
 
 
 def _model_input() -> ClientNmrInput:
-    return ClientNmrInput.from_json_dict(
+    value = ClientNmrInput.from_json_dict(
         {
             "atom_inventory": [
                 {"atomic_number": 6, "isotope": 0, "formal_charge": 0, "count": 2},
@@ -83,6 +184,10 @@ def _model_input() -> ClientNmrInput:
             },
         }
     )
+
+    document = value.as_json_dict()
+    document["nmr"]["1H"] = {"mhz": 400.0, "peaks": [{"integral": 3.0, "j_vals": [], "multiplicity": "s", "shift_hi": 3.5, "shift_lo": 3.5}], "solvent": "CDCl3"}
+    return ClientNmrInput.from_json_dict(document)
 
 
 if __name__ == "__main__":

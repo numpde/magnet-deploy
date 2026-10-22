@@ -43,39 +43,13 @@ class GenerationIndeterminate(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class GeneratedCandidate:
-    """One likelihood-ranked candidate projected by the runner."""
-
-    smiles: str
-
-    def __post_init__(self) -> None:
-        if type(self.smiles) is not str:
-            raise TypeError("candidate smiles must be exact text")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class GenerationSucceeded:
-    candidates: tuple[GeneratedCandidate, ...]
-    decode: dict[str, JsonValue]
-    model_input: dict[str, JsonValue]
-    seed: int
+    canonical_result: bytes
 
-    def __post_init__(self) -> None:
-        if type(self.candidates) is not tuple or not self.candidates:
-            raise TypeError("generation candidates must be a non-empty tuple")
-        if any(
-            type(candidate) is not GeneratedCandidate
-            for candidate in self.candidates
-        ):
-            raise TypeError("generation candidates contain an unexpected value")
-        if type(self.decode) is not dict:
-            raise TypeError("generation decode must be a dictionary")
-        if type(self.model_input) is not dict:
-            raise TypeError("generation model_input must be a dictionary")
-        if type(self.seed) is not int:
-            raise TypeError("generation seed must be an exact integer")
-        if self.seed < 0:
-            raise ValueError("generation seed must be non-negative")
+
+@dataclass(frozen=True, slots=True)
+class GenerationTooLarge:
+    pass
 
 
 GenerationResult: TypeAlias = (
@@ -83,6 +57,7 @@ GenerationResult: TypeAlias = (
     | GenerationInputRejected
     | GenerationRequestRejected
     | GenerationExecutionFailed
+    | GenerationTooLarge
 )
 GenerationInputValidation: TypeAlias = GenerationInputRejected | None
 
@@ -101,6 +76,8 @@ class GenerationBackend(Protocol):
         *,
         client_input: ClientNmrInput,
         provider_attempt_key: str,
+        result_context: dict[str, JsonValue],
+        maximum_result_bytes: int,
     ) -> GenerationResult: ...
 
     async def aclose(self) -> None: ...

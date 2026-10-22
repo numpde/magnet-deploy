@@ -23,6 +23,7 @@ from omegaconf import OmegaConf
 
 from magnet.datasets_read.cat_vocab import CategoryValue, CategoricalVocabulary
 from magnet.engine.device_batches import move_to_device
+from magnet.generation import DecodeConfig, GeneratedCandidate, generate_candidates
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
     Client1HNmrPeak,
@@ -35,7 +36,7 @@ from magnet.stairway.e_01_jvae_nmrexp.data.transform_preprocess_mol import Molec
 from magnet.stairway.e_01_jvae_nmrexp.model.model import EncodedBranch, SkyTowerModel
 from magnet.tokenizers.from_inventory import FromInventoryTokenizer, tokenizer_from_inventory_json
 from magnet.tokenizers.output_token_contract import OutputTokenContract
-from magnet.utils.misc import Require, is_positive_int
+from magnet.utils.misc import Require
 
 
 class ModelInputRejected(ValueError):
@@ -150,86 +151,17 @@ def _model_j_vals(values: tuple[float, ...]) -> list[float]:
     return list(values) + ([0.0] * (NMR_J_SLOTS - len(values)))
 
 
-@dataclass(frozen=True, slots=True)
-class DecodeConfig:
-    """Generation settings passed to the GRIMACE decoder head."""
-
-    max_new_tokens: int = 96
-    # Require at least one generated token after the BOS prompt.
-    min_new_tokens: int = 1
-    num_return_sequences: int = 10
-    num_beams: int = 1
-    do_sample: bool = True
-    top_k: int | None = None
-    top_p: float = 0.95
-    temperature: float = 0.9
-    use_cache: bool = True
-
-    def __post_init__(self) -> None:
-        class_name = self.__class__.__name__
-
-        for name in (
-                "max_new_tokens",
-                "min_new_tokens",
-                "num_return_sequences",
-                "num_beams",
-        ):
-            value = getattr(self, name)
-
-            Require(type(value) is int) | TypeError(
-                f"{class_name}: generation count fields must be plain ints, "
-                f"but {name = }, {_describe_value(value) = }",
-            )
-
-            Require(is_positive_int(value)) | ValueError(
-                f"{class_name}: generation count fields must be >= 1, "
-                f"but {name = }, {value = }",
-            )
-
-        Require(self.min_new_tokens <= self.max_new_tokens) | ValueError(
-            f"{class_name}: expected min_new_tokens <= max_new_tokens, but "
-            f"{self.min_new_tokens = }, {self.max_new_tokens = }",
-        )
-
-        Require(type(self.do_sample) is bool) | TypeError(
-            f"{class_name}: expected bool, but {_describe_value(self.do_sample) = }",
-        )
-
-        if not self.do_sample:
-
-            Require(self.num_return_sequences <= self.num_beams) | ValueError(
-                f"{class_name}: deterministic generation expects "
-                f"num_return_sequences <= num_beams, but "
-                f"{self.num_return_sequences = }, {self.num_beams = }",
-            )
-
-        Require((self.top_k is None) or (type(self.top_k) is int)) | TypeError(
-            f"{class_name}: expected None or plain int, but {_describe_value(self.top_k) = }",
-        )
-
-        Require((self.top_k is None) or (self.top_k >= 0)) | ValueError(
-            f"{class_name}: expected >= 0 when set, but {self.top_k = }",
-        )
-
-        Require(type(self.top_p) is float) | TypeError(
-            f"{class_name}: expected float, but {_describe_value(self.top_p) = }",
-        )
-
-        Require(0.0 < self.top_p <= 1.0) | ValueError(
-            f"{class_name}: expected 0 < top_p <= 1, but {self.top_p = }",
-        )
-
-        Require(type(self.temperature) is float) | TypeError(
-            f"{class_name}: expected float, but {_describe_value(self.temperature) = }",
-        )
-
-        Require(self.temperature > 0.0) | ValueError(
-            f"{class_name}: expected > 0, but {self.temperature = }",
-        )
-
-        Require(type(self.use_cache) is bool) | TypeError(
-            f"{class_name}: expected bool, but {_describe_value(self.use_cache) = }",
-        )
+DEFAULT_DECODE = DecodeConfig(
+    max_new_tokens=96,
+    min_new_tokens=1,
+    num_return_sequences=10,
+    num_beams=1,
+    do_sample=True,
+    top_k=None,
+    top_p=0.95,
+    temperature=0.9,
+    use_cache=True,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -640,31 +572,6 @@ class Client1HNmrCodec:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class GeneratedCandidate:
-    """
-    One candidate returned by Hugging Face generation.
-
-    `token_ids` are the generated IDs after BOS. `tokens` are the visible
-    GRIMACE tokens after `OutputTokenContract` removes control tokens and the
-    tail after EOS. `text` is their direct concatenation and may be invalid
-    chemistry.
-    """
-
-    token_ids: list[int]
-    tokens: list[str]
-    text: str
-
-
-@dataclass(frozen=True, slots=True)
-class GenerationOutput:
-    """Candidates together with the branch and decoding settings used."""
-
-    branch: str
-    decode: DecodeConfig
-    candidates: list[GeneratedCandidate]
-
-
 def gnn_batch_from_smiles(*, smiles_input: SmilesInput, cfg) -> dict[str, Any]:
     """
     Build a one-row GNN batch from a SMILES input.
@@ -922,81 +829,25 @@ class _MoleculeGenerator:
             self,
             encoding: EncodedBranch,
             *,
-            branch: str,
             decode: DecodeConfig,
-    ) -> GenerationOutput:
+    ) -> tuple[GeneratedCandidate, ...]:
         """Generate candidates and decode their visible GRIMACE tokens."""
 
-        input_ids = torch.tensor(
-            [[self.resources.token_contract.special.bos_token_id]],
-            device=self.resources.device,
-            dtype=torch.long,
-        )
-
-        attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
-
         encoder_hidden_states = self.resources.model.decoder_sources(encoding)
-
-        source_shapes = {
-            name: tuple(source.shape)
-            for (name, source) in encoder_hidden_states.items()
-        }
-
-        batch_sizes = { shape[0] for shape in source_shapes.values() }
-
-        Require(batch_sizes == { 1 }) | ValueError(
+        source_shapes = {name: tuple(source.shape) for name, source in encoder_hidden_states.items()}
+        Require({shape[0] for shape in source_shapes.values()} == {1}) | ValueError(
             f"{self.__class__.__name__}: expected decoder sources for exactly "
             f"one encoded input, but {source_shapes = }",
         )
-
-        # Hugging Face uses `top_k=0` to disable top-k filtering. The public
-        # config uses `None`, which makes the disabled state clearer to callers.
-        top_k = 0 if decode.top_k is None else decode.top_k
-
-        def generate_sequences() -> torch.Tensor:
-            return self.resources.model.decoder.generate(
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                encoder_hidden_states=encoder_hidden_states,
-                max_new_tokens=decode.max_new_tokens,
-                min_new_tokens=decode.min_new_tokens,
-                num_beams=decode.num_beams,
-                do_sample=decode.do_sample,
-                top_k=top_k,
-                top_p=decode.top_p,
-                temperature=decode.temperature,
-                num_return_sequences=decode.num_return_sequences,
-                logits_processor=self.resources.token_contract.build_logits_processor(),
-                pad_token_id=self.resources.token_contract.special.pad_token_id,
-                eos_token_id=self.resources.token_contract.special.eos_token_id,
-                use_cache=decode.use_cache,
-            )
-
-        sequences = generate_sequences()
-
-        return GenerationOutput(
-            branch=branch,
+        candidates, = generate_candidates(
+            decoder=self.resources.model.decoder,
+            encoder_hidden_states=encoder_hidden_states,
+            tokenizer=self.resources.tokenizer,
+            token_contract=self.resources.token_contract,
             decode=decode,
-            candidates=[
-                self._decode_candidate(sequence)
-                for sequence in sequences
-            ],
+            seed=None,  # The inference scope already seeded encoding and generation.
         )
-
-    def _decode_candidate(self, sequence: torch.Tensor) -> GeneratedCandidate:
-        """Remove control tokens and return the visible GRIMACE token stream."""
-
-        token_contract = self.resources.token_contract
-        generated = sequence.detach().cpu()[1:]
-        token_ids = [int(token_id) for token_id in generated.tolist()]
-
-        tokens = token_contract.visible_token_texts(self.resources.tokenizer, generated)
-
-        return GeneratedCandidate(
-            token_ids=token_ids,
-            tokens=tokens,
-            text="".join(tokens),
-        )
+        return candidates
 
 
 class GnnInference:
@@ -1010,9 +861,9 @@ class GnnInference:
             self,
             smiles_input: SmilesInput,
             *,
-            decode: DecodeConfig = DecodeConfig(),
+            decode: DecodeConfig = DEFAULT_DECODE,
             seed: int | None = None,
-    ) -> GenerationOutput:
+    ) -> tuple[GeneratedCandidate, ...]:
         """Generate candidates from one SMILES input through the GNN branch."""
 
         with _seeded_torch_rng(seed=seed, device=self.resources.device):
@@ -1032,7 +883,6 @@ class GnnInference:
 
                 return self.generator.generate(
                     encoding,
-                    branch="gnn",
                     decode=decode,
                 )
 
@@ -1068,9 +918,9 @@ class NmrInference:
             self,
             nmr_input: NmrInput,
             *,
-            decode: DecodeConfig = DecodeConfig(),
+            decode: DecodeConfig = DEFAULT_DECODE,
             seed: int | None = None,
-    ) -> GenerationOutput:
+    ) -> tuple[GeneratedCandidate, ...]:
         """
         Generate candidates from model-ready NMR and formula tensors.
 
@@ -1085,7 +935,6 @@ class NmrInference:
 
                 return self.generator.generate(
                     encoding,
-                    branch="nmr",
                     decode=decode,
                 )
 
@@ -1128,9 +977,9 @@ class MoleculeInference:
             self,
             smiles_input: SmilesInput,
             *,
-            decode: DecodeConfig = DecodeConfig(),
+            decode: DecodeConfig = DEFAULT_DECODE,
             seed: int | None = None,
-    ) -> GenerationOutput:
+    ) -> tuple[GeneratedCandidate, ...]:
         """Generate candidates through the GNN branch."""
 
         return self.gnn.generate_from_smiles(
@@ -1143,9 +992,9 @@ class MoleculeInference:
             self,
             nmr_input: Client1HNmrInput,
             *,
-            decode: DecodeConfig = DecodeConfig(),
+            decode: DecodeConfig = DEFAULT_DECODE,
             seed: int | None = None,
-    ) -> GenerationOutput:
+    ) -> tuple[GeneratedCandidate, ...]:
         """Convert one semantic 1H NMR record and use the NMR branch."""
 
         return self.nmr.generate_from_nmr(

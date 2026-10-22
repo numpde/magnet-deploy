@@ -9,7 +9,9 @@ their chemical shifts, integrals, multiplicities and J couplings.
 Typically you can copy-paste from your annotation software.
 
 Current constraints: proton NMR only with fixed generation settings.
-Results are candidate proposals, not validated structure assignments.
+Results report summed natural-log token probabilities, counting the first end
+token if emitted. Ranking uses sum/token count; scores do not measure chemical
+correctness.
 
 The model was trained on a subset of experimental data from the NMRExp dataset
 (CC BY 4.0):

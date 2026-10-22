@@ -29,9 +29,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     AttemptProgressReporter,
 )
-from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.interpreter import (
-    InterpretationResult,
     InterpretationCandidateRejected,
     InterpretationRejected,
     InterpreterEndpoint,
@@ -47,12 +45,12 @@ from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import (
     FailureKind,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
-    GeneratedCandidate,
     GenerationBackend,
     GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationIndeterminate,
     GenerationSucceeded,
+    GenerationTooLarge,
     GenerationRequestRejected,
     GenerationUnavailable,
     require_generation_backend,
@@ -64,7 +62,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.provider_input import (
 )
 
 
-RESULT_SCHEMA_ID = "magnet.e02.generation_observation.v1"
+RESULT_SCHEMA_ID = "magnet.e02.generation_observation.v2"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 REQUIRED_NUCLEI = ("1H", "13C")
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
@@ -371,6 +369,16 @@ class AnalysisProcessor:
             generation = await self._generation_backend.generate(
                 client_input=model_input,
                 provider_attempt_key=request.provider_attempt_key,
+                result_context={
+                    "schema_id": RESULT_SCHEMA_ID,
+                    "provider_attempt_key": request.provider_attempt_key,
+                    "interpretation": {
+                        "attempted_configuration_ids": list(interpretation.attempted_configuration_ids),
+                        "configuration_id": interpretation.configuration_id,
+                        "model": interpretation.model,
+                    },
+                },
+                maximum_result_bytes=MAX_RESULT_BYTES,
             )
         except GenerationIndeterminate:
             return AnalysisIndeterminate()
@@ -392,12 +400,10 @@ class AnalysisProcessor:
                     FailureKind.RUNNER_EXECUTION_FAILED.value,
                     diagnostic,
                 )
+            case GenerationTooLarge():
+                return ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value)
             case GenerationSucceeded():
-                return _generation_result(
-                    provider_attempt_key=request.provider_attempt_key,
-                    interpretation=interpretation,
-                    generation=generation,
-                )
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, generation.canonical_result)
             case _:
                 raise RuntimeError("unexpected generation result")
 
@@ -412,42 +418,6 @@ class AnalysisProcessor:
                 raise InterpretationCandidateRejected(diagnostic)
             case _:
                 raise RuntimeError("unexpected model-input validation result")
-
-
-def _generation_result(
-    *,
-    provider_attempt_key: str,
-    interpretation: InterpretationResult[ClientNmrInput],
-    generation: GenerationSucceeded,
-) -> AnalysisSucceeded:
-    document: dict[str, JsonValue] = {
-        "branch": "nmr",
-        "candidates": [
-            _result_candidate(index, candidate)
-            for index, candidate in enumerate(generation.candidates)
-        ],
-        "decode": generation.decode,
-        "interpretation": {
-            "attempted_configuration_ids": list(
-                interpretation.attempted_configuration_ids
-            ),
-            "configuration_id": interpretation.configuration_id,
-            "model": interpretation.model,
-        },
-        "model_input": generation.model_input,
-        "provider_attempt_key": provider_attempt_key,
-        "schema_id": RESULT_SCHEMA_ID,
-        "seed": generation.seed,
-    }
-    return AnalysisSucceeded(RESULT_SCHEMA_ID, canonical_json_bytes(document))
-
-
-def _result_candidate(
-    index: int,
-    candidate: GeneratedCandidate,
-    /,
-) -> dict[str, JsonValue]:
-    return {"index": index, "smiles": candidate.smiles}
 
 
 def _report_interpreter_route(

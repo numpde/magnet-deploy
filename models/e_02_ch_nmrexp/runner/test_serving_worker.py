@@ -1,6 +1,17 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+import json
 import socket
+import threading
+
+from magnet.generation import GeneratedCandidate
+from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.generation_result import generation_result_json
+from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
+    GENERATE_RESPONSE_SCHEMA_ID, GENERATE_RESULT_TOO_LARGE_SCHEMA_ID, MAX_FRAME_BYTES,
+    send_document,
+)
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -49,6 +60,90 @@ class _RecordingCodec:
 
 
 class ServingWorkerTests(unittest.TestCase):
+    def test_export_preserves_real_candidate_eos_padding_capping_and_new_fields(self):
+        @dataclass(frozen=True, slots=True)
+        class EvolvedCandidate(GeneratedCandidate):
+            future_score: float = 0.125
+
+        candidates = (
+            EvolvedCandidate((37, 2, 4, 4), ("C",), -1.25, 2, True),
+            GeneratedCandidate((8, 8, 8, 8), ("N", "N", "N", "N"), -9.5, 4, False),
+        )
+        inference = SimpleNamespace(
+            codec=SimpleNamespace(node_slots=80), device=SimpleNamespace(type="cpu"),
+            generate=lambda **_kwargs: candidates,
+        )
+        request, _, seed, decode = _parse_generate_command(_generate_request(1))
+        response = _execute_generation(
+            request_json=request, seed=seed,
+            nmr_input=object(), decode_config=decode, inference=inference,
+        )
+        client, worker = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(worker.close)
+        send_document(worker, response)
+        exported = json.loads(receive_document(client)["result_json"])
+        first, capped = exported["candidates"]
+        self.assertEqual(first, {
+            "token_ids": [37, 2, 4, 4], "tokens": ["C"], "smiles": "C",
+            "log_probability": -1.25, "token_count": 2, "terminated": True,
+            "future_score": 0.125,
+        })
+        self.assertEqual(capped["token_ids"], [8, 8, 8, 8])
+        self.assertEqual(capped["log_probability"], -9.5)
+        self.assertFalse(capped["terminated"])
+        self.assertEqual(capped["token_count"], 4)
+
+    def test_actual_payload_and_escaped_frame_limits_leave_boot_reusable(self):
+        for boundary in ("public", "frame"):
+            with self.subTest(boundary=boundary):
+                # UTF-8 and control-envelope escaping have different byte costs.
+                candidates = (GeneratedCandidate((7,), ('"\\é' * 22000,), -1.25, 1, False),)
+                inference = SimpleNamespace(
+                    codec=SimpleNamespace(node_slots=80), device=SimpleNamespace(type="cpu"),
+                    generate=lambda **_kwargs: candidates,
+                )
+                request = _generate_request(1)
+                request["maximum_result_bytes"] = 1 if boundary == "public" else 786432
+                small = _generate_request(2)
+                if boundary == "frame":
+                    payload = generation_result_json(candidates, context=request["result_context"],
+                        model_input=request["model_input"], decode=request["decode"], seed=1,
+                        maximum_bytes=786432)
+                    self.assertLess(len(payload.encode("utf-8")), request["maximum_result_bytes"])
+                    self.assertGreater(len(canonical_json_bytes({
+                        "schema_id": GENERATE_RESPONSE_SCHEMA_ID, "request_id": 1,
+                        "result_json": payload,
+                    })), MAX_FRAME_BYTES)
+                client, worker = socket.socketpair()
+                client.settimeout(3)
+                errors = []
+                def serve():
+                    try:
+                        with worker:
+                            _serve_loaded(worker, inference=inference, load_seconds=0.1)
+                    except RunnerSessionClosed:
+                        pass
+                    except BaseException as error:
+                        errors.append(error)
+                with patch("runner.serving_worker._accepted_model_input", return_value=decode_model_input(_model_input())):
+                    thread = threading.Thread(target=serve)
+                    thread.start()
+                    try:
+                        self.assertEqual(receive_document(client), {"schema_id": READY_SCHEMA_ID})
+                        send_document(client, request)
+                        self.assertEqual(receive_document(client), {
+                            "schema_id": GENERATE_RESULT_TOO_LARGE_SCHEMA_ID, "request_id": 1,
+                        })
+                        candidates = (GeneratedCandidate((7,), ("C",), -0.5, 1, False),)
+                        send_document(client, small)
+                        self.assertEqual(receive_document(client)["schema_id"], GENERATE_RESPONSE_SCHEMA_ID)
+                    finally:
+                        client.close()
+                        thread.join(3)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(errors, [])
+
     def test_execution_error_retains_exact_message_and_cause(self) -> None:
         failure = ValueError("exact model failure evidence")
         request, _, seed, decode = _parse_generate_command(_generate_request(1))
@@ -64,7 +159,6 @@ class ServingWorkerTests(unittest.TestCase):
                 nmr_input=decode_model_input(_model_input()),
                 decode_config=decode,
                 inference=inference,
-                maximum_visible_token_bytes=1,
             )
 
         self.assertEqual(
@@ -160,10 +254,6 @@ class ServingWorkerTests(unittest.TestCase):
                 side_effect=lambda _, value: sent.append(value),
             ),
             patch(
-                "runner.serving_worker._loaded_response_token_bounds",
-                return_value=(1, 1),
-            ),
-            patch(
                 "runner.serving_worker._accepted_model_input",
                 side_effect=ModelInputRejectedByRunner(diagnostic),
             ),
@@ -206,10 +296,6 @@ class ServingWorkerTests(unittest.TestCase):
                 "runner.serving_worker.send_document",
                 side_effect=lambda _, value: sent.append(value),
             ),
-            patch(
-                "runner.serving_worker._loaded_response_token_bounds",
-                return_value=(1, 1),
-            ),
             self.assertRaises(RunnerSessionClosed),
         ):
             _serve_loaded(object(), inference=inference, load_seconds=0.1)
@@ -251,6 +337,7 @@ def _generate_request(request_id: int) -> dict[str, object]:
         "decode": {
             "do_sample": False,
             "max_new_tokens": 2,
+            "min_new_tokens": 1,
             "num_beams": 1,
             "num_return_sequences": 1,
             "temperature": "1",
@@ -260,8 +347,8 @@ def _generate_request(request_id: int) -> dict[str, object]:
         },
         "model_input": _model_input(),
         "request_id": request_id,
-        "return_token_ids": False,
-        "return_tokens": False,
+        "result_context": {"schema_id": "public.test.v1"},
+        "maximum_result_bytes": 786432,
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 1,
     }

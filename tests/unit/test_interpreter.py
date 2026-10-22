@@ -34,18 +34,17 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
     E01InterpretationCapability,
     RESULT_SCHEMA_ID,
-    _result_candidate,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
     parse_e01_analysis_failure_policy,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GeneratedCandidate,
     E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationResult,
     E01GenerationRejected,
+    E01GenerationTooLarge,
     E01GenerationSucceeded,
     E01GenerationUnavailable,
     E01ModelInputRejected,
@@ -72,41 +71,7 @@ from magnet_provider.text_provenance import ProviderDiagnosticText
 
 
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
-_SCRIPTED_GENERATION_SEED = 41
 _INTERPRETATION_TIMEOUT_SECONDS = 1.0
-
-
-def _scripted_decode() -> dict[str, JsonValue]:
-    return {
-        "do_sample": False,
-        "max_new_tokens": 8,
-        "min_new_tokens": 1,
-        "num_beams": 2,
-        "num_return_sequences": 2,
-        "temperature": "1",
-        "top_k": 0,
-        "top_p": "1",
-        "use_cache": True,
-    }
-
-
-def _scripted_model_input() -> dict[str, JsonValue]:
-    return {
-        "atom_counts": {"C": 2, "H": 6, "O": 1},
-        "nmr": {
-            "mhz": "400",
-            "peaks": [
-                {
-                    "integral": "3",
-                    "j_vals": ["7"],
-                    "multiplicity": "d",
-                    "shift_hi": "1.1",
-                    "shift_lo": "1",
-                }
-            ],
-            "solvent": "CDCl3",
-        },
-    }
 
 
 class _ScriptedEndpointCall:
@@ -188,8 +153,12 @@ class _RecordingGenerationBackend:
         *,
         client_input: Client1HNmrInput,
         provider_attempt_key: str,
+        result_context: dict,
+        maximum_result_bytes: int,
     ) -> E01GenerationResult:
         self.calls.append((client_input, provider_attempt_key))
+        self.result_context = result_context
+        self.maximum_result_bytes = maximum_result_bytes
 
         if isinstance(self.result, E01GenerationIndeterminate):
             raise self.result
@@ -200,14 +169,7 @@ class _RecordingGenerationBackend:
 
 
 def _scripted_generation() -> E01GenerationSucceeded:
-    return E01GenerationSucceeded(
-        candidates=tuple(
-            E01GeneratedCandidate("C", (7,), ("C",)) for _ in range(2)
-        ),
-        decode=_scripted_decode(),
-        model_input=_scripted_model_input(),
-        seed=_SCRIPTED_GENERATION_SEED,
-    )
+    return E01GenerationSucceeded(b'{"candidates":[{"log_probability":-1.25,"extra_science":42}]}')
 
 
 class _RecordingProgress:
@@ -216,36 +178,6 @@ class _RecordingProgress:
 
     async def report(self, phase: AttemptProgressPhase, /) -> None:
         self.phases.append(phase)
-
-
-class E01ResultProjectionTests(unittest.TestCase):
-    def test_selected_token_evidence_is_omitted_not_reconstructed(self) -> None:
-        cases = (
-            (
-                E01GeneratedCandidate("CN", None, None),
-                {"index": 3, "text": "CN"},
-            ),
-            (
-                E01GeneratedCandidate("CN", (1, 2), None),
-                {"index": 3, "text": "CN", "token_ids": [1, 2]},
-            ),
-            (
-                E01GeneratedCandidate("CN", None, ("C", "N")),
-                {"index": 3, "text": "CN", "tokens": ["C", "N"]},
-            ),
-            (
-                E01GeneratedCandidate("CN", (1, 2), ("C", "N")),
-                {
-                    "index": 3,
-                    "text": "CN",
-                    "token_ids": [1, 2],
-                    "tokens": ["C", "N"],
-                },
-            ),
-        )
-        for candidate, expected in cases:
-            with self.subTest(candidate=candidate):
-                self.assertEqual(_result_candidate(3, candidate), expected)
 
 
 class InterpreterEndpointTests(unittest.TestCase):
@@ -855,35 +787,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual([len(prompt) for prompt in primary.prompts], [3, 6, 9])
         self.assertEqual(len(fallback.prompts[0]), 3)
-        result = parse_canonical_json_bytes(outcome.canonical_result)
-        self.assertEqual(
-            result["interpretation"],
-            {
-                "attempted_configuration_ids": ["remote", "local"],
-                "configuration_id": "local",
-                "model": "local-model",
-            },
-        )
+        self.assertIs(outcome.canonical_result, generation_backend.result.canonical_result)
         self.assertEqual(outcome.result_schema_id, RESULT_SCHEMA_ID)
-        self.assertEqual(
-            set(result),
-            {
-                "branch",
-                "candidates",
-                "decode",
-                "interpretation",
-                "model_input",
-                "provider_attempt_key",
-                "schema_id",
-                "seed",
+        self.assertEqual(generation_backend.result_context, {
+            "schema_id": RESULT_SCHEMA_ID,
+            "provider_attempt_key": "e01-test-attempt",
+            "interpretation": {
+                "attempted_configuration_ids": ["remote", "local"],
+                "configuration_id": "local", "model": "local-model",
             },
-        )
-        self.assertEqual(result["schema_id"], RESULT_SCHEMA_ID)
-        self.assertEqual(result["provider_attempt_key"], "e01-test-attempt")
-        self.assertEqual(result["seed"], _SCRIPTED_GENERATION_SEED)
-        self.assertEqual(result["decode"], _scripted_decode())
-        self.assertEqual(result["model_input"], _scripted_model_input())
-        self.assertEqual(result["candidates"][0]["index"], 0)
+        })
         self.assertEqual(
             generation_backend.calls,
             [
@@ -1276,6 +1189,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         request_rejected = ProviderDiagnosticText("runner request evidence")
         execution_failed = ProviderDiagnosticText("runner execution evidence")
         cases = (
+            (E01GenerationTooLarge(), ClassifiedAnalysisFailure, "result_too_large", None),
             (
                 E01GenerationRejected(request_rejected),
                 ClassifiedAnalysisFailure,
@@ -1430,6 +1344,14 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
             execution_failed,
             AnalysisFailed("runner_execution_failed", REPORTED_MESSAGE),
         )
+
+    def test_oversize_publishes_fixed_terminal_failure_without_private_details(self):
+        policy = parse_e01_analysis_failure_policy(files("magnet_provider_bindings.e_01_jvae_nmrexp").joinpath("analysis_failure_policy.toml").read_bytes())
+        publication = policy.resolve(ClassifiedAnalysisFailure(E01FailureKind.RESULT_TOO_LARGE.value))
+        self.assertIs(type(publication), AnalysisFailed)
+        self.assertEqual(publication.failure_code, "result_too_large")
+        self.assertIn("too large", publication.failure_message)
+        self.assertIn("response limits", publication.failure_message)
 
     def test_policy_requires_every_e01_failure(self) -> None:
         raw = files("magnet_provider_bindings.e_01_jvae_nmrexp").joinpath(

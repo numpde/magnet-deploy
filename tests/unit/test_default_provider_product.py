@@ -17,9 +17,9 @@ from magnet_provider_products.default import PRODUCT
 
 _EXPECTED_INVENTORY = (
     b'{"implementations":[{"implementation_ref":"e01",'
-    b'"runner_contract_id":"magnet.e01.runner.v2",'
+    b'"runner_contract_id":"magnet.e01.runner.v3",'
     b'"runner_ref":"e_01_jvae_nmrexp"},{"implementation_ref":"e02",'
-    b'"runner_contract_id":"magnet.e02.runner.v1",'
+    b'"runner_contract_id":"magnet.e02.runner.v2",'
     b'"runner_ref":"e_02_ch_nmrexp"}],"product_id":"default"}'
 )
 _POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()

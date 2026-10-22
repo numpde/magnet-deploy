@@ -9,6 +9,7 @@ structure seen by `step_fn`.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from copy import copy
 from typing import Any
 
 import torch
@@ -23,7 +24,12 @@ __all__ = [
 
 
 def move_to_device(data: Any, *, device: torch.device, non_blocking: bool = False) -> Any:
-    """Recursively move tensor-like batch leaves to `device`."""
+    """Transfer a nested batch while preserving loader-owned containers.
+
+    Custom tensor-like leaves must support shallow copying that isolates any
+    attributes changed by .to(device, non_blocking=...). Tensor storage may
+    remain shared when no device change is needed. Transfer errors propagate.
+    """
     if isinstance(data, torch.Tensor):
         return data.to(device, non_blocking=non_blocking)
 
@@ -42,11 +48,9 @@ def move_to_device(data: Any, *, device: torch.device, non_blocking: bool = Fals
 
     # Generic fallback: e.g. torch_geometric.data.Data / Batch
     if hasattr(data, "to"):
-        try:
-            return data.to(device, non_blocking=non_blocking)
-        except TypeError:
-            # Not a standard `.to(device)` signature; leave as-is.
-            pass
+        # PyG's .to() mutates its stores. Its shallow copy isolates those stores
+        # so a cached CPU graph cannot retain transferred CUDA tensors.
+        return copy(data).to(device, non_blocking=non_blocking)
 
     return data
 

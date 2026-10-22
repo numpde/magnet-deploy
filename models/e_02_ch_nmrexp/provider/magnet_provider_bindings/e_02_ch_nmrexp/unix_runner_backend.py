@@ -9,8 +9,6 @@ from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
 from magnet_provider.canonical_json import (
     JsonValue,
-    canonical_json_bytes,
-    parse_canonical_json_bytes,
 )
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
@@ -20,9 +18,10 @@ from magnet_provider.runner_session import (
     open_ready_runner_session as _open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import RunnerGenerationRetryStarted
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
-    GeneratedCandidate,
     GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationInputValidation,
@@ -30,6 +29,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GenerationResult,
     GenerationRequestRejected,
     GenerationSucceeded,
+    GenerationTooLarge,
     GenerationUnavailable,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.runner import Runner
@@ -73,17 +73,50 @@ class UnixRunnerBackend:
         *,
         client_input: ClientNmrInput,
         provider_attempt_key: str,
+        result_context: dict[str, JsonValue],
+        maximum_result_bytes: int,
     ) -> GenerationResult:
-        try:
-            outcome, response = await self._owner.use(
-                lambda runner: runner.generate(
-                    client_input=client_input,
-                    provider_attempt_key=provider_attempt_key,
+        # Only generation is replayable: it has no external effects. The typed
+        # input, Attempt-derived seed and implementation-owned decode stay fixed.
+        for execution in range(2):
+            try:
+                outcome, response = await self._owner.use(
+                    lambda runner: runner.generate(
+                        client_input=client_input,
+                        provider_attempt_key=provider_attempt_key,
+                        result_context=result_context,
+                        maximum_result_bytes=maximum_result_bytes,
+                    )
                 )
-            )
-        except RunnerRequestIndeterminate as error:
-            raise GenerationIndeterminate() from error
-        return _generation_result(outcome, response)
+            except RunnerRequestIndeterminate as error:
+                if execution == 1 or self._owner.is_closed:
+                    raise GenerationIndeterminate() from error
+                failure = None
+                reason = "response_unconfirmed"
+            else:
+                result = _generation_result(outcome, response)
+                if (
+                    outcome is not RunnerTerminalOutcome.EXECUTION_FAILED
+                    or execution == 1
+                    or self._owner.is_closed
+                ):
+                    return result
+                failure = result
+                reason = "execution_failed"
+
+            ProviderEventLogging.load().emit(RunnerGenerationRetryStarted(
+                provider_attempt_key=provider_attempt_key,
+                reason=reason,
+            ))
+            # use() already retired and joined the old session. In the reviewed
+            # Docker composition a new READY follows retirement of its container.
+            try:
+                await self._owner.ensure_ready()
+            except TimeoutError as error:
+                if failure is not None:
+                    return failure
+                raise GenerationIndeterminate() from error
+        raise AssertionError
 
     async def validate_model_input(
         self,
@@ -118,16 +151,9 @@ def _generation_result(
 ) -> GenerationResult:
     match outcome:
         case RunnerTerminalOutcome.SUCCEEDED:
-            candidates = cast(list[dict[str, JsonValue]], response["candidates"])
-            return GenerationSucceeded(
-                candidates=tuple(
-                    GeneratedCandidate(cast(str, candidate["smiles"]))
-                    for candidate in candidates
-                ),
-                decode=_detached_json_object(response["decode"]),
-                model_input=_detached_json_object(response["model_input"]),
-                seed=cast(int, response["seed"]),
-            )
+            return GenerationSucceeded(response["result_json"].encode("utf-8"))
+        case RunnerTerminalOutcome.RESULT_TOO_LARGE:
+            return GenerationTooLarge()
         case RunnerTerminalOutcome.REQUEST_REJECTED:
             return _request_rejection(response)
         case RunnerTerminalOutcome.EXECUTION_FAILED:
@@ -147,11 +173,6 @@ def _request_rejection(
     return GenerationRequestRejected(
         ProviderDiagnosticText(cast(str, response["diagnostic"]))
     )
-
-
-def _detached_json_object(value: JsonValue) -> dict[str, JsonValue]:
-    snapshot = parse_canonical_json_bytes(canonical_json_bytes(value))
-    return cast(dict[str, JsonValue], snapshot)
 
 
 def _open_runner_boot(

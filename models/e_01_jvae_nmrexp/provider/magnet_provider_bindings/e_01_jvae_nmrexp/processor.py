@@ -28,18 +28,17 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     AttemptProgressReporter,
 )
-from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GeneratedCandidate,
     E01GenerationBackend,
     E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
+    E01GenerationTooLarge,
     E01GenerationRejected,
     E01GenerationUnavailable,
     E01ModelInputRejected,
@@ -53,7 +52,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
 from magnet_provider.interpreter import (
     InterpretationCandidateRejected,
     InterpretationRejected,
-    InterpretationResult,
     InterpreterEndpoint,
     InterpreterProtocolError,
     InterpreterUnavailable,
@@ -63,7 +61,7 @@ from magnet_provider.interpreter import (
 )
 
 
-RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v2"
+RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v3"
 # No smaller E01 product ceiling has been approved. This seam can narrow when
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
@@ -349,6 +347,16 @@ class E01AnalysisProcessor:
             generation = await self._generation_backend.generate(
                 client_input=interpreted,
                 provider_attempt_key=request.provider_attempt_key,
+                result_context={
+                    "schema_id": RESULT_SCHEMA_ID,
+                    "provider_attempt_key": request.provider_attempt_key,
+                    "interpretation": {
+                        "attempted_configuration_ids": list(interpretation.attempted_configuration_ids),
+                        "configuration_id": interpretation.configuration_id,
+                        "model": interpretation.model,
+                    },
+                },
+                maximum_result_bytes=MAX_RESULT_BYTES,
             )
         except E01GenerationIndeterminate:
             return AnalysisIndeterminate()
@@ -366,12 +374,10 @@ class E01AnalysisProcessor:
                     E01FailureKind.RUNNER_EXECUTION_FAILED.value,
                     diagnostic,
                 )
+            case E01GenerationTooLarge():
+                return ClassifiedAnalysisFailure(E01FailureKind.RESULT_TOO_LARGE.value)
             case E01GenerationSucceeded():
-                return _generation_result(
-                    provider_attempt_key=request.provider_attempt_key,
-                    interpretation=interpretation,
-                    generation=generation,
-                )
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, generation.canonical_result)
             case _:
                 raise RuntimeError("unexpected generation result")
 
@@ -386,52 +392,6 @@ class E01AnalysisProcessor:
                 raise InterpretationCandidateRejected(diagnostic)
             case _:
                 raise RuntimeError("unexpected model-input validation result")
-
-
-def _generation_result(
-    *,
-    provider_attempt_key: str,
-    interpretation: InterpretationResult[Client1HNmrInput],
-    generation: E01GenerationSucceeded,
-) -> AnalysisSucceeded:
-    """Project semantic generation and interpreter provenance as E01 JSON."""
-
-    document: dict[str, JsonValue] = {
-        "branch": "nmr",
-        "candidates": [
-            _result_candidate(index, candidate)
-            for index, candidate in enumerate(generation.candidates)
-        ],
-        "decode": generation.decode,
-        "interpretation": {
-            "attempted_configuration_ids": list(
-                interpretation.attempted_configuration_ids
-            ),
-            "configuration_id": interpretation.configuration_id,
-            "model": interpretation.model,
-        },
-        "model_input": generation.model_input,
-        "provider_attempt_key": provider_attempt_key,
-        "schema_id": RESULT_SCHEMA_ID,
-        "seed": generation.seed,
-    }
-    return AnalysisSucceeded(RESULT_SCHEMA_ID, canonical_json_bytes(document))
-
-
-def _result_candidate(
-    index: int,
-    candidate: E01GeneratedCandidate,
-    /,
-) -> dict[str, JsonValue]:
-    projected: dict[str, JsonValue] = {
-        "index": index,
-        "text": candidate.text,
-    }
-    if candidate.token_ids is not None:
-        projected["token_ids"] = list(candidate.token_ids)
-    if candidate.tokens is not None:
-        projected["tokens"] = list(candidate.tokens)
-    return projected
 
 
 def _report_interpreter_route(

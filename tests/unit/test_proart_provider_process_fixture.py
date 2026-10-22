@@ -6,6 +6,7 @@ maintained native runtime lane can establish HTTPS composition and model load.
 
 import importlib.util
 import io
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -101,14 +102,17 @@ class ProArtProviderPeerTests(unittest.TestCase):
                 "attempted_configuration_ids": [config["configuration_id"]],
                 "configuration_id": config["configuration_id"], "model": config["model"],
             }
-            value["candidates"] = [{"index": 0, "text" if ref == "e01" else "smiles": "CCO"}]
+            value["candidates"] = [{"smiles": "CCO", "log_probability": -1.25,
+                                     "token_ids": [3, 4, 2, 0], "tokens": ["C", "C", "O"],
+                                     "token_count": 4, "terminated": True}]
         return value
 
     def complete(self, job, *, value=None, output=None):
         command = prepare_attempt_complete(
             execution_attempt_ref=job.attempt_ref,
             result_schema_id=job.implementation.result_schema_id,
-            canonical_result=canonical_json_bytes(self.result(job) if value is None else value),
+            canonical_result=json.dumps(self.result(job) if value is None else value,
+                                        allow_nan=False, ensure_ascii=False).encode("utf-8"),
         )
         return self.exchange("POST", "/provider/v1/execution-attempts/complete",
                              command.canonical_body, output=output)
@@ -220,15 +224,16 @@ class ProArtProviderPeerTests(unittest.TestCase):
         self.assertFalse(job.succeeded)
         self.assertFalse(job.receipt_sent)
 
-    def test_malformed_inverse_candidates_cannot_complete(self):
+    def test_inverse_scientific_fields_are_opaque_to_completion_peer(self):
         for job in self.server.jobs[:2]:
             self.start(job)
             value = self.result(job)
-            value["candidates"] = ["not a candidate record"]
-            self.complete(job, value=value)
-            self.assertEqual(self.statuses[-1], 500)
-            self.assertFalse(job.succeeded)
-            self.assertFalse(job.receipt_sent)
+            value["candidates"][0]["additional_science"] = 0.125
+            exact = json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+            receipt = self.complete(job, value=value)
+            self.assertEqual(self.statuses[-1], 200)
+            self.assertTrue(job.receipt_sent)
+            self.assertEqual(receipt["result_fingerprint"], "sha256:" + sha256(exact).hexdigest())
 
     def test_failed_receipt_write_cannot_finish_campaign(self):
         class BrokenStream:

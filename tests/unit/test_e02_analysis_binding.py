@@ -54,10 +54,10 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
     RunnerPolicy,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
-    GeneratedCandidate,
     GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationIndeterminate,
+    GenerationTooLarge,
     GenerationSucceeded,
     GenerationRequestRejected,
     require_generation_backend,
@@ -113,8 +113,12 @@ class _Backend:
         *,
         client_input: ClientNmrInput,
         provider_attempt_key: str,
+        result_context: dict,
+        maximum_result_bytes: int,
     ) -> object:
         self.calls.append((client_input, provider_attempt_key))
+        self.result_context = result_context
+        self.maximum_result_bytes = maximum_result_bytes
         if isinstance(self.result, BaseException):
             raise self.result
         return self.result
@@ -188,28 +192,6 @@ class GenerationPortTests(unittest.TestCase):
                 with self.subTest(port=port, defect=defect):
                     with self.assertRaisesRegex(TypeError, rf"{port} must be callable"):
                         require_generation_backend(backend)
-
-    def test_success_carrier_rejects_malformed_semantic_evidence(self) -> None:
-        candidate = GeneratedCandidate("CCO")
-        valid = {
-            "candidates": (candidate,),
-            "decode": {},
-            "model_input": {},
-            "seed": 0,
-        }
-        defects = (
-            valid | {"candidates": ()},
-            valid | {"candidates": [candidate]},
-            valid | {"candidates": (object(),)},
-            valid | {"decode": []},
-            valid | {"model_input": []},
-            valid | {"seed": True},
-            valid | {"seed": -1},
-        )
-        for arguments in defects:
-            with self.subTest(arguments=arguments):
-                with self.assertRaises((TypeError, ValueError)):
-                    GenerationSucceeded(**arguments)  # type: ignore[arg-type]
 
 
 class InterpretationCapabilityTests(unittest.TestCase):
@@ -416,12 +398,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         model_input = _client_input()
-        generation = GenerationSucceeded(
-            candidates=(GeneratedCandidate("CCO"), GeneratedCandidate("COC")),
-            decode={"num_return_sequences": 2},
-            model_input=encode_model_input(model_input),
-            seed=41,
-        )
+        generation = GenerationSucceeded(b'{"candidates":[{"log_probability":-2.5,"future_field":true}]}')
         backend = _Backend(generation)
         progress = _Progress()
         interpretation = InterpretationResult(
@@ -441,25 +418,16 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIs(type(outcome), AnalysisSucceeded)
-        result = parse_canonical_json_bytes(outcome.canonical_result)
+        self.assertIs(outcome.canonical_result, generation.canonical_result)
         self.assertEqual(outcome.result_schema_id, RESULT_SCHEMA_ID)
-        self.assertEqual(
-            result["candidates"],
-            [
-                {"index": 0, "smiles": "CCO"},
-                {"index": 1, "smiles": "COC"},
-            ],
-        )
-        self.assertNotIn("tokens", outcome.canonical_result.decode("utf-8"))
-        self.assertNotIn("token_ids", outcome.canonical_result.decode("utf-8"))
-        self.assertEqual(
-            result["interpretation"],
-            {
+        self.assertEqual(backend.result_context, {
+            "schema_id": RESULT_SCHEMA_ID,
+            "provider_attempt_key": "e02-test-attempt",
+            "interpretation": {
                 "attempted_configuration_ids": ["primary"],
-                "configuration_id": "primary",
-                "model": "interpreter-model",
+                "configuration_id": "primary", "model": "interpreter-model",
             },
-        )
+        })
         self.assertEqual(backend.calls, [(model_input, "e02-test-attempt")])
         self.assertEqual(
             progress.phases,
@@ -470,6 +438,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         cases = (
+            (GenerationTooLarge(), ClassifiedAnalysisFailure("result_too_large")),
             (
                 GenerationInputRejected(
                     ProviderDiagnosticText("Cannot prepare model input: rejected.")
@@ -583,7 +552,7 @@ class BindingContractTests(unittest.TestCase):
         self.assertEqual(IMPLEMENTATION.result_schema_id, RESULT_SCHEMA_ID)
         self.assertEqual(
             IMPLEMENTATION.runner_requirement.runner_contract_id,
-            "magnet.e02.runner.v1",
+            "magnet.e02.runner.v2",
         )
 
     def test_example_configuration_and_failure_policy_are_complete(self) -> None:
@@ -618,6 +587,14 @@ class BindingContractTests(unittest.TestCase):
             ),
             AnalysisFailed("runner_execution_failed", diagnostic),
         )
+
+    def test_oversize_publishes_fixed_terminal_failure_without_private_details(self):
+        policy = parse_analysis_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
+        publication = policy.resolve(ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value))
+        self.assertIs(type(publication), AnalysisFailed)
+        self.assertEqual(publication.failure_code, "result_too_large")
+        self.assertIn("too large", publication.failure_message)
+        self.assertIn("response limits", publication.failure_message)
 
     def test_policy_rejects_invalid_timeout_envelopes(self) -> None:
         for startup, request in (

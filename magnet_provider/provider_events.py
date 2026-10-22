@@ -379,6 +379,16 @@ class AnalysisFailureRecoveryPending(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RunnerGenerationRetryStarted(ProviderEvent):
+    """One generation replay is waiting for a replacement runner boot."""
+
+    EVENT_CODE = "runner_generation_retry_started"
+
+    provider_attempt_key: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisRetryStarted(ProviderEvent):
     EVENT_CODE = "analysis_retry_started"
 
@@ -901,6 +911,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptObservationFailed,
     AnalysisFailurePolicyDrift,
     AnalysisFailureRecoveryPending,
+    RunnerGenerationRetryStarted,
     AnalysisRetryStarted,
     AnalysisRetryKindChanged,
     AnalysisRetryStoppedByControl,

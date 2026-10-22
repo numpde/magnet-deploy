@@ -152,22 +152,6 @@ class E01RunnerWireTests(unittest.TestCase):
                 with self.assertRaises(RunnerSessionError):
                     validate_ready_document(value)
 
-    def test_validates_each_selected_candidate_shape(self) -> None:
-        for return_token_ids in (False, True):
-            for return_tokens in (False, True):
-                with self.subTest(
-                    return_token_ids=return_token_ids,
-                    return_tokens=return_tokens,
-                ):
-                    request = _generate_request(
-                        return_token_ids=return_token_ids,
-                        return_tokens=return_tokens,
-                    )
-                    response = _generation_response(request)
-                    self.assertEqual(
-                        validate_generate_response(response, request),
-                        RunnerTerminalOutcome.SUCCEEDED,
-                    )
 
     def test_rejects_invalid_generate_command_or_decode_policy(self) -> None:
         request = _generate_request()
@@ -175,8 +159,8 @@ class E01RunnerWireTests(unittest.TestCase):
         assert type(decode) is dict
         invalid_requests = (
             request | {"request_id": True},
-            request | {"return_token_ids": 1},
-            request | {"return_tokens": None},
+            request | {"maximum_result_bytes": 0},
+            request | {"result_context": []},
             request | {"decode": decode | {"unknown": 1}},
             request | {"decode": decode | {"max_new_tokens": 257}},
             request | {"decode": decode | {"min_new_tokens": 3}},
@@ -194,80 +178,20 @@ class E01RunnerWireTests(unittest.TestCase):
                 with self.assertRaises(RunnerSessionError):
                     validate_generate_request(invalid_request)
 
-    def test_rejects_drifted_generation_execution_facts(self) -> None:
+    def test_rejects_wrong_generation_correlation(self) -> None:
         request = _generate_request()
-        drifted_values = {
-            "request_id": 8,
-            "seed": 43,
-            "decode": request["decode"] | {"top_p": "0.5"},
-            "model_input": {"other": "value"},
-        }
-        for field_name, drifted_value in drifted_values.items():
-            with self.subTest(field_name=field_name):
-                response = _generation_response(request)
-                response[field_name] = drifted_value
-                with self.assertRaisesRegex(
-                    RunnerSessionError,
-                    f"generate_{field_name}_mismatch",
-                ):
-                    validate_generate_response(response, request)
-
-    def test_rejects_nested_boolean_alias_for_integer_model_input(self) -> None:
-        request = _generate_request()
-        response = _generation_response(request)
-        response["model_input"] = {
-            "atom_counts": {"C": True},
-            "nmr": {"fixture": True},
-        }
-
-        with self.assertRaisesRegex(
-            RunnerSessionError,
-            "generate_model_input_mismatch",
-        ):
+        response = _generation_response(request) | {"request_id": 8}
+        with self.assertRaisesRegex(RunnerSessionError, "generate_request_id_mismatch"):
             validate_generate_response(response, request)
 
-    def test_rejects_invalid_generation_candidates(self) -> None:
+    def test_success_keeps_scientific_payload_opaque(self) -> None:
         request = _generate_request()
-        invalid_candidates = (
-            [],
-            [{"text": "C", "token_ids": [1, 2, 3], "tokens": ["C"]}],
-            [{"text": "CN", "token_ids": [1], "tokens": ["C", "N"]}],
-            [{"text": "N", "token_ids": [1], "tokens": ["C"]}],
-            [{"extra": 1, "text": "C", "token_ids": [1], "tokens": ["C"]}],
-        )
-        for candidates in invalid_candidates:
-            with self.subTest(candidates=candidates):
-                response = _generation_response(request)
-                response["candidates"] = candidates
-                with self.assertRaises(RunnerSessionError):
-                    validate_generate_response(response, request)
+        response = _generation_response(request)
+        self.assertIs(validate_generate_response(response, request), RunnerTerminalOutcome.SUCCEEDED)
+        for value in (None, {}, ""):
+            with self.subTest(value=value), self.assertRaises(RunnerSessionError):
+                validate_generate_response(response | {"result_json": value}, request)
 
-    def test_rejects_candidate_fields_that_disagree_with_output_selection(
-        self,
-    ) -> None:
-        cases = (
-            (False, False, {"text": "C", "token_ids": [1]}),
-            (False, False, {"text": "C", "tokens": ["C"]}),
-            (True, False, {"text": "C"}),
-            (False, True, {"text": "C"}),
-        )
-        for return_token_ids, return_tokens, candidate in cases:
-            with self.subTest(
-                return_token_ids=return_token_ids,
-                return_tokens=return_tokens,
-                candidate=candidate,
-            ):
-                request = _generate_request(
-                    return_token_ids=return_token_ids,
-                    return_tokens=return_tokens,
-                )
-                response = _generation_response(request)
-                response["candidates"] = [candidate]
-                with self.assertRaisesRegex(
-                    RunnerSessionError,
-                    "invalid_generate_candidate_shape",
-                ):
-                    validate_generate_response(response, request)
 
     def test_validates_both_exact_failure_outcomes(self) -> None:
         request = _generate_request()
@@ -424,6 +348,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(e01_runner.is_reusable)
             with self.assertRaisesRegex(RuntimeError, "ids are exhausted"):
                 await e01_runner.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -473,6 +398,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 RunnerTerminalOutcome.EXECUTION_FAILED,
             ):
                 outcome, _ = await e01_runner.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=client_input,
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -491,8 +417,6 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(request["request_id"], index)
                 self.assertEqual(request["schema_id"], GENERATE_REQUEST_SCHEMA_ID)
                 self.assertEqual(request["seed"], 5_566_936_247_845_085_088)
-                self.assertIs(request["return_token_ids"], False)
-                self.assertIs(request["return_tokens"], False)
                 self.assertEqual(
                     request["model_input"],
                     {
@@ -550,6 +474,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(owner.fileno(), -1)
             with self.assertRaisesRegex(RuntimeError, "retired"):
                 await e01_runner.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=client_input,
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -588,6 +513,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 "generate_request_id_mismatch",
             ):
                 await e01_runner.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -601,54 +527,23 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runner_errors, [])
 
 
-def _generate_request(
-    *,
-    return_token_ids: bool = True,
-    return_tokens: bool = True,
-) -> dict[str, object]:
+def _generate_request() -> dict[str, object]:
     return {
         "decode": {
-            "do_sample": False,
-            "max_new_tokens": 2,
-            "min_new_tokens": 1,
-            "num_beams": 1,
-            "num_return_sequences": 1,
-            "temperature": "1",
-            "top_k": None,
-            "top_p": "1",
-            "use_cache": True,
+            "do_sample": False, "max_new_tokens": 2, "min_new_tokens": 1,
+            "num_beams": 1, "num_return_sequences": 1, "temperature": "1",
+            "top_k": None, "top_p": "1", "use_cache": True,
         },
         "model_input": {"atom_counts": {"C": 1}, "nmr": {"fixture": True}},
-        "request_id": 7,
-        "return_token_ids": return_token_ids,
-        "return_tokens": return_tokens,
-        "schema_id": GENERATE_REQUEST_SCHEMA_ID,
-        "seed": 42,
+        "request_id": 7, "result_context": {}, "maximum_result_bytes": 786432,
+        "schema_id": GENERATE_REQUEST_SCHEMA_ID, "seed": 42,
     }
 
 
 def _generation_response(request: dict[str, object]) -> dict[str, object]:
-    decode = request["decode"]
-    assert type(decode) is dict
-    candidate_count = decode["num_return_sequences"]
-    assert type(candidate_count) is int
-    return_token_ids = request["return_token_ids"]
-    return_tokens = request["return_tokens"]
-    assert type(return_token_ids) is bool
-    assert type(return_tokens) is bool
-    candidate = {"text": "C"}
-    if return_token_ids:
-        candidate["token_ids"] = [1]
-    if return_tokens:
-        candidate["tokens"] = ["C"]
     return {
-        "branch": "nmr",
-        "candidates": [candidate.copy() for _ in range(candidate_count)],
-        "decode": request["decode"],
-        "model_input": request["model_input"],
-        "request_id": request["request_id"],
-        "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-        "seed": request["seed"],
+        "request_id": request["request_id"], "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+        "result_json": '{"candidates":[{"future_field":1.25}]}',
     }
 
 

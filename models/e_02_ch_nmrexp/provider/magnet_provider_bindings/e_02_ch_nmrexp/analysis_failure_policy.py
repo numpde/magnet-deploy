@@ -25,6 +25,7 @@ class FailureKind(StrEnum):
     MODEL_INPUT_REJECTED = "model_input_rejected"
     RUNNER_REQUEST_REJECTED = "runner_request_rejected"
     RUNNER_EXECUTION_FAILED = "runner_execution_failed"
+    RESULT_TOO_LARGE = "result_too_large"
 
 
 def parse_analysis_failure_policy(raw: bytes) -> AnalysisFailurePolicy:

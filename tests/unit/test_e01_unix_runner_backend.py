@@ -13,7 +13,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GeneratedCandidate,
     E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
@@ -94,6 +93,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             )),
         ):
             result = await backend.generate(
+                result_context={}, maximum_result_bytes=786432,
                 client_input=_client_input(),
                 provider_attempt_key="e01-test-attempt",
             )
@@ -199,7 +199,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(backend.aclose(), timeout=1)
         await backend.aclose()
 
-    async def test_reuses_one_boot_and_replaces_it_only_for_later_work(
+    async def test_reuses_one_boot_and_replays_failure_on_its_replacement(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -212,7 +212,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                         RunnerTerminalOutcome.REQUEST_REJECTED,
                         RunnerTerminalOutcome.EXECUTION_FAILED,
                     ),
-                    (RunnerTerminalOutcome.SUCCEEDED,),
+                    (RunnerTerminalOutcome.SUCCEEDED, RunnerTerminalOutcome.SUCCEEDED),
                 ),
             )
             server.start()
@@ -228,21 +228,18 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 for expected in (
                     E01GenerationSucceeded,
                     E01GenerationRejected,
-                    E01GenerationFailed,
+                    E01GenerationSucceeded,
                 ):
                     result = await backend.generate(
+                        result_context={}, maximum_result_bytes=786432,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
                     self.assertIs(type(result), expected)
 
-                with self.assertRaisesRegex(RuntimeError, "not ready"):
-                    await backend.generate(
-                        client_input=_client_input(),
-                        provider_attempt_key="boot-backend-test",
-                    )
                 await backend.ensure_ready()
                 result = await backend.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
                 )
@@ -277,6 +274,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 )
                 await backend.ensure_ready()
                 result = await backend.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
                 )
@@ -288,94 +286,11 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(server.accepted_boots, 2)
             self.assertEqual(server.failures, [])
 
-    def test_projects_detached_success_and_discards_failure_payloads(self) -> None:
-        response: dict[str, JsonValue] = {
-            "branch": "nmr",
-            "candidates": [
-                {"text": "CN", "token_ids": [1, 2], "tokens": ["C", "N"]}
-            ],
-            "decode": {"num_return_sequences": 1},
-            "model_input": {"atom_counts": {"C": 1, "N": 1}},
-            "request_id": 9,
-            "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-            "seed": 41,
-        }
+    def test_success_preserves_exact_exported_bytes(self) -> None:
+        payload = '{"candidates":[{"extra_science":1.25,"smiles":"Cé"}]}'
+        result = _generation_result(RunnerTerminalOutcome.SUCCEEDED, {"result_json": payload})
+        self.assertEqual(result, E01GenerationSucceeded(payload.encode("utf-8")))
 
-        result = _generation_result(RunnerTerminalOutcome.SUCCEEDED, response)
-
-        self.assertEqual(
-            result,
-            E01GenerationSucceeded(
-                candidates=(
-                    E01GeneratedCandidate("CN", (1, 2), ("C", "N")),
-                ),
-                decode={"num_return_sequences": 1},
-                model_input={"atom_counts": {"C": 1, "N": 1}},
-                seed=41,
-            ),
-        )
-        response["candidates"][0]["tokens"][0] = "mutated"
-        response["decode"]["num_return_sequences"] = 7
-        response["model_input"]["atom_counts"]["C"] = 99
-        self.assertEqual(result.candidates[0].tokens, ("C", "N"))
-        self.assertEqual(result.decode, {"num_return_sequences": 1})
-        self.assertEqual(
-            result.model_input,
-            {"atom_counts": {"C": 1, "N": 1}},
-        )
-
-        for outcome, expected in (
-            (
-                RunnerTerminalOutcome.REQUEST_REJECTED,
-                E01GenerationRejected(
-                    ProviderDiagnosticText("scripted runner failure")
-                ),
-            ),
-            (
-                RunnerTerminalOutcome.EXECUTION_FAILED,
-                E01GenerationFailed(
-                    ProviderDiagnosticText("scripted runner failure")
-                ),
-            ),
-        ):
-            with self.subTest(outcome=outcome):
-                response["diagnostic"] = "scripted runner failure"
-                self.assertEqual(_generation_result(outcome, response), expected)
-
-    def test_projects_each_selected_evidence_shape_without_invention(self) -> None:
-        cases = (
-            ({"text": "CN"}, E01GeneratedCandidate("CN", None, None)),
-            (
-                {"text": "CN", "token_ids": [1, 2]},
-                E01GeneratedCandidate("CN", (1, 2), None),
-            ),
-            (
-                {"text": "CN", "tokens": ["C", "N"]},
-                E01GeneratedCandidate("CN", None, ("C", "N")),
-            ),
-            (
-                {"text": "CN", "token_ids": [1, 2], "tokens": ["C", "N"]},
-                E01GeneratedCandidate("CN", (1, 2), ("C", "N")),
-            ),
-        )
-        for candidate, expected in cases:
-            with self.subTest(candidate=candidate):
-                response: dict[str, JsonValue] = {
-                    "branch": "nmr",
-                    "candidates": [candidate],
-                    "decode": {"num_return_sequences": 1},
-                    "model_input": {"atom_counts": {"C": 1, "N": 1}},
-                    "request_id": 9,
-                    "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-                    "seed": 41,
-                }
-
-                result = _generation_result(
-                    RunnerTerminalOutcome.SUCCEEDED,
-                    response,
-                )
-
-                self.assertEqual(result.candidates, (expected,))
 
     async def test_refuses_hidden_queueing_during_generation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -418,12 +333,14 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             try:
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await backend.generate(
+                        result_context={}, maximum_result_bytes=786432,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
                 await backend.ensure_ready()
                 generation = asyncio.create_task(
                     backend.generate(
+                        result_context={}, maximum_result_bytes=786432,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
@@ -433,6 +350,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 )
                 with self.assertRaisesRegex(RuntimeError, "already active"):
                     await backend.generate(
+                        result_context={}, maximum_result_bytes=786432,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
@@ -518,6 +436,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             await backend.ensure_ready()
             generation = asyncio.create_task(
                 backend.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
                 )
@@ -612,27 +531,9 @@ def _response(
 
 
 def _success_response(request: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    decode = request["decode"]
-    assert type(decode) is dict
-    candidate_count = decode["num_return_sequences"]
-    assert type(candidate_count) is int
-    return_token_ids = request["return_token_ids"]
-    return_tokens = request["return_tokens"]
-    assert type(return_token_ids) is bool
-    assert type(return_tokens) is bool
-    candidate: dict[str, JsonValue] = {"text": "C"}
-    if return_token_ids:
-        candidate["token_ids"] = [1]
-    if return_tokens:
-        candidate["tokens"] = ["C"]
     return {
-        "branch": "nmr",
-        "candidates": [candidate.copy() for _ in range(candidate_count)],
-        "decode": decode,
-        "model_input": request["model_input"],
-        "request_id": request["request_id"],
-        "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-        "seed": request["seed"],
+        "request_id": request["request_id"], "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+        "result_json": '{"candidates":[{"smiles":"C","log_probability":-1.25}]}',
     }
 
 

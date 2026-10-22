@@ -10,8 +10,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import (
     JsonValue,
-    canonical_json_bytes,
-    parse_canonical_json_bytes,
 )
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
@@ -21,14 +19,16 @@ from magnet_provider.runner_session import (
     open_ready_runner_session as _open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import RunnerGenerationRetryStarted
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GeneratedCandidate,
     E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationResult,
     E01GenerationRejected,
     E01GenerationSucceeded,
+    E01GenerationTooLarge,
     E01GenerationUnavailable,
     E01ModelInputRejected,
     E01ModelInputValidation,
@@ -78,17 +78,50 @@ class E01UnixRunnerBackend:
         *,
         client_input: Client1HNmrInput,
         provider_attempt_key: str,
+        result_context: dict[str, JsonValue],
+        maximum_result_bytes: int,
     ) -> E01GenerationResult:
-        try:
-            outcome, response = await self._owner.use(
-                lambda runner: runner.generate(
-                    client_input=client_input,
-                    provider_attempt_key=provider_attempt_key,
+        # Only generation is replayable: it has no external effects. The typed
+        # input, Attempt-derived seed and implementation-owned decode stay fixed.
+        for execution in range(2):
+            try:
+                outcome, response = await self._owner.use(
+                    lambda runner: runner.generate(
+                        client_input=client_input,
+                        provider_attempt_key=provider_attempt_key,
+                        result_context=result_context,
+                        maximum_result_bytes=maximum_result_bytes,
+                    )
                 )
-            )
-        except RunnerRequestIndeterminate as error:
-            raise E01GenerationIndeterminate() from error
-        return _generation_result(outcome, response)
+            except RunnerRequestIndeterminate as error:
+                if execution == 1 or self._owner.is_closed:
+                    raise E01GenerationIndeterminate() from error
+                failure = None
+                reason = "response_unconfirmed"
+            else:
+                result = _generation_result(outcome, response)
+                if (
+                    outcome is not RunnerTerminalOutcome.EXECUTION_FAILED
+                    or execution == 1
+                    or self._owner.is_closed
+                ):
+                    return result
+                failure = result
+                reason = "execution_failed"
+
+            ProviderEventLogging.load().emit(RunnerGenerationRetryStarted(
+                provider_attempt_key=provider_attempt_key,
+                reason=reason,
+            ))
+            # use() already retired and joined the old session. In the reviewed
+            # Docker composition a new READY follows retirement of its container.
+            try:
+                await self._owner.ensure_ready()
+            except TimeoutError as error:
+                if failure is not None:
+                    return failure
+                raise E01GenerationIndeterminate() from error
+        raise AssertionError
 
     async def validate_model_input(
         self,
@@ -119,31 +152,9 @@ def _generation_result(
 ) -> E01GenerationResult:
     match outcome:
         case RunnerTerminalOutcome.SUCCEEDED:
-            candidates = cast(
-                list[dict[str, JsonValue]],
-                response["candidates"],
-            )
-            return E01GenerationSucceeded(
-                candidates=tuple(
-                    E01GeneratedCandidate(
-                        text=cast(str, candidate["text"]),
-                        token_ids=(
-                            tuple(cast(list[int], candidate["token_ids"]))
-                            if "token_ids" in candidate
-                            else None
-                        ),
-                        tokens=(
-                            tuple(cast(list[str], candidate["tokens"]))
-                            if "tokens" in candidate
-                            else None
-                        ),
-                    )
-                    for candidate in candidates
-                ),
-                decode=_detached_json_object(response["decode"]),
-                model_input=_detached_json_object(response["model_input"]),
-                seed=cast(int, response["seed"]),
-            )
+            return E01GenerationSucceeded(response["result_json"].encode("utf-8"))
+        case RunnerTerminalOutcome.RESULT_TOO_LARGE:
+            return E01GenerationTooLarge()
         case RunnerTerminalOutcome.REQUEST_REJECTED:
             if response["schema_id"] == MODEL_INPUT_REJECTED_SCHEMA_ID:
                 return E01ModelInputRejected(
@@ -157,11 +168,6 @@ def _generation_result(
                 ProviderDiagnosticText(cast(str, response["diagnostic"]))
             )
     raise AssertionError("runner terminal outcome was not closed")
-
-
-def _detached_json_object(value: JsonValue) -> dict[str, JsonValue]:
-    snapshot = parse_canonical_json_bytes(canonical_json_bytes(value))
-    return cast(dict[str, JsonValue], snapshot)
 
 
 def _open_e01_boot(

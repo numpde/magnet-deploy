@@ -30,7 +30,8 @@ class RunnerTerminalOutcome(Enum):
 
     Success certifies one exact validated completion. Request rejection means
     model execution did not start. Execution failure means model execution or
-    output handling failed. Whether either outcome permits boot reuse is a
+    output handling failed. Result too large means computation completed, but
+    its response exceeds a transport or publication byte limit. Boot reuse is a
     runner-specific lifecycle decision, not part of this vocabulary.
     Indeterminate is deliberately absent: it is the owner's local conclusion
     when no terminal response can be known, not a fact reported by the runner.
@@ -39,6 +40,7 @@ class RunnerTerminalOutcome(Enum):
     SUCCEEDED = "succeeded"
     REQUEST_REJECTED = "request_rejected"
     EXECUTION_FAILED = "execution_failed"
+    RESULT_TOO_LARGE = "result_too_large"
 
 
 class RunnerSessionError(ValueError):

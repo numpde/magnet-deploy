@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 from time import monotonic
 
@@ -15,6 +16,9 @@ from magnet_provider.analysis_contract import (
     AnalysisSucceeded,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
+from magnet_provider.attempt_outcome import prepare_attempt_complete
+from magnet_provider.canonical_json import parse_canonical_json_bytes
+from base64 import b64decode
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01ModelInputRejected,
@@ -71,6 +75,7 @@ async def _check() -> None:
         result = await backend.generate(
             client_input=rejected,
             provider_attempt_key="serve-check-rejected",
+            result_context={}, maximum_result_bytes=786432,
         )
         if not isinstance(result, E01ModelInputRejected):
             raise AssertionError("loaded-vocabulary rejection was not classified")
@@ -137,6 +142,21 @@ async def _check() -> None:
         )
         if type(result) is not AnalysisSucceeded:
             raise AssertionError("production composition did not return success")
+        document = json.loads(result.canonical_result)
+        candidates = document["candidates"]
+        assert candidates
+        for candidate in candidates:
+            assert math.isfinite(candidate["log_probability"])
+            assert type(candidate["token_count"]) is int and candidate["token_count"] > 0
+            assert type(candidate["terminated"]) is bool
+            assert {"token_ids", "tokens", "smiles"} <= candidate.keys()
+        means = [row["log_probability"] / row["token_count"] for row in candidates]
+        assert means == sorted(means, reverse=True)
+        command = prepare_attempt_complete(
+            execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+            result_schema_id=result.result_schema_id, canonical_result=result.canonical_result,
+        )
+        assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.canonical_result
         if progress.phases != [
             AttemptProgressPhase.PREPARING,
             AttemptProgressPhase.RUNNING,

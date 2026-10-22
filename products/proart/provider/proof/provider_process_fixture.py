@@ -624,7 +624,7 @@ class _Handler(_BaseHandler):
         result = b64decode(document.get("canonical_result_base64"), validate=True)
         command = prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
                     result_schema_id=document.get("result_schema_id"), canonical_result=result)
-        value = parse_canonical_json_bytes(result)
+        value = json.loads(result)
         schema = job.implementation.result_schema_id
         if (job.succeeded or job.provider_attempt_key is None or raw != command.canonical_body
                 or command.result_schema_id != schema or value.get("schema_id") != schema
@@ -650,17 +650,6 @@ class _Handler(_BaseHandler):
                 "configuration_id": config["configuration_id"], "model": config["model"],
             }:
                 raise ValueError("inverse_result_provenance")
-            # Both binding runners disable token output. Their processor-owned
-            # projections add a sequential index to text (E01) or SMILES (E02).
-            candidates = value.get("candidates")
-            field = "text" if ref == "e01" else "smiles"
-            if type(candidates) is not list or not candidates:
-                raise ValueError("inverse_candidates")
-            for index, candidate in enumerate(candidates):
-                if (type(candidate) is not dict or set(candidate) != {"index", field}
-                        or type(candidate["index"]) is not int or candidate["index"] != index
-                        or type(candidate[field]) is not str):
-                    raise ValueError("inverse_candidate_shape")
         fingerprint = "sha256:" + sha256(result).hexdigest()
         result_ref = "analysis_result:sha256:" + sha256(canonical_json_bytes({
             "execution_attempt_ref": job.attempt_ref, "result_fingerprint": fingerprint,

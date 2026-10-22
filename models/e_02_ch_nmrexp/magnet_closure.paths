@@ -9,6 +9,7 @@ datasets_read/nmrexp.py
 datasets_read/prepared_mol.py
 engine/__init__.py
 engine/device_batches.py
+generation.py
 mol/__init__.py
 mol/mol_and_smiles.py
 mol/mol_graph_data.py
@@ -26,7 +27,6 @@ stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py
 stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py
 stairway/e_02_ch_nmrexp/dataloader/batch_contract.py
 stairway/e_02_ch_nmrexp/dataloader/collator.py
-stairway/e_02_ch_nmrexp/generation/candidates.py
 stairway/e_02_ch_nmrexp/inference.py
 stairway/e_02_ch_nmrexp/model/decoder/latent_side.py
 stairway/e_02_ch_nmrexp/model/decoder/llama.py

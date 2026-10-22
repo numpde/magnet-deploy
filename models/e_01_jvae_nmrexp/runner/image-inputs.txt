@@ -1,6 +1,7 @@
 magnet_provider/__init__.py
 magnet_provider/canonical_json.py
 magnet_provider/failure_message.py
+magnet_provider/generation_result.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/owner_session_supervisor.py
 magnet_provider/runner_session.py

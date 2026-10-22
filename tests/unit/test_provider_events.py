@@ -111,6 +111,13 @@ _EVENT_CASES = (
         "execution_attempt_ref='execution:one'; failure_kind='blank_input'",
     ),
     (
+        events.RunnerGenerationRetryStarted(
+            provider_attempt_key="attempt-key", reason="response_unconfirmed",
+        ),
+        "provider_event='runner_generation_retry_started'; "
+        "provider_attempt_key='attempt-key'; reason='response_unconfirmed'",
+    ),
+    (
         events.AnalysisRetryStarted(
             provider_attempt_key="attempt-key",
             execution_attempt_ref="execution:one",

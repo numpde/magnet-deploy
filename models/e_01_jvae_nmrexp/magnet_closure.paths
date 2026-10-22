@@ -5,6 +5,7 @@ datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab
 datasets_read/cat_vocab.py
 engine/__init__.py
 engine/device_batches.py
+generation.py
 mol/__init__.py
 mol/mol_and_smiles.py
 mol/mol_graph_data.py

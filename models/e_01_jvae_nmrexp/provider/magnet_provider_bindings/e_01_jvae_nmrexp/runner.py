@@ -62,6 +62,8 @@ class E01Runner:
         *,
         client_input: Client1HNmrInput,
         provider_attempt_key: str,
+        result_context: dict[str, JsonValue],
+        maximum_result_bytes: int,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         request_id = self._take_request_id()
 
@@ -69,8 +71,8 @@ class E01Runner:
             "decode": _decode_policy(),
             "model_input": encode_model_input(client_input),
             "request_id": request_id,
-            "return_token_ids": False,
-            "return_tokens": False,
+            "result_context": result_context,
+            "maximum_result_bytes": maximum_result_bytes,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
             "seed": _seed_for(provider_attempt_key),
         }

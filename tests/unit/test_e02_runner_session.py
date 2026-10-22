@@ -84,14 +84,9 @@ class RunnerSessionTests(unittest.TestCase):
         request = _request()
         self.assertIs(validate_generate_request(request), request)
         response = {
-            "candidates": [
-                {"smiles": "CO", "token_ids": [3, 4], "tokens": ["C", "O"]}
-            ],
-            "decode": request["decode"],
-            "model_input": request["model_input"],
             "request_id": request["request_id"],
             "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-            "seed": request["seed"],
+            "result_json": '{"candidates":[{"future_score":-1.25}]}',
         }
         self.assertIs(
             validate_generate_response(response, request),
@@ -224,6 +219,7 @@ def _request() -> dict[str, object]:
         "decode": {
             "do_sample": False,
             "max_new_tokens": 16,
+            "min_new_tokens": 1,
             "num_beams": 1,
             "num_return_sequences": 1,
             "temperature": "1",
@@ -233,8 +229,8 @@ def _request() -> dict[str, object]:
         },
         "model_input": encode_model_input(model_input),
         "request_id": 1,
-        "return_token_ids": True,
-        "return_tokens": True,
+        "result_context": {},
+        "maximum_result_bytes": 786432,
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 1,
     }

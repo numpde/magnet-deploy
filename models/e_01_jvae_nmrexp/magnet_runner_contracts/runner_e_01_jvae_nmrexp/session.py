@@ -26,10 +26,11 @@ from magnet_provider.runner_session import (
     send_runner_document,
 )
 READY_SCHEMA_ID = "magnet.e01.runner.ready.v1"
-GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v2"
-GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v2"
-GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v2"
-GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v2"
+GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v3"
+GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v3"
+GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v3"
+GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v3"
+GENERATE_RESULT_TOO_LARGE_SCHEMA_ID = "magnet.e01.runner.generate.result-too-large.v1"
 VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID = (
     "magnet.e01.runner.validate-model-input.request.v1"
 )
@@ -162,6 +163,12 @@ def validate_generate_response(
     if schema_id == GENERATE_RESPONSE_SCHEMA_ID:
         _validate_generation_success(response, request=request_json)
         return RunnerTerminalOutcome.SUCCEEDED
+    if schema_id == GENERATE_RESULT_TOO_LARGE_SCHEMA_ID:
+        _validate_empty_correlated_response(
+            response, request=request_json, operation="generate",
+            reason="invalid_result_too_large_response",
+        )
+        return RunnerTerminalOutcome.RESULT_TOO_LARGE
     if schema_id == GENERATE_REJECTED_SCHEMA_ID:
         _validate_generation_terminal_diagnostic(
             response,
@@ -256,8 +263,8 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         "decode",
         "model_input",
         "request_id",
-        "return_token_ids",
-        "return_tokens",
+        "result_context",
+        "maximum_result_bytes",
         "schema_id",
         "seed",
     }:
@@ -276,11 +283,12 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         upper=MAX_SEED,
         reason="invalid_generate_seed",
     )
-    if (
-        type(value["return_token_ids"]) is not bool
-        or type(value["return_tokens"]) is not bool
-    ):
-        raise RunnerSessionError("invalid_generate_output_selection")
+    if type(value["result_context"]) is not dict:
+        raise RunnerSessionError("invalid_result_context")
+    _require_bounded_int(
+        value["maximum_result_bytes"], lower=1, upper=2**32 - 1,
+        reason="invalid_result_byte_limit",
+    )
     decode = value["decode"]
     if type(decode) is not dict or set(decode) != {
         "do_sample",
@@ -339,20 +347,6 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
     return value
 
 
-def generation_candidate_fields(
-    request: dict[str, JsonValue],
-    /,
-) -> frozenset[str]:
-    """Return the candidate fields selected by one validated request."""
-
-    fields = {"text"}
-    if request["return_token_ids"] is True:
-        fields.add("token_ids")
-    if request["return_tokens"] is True:
-        fields.add("tokens")
-    return frozenset(fields)
-
-
 def _require_bounded_int(
     value: JsonValue,
     *,
@@ -387,66 +381,12 @@ def _require_exact_object(
     return value
 
 
-def _validate_generation_success(
-    response: dict[str, JsonValue],
-    *,
-    request: dict[str, JsonValue],
-) -> None:
-    if set(response) != {
-        "branch",
-        "candidates",
-        "decode",
-        "model_input",
-        "request_id",
-        "schema_id",
-        "seed",
-    }:
+def _validate_generation_success(response, *, request):
+    if set(response) != {"schema_id", "request_id", "result_json"}:
         raise RunnerSessionError("invalid_generate_response_shape")
-    if response["branch"] != "nmr":
-        raise RunnerSessionError("invalid_generate_branch")
-    _require_execution_facts(response, request=request)
-
-    decode = cast(dict[str, JsonValue], request["decode"])
-    candidate_count = cast(int, decode["num_return_sequences"])
-    maximum_tokens = cast(int, decode["max_new_tokens"])
-    expected_candidate_fields = generation_candidate_fields(request)
-    candidates = response["candidates"]
-    if type(candidates) is not list or len(candidates) != candidate_count:
-        raise RunnerSessionError("invalid_generate_candidates")
-    for candidate in candidates:
-        if (
-            type(candidate) is not dict
-            or set(candidate) != expected_candidate_fields
-        ):
-            raise RunnerSessionError("invalid_generate_candidate_shape")
-        text = candidate["text"]
-        if type(text) is not str:
-            raise RunnerSessionError("invalid_generate_tokens")
-        token_ids: list[JsonValue] | None = None
-        if "token_ids" in expected_candidate_fields:
-            token_ids_value = candidate["token_ids"]
-            if (
-                type(token_ids_value) is not list
-                or not 1 <= len(token_ids_value) <= maximum_tokens
-                or any(
-                    type(token_id) is not int or token_id < 0
-                    for token_id in token_ids_value
-                )
-            ):
-                raise RunnerSessionError("invalid_generate_token_ids")
-            token_ids = token_ids_value
-        if "tokens" in expected_candidate_fields:
-            tokens = candidate["tokens"]
-            maximum_visible_tokens = (
-                len(token_ids) if token_ids is not None else maximum_tokens
-            )
-            if (
-                type(tokens) is not list
-                or len(tokens) > maximum_visible_tokens
-                or any(type(token) is not str for token in tokens)
-                or text != "".join(tokens)
-            ):
-                raise RunnerSessionError("invalid_generate_tokens")
+    _require_matching_field(response, request=request, operation="generate", field_name="request_id")
+    if type(response["result_json"]) is not str or not response["result_json"]:
+        raise RunnerSessionError("invalid_generate_result")
 
 
 def _validate_empty_correlated_response(
@@ -496,20 +436,6 @@ def _validate_generation_terminal_diagnostic(
     )
     if not is_failure_message(response["diagnostic"]):
         raise RunnerSessionError("invalid_generate_failure_diagnostic")
-
-
-def _require_execution_facts(
-    response: dict[str, JsonValue],
-    *,
-    request: dict[str, JsonValue],
-) -> None:
-    for field_name in ("request_id", "decode", "model_input", "seed"):
-        _require_matching_field(
-            response,
-            request=request,
-            operation="generate",
-            field_name=field_name,
-        )
 
 
 def _require_matching_field(

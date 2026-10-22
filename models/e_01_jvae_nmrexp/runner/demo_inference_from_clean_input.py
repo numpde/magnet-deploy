@@ -72,6 +72,10 @@ def main(sample_json: Path | None) -> None:
     # Configure generation (tweak if you like)
     cfg = DecodeConfig(
         max_new_tokens=96,
+        min_new_tokens=1,
+        num_beams=1,
+        top_k=None,
+        use_cache=True,
         num_return_sequences=100,
         do_sample=True,
         top_p=0.90,
@@ -85,11 +89,11 @@ def main(sample_json: Path | None) -> None:
         seed=42,
     )
 
-    # Pretty‑print the returned object (it is a dataclass)
+    # Preserve the generation order when displaying candidates.
     print(
         *[
             f"{canon_or_none(candidate.text)} \t -- \t from {candidate.text}"
-            for candidate in result.candidates
+            for candidate in result
         ],
         sep="\n",
     )

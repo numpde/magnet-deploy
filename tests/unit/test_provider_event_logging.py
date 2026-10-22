@@ -22,6 +22,7 @@ _WARNING_EVENTS = {
     events.AnalysisFailurePolicyDrift,
     events.AnalysisFailureRecoveryPending,
     events.AnalysisRetryStarted,
+    events.RunnerGenerationRetryStarted,
     events.AnalysisRetryKindChanged,
     events.AnalysisRetryStoppedByControl,
 }

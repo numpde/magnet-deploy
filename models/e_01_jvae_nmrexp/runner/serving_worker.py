@@ -24,33 +24,29 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
 )
 from magnet.stairway.e_01_jvae_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
-    DecodeConfig,
-    GeneratedCandidate,
-    GenerationOutput,
     ModelInputRejected,
     MoleculeInference,
 )
-from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
-from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
+from magnet_provider.canonical_json import JsonValue
+from magnet.generation import DecodeConfig
+from magnet_provider.generation_result import GenerationResultTooLarge, generation_result_json
 from magnet_provider.failure_message import truncate_failure_message
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
-    GENERATE_REJECTED_SCHEMA_ID,
+    GENERATE_RESULT_TOO_LARGE_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
-    MAX_FRAME_BYTES,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
     READY_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID,
     VALIDATE_MODEL_INPUT_RESPONSE_SCHEMA_ID,
     decode_model_input,
-    generation_candidate_fields,
     receive_document,
     send_document,
     validate_generate_request,
     validate_model_input_request,
 )
-from magnet_provider.runner_session import RunnerSessionClosed
+from magnet_provider.runner_session import RunnerSessionClosed, RunnerSessionError
 
 
 EXECUTION_FAILURE_STATUS = 70
@@ -70,11 +66,7 @@ class ServingExecutionError(RuntimeError):
     """The model call failed or returned an unusable generation."""
 
 
-class GenerationRejected(ValueError):
-    """The loaded component cannot safely admit or execute this request."""
-
-
-class ModelInputRejectedByRunner(GenerationRejected):
+class ModelInputRejectedByRunner(ValueError):
     """Carry a reusable rejection projected to the API diagnostic limit."""
 
     def __init__(self, diagnostic: str) -> None:
@@ -121,12 +113,6 @@ def _serve_loaded(
     atom_slots = inference.resources.cfg.model.atom_prototypes.slot_count
     if type(atom_slots) is not int or atom_slots < 1:
         raise RuntimeError("loaded model has invalid atom-slot capacity")
-    maximum_token_id, maximum_visible_token_bytes = _loaded_response_token_bounds(
-        inference
-    )
-
-    # The entrypoint verifies the copied Magnet source and six model artifacts;
-    # reaching readiness additionally proves that the model loaded.
     send_document(
         connection,
         {"schema_id": READY_SCHEMA_ID},
@@ -178,41 +164,11 @@ def _serve_loaded(
                 atom_slots=atom_slots,
                 inference=inference,
             )
-            if (
-                _generation_response_ceiling_bytes(
-                    request_json,
-                    maximum_token_id=maximum_token_id,
-                    maximum_visible_token_bytes=maximum_visible_token_bytes,
-                )
-                > MAX_FRAME_BYTES
-            ):
-                # Establish loaded-component capacity before the model call;
-                # the neutral rejection keeps this boot reusable.
-                raise GenerationRejected(
-                    "the response could exceed the runner frame limit"
-                )
         except ModelInputRejectedByRunner as error:
             _send_model_input_rejection(
                 connection,
                 request_id=request_id,
                 diagnostic=str(error),
-            )
-            continue
-        except GenerationRejected as error:
-            send_document(
-                connection,
-                {
-                    "diagnostic": str(error),
-                    "request_id": request_id,
-                    "schema_id": GENERATE_REJECTED_SCHEMA_ID,
-                },
-            )
-            _LOGGER.info(
-                "event=request_rejected request_id=%d reason=%r "
-                "duration_seconds=%.3f",
-                request_id,
-                str(error),
-                time.monotonic() - request_started_at,
             )
             continue
         except ServingExecutionError as error:
@@ -235,8 +191,10 @@ def _serve_loaded(
                 nmr_input=nmr_input,
                 decode_config=decode_config,
                 inference=inference,
-                maximum_visible_token_bytes=maximum_visible_token_bytes,
             )
+        except GenerationResultTooLarge:
+            _send_result_too_large(connection, request_id=request_id, limit="public_result")
+            continue
         except ServingExecutionError as error:
             return _finish_execution_failure(
                 connection,
@@ -244,7 +202,13 @@ def _serve_loaded(
                 request_started_at=request_started_at,
                 error=error,
             )
-        send_document(connection, response_json)
+        try:
+            send_document(connection, response_json)
+        except RunnerSessionError as error:
+            if error.reason != "frame_too_large":
+                raise
+            _send_result_too_large(connection, request_id=request_id, limit="control_frame")
+            continue
         _LOGGER.info(
             "event=request_succeeded request_id=%d candidates=%d "
             "duration_seconds=%.3f",
@@ -446,7 +410,6 @@ def _execute_generation(
     nmr_input: Client1HNmrInput,
     decode_config: DecodeConfig,
     inference: MoleculeInference,
-    maximum_visible_token_bytes: int,
 ) -> JsonValue:
     """Confine arbitrary model exceptions to the execution-failure channel."""
 
@@ -461,227 +424,35 @@ def _execute_generation(
         # fault instead poisons the boot; process exit is then the resource fence.
         if inference.resources.device.type == "cuda":
             torch.cuda.synchronize(inference.resources.device)
+        result_json = generation_result_json(
+            generation, context=request_json["result_context"],
+            model_input=request_json["model_input"], decode=request_json["decode"],
+            seed=seed, maximum_bytes=request_json["maximum_result_bytes"],
+        )
+    except GenerationResultTooLarge:
+        raise
     except Exception as error:
         raise ServingExecutionError(
             f"model execution raised {type(error).__name__}: {error}"
         ) from error
-    return _generation_response(
-        request_json=request_json,
-        decode_config=decode_config,
-        generation=generation,
-        tokenizer=inference.resources.tokenizer,
-        token_contract=inference.resources.token_contract,
-        maximum_visible_token_bytes=maximum_visible_token_bytes,
-    )
-
-
-def _generation_response(
-    *,
-    request_json: dict[str, JsonValue],
-    decode_config: DecodeConfig,
-    generation: object,
-    tokenizer: object,
-    token_contract: OutputTokenContract,
-    maximum_visible_token_bytes: int,
-) -> JsonValue:
-    """Return generated values with the exact validated execution command."""
-
-    # Facade outputs are owned values, not a structural port. Guard their exact
-    # carriers before attribute or equality access so a foreign return cannot
-    # bypass the runner's classified execution-failure channel.
-    if type(generation) is not GenerationOutput:
-        raise ServingExecutionError(
-            "the model returned an unsupported generation object"
-        )
-    if (
-        type(generation.branch) is not str
-        or type(generation.decode) is not DecodeConfig
-        or type(generation.candidates) is not list
-    ):
-        raise ServingExecutionError(
-            "the model returned an incomplete generation object"
-        )
-    if (
-        generation.branch != "nmr"
-        or generation.decode != decode_config
-        or len(generation.candidates) != decode_config.num_return_sequences
-    ):
-        raise ServingExecutionError(
-            "the model returned generation settings or candidate count "
-            "that differ from the request"
-        )
-    candidates: list[JsonValue] = []
-    candidate_fields = generation_candidate_fields(request_json)
-    for candidate in generation.candidates:
-        if type(candidate) is not GeneratedCandidate:
-            raise ServingExecutionError(
-                "the model returned an unsupported candidate object"
-            )
-        if (
-            type(candidate.token_ids) is not list
-            or not 1 <= len(candidate.token_ids) <= decode_config.max_new_tokens
-            or any(
-                type(token_id) is not int
-                or not 0 <= token_id < token_contract.vocab_size
-                for token_id in candidate.token_ids
-            )
-        ):
-            raise ServingExecutionError(
-                "a generated candidate contains invalid token ids"
-            )
-        if (
-            type(candidate.tokens) is not list
-            or len(candidate.tokens) > len(candidate.token_ids)
-            or any(
-                not _is_bounded_visible_token(
-                    token,
-                    maximum_bytes=maximum_visible_token_bytes,
-                )
-                for token in candidate.tokens
-            )
-            or type(candidate.text) is not str
-            or candidate.text != "".join(candidate.tokens)
-        ):
-            raise ServingExecutionError(
-                "a generated candidate contains invalid visible-token evidence"
-            )
-        try:
-            token_ids = torch.tensor(
-                candidate.token_ids,
-                dtype=torch.long,
-                device="cpu",
-            )
-            expected_tokens = token_contract.visible_token_texts(tokenizer, token_ids)
-        except Exception as error:
-            raise ServingExecutionError(
-                "generated token ids could not be projected through the "
-                f"loaded tokenizer because {type(error).__name__} was raised: "
-                f"{error}"
-            ) from error
-        if (
-            candidate.tokens != expected_tokens
-            or candidate.text != "".join(expected_tokens)
-        ):
-            raise ServingExecutionError(
-                "generated token ids contradict the returned visible-token evidence"
-            )
-        projected: dict[str, JsonValue] = {"text": candidate.text}
-        if "token_ids" in candidate_fields:
-            projected["token_ids"] = candidate.token_ids
-        if "tokens" in candidate_fields:
-            projected["tokens"] = candidate.tokens
-        candidates.append(projected)
-    return _generation_response_document(request_json, candidates=candidates)
-
-
-def _generation_response_document(
-    request_json: dict[str, JsonValue],
-    *,
-    candidates: list[JsonValue],
-) -> dict[str, JsonValue]:
-    """Build the one success envelope used by execution and capacity proof."""
-
     return {
-        "branch": "nmr",
-        "candidates": candidates,
-        # Preserve the exact decimal-bearing request facts. Serializing the
-        # facade's floats here would silently change execution evidence.
-        "decode": request_json["decode"],
-        "model_input": request_json["model_input"],
-        "request_id": request_json["request_id"],
         "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-        "seed": request_json["seed"],
+        "request_id": request_json["request_id"],
+        "result_json": result_json,
     }
 
 
-def _loaded_response_token_bounds(
-    inference: MoleculeInference,
-) -> tuple[int, int]:
-    """Derive response-size facts from the exact loaded tokenizer contract."""
-
-    tokenizer = inference.resources.tokenizer
-    token_contract = inference.resources.token_contract
-    vocabulary_size = token_contract.vocab_size
-    if (
-        type(vocabulary_size) is not int
-        or vocabulary_size < 1
-        or len(tokenizer) != vocabulary_size
-    ):
-        raise RuntimeError("loaded tokenizer and output token contract differ")
-
-    stripped_ids = frozenset(token_contract.special.stripped_decode_token_ids)
-    visible_widths: list[int] = []
-    for token_id in range(vocabulary_size):
-        token = tokenizer.convert_ids_to_tokens(token_id)
-        if type(token) is not str:
-            raise RuntimeError("loaded tokenizer returned a non-string token")
-        if token_id not in stripped_ids:
-            try:
-                visible_widths.append(_json_string_content_bytes(token))
-            except ValueError as error:
-                raise RuntimeError(
-                    "loaded tokenizer returned non-canonical token text: "
-                    f"{error}"
-                ) from error
-    if not visible_widths:
-        raise RuntimeError("loaded output token contract has no visible token")
-    return vocabulary_size - 1, max(visible_widths)
-
-
-def _generation_response_ceiling_bytes(
-    request_json: dict[str, JsonValue],
-    *,
-    maximum_token_id: int,
-    maximum_visible_token_bytes: int,
-) -> int:
-    """Measure a safe envelope ceiling from independently bounded fields."""
-
-    decode_json = cast(dict[str, JsonValue], request_json["decode"])
-    maximum_tokens = cast(int, decode_json["max_new_tokens"])
-    candidate_count = cast(int, decode_json["num_return_sequences"])
-    candidate_fields = generation_candidate_fields(request_json)
-    text_content_bytes = (
-        maximum_visible_token_bytes
-        * maximum_tokens
-        * candidate_count
+def _send_result_too_large(
+    connection: socket.socket, *, request_id: int, limit: str,
+) -> None:
+    send_document(connection, {
+        "schema_id": GENERATE_RESULT_TOO_LARGE_SCHEMA_ID,
+        "request_id": request_id,
+    })
+    _LOGGER.info(
+        "event=request_result_too_large request_id=%d limit=%s",
+        request_id, limit,
     )
-    visible_content_bytes = text_content_bytes
-    if "tokens" in candidate_fields:
-        visible_content_bytes += text_content_bytes
-    if visible_content_bytes > MAX_FRAME_BYTES:
-        # This cheap lower bound avoids allocating a synthetic witness already
-        # known not to fit.
-        return MAX_FRAME_BYTES + 1
-    # ASCII occupies one canonical byte per character. It represents any
-    # loaded token having the same encoded width, including escaped tokens.
-    widest_token = "x" * maximum_visible_token_bytes
-    maximum_candidate: dict[str, JsonValue] = {
-        "text": widest_token * maximum_tokens,
-    }
-    if "token_ids" in candidate_fields:
-        maximum_candidate["token_ids"] = [maximum_token_id] * maximum_tokens
-    if "tokens" in candidate_fields:
-        maximum_candidate["tokens"] = [widest_token] * maximum_tokens
-    response = _generation_response_document(
-        request_json,
-        candidates=[maximum_candidate] * candidate_count,
-    )
-    return len(canonical_json_bytes(response))
-
-
-def _is_bounded_visible_token(value: object, *, maximum_bytes: int) -> bool:
-    if type(value) is not str:
-        return False
-    try:
-        return _json_string_content_bytes(value) <= maximum_bytes
-    except ValueError:
-        return False
-
-
-def _json_string_content_bytes(value: str) -> int:
-    encoded = canonical_json_bytes(value)
-    # Canonical strings have exactly one opening and one closing quote.
-    return len(encoded) - 2
 
 
 def main() -> int:

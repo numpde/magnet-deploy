@@ -15,7 +15,6 @@ from magnet_provider.runner_session import (
     RunnerTerminalOutcome,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
-    GeneratedCandidate,
     GenerationExecutionFailed,
     GenerationInputRejected,
     GenerationIndeterminate,
@@ -58,6 +57,7 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.runner._session, "exchange", exchange):
             results = [
                 await self.runner.generate(
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key=provider_attempt_key,
                 )
@@ -79,8 +79,6 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(decode["do_sample"], True)
         self.assertGreater(decode["num_return_sequences"], 1)
         self.assertIsNotNone(decode["top_p"])
-        self.assertIs(request["return_token_ids"], False)
-        self.assertIs(request["return_tokens"], False)
         self.assertIs(type(request["seed"]), int)
         self.assertGreaterEqual(request["seed"], 0)
         self.assertLessEqual(request["seed"], MAX_SEED)
@@ -96,6 +94,7 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             outcome, _response_document = await self.runner.generate(
+                result_context={}, maximum_result_bytes=786432,
                 client_input=_client_input(),
                 provider_attempt_key="attempt-key",
             )
@@ -121,29 +120,15 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
-    async def test_success_retains_smiles_and_detached_execution_evidence(
-        self,
-    ) -> None:
+    async def test_success_preserves_exact_exported_bytes(self) -> None:
         response = _response()
         backend, owner = _backend()
         owner.use.return_value = (RunnerTerminalOutcome.SUCCEEDED, response)
-
         result = await backend.generate(
-            client_input=_client_input(),
-            provider_attempt_key="attempt-key",
+            client_input=_client_input(), provider_attempt_key="attempt-key",
+            result_context={}, maximum_result_bytes=786432,
         )
-
-        self.assertEqual(
-            result,
-            GenerationSucceeded(
-                candidates=(GeneratedCandidate("CCO"),),
-                decode=response["decode"],
-                model_input=response["model_input"],
-                seed=17,
-            ),
-        )
-        response["decode"]["num_return_sequences"] = 9
-        self.assertEqual(result.decode, {"num_return_sequences": 1})
+        self.assertEqual(result, GenerationSucceeded(response["result_json"].encode("utf-8")))
 
     async def test_validated_failure_outcomes_keep_their_classification(self) -> None:
         diagnostic = "Cannot prepare model input: loaded admission changed."
@@ -181,11 +166,17 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 owner.use.return_value = (outcome, response)
 
                 result = await backend.generate(
+
+                    result_context={}, maximum_result_bytes=786432,
                     client_input=_client_input(),
                     provider_attempt_key="attempt-key",
                 )
 
                 self.assertEqual(result, expected)
+                self.assertEqual(
+                    owner.use.await_count,
+                    2 if outcome is RunnerTerminalOutcome.EXECUTION_FAILED else 1,
+                )
 
     async def test_model_input_rejection_retains_the_validated_diagnostic(self) -> None:
         backend, owner = _backend()
@@ -223,6 +214,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(GenerationIndeterminate) as raised:
             await backend.generate(
+                result_context={}, maximum_result_bytes=786432,
                 client_input=_client_input(),
                 provider_attempt_key="attempt-key",
             )
@@ -242,6 +234,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
 def _backend() -> tuple[UnixRunnerBackend, SimpleNamespace]:
     owner = SimpleNamespace(
+        is_closed=False,
         ensure_ready=AsyncMock(),
         use=AsyncMock(),
         aclose=AsyncMock(),
@@ -269,12 +262,8 @@ def _backend() -> tuple[UnixRunnerBackend, SimpleNamespace]:
 
 def _response() -> dict[str, JsonValue]:
     return {
-        "candidates": [{"smiles": "CCO"}],
-        "decode": {"num_return_sequences": 1},
-        "model_input": encode_model_input(_client_input()),
-        "request_id": 1,
-        "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-        "seed": 17,
+        "request_id": 1, "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+        "result_json": '{"candidates":[{"smiles":"CCO","future_score":-0.125}]}',
     }
 
 

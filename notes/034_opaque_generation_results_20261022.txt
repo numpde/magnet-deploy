@@ -1,0 +1,163 @@
+Opaque E01/E02 generation results
+================================
+
+Completion contract
+-------------------
+Magnet owns generation, candidate order, token projection and likelihood
+semantics. Deployment owns one explicit public JSON export and the control
+protocol. A new stored scientific candidate field must survive export and
+publication without edits to runner validators, backend carriers or processors.
+Public results use finite JSON numbers; canonical signed/control envelopes
+retain their existing float-free rules.
+
+The provider supplies its interpreter/Attempt provenance as result_context in
+the generation command. The runner adds the actual model return, requested
+input/decode/seed, and serializes the final public document once. The private
+success envelope carries that document as opaque result_json text. The backend
+turns UTF-8 text into immutable bytes; the processor hands those same bytes to
+AnalysisSucceeded. The API stores them and the GUI's generic viewer reads them.
+No intermediary parses or reconstructs scientific candidates.
+
+Both stages export all dataclass fields and a derived smiles string from
+candidate.text when Magnet does not store its own smiles field. Stored
+scientific fields take precedence over the derived display value. This keeps the GUI's explicit SMILES discovery working without
+duplicating text or mean score. Sum/count remain authoritative; EOS completion
+does not imply chemical correctness. No reranking or deduplication is added.
+The changed public formats are E01 generation_observation.v3 and E02 .v2.
+
+Candidate fields
+----------------
+log_probability is the finite sum of natural logarithms of model token
+probabilities over Magnet's fixed allowed output vocabulary. Sampling/search
+adjustments do not become the scoring distribution. token_count counts those
+scored tokens: the first EOS (end-of-sequence) token is included once if emitted;
+BOS (beginning-of-sequence), PAD and post-EOS positions are excluded. A capped
+candidate without EOS still has a score and count for its generated tokens.
+
+Magnet returns candidates in descending log_probability / token_count order,
+with stable ties. This mean is derived, not a separately stored field. Neither
+the sum nor the mean is confidence that a proposed molecule is chemically
+correct or experimentally identified. terminated records EOS emission only.
+
+token_ids retains the rectangular generated row, including EOS/PAD tails;
+tokens contains visible text tokens only. For the current Magnet type, smiles
+is candidate.text, the joined visible tokens. A future stored smiles value is
+retained. Deployment adds no retokenization, reranking or deduplication.
+Future stored candidate fields are included automatically by the same export.
+
+
+Delete worker retokenization/type policing, candidate backend dataclasses,
+response echoes/comparisons and speculative tokenizer-width capacity proofs.
+Keep input admission, control schema/status, request correlation, bounded frame
+decoding, CUDA synchronization, cancellation and lifecycle/cleanup authority.
+
+Limits and failure
+------------------
+Check final public UTF-8 byte length against the result limit. The existing
+frame encoder checks the actual control-envelope bytes (including JSON string
+escaping) before writing; the receiver checks the frame header before reading.
+Oversize after computation is a distinct terminal result_too_large outcome,
+not pre-execution rejection or retryable execution failure. A small correlated
+response reports it; the quiescent worker remains reusable. Scientific/export
+exceptions retain the execution-failure channel and bounded recovery policy.
+
+Release and proof
+-----------------
+Pin both closures to the synchronized Magnet revision using the deterministic
+renderer, preserving checkpoint/config/vocabulary artifacts. Qualify installed
+packages, real runner images and fixed checkpoints. Prove additional-field and
+finite-float preservation, exact public bytes through completion, both size
+boundaries, nonretrying oversize and preserved correlation/failure/cleanup.
+Retain the real OOM recovery proof after changing its success envelope.
+Do not deploy services as part of this implementation.
+
+Implementation and evidence
+---------------------------
+Both closures now pin bde0e5a0f864a10808e12cca5f40e3e19cf1658d and include
+magnet/generation.py. The obsolete E02 generation/candidates.py is removed.
+Deterministic write and no-write check lanes passed for both closures. Release
+checkpoint/config/resource identities remain unchanged and their checks pass.
+
+The provider passes its authoritative result byte limit in the command. Private
+success frames carry only schema_id, request_id and result_json. E01 private
+generation commands/responses are v3 and E02 v2; readiness and loaded-input
+admission schemas are unchanged. Runner protocol compatibility identities also
+bump to magnet.e01.runner.v3 and magnet.e02.runner.v2; the changed command and
+success payload must not advertise compatibility with old images. Public
+schema versions are E01 v3 and E02 v2.
+
+The generation result reaches AnalysisSucceeded without scientific parsing.
+The signed terminal command wraps its exact bytes in base64 as before. Default
+and ProArt runtime peers use ordinary JSON only for their own provenance
+assertions; they no longer impose a scientific candidate inventory. The GUI
+already discovers explicit smiles fields independently of schema version.
+No API or GUI source change is needed for the new finite score fields.
+
+Oversize is a fixed result_too_large public failure, with no private payload or
+exception text. Worker logs record the correlated request and a fixed limit
+label (public_result or control_frame) after sending the terminal frame.
+Independent source-aware review and isolated reader teach-back confirmed the
+message reports a generated but undeliverable result and does not promise a
+retry.
+
+The real 64 MiB OOM proof passed again for both updated protocols: one cgroup
+OOM kill, reaped worker status -9, exactly two identical generation requests,
+successful opaque result, automatic Docker restart. No proof containers or
+volumes remained. This witnesses container RAM OOM, not GPU OOM.
+
+Qualification on 2026-10-22
+---------------------------
+The final make test lane passed all 1,268 checks in the reviewed offline
+containers: 201 repository checks, 840 unit tests, 25 contract tests and 202
+integration tests. No host Python execution was substituted for container
+checks. The final installed-package unit lane passed 840 tests. Its evolution cases
+preserve additional finite scientific fields, input order, UTF-8 byte limits
+and a stored smiles field overriding the display default. Both actual private
+socket backends report oversize without retry and reuse the same worker boot
+for the next request. Fixed public error publication and control correlation
+remain covered. The final offering text passed 27 installed product/hello
+checks using the existing 1,024-character limit (905/1,017 characters).
+
+Both production Dockerfiles passed their embedded heavy-worker suites: E01
+9 tests, E02 8 tests. These use magnet.generation.GeneratedCandidate directly,
+including authored first-EOS/PAD tails, a separately capped row, finite scores
+and an added stored field. Actual payload and escaped control-frame oversize
+cases compute and return a terminal failure before any success write, then
+complete the following request using the same worker.
+
+The standard make runner/image/build and make runner/test/runtime lanes passed
+for both cpu-x86_64 images, with fixed release checkpoints. The final runner
+source candidate is 946ab6d73f4c0e8cb8e46f9c6d714c7a3d5ecf88 in the clean
+qualification snapshot /tmp/magnet-opaque-final-hxwv2j67. This satisfies the
+operator lane's committed-source requirement through a temporary snapshot.
+Exact identities:
+
+E01 inputs:
+  sha256:e84794f97a8ac0a5118e36bf65f3f7fa20f587460a19d5300693dd5a5a6ae04a
+E01 native image:
+  sha256:5a58b44504688d75ce53f11fec53bca5b01dac216deaef11af1549e715dba909
+E02 inputs:
+  sha256:220692d12152b1847ef3ad1e8bc6cf727789b257664b4334a61210759f71859d
+E02 native image:
+  sha256:34a5e282ed306315638c4359be689082feb9d9579f81daadb7bf8843128ac35c
+
+Both native runtime proofs exercised the real runner socket, backend and
+processor, asserted finite sums, positive counts, termination flags, raw and
+visible token fields and descending derived mean order, and verified the exact
+public bytes survived terminal-completion command base64 encoding. Neither proof
+requires EOS completion or chemical validity. Attach-to-ready observations,
+excluding Docker startup, were E01 9.640 s and E02 10.165 s. Both proofs passed
+the supervisor owner-loss check and removed their disposable services/volumes.
+
+Earlier source-component proofs separately ran against immutable cached images
+with all 63/66 installed dependency versions matching their respective unchanged
+locks. They passed both worker suites and both fixed-checkpoint compositions.
+Those were explicitly source-component evidence, not native-image release
+qualification. The subsequent native lane above supplies that qualification.
+Earlier draft-snapshot image builds were intentionally canceled before restart
+on the final source; canceled builds are not counted as passing evidence.
+
+No live provider deployment, CUDA/GPU qualification, GPU OOM proof, serving-limit
+peak-memory measurement or chemical/scientific equivalence claim is implied.
+This qualification record accompanies the implementation commit; the
+temporary source candidate above records the earlier native proof run.
