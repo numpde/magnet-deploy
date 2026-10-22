@@ -8,7 +8,7 @@ from typing import cast
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
 from magnet_provider.result_verbosity import ResultVerbosity
-from magnet_provider.diagnostic_text import diagnostic_text
+from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet_provider.canonical_json import (
     JsonValue,
 )
@@ -97,6 +97,7 @@ class UnixRunnerBackend:
                     raise GenerationIndeterminate() from error
                 failure = None
                 reason = "response_unconfirmed"
+                diagnostic = diagnostic_text(f"{error}; {exception_diagnostic(error, include_messages=False)}")
             else:
                 result = _generation_result(outcome, response)
                 if (
@@ -107,11 +108,12 @@ class UnixRunnerBackend:
                     return result
                 failure = result
                 reason = "execution_failed"
+                diagnostic = diagnostic_text(failure.diagnostic)
 
             ProviderEventLogging.load().emit(RunnerGenerationRetryStarted(
                 provider_attempt_key=provider_attempt_key,
                 reason=reason,
-                diagnostic=None if failure is None else diagnostic_text(failure.diagnostic),
+                diagnostic=diagnostic,
             ))
             # use() already retired and joined the old session. In the reviewed
             # Docker composition a new READY follows retirement of its container.

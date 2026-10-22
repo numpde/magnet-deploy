@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import socket
 import struct
@@ -8,6 +9,9 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
+
+import magnet_provider.runner_session as runner_session
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.runner_session import (
@@ -132,6 +136,32 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
 
 
 class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lost_response_preserves_the_original_io_cause_privately(self) -> None:
+        for cause in (
+            RunnerSessionClosed("private socket closed"),
+            runner_session._RunnerSessionTruncated("private partial frame"),
+            OSError(errno.ECONNRESET, "private socket credential", "/private/socket/path"),
+        ):
+            with self.subTest(cause=type(cause).__name__):
+                owner, peer = socket.socketpair()
+                session = RunnerSession(
+                    owner, maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    validate_response=_validate_echo, request_timeout=1,
+                )
+                try:
+                    with patch.object(runner_session, "_receive_runner_document", side_effect=cause):
+                        with self.assertRaises(RunnerRequestIndeterminate) as raised:
+                            await session.exchange({"request_id": 1})
+                    self.assertIs(raised.exception.__cause__, cause)
+                    self.assertNotIn("private", str(raised.exception))
+                    if isinstance(cause, OSError):
+                        self.assertIn("ECONNRESET", str(raised.exception))
+                        self.assertIn(os.strerror(errno.ECONNRESET), str(raised.exception))
+                    self.assertEqual(owner.fileno(), -1)
+                finally:
+                    await session.aclose()
+                    peer.close()
+
     async def test_idle_observation_rejects_only_known_bad_sessions(self) -> None:
         owner, runner = socket.socketpair()
         session = RunnerSession(
@@ -540,13 +570,16 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
             request_timeout=0.03,
         )
         try:
-            with self.assertRaises(RunnerRequestIndeterminate):
+            with self.assertRaises(RunnerRequestIndeterminate) as raised:
                 # This outer bound is a test safety net, not the mechanism under
                 # test; the session must terminate on its shorter deadline.
                 await asyncio.wait_for(
                     session.exchange({"request_id": 1}),
                     timeout=0.5,
                 )
+            self.assertIn("aggregate", str(raised.exception))
+            self.assertIn("unconfirmed", str(raised.exception))
+            self.assertIsNone(raised.exception.__cause__)
             self.assertEqual(owner.fileno(), -1)
         finally:
             await session.aclose()

@@ -71,10 +71,13 @@ The private runner_generation_retry_started event retains the Attempt key and
 the owned reason execution_failed or response_unconfirmed, even if replay
 succeeds. It announces replacement waiting, not a successful restart or replay.
 The protocol has no typed OOM reason. The new event neither infers one from
-exception text nor renders transport exceptions or scientific requests. After
+exception text nor renders arbitrary transport exception text or scientific requests. After
 the 2026-10-23 diagnostic follow-up, a classified execution failure also carries
 its worker diagnostic through the existing diagnostic_text redactor and display
-bound. Response loss has no worker explanation and omits that field. This is
+bound. Response loss has no worker explanation; the subsequent I/O follow-up
+retains its owned deadline/frame facts, available standard errno explanation,
+and causal exception types and code locations.
+It does not log lower-level exception messages, socket paths or source lines. This is
 the existing private operator sink; no diagnostic is added to successful public
 results. Native workers receive no credential grants. Recognizable secret forms
 are redacted; no pattern can identify every arbitrary secret in worker text.
@@ -176,14 +179,11 @@ backends now preserve that explanation with the Attempt key before waiting for
 replacement. Recovery control, native worker protocols, public bytes and the
 two-execution bound are unchanged.
 
-Remaining diagnostic limit: RunnerSession currently suppresses the initiating
+At worker-diagnostic milestone 66292bc, RunnerSession still suppressed the initiating
 EOF, truncated-frame or OSError cause when it raises RunnerRequestIndeterminate;
-the aggregate response deadline also supplies no cause. For response_unconfirmed
-the retry event therefore retains only that owned uncertainty reason, not a
-specific I/O explanation. This follow-up preserves classified worker explanations
-only; it does not claim complete preservation of every initiating fault. Any
-later I/O diagnostic change must preserve uncertainty and use the authorized
-private renderer without publishing socket paths or arbitrary exception text.
+the aggregate response deadline also supplied no cause. Its response_unconfirmed
+event therefore retained only that owned uncertainty reason, not a specific I/O
+explanation. This limit was recorded separately from the completed worker change.
 
 Verification of this worker-diagnostic milestone: all 853 installed unit tests
 passed, then make test passed 1,281 offline checks (201 repository, 853 unit,
@@ -192,3 +192,43 @@ and /tmp/magnet-recovery-diagnostic-test.log. Independent source-aware review
 covered both backends, the event, rendered private logs, privacy assertions and
 this note. No native image build, deployment, live model request or new OOM run
 is claimed for this diagnostic-only change.
+
+Private I/O evidence follow-up (2026-10-23)
+-----------------------------------------
+RunnerSession now chains the original EOF, truncated-frame or OSError into
+RunnerRequestIndeterminate rather than discarding it. The exact original object
+remains private in memory. The aggregate response deadline supplies an authored
+message stating that its waiting budget expired and the request outcome is
+unconfirmed; it invents no observed lower-level exception or cause.
+
+The transport catch supplies its own explanations for closure before a complete
+response, a truncated frame, or socket I/O timeout. For another OSError with a
+known standard errno, it includes the errno number/name and os.strerror's
+standard explanation. It never copies the exception's message or filename.
+An OSError without a recognized errno retains the generic connection-failure
+explanation and original cause rather than guessing a more specific reason.
+
+Both stage backends retain this first response-loss explanation in the existing
+private retry-start event even when replay succeeds. They combine the owned
+root message with exception_diagnostic(include_messages=False), then apply the
+existing diagnostic_text redaction and display bound. The causal projection
+retains exception types and bounded module/function/line locations, without
+calling lower-level exception __str__, printing their messages, file paths,
+source lines or locals. This is diagnostic evidence, not an OOM diagnosis.
+The event still announces replacement waiting, not a confirmed recovery.
+Control flow, replay eligibility, execution count and public result bytes remain
+unchanged; the original cause is never copied into a public result or protocol.
+All three native runner input manifests include runner_session.py, so this
+shared source change also changes their selected image input identities. No
+new production image build, loaded native-model runtime proof, OOM qualification
+or deployment is claimed for this follow-up; earlier image receipts describe
+the earlier source bytes.
+
+Verification: the first I/O draft passed all 854 installed unit tests
+(/tmp/magnet-recovery-io-unit.log). After adding the final owned frame/errno
+explanations, make test passed 1,282 checks: 201 repository, 854 unit, 25 contract
+and 202 integration (/tmp/magnet-recovery-io-test.log). Tests retain the exact
+original I/O cause, exclude its private message/filename from the authored
+explanation, distinguish the aggregate deadline without inventing a cause, and
+recover through real EOF/truncated private streams with unchanged result bytes.
+Independent source-aware review found no blocker. git diff --check passes.

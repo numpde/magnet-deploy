@@ -72,7 +72,7 @@ _STAGES = (
 class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_replay_preserves_generation_payload_and_waits_for_retirement(self):
         for stage in _STAGES:
-            for interruption in ("failure", "disconnect", "timeout"):
+            for interruption in ("failure", "disconnect", "truncated", "timeout"):
                 with self.subTest(stage=stage.name, interruption=interruption):
                     async with _running(stage, (("success", interruption), ("success",))) as (backend, server):
                         # Earlier work advances the first boot's correlation ID.
@@ -90,7 +90,13 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                         if interruption == "failure":
                             self.assertIn("private-worker-marker", logs.output[0])
                         else:
-                            self.assertNotIn("diagnostic=", logs.output[0])
+                            self.assertNotIn("private-worker-marker", logs.output[0])
+                            self.assertIn("RunnerRequestIndeterminate", logs.output[0])
+                            if interruption == "disconnect":
+                                self.assertIn("RunnerSessionClosed", logs.output[0])
+                            elif interruption == "truncated":
+                                self.assertIn("_RunnerSessionTruncated", logs.output[0])
+                        self.assertEqual(result.canonical_result, b'{"candidates":[{"smiles":"C","log_probability":-1.25}]}')
                         self.assertEqual(len(server.requests), 3)
                         first, replay = server.requests[1:]
                         self.assertEqual((first["request_id"], replay["request_id"]), (2, 1))
@@ -286,6 +292,9 @@ class _Boots:
                         self.requests.append(request)
                         self.request_received.set()
                         if outcome == "disconnect":
+                            break
+                        if outcome == "truncated":
+                            connection.sendall(b"\x00")
                             break
                         if outcome == "timeout":
                             if connection.recv(1) != b"":

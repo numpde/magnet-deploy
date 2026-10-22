@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
+import errno
 import math
 import os
 import select
@@ -62,8 +63,8 @@ class _RunnerSessionTruncated(RunnerSessionError):
 class RunnerRequestIndeterminate(RuntimeError):
     """The request may have been delivered, but has no exact final response."""
 
-    def __init__(self) -> None:
-        super().__init__("runner request has no exact final response")
+    def __init__(self, message: str = "runner request has no exact final response") -> None:
+        super().__init__(message)
 
 
 _HEADER = struct.Struct(">I")
@@ -201,7 +202,9 @@ class RunnerSession:
             await self._retire_and_join(operation)
             # Once the aggregate deadline expires, the owner cannot know whether
             # its complete request was acquired. Preserve that uncertainty.
-            raise RunnerRequestIndeterminate() from None
+            raise RunnerRequestIndeterminate(
+                "Runner response exceeded its aggregate waiting deadline; request outcome is unconfirmed."
+            ) from None
         except asyncio.CancelledError:
             await self._retire_and_join(operation)
             raise
@@ -456,9 +459,19 @@ def _exchange_prepared_runner_request(
             deadline=None,
             interrupt_fd=None,
         )
-    except (RunnerSessionClosed, _RunnerSessionTruncated, OSError):
+    except (RunnerSessionClosed, _RunnerSessionTruncated, OSError) as error:
         abandon_runner_socket(connection)
-        raise RunnerRequestIndeterminate() from None
+        if isinstance(error, RunnerSessionClosed):
+            detail = "Runner connection closed before a complete response"
+        elif isinstance(error, _RunnerSessionTruncated):
+            detail = "Runner response frame was truncated"
+        elif isinstance(error, TimeoutError):
+            detail = "Runner socket I/O timed out"
+        elif type(error.errno) is int and error.errno in errno.errorcode:
+            detail = f"Runner connection failed (errno={error.errno} {errno.errorcode[error.errno]}: {os.strerror(error.errno)})"
+        else:
+            detail = "Runner connection failed"
+        raise RunnerRequestIndeterminate(f"{detail}; request outcome is unconfirmed.") from error
     except BaseException:
         abandon_runner_socket(connection)
         raise
