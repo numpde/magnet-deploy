@@ -232,3 +232,23 @@ original I/O cause, exclude its private message/filename from the authored
 explanation, distinguish the aggregate deadline without inventing a cause, and
 recover through real EOF/truncated private streams with unchanged result bytes.
 Independent source-aware review found no blocker. git diff --check passes.
+
+QA/QC of 66292bc and 9374f1a (2026-10-23)
+---------------------------------------
+Sequential code-beauty, error, reader-facing text, anti-slop and container
+logging reviews found no production defect. One evidence gap was closed:
+the existing I/O privacy test inspected only the outer exception, not the final
+provider event. A new test injects one ECONNRESET with an unlabelled private
+message and filename while using both real Unix-socket backend compositions.
+It verifies that successful replay retains standard errno/cause details in the
+rendered event, omits both private values, and preserves result bytes and the
+two-execution count. This injected cause is not a native kernel/reset witness.
+Independent source-aware review approved the test. All 55 focused installed
+checks passed (10 recovery, 15 transport, 6 diagnostic, 24 event checks);
+log: /tmp/magnet-recovery-qa-focused.log. A final review found no further issue.
+
+Log-bound claims are source-qualified: provider and E01/E02 runner Compose
+definitions configure json-file rotation with max-file=3 and max-size=10m.
+Raw stdout and worker traceback stderr do not receive the retry renderer's
+redaction or per-message display cap. No live rotation, new native image,
+model/OOM run or deployment was performed for this test-only QA follow-up.

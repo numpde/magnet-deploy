@@ -7,6 +7,7 @@ from magnet_provider.result_verbosity import ResultVerbosity
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+import errno
 import os
 from pathlib import Path
 import socket
@@ -14,6 +15,9 @@ import tempfile
 import threading
 from types import ModuleType
 import unittest
+from unittest.mock import patch
+
+import magnet_provider.runner_session as runner_session
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
@@ -125,6 +129,35 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("\t", message)
                     self.assertLess(len(message), 2200)
                     self.assertEqual(len(server.requests), 2)
+
+    async def test_recovered_io_event_preserves_standard_cause_without_private_message_or_path(self):
+        for stage in _STAGES:
+            with self.subTest(stage=stage.name):
+                async with _running(stage, (("disconnect",), ("success",))) as (backend, server):
+                    receive = runner_session._receive_runner_document
+                    pending_failure = OSError(errno.ECONNRESET, "private-cause-message", "/private/recovery-socket")
+
+                    def receive_after_one_failure(*args, **kwargs):
+                        nonlocal pending_failure
+                        if pending_failure is not None:
+                            failure, pending_failure = pending_failure, None
+                            raise failure
+                        return receive(*args, **kwargs)
+
+                    with patch.object(runner_session, "_receive_runner_document", side_effect=receive_after_one_failure):
+                        with self.assertLogs("magnet_provider.provider_event_logging", level="WARNING") as logs:
+                            result = await _generate(backend, stage)
+                    self.assertIs(type(result), stage.succeeded)
+                    self.assertEqual(len(server.requests), 2)
+                    self.assertEqual(result.canonical_result, b'{"candidates":[{"smiles":"C","log_probability":-1.25}]}')
+                    self.assertEqual(len(logs.output), 1)
+                    message = logs.output[0]
+                    self.assertIn("response_unconfirmed", message)
+                    self.assertIn("ECONNRESET", message)
+                    self.assertIn(os.strerror(errno.ECONNRESET), message)
+                    self.assertIn("ConnectionResetError", message)
+                    self.assertNotIn("private-cause-message", message)
+                    self.assertNotIn("/private/recovery-socket", message)
 
     async def test_verbosity_reaches_each_worker_without_changing_scientific_request(self):
         for stage in _STAGES:
