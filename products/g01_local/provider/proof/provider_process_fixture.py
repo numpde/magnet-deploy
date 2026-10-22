@@ -816,7 +816,7 @@ class _OpenAIHandler(_Handler):
                 "role": "assistant", "content": None, "tool_calls": [{
                     "id": "g01-local-proof-call", "type": "function", "function": {
                         "name": "submit_interpretation",
-                        "arguments": json.dumps({"value": matches[0].job_input}),
+                        "arguments": json.dumps({"value": matches[0].job_input, "verbosity": "max"}),
                     },
                 }],
             }}]})

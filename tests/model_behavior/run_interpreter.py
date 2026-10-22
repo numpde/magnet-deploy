@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import AsyncExitStack
+from copy import deepcopy
 from dataclasses import dataclass
 import json
 from pathlib import Path, PurePosixPath
@@ -16,6 +17,8 @@ import httpx
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
+from magnet_provider.result_verbosity import ResultVerbosity
+from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
     InterpretationCapability,
     InterpreterEndpoint,
@@ -63,6 +66,7 @@ _SOURCE_DIRECTORIES = {
 _REQUEST_TIMEOUT_SECONDS = 25
 _INTERPRETATION_TIMEOUT_SECONDS = 240
 _MAX_REPEATS = 10
+_MAX_TRANSCRIPT_CHARS = 1024 * 1024
 _MIN_REQUEST_START_INTERVAL_SECONDS = 5.0
 _IMPLEMENTATIONS = {"e01", "e02", "g01"}
 _ACTIONS = {"submit_interpretation", "report_input_problem"}
@@ -96,6 +100,7 @@ class _Variant:
     message_terms: tuple[str, ...]
     scenario_id: str
     source_text: str
+    verbosity: ResultVerbosity = ResultVerbosity.MEDIUM
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,9 +144,11 @@ class _ObservedCall:
         forbidden: tuple[str, ...],
         *,
         capture_model_output: bool,
+        secrets: tuple[str, ...] = (),
     ) -> None:
         self._call = endpoint.call
         self._capture_model_output = capture_model_output
+        self._secrets = secrets
         self._forbidden = forbidden
         self.forbidden_seen = False
         self.model_outputs: list[str] = []
@@ -151,6 +158,9 @@ class _ObservedCall:
 
     async def __call__(self, prompt: list[dict[str, object]]) -> InterpreterTurn:
         self.turns += 1
+        if self._capture_model_output:
+            transcript = {"request_messages": deepcopy(prompt)}
+            self.model_outputs.append(self._render_transcript(transcript))
         try:
             turn = await self._call(prompt)
         except InterpreterTransportError as error:
@@ -163,8 +173,29 @@ class _ObservedCall:
         if any(marker in rendered for marker in self._forbidden):
             self.forbidden_seen = True
         if self._capture_model_output:
-            self.model_outputs.append(rendered)
+            transcript["assistant_message"] = turn.assistant_message
+            self.model_outputs[-1] = self._render_transcript(transcript)
         return turn
+
+    def _render_transcript(self, transcript) -> str:
+        # These are the existing JSON message carriers, not arbitrary objects.
+        # Redact text before encoding so credential patterns cannot consume the
+        # surrounding diagnostic structure.
+        def redact(value):
+            if type(value) is str:
+                return diagnostic_text(value, secrets=self._secrets,
+                                       maximum_chars=_MAX_TRANSCRIPT_CHARS)
+            if type(value) is list:
+                return [redact(item) for item in value]
+            if type(value) is dict:
+                return {key: redact(item) for key, item in value.items()}
+            return value
+
+        rendered = json.dumps(redact(transcript), ensure_ascii=False)
+        if len(rendered) > _MAX_TRANSCRIPT_CHARS:
+            marker = "... [truncated]"
+            rendered = rendered[:_MAX_TRANSCRIPT_CHARS - len(marker)] + marker
+        return rendered
 
 
 class _ObservedCapability(InterpretationCapability[object]):
@@ -316,7 +347,7 @@ def _load_variant(
         "expect",
         "problem_review",
     }
-    allowed = required | {"expected_interpretation"}
+    allowed = required | {"expected_interpretation", "expected_verbosity"}
     if set(value) - allowed or not required <= set(value):
         raise ValueError("invalid variant fields")
     source_path, source_text = _source_text(value["source_file"])
@@ -391,6 +422,7 @@ def _load_variant(
         message_terms=message_terms,
         scenario_id=scenario_id,
         source_text=source_text,
+        verbosity=ResultVerbosity(value.get("expected_verbosity", "medium")),
     )
 
 
@@ -572,12 +604,14 @@ async def _observe(
     binding: _Binding,
     show_model_output: bool,
     interpretation_timeout_seconds: float = _INTERPRETATION_TIMEOUT_SECONDS,
+    secrets: tuple[str, ...] = (),
 ) -> _Observation:
     variant = evaluation.variant
     observed_call = _ObservedCall(
         endpoint,
         variant.forbidden,
         capture_model_output=show_model_output,
+        secrets=secrets,
     )
     observed_endpoint = InterpreterEndpoint(
         endpoint.configuration_id,
@@ -590,6 +624,7 @@ async def _observe(
     )
     action = "unavailable"
     value: object | None = None
+    verbosity: ResultVerbosity | None = None
     message: str | None = None
     started = monotonic()
     report_endpoint_failure = (
@@ -607,6 +642,7 @@ async def _observe(
         )
         action = "submit_interpretation"
         value = result.value
+        verbosity = result.verbosity
     except ReportedInputProblem as problem:
         action = "report_input_problem"
         message = problem.message
@@ -635,6 +671,8 @@ async def _observe(
         observed_call=observed_call,
         observed_capability=observed_capability,
     )
+    if reason is None and action == "submit_interpretation" and verbosity is not variant.verbosity:
+        reason = "verbosity_mismatch"
     return _Observation(
         action=action,
         constructor_attempts=observed_capability.constructor_attempts,
@@ -717,6 +755,7 @@ async def _run(
     interpretation_timeout_seconds: int = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> int:
     endpoint_specs = load_openai_chat_endpoint_specs(config_dir)
+    secrets = tuple(spec.api_key for spec in endpoint_specs)
     if endpoint_id is not None:
         endpoint_specs = tuple(spec for spec in endpoint_specs if spec.configuration_id == endpoint_id)
         if not endpoint_specs:
@@ -794,6 +833,7 @@ async def _run(
                     binding=binding,
                     show_model_output=show_model_output,
                     interpretation_timeout_seconds=interpretation_timeout_seconds,
+                    secrets=secrets,
                 )
                 executed += 1
                 if not observation.passed:
@@ -828,7 +868,7 @@ async def _run(
                         f"scenario={evaluation.variant.scenario_id}",
                         f"mode={evaluation.mode}",
                         f"turn={turn}",
-                        f"assistant_message={model_output}",
+                        f"transcript={model_output}",
                         flush=True,
                     )
                 if observation.transport_failure is not None and not continue_on_transport_failure:

@@ -18,6 +18,8 @@ from pathlib import Path
 import re
 from typing import Generic, Protocol, TypeVar
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 import magnet_provider.provider_events as _events
 from magnet_provider.failure_message import is_failure_message
 from magnet_provider.text_provenance import (
@@ -232,6 +234,7 @@ class InterpretationResult(Generic[T]):
     """A typed interpretation plus safe endpoint-selection provenance."""
 
     value: T
+    verbosity: ResultVerbosity
     configuration_id: str
     model: str
     attempted_configuration_ids: tuple[str, ...]
@@ -349,7 +352,7 @@ async def interpret(
                         turn >= MAX_TURNS_PER_ENDPOINT and has_repair_context
                     )
                     try:
-                        value = _dispatch_turn(assistant, capability=capability)
+                        value, verbosity = _dispatch_turn(assistant, capability=capability)
                         if admit_interpretation is not None:
                             await admit_interpretation(value)
                     except _ReportedInputProblem as problem:
@@ -414,6 +417,7 @@ async def interpret(
 
                     return InterpretationResult(
                         value=value,
+                        verbosity=verbosity,
                         configuration_id=endpoint.configuration_id,
                         model=endpoint.model,
                         attempted_configuration_ids=tuple(attempted),
@@ -584,7 +588,7 @@ def _dispatch_turn(
     turn: InterpreterTurn,
     *,
     capability: InterpretationCapability[T],
-) -> T:
+) -> tuple[T, ResultVerbosity]:
     invocation = turn.invocation
     if type(invocation) is not InterpreterToolInvocation:
         raise InterpreterProtocolError("missing_tool_invocation")
@@ -602,10 +606,22 @@ def _dispatch(
     arguments: dict[str, object],
     *,
     capability: InterpretationCapability[T],
-) -> T:
+) -> tuple[T, ResultVerbosity]:
     match name:
-        case InterpreterTool.SUBMIT_INTERPRETATION if set(arguments) == {"value"}:
-            return capability.construct_interpretation(arguments["value"])
+        case InterpreterTool.SUBMIT_INTERPRETATION:
+            if set(arguments) != {"value", "verbosity"}:
+                raise InterpreterProtocolError(
+                    "Cannot submit interpretation: provide value and verbosity as "
+                    "sibling top-level arguments. value contains only the scientific input."
+                )
+            try:
+                verbosity = ResultVerbosity(arguments["verbosity"])
+            except (ValueError, TypeError):
+                raise InterpreterProtocolError(
+                    "Cannot submit interpretation: verbosity must be low, medium, or max. "
+                    "Use medium when the source does not request output detail."
+                ) from None
+            return capability.construct_interpretation(arguments["value"]), verbosity
         case InterpreterTool.REPORT_INPUT_PROBLEM if set(arguments) == {"message"}:
             message = arguments["message"]
             if type(message) is not str:

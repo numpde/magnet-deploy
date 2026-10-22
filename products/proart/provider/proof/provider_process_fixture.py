@@ -684,7 +684,7 @@ class _OpenAIHandler(_BaseHandler):
                 raise ValueError("interpreter_source")
             self._send({"choices": [{"message": {
                 "content": None, "role": "assistant", "tool_calls": [{
-                    "function": {"arguments": json.dumps({"value": matches[0].semantic_input}),
+                    "function": {"arguments": json.dumps({"value": matches[0].semantic_input, "verbosity": "max"}),
                                  "name": "submit_interpretation"},
                     "id": "proart-fixture-call", "type": "function",
                 }],

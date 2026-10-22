@@ -754,6 +754,7 @@ class _OpenAIHandler(_BaseHandler):
                                             "arguments": json.dumps(
                                                 {
                                                     "value": semantic_input,
+                                                    "verbosity": "max",
                                                 }
                                             ),
                                             "name": "submit_interpretation",

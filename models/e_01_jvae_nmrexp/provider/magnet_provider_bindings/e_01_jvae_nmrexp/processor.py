@@ -61,7 +61,7 @@ from magnet_provider.interpreter import (
 )
 
 
-RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v3"
+RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v4"
 # No smaller E01 product ceiling has been approved. This seam can narrow when
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
@@ -357,6 +357,7 @@ class E01AnalysisProcessor:
                     },
                 },
                 maximum_result_bytes=MAX_RESULT_BYTES,
+                verbosity=interpretation.verbosity,
             )
         except E01GenerationIndeterminate:
             return AnalysisIndeterminate()

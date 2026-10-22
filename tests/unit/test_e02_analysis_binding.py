@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
 from pathlib import Path
@@ -115,6 +117,7 @@ class _Backend:
         provider_attempt_key: str,
         result_context: dict,
         maximum_result_bytes: int,
+        verbosity,
     ) -> object:
         self.calls.append((client_input, provider_attempt_key))
         self.result_context = result_context
@@ -403,6 +406,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         progress = _Progress()
         interpretation = InterpretationResult(
             value=model_input,
+            verbosity=ResultVerbosity.MEDIUM,
             configuration_id="primary",
             model="interpreter-model",
             attempted_configuration_ids=("primary",),
@@ -461,6 +465,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
         interpretation = InterpretationResult(
             value=_client_input(),
+            verbosity=ResultVerbosity.MEDIUM,
             configuration_id="primary",
             model="interpreter-model",
             attempted_configuration_ids=("primary",),
@@ -501,7 +506,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 },
                 invocation=InterpreterToolInvocation(
                     "submit_interpretation",
-                    {"value": _semantic_input()},
+                    {"value": _semantic_input(), "verbosity": "max"},
                 ),
                 tool_call_ids=(call_id,),
             )
@@ -552,7 +557,7 @@ class BindingContractTests(unittest.TestCase):
         self.assertEqual(IMPLEMENTATION.result_schema_id, RESULT_SCHEMA_ID)
         self.assertEqual(
             IMPLEMENTATION.runner_requirement.runner_contract_id,
-            "magnet.e02.runner.v2",
+            "magnet.e02.runner.v3",
         )
 
     def test_example_configuration_and_failure_policy_are_complete(self) -> None:

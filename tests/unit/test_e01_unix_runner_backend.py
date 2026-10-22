@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 import asyncio
 import os
 from pathlib import Path
@@ -93,7 +95,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             )),
         ):
             result = await backend.generate(
-                result_context={}, maximum_result_bytes=786432,
+                result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                 client_input=_client_input(),
                 provider_attempt_key="e01-test-attempt",
             )
@@ -231,7 +233,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     E01GenerationSucceeded,
                 ):
                     result = await backend.generate(
-                        result_context={}, maximum_result_bytes=786432,
+                        result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
@@ -239,7 +241,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
                 await backend.ensure_ready()
                 result = await backend.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
                 )
@@ -274,7 +276,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 )
                 await backend.ensure_ready()
                 result = await backend.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
                 )
@@ -333,14 +335,14 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             try:
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await backend.generate(
-                        result_context={}, maximum_result_bytes=786432,
+                        result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
                 await backend.ensure_ready()
                 generation = asyncio.create_task(
                     backend.generate(
-                        result_context={}, maximum_result_bytes=786432,
+                        result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
@@ -350,7 +352,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 )
                 with self.assertRaisesRegex(RuntimeError, "already active"):
                     await backend.generate(
-                        result_context={}, maximum_result_bytes=786432,
+                        result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
@@ -436,7 +438,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             await backend.ensure_ready()
             generation = asyncio.create_task(
                 backend.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
                 )

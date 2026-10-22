@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -95,6 +97,17 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                         )
                         self.assertLess(server.lifecycle.index("retired:0"), server.lifecycle.index("ready:1"))
 
+    async def test_verbosity_reaches_each_worker_without_changing_scientific_request(self):
+        for stage in _STAGES:
+            with self.subTest(stage=stage.name):
+                async with _running(stage, (("success", "success", "success"),)) as (backend, server):
+                    for level in ResultVerbosity:
+                        result = await _generate(backend, stage, verbosity=level)
+                        self.assertIs(type(result), stage.succeeded)
+                    self.assertEqual([r["verbosity"] for r in server.requests], ["low", "medium", "max"])
+                    requests = [{k: v for k, v in r.items() if k not in ("request_id", "verbosity")} for r in server.requests]
+                    self.assertEqual(requests, [requests[0]] * 3)
+
     async def test_no_third_execution_after_second_failure_or_lost_reply(self):
         for stage in _STAGES:
             for second in ("failure", "disconnect", "timeout"):
@@ -181,9 +194,9 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(server.requests), 1)
 
 
-async def _generate(backend, stage):
+async def _generate(backend, stage, *, verbosity=ResultVerbosity.MAX):
     return await backend.generate(
-        result_context={}, maximum_result_bytes=786432,
+        result_context={}, maximum_result_bytes=786432, verbosity=verbosity,
         client_input=stage.client_input,
         provider_attempt_key="recovery-attempt",
     )

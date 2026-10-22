@@ -1,0 +1,133 @@
+G01 result verbosity: design plan
+================================
+
+2026-10-22
+
+Status and scope
+----------------
+Design only, following the user's request to plan G01 and discussion between
+the implementation and source-review sessions. No code, deployment, or commit
+changes have been made for this plan. Current source observation: b1b5e41.
+The subsequent shared implementation and qualification are tracked in note 036.
+
+The user chose verbosity low | medium | max, default medium. This is a field
+filter, not a summary generator or a change to inference. No second model call,
+new scientific derivation, changed prediction, or invented confidence value.
+
+Shared extraction and ownership
+-------------------------------
+The shared interpreter tool envelope carries verbosity beside its scientific
+value. Its prompt instructs medium when the job text does not request a level;
+its schema accepts exactly the three levels. Missing or invalid emitted values
+use existing interpreter repair. Do not infer the option with a separate regex
+pass or silently repair malformed tool output. Scientific construction and
+loaded-model admission receive the scientific value only.
+
+InterpretationResult carries the selected verbosity alongside the typed value
+and existing endpoint provenance. The shared filtering mechanism owns the
+cumulative low/medium selection and max bypass. Each analysis owns its field
+sets and explicit nested record boundaries; no recursive path language,
+registry, compatibility adapter, or general output framework is needed.
+
+For G01, apply the filter at the existing provider-owned public result export
+in magnet_provider_bindings/g_01_nmr_forward/processor.py, after receiving the
+validated complete worker result and before serialization and public size
+checking. The worker predicts the same complete result at every level.
+Verbosity does not enter the G01 private prediction request or model schema.
+
+G01 field policy
+----------------
+Every level includes schema_id, provider_attempt_key, interpretation, verbosity,
+and model_input. interpretation contains the interpreter model, configuration
+ID, and attempted configuration IDs. model_input retains smiles, h_solvent,
+and c_solvent: these small existing fields supply molecular and solvent context
+without aliases or generated prose. Do not invent G01 decode, seed, or branch
+fields to imitate inverse generation.
+
+Low includes these prediction fields:
+  projected_atom_mapped_cxsmiles
+  h_atom_indices
+  h_shifts_ppm
+  h_multiplicity
+  c_atom_indices
+  c_shifts_ppm
+
+Medium additionally includes:
+  h_reported_j_candidates_hz
+  h_reported_j_count_probabilities
+
+Max returns the complete public document without filtering, including future
+fields that reach that export boundary. Medium and max contain the same
+scientific prediction fields today; max must remain independent of an allowlist.
+
+Retain the atom-mapped structure and corresponding index arrays with shifts
+and multiplicities. Preserve zero-based atom correspondence, row order, decimal
+strings, and empty arrays for unrequested heads. Do not aggregate, round,
+deduplicate, reorder, or recalculate retained values. The J candidates do not
+identify coupling partners; the count probabilities are not confidence that a
+molecule or complete prediction is correct.
+
+Identity and limits
+-------------------
+Use public result schema magnet.g01.prediction_observation.v2 because supported
+public field presence changes. G01 private prediction request, runner
+compatibility identity, response, readiness, and admission contracts remain
+unchanged: provider-only presentation policy needs no runner protocol refactor.
+
+The existing private frame cap is 1,048,576 bytes (1 MiB). Provider-side filtering
+cannot rescue a full worker response rejected at that earlier boundary. Check
+the existing public result cap against the final filtered serialized bytes.
+Keep the existing oversize failure and disclosure policy.
+
+Current worker _result_document and private _validate_prediction_result require
+exactly the eight native ForwardResult fields. Max bypass concerns the public
+filter only; it does not promise arbitrary future native fields survive these
+existing contracts. Native additions still require a deliberate wire decision.
+Changing those contracts is separate from this verbosity plan.
+
+Future provider-core boundary
+-----------------------------
+Source reference: nmrnet-repro revision
+1822f2e3df0715945af4e2b8934d7f69c05023cc, under packages/provider-core:
+  src/provider_core/conversation.py (ToolFinished, ToolConversation.run)
+  src/provider_core/analysis.py (AnalysisSuccess)
+  tests/integration/test_magnet_adaptation.py (exact opaque product bytes)
+This reference identifies the inspected revision, not the sibling's moving HEAD.
+
+Keep extraction and export policy in the Magnet binding. A future adoption of
+nmrnet-repro/packages/provider-core can carry the typed scientific value and
+verbosity as the consumer's ToolFinished payload and pass final opaque bytes
+to AnalysisSuccess. This plan adds no provider-core dependency, migration,
+adapter, or parallel execution path. Conversation and transport code must not
+own Magnet's scientific field lists.
+
+Implementation proof and rollout gates
+-------------------------------------
+Before implementation, independently review this plan and resolve any mismatch
+between the shared interpreter change and the stages that consume it. Do not
+advertise a requested verbosity while silently ignoring it in another stage.
+
+Focused maintained-container checks must prove:
+  - absent user preference yields medium; explicit levels are extracted;
+    missing/invalid tool fields follow the existing repair path;
+  - scientific constructors, admission, and G01 worker requests are identical
+    across levels for the same supplied scientific input;
+  - low/medium return exactly their owned fields, retaining all common metadata;
+  - retained values, atom mappings, index/row order, numeric text, and empty
+    head arrays are unchanged, and filtering does not mutate the worker result;
+  - max preserves an added field at the public export boundary, without
+    claiming that this bypasses the current native/private eight-field checks;
+  - a full document exceeding the public cap succeeds when low's final bytes
+    fit; a result still exceeding the cap after filtering fails terminally,
+    with exactly one prediction and no retry or recomputation in either case;
+  - real runner/provider completion publishes the selected public schema and
+    exact bytes for each level; deterministic scripted interpreter scenarios
+    remain distinct from live-model preference-extraction evidence.
+
+Run installed product and relevant interpreter/protocol checks, then the
+maintained G01 provider runtime proof. Review new/changed diagnostics using the
+repository's error and user-facing-text requirements. Widen checks when the
+shared interpreter boundary changes; do not substitute host Python tests.
+Deployment and live acceptance checks are outside this planning task.
+Browser presentation, CPU/GPU equivalence, chemical accuracy, and
+serving-limit peak memory are separate claims, not supplied by filter tests.

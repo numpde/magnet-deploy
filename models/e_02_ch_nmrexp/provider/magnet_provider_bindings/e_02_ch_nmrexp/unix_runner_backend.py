@@ -7,6 +7,7 @@ from typing import cast
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import (
     JsonValue,
 )
@@ -75,6 +76,7 @@ class UnixRunnerBackend:
         provider_attempt_key: str,
         result_context: dict[str, JsonValue],
         maximum_result_bytes: int,
+        verbosity: ResultVerbosity,
     ) -> GenerationResult:
         # Only generation is replayable: it has no external effects. The typed
         # input, Attempt-derived seed and implementation-owned decode stay fixed.
@@ -86,6 +88,7 @@ class UnixRunnerBackend:
                         provider_attempt_key=provider_attempt_key,
                         result_context=result_context,
                         maximum_result_bytes=maximum_result_bytes,
+                        verbosity=verbosity,
                     )
                 )
             except RunnerRequestIndeterminate as error:

@@ -70,6 +70,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             startup_timeout=1, request_timeout=0.5,
         )
         self.interpreter_sources = []
+        self.verbosity = "max"
         self.interpretation_value = None
         self.input_problem = None
         self.analysis = AnalysisProcessor(
@@ -130,7 +131,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             value = self.interpretation_value
             if value is None:
                 value = json.loads(prompt[2]["content"])
-            name, arguments = "submit_interpretation", {"value": value}
+            name, arguments = "submit_interpretation", {"value": value, "verbosity": self.verbosity}
         return InterpreterTurn(
             assistant_message={"role": "assistant", "content": None, "tool_calls": [{
                 "id": "g01-test-call", "type": "function",
@@ -159,6 +160,26 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(phases, [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING])
         self.assertEqual([request["request_id"] for request in self.requests], list(range(1, len(solvents) + 1)))
         self.assertEqual(set(self.requests[0]), {"schema_id", "request_id", "model_input"})
+
+    async def test_verbosity_filters_prediction_fields_without_changing_worker_input(self):
+        documents = {}
+        for level in ("low", "medium", "max"):
+            self.verbosity = level
+            result, _ = await self._process()
+            self.assertIsInstance(result, AnalysisSucceeded)
+            documents[level] = parse_canonical_json_bytes(result.canonical_result)
+        low_keys = {"projected_atom_mapped_cxsmiles", "h_atom_indices", "h_shifts_ppm",
+                    "h_multiplicity", "c_atom_indices", "c_shifts_ppm"}
+        for level, document in documents.items():
+            self.assertEqual(document["verbosity"], level)
+            self.assertEqual(set(document), {"schema_id", "provider_attempt_key", "model_input", "prediction", "interpretation", "verbosity"})
+            self.assertEqual(document["model_input"], documents["max"]["model_input"])
+            expected = low_keys if level == "low" else low_keys | {"h_reported_j_candidates_hz", "h_reported_j_count_probabilities"}
+            self.assertEqual(set(document["prediction"]), expected)
+            self.assertEqual(document["prediction"], {k: documents["max"]["prediction"][k] for k in expected})
+        self.assertEqual(len(self.requests), 3)
+        self.assertTrue(all(request["model_input"] == self.requests[0]["model_input"] for request in self.requests))
+        self.assertTrue(all(set(request) == {"schema_id", "request_id", "model_input"} for request in self.requests))
 
     async def test_invalid_tool_values_are_not_prediction_inputs(self):
         inputs = (
@@ -367,16 +388,27 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
+    async def test_filtered_result_fits_cap_without_recomputing_prediction(self):
+        self.verbosity = "low"
+        baseline, _ = await self._process()
+        cap = len(baseline.canonical_result)
+        for level, maximum, succeeds in (("max", cap, False), ("low", cap, True), ("low", cap - 1, False)):
+            self.verbosity = level
+            before = len(self.requests)
+            with patch.object(processor, "MAX_RESULT_BYTES", maximum):
+                result, _ = await self._process()
+            self.assertEqual(len(self.requests), before + 1)
+            if succeeds:
+                self.assertIsInstance(result, AnalysisSucceeded)
+                self.assertEqual(result.canonical_result, baseline.canonical_result)
+            else:
+                self.assertEqual(result, ClassifiedAnalysisFailure("result_too_large"))
+
     async def test_exact_provider_cap_and_one_byte_over_have_different_outcomes(self):
-        base_response = _response({"request_id": 1, "model_input": _MODEL_INPUT})
-        base_response["result"]["projected_atom_mapped_cxsmiles"] = ""
-        base_document = {
-            "schema_id": processor.RESULT_SCHEMA_ID,
-            "provider_attempt_key": "g01-test-attempt",
-            "model_input": _MODEL_INPUT,
-            "prediction": base_response["result"],
-        }
-        empty_size = len(canonical_json_bytes(base_document))
+        baseline, _ = await self._process()
+        full = parse_canonical_json_bytes(baseline.canonical_result)
+        structure = full["prediction"]["projected_atom_mapped_cxsmiles"]
+        empty_size = len(baseline.canonical_result) - len(structure.encode("utf-8"))
         for extra in (0, 1):
             padding = "x" * (processor.MAX_RESULT_BYTES - empty_size + extra)
             self.reply = lambda request: {
@@ -390,7 +422,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(result.canonical_result), processor.MAX_RESULT_BYTES)
             else:
                 self.assertEqual(result, ClassifiedAnalysisFailure("result_too_large"))
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 3)
         self.assertTrue(await self.analysis.ensure_ready())
 
 

@@ -14,6 +14,7 @@ from importlib.resources import files
 import json
 from pathlib import Path
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
+from magnet_provider.result_verbosity import result_fields
 from magnet_provider.analysis_contract import (
     AnalysisIndeterminate, AnalysisOutcome, AnalysisRequest, AnalysisSucceeded, AnalysisUnavailable,
     ClassifiedAnalysisFailure,
@@ -42,7 +43,7 @@ from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
 )
 
 
-RESULT_SCHEMA_ID = "magnet.g01.prediction_observation.v1"
+RESULT_SCHEMA_ID = "magnet.g01.prediction_observation.v2"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
 SUBMIT_INTERPRETATION_DESCRIPTION = (
@@ -247,8 +248,21 @@ class AnalysisProcessor:
                     "schema_id": RESULT_SCHEMA_ID,
                     "provider_attempt_key": request.provider_attempt_key,
                     "model_input": encode_model_input(value),
-                    "prediction": response["result"],
+                    "verbosity": interpretation.verbosity.value,
+                    "interpretation": {
+                        "configuration_id": interpretation.configuration_id,
+                        "model": interpretation.model,
+                        "attempted_configuration_ids": list(interpretation.attempted_configuration_ids),
+                    },
+                    "prediction": result_fields(response["result"], interpretation.verbosity,
+                        low=("projected_atom_mapped_cxsmiles", "h_atom_indices",
+                             "h_shifts_ppm", "h_multiplicity", "c_atom_indices", "c_shifts_ppm"),
+                        medium=("h_reported_j_candidates_hz", "h_reported_j_count_probabilities")),
                 }
+                document = result_fields(document, interpretation.verbosity, low=(
+                    "schema_id", "provider_attempt_key", "interpretation", "verbosity",
+                    "model_input", "prediction",
+                ))
                 result = canonical_json_bytes(document)
                 if len(result) > MAX_RESULT_BYTES:
                     return ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value)

@@ -42,7 +42,7 @@ _BINDINGS = (
 
 
 def _completion(value, *, invalid=False, problem=False):
-    arguments = {'message': 'Provide the missing molecular formula.'} if problem else {'value': value}
+    arguments = {'message': 'Provide the missing molecular formula.'} if problem else {'value': value, 'verbosity': 'medium'}
     return {'choices': [{'message': {
         'role': 'assistant', 'content': None,
         'reasoning_content': 'Private fixture reasoning.',

@@ -8,6 +8,25 @@ interpretation, E01 analysis processor, and private E01 runner service. CPU and
 CUDA runner targets are declared; the complete provider composition is exercised
 with the CPU target through a network-isolated fake peer.
 
+## Result detail
+
+Include `verbosity: low`, `verbosity: medium`, or `verbosity: max` in the Job
+text to choose returned fields. Omission selects medium. This changes result
+detail only; model inputs, generation settings, candidate count and ranking
+stay unchanged. Max returns the complete public document without filtering.
+
+For E01/E02, low retains candidate structures, summed log-probabilities, token
+counts, termination flags, interpreter provenance, generation settings and seed.
+Medium adds the interpreted NMR input. Max also retains token IDs, token strings
+and additional exported fields.
+
+For G01, every level retains the interpreted molecular/solvent input and
+interpreter provenance. Low returns the mapped structure, atom indices, shifts
+and hydrogen multiplicities. Medium adds the full J-candidate and J-count
+probability arrays. Max retains all exported fields. Atom correspondence and
+values are preserved at every level; no summary or derived scientific value is
+created.
+
 ## Operator map
 
 `make help` is the authoritative operator surface. It lists the current runner
@@ -201,6 +220,13 @@ without network access or credentials. `make interpreter/model-behavior`
 separately qualifies each configured live model against the shared fixtures;
 it measures model behavior, not automatic fallback. A reported input problem
 or an incorrect answer that passes validation does not trigger fallback.
+
+Diagnostic mode records each request's messages and the assistant reply,
+including preceding tool-rejection feedback. It also retains the request when
+transport fails before a reply. Configured keys and recognizable credential
+forms are redacted before a 1,048,576-character limit per turn; truncation is marked.
+Use `SHOW_MODEL_OUTPUT=0` to suppress transcripts. Keep captured diagnostics
+private; they may contain fixture inputs and model reasoning.
 
 ## Terminal lifecycle contracts
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 import asyncio
 import socket
 from types import SimpleNamespace
@@ -57,7 +59,7 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.runner._session, "exchange", exchange):
             results = [
                 await self.runner.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key=provider_attempt_key,
                 )
@@ -94,7 +96,7 @@ class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             outcome, _response_document = await self.runner.generate(
-                result_context={}, maximum_result_bytes=786432,
+                result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                 client_input=_client_input(),
                 provider_attempt_key="attempt-key",
             )
@@ -126,7 +128,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         owner.use.return_value = (RunnerTerminalOutcome.SUCCEEDED, response)
         result = await backend.generate(
             client_input=_client_input(), provider_attempt_key="attempt-key",
-            result_context={}, maximum_result_bytes=786432,
+            result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
         )
         self.assertEqual(result, GenerationSucceeded(response["result_json"].encode("utf-8")))
 
@@ -167,7 +169,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
                 result = await backend.generate(
 
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="attempt-key",
                 )
@@ -214,7 +216,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(GenerationIndeterminate) as raised:
             await backend.generate(
-                result_context={}, maximum_result_bytes=786432,
+                result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                 client_input=_client_input(),
                 provider_attempt_key="attempt-key",
             )

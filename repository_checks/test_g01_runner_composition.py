@@ -63,14 +63,14 @@ class G01RunnerCompositionTests(unittest.TestCase):
                 lines = (_RUNNER / filename).read_text(encoding="utf-8").splitlines()
                 self.assertIn(mount, {line.strip() for line in lines})
 
-    def test_one_session_sends_all_eighteen_inputs_and_closes(self) -> None:
+    def test_one_session_sends_admission_reuse_and_verbosity_inputs_and_closes(self) -> None:
         requests, output = self._run_main()
         baseline = [
             {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
             {"smiles": "CCO", "h_solvent": "DMSO-d6", "c_solvent": "DMSO-d6"},
             {"smiles": "CCO", "h_solvent": "CDCl3", "c_solvent": "CDCl3"},
         ]
-        self.assertEqual([request["request_id"] for request in requests], list(range(1, 19)))
+        self.assertEqual([request["request_id"] for request in requests], list(range(1, 22)))
         self.assertEqual([request["model_input"] for request in requests], [
             *baseline, *baseline,
             {"smiles": "CCO", "h_solvent": "private-g01-runtime-rejection-marker-solvent", "c_solvent": "private-g01-runtime-rejection-marker-solvent"},
@@ -85,6 +85,7 @@ class G01RunnerCompositionTests(unittest.TestCase):
             baseline[-1],
             {"smiles": "N", "h_solvent": "DMSO-d6", "c_solvent": "DMSO-d6"},
             baseline[-1],
+            *([baseline[-1]] * 3),
         ])
         self.assertIn("attachment/readiness elapsed", output)
         self.assertIn("rejection and reuse OK", output)

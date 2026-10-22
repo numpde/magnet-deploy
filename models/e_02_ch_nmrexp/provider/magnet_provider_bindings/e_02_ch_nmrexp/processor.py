@@ -62,7 +62,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.provider_input import (
 )
 
 
-RESULT_SCHEMA_ID = "magnet.e02.generation_observation.v2"
+RESULT_SCHEMA_ID = "magnet.e02.generation_observation.v3"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 REQUIRED_NUCLEI = ("1H", "13C")
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
@@ -379,6 +379,7 @@ class AnalysisProcessor:
                     },
                 },
                 maximum_result_bytes=MAX_RESULT_BYTES,
+                verbosity=interpretation.verbosity,
             )
         except GenerationIndeterminate:
             return AnalysisIndeterminate()

@@ -1,5 +1,6 @@
 """Render endpoint and worker explanations without exposing credential text."""
 
+import json
 import re
 from collections import deque
 
@@ -32,13 +33,25 @@ def diagnostic_text(
 
     Recognizable credential forms cover unconfigured secrets in explanations;
     they cannot guarantee detection of every arbitrary secret. Callers that own
-    configured credentials must pass those exact values. No input payload or
-    arbitrary object is rendered here.
+    configured credentials must pass those exact values. Callers own which
+    text is appropriate for their receiving surface; no arbitrary object is
+    rendered here.
     """
 
-    for secret in sorted(set(secrets), key=len, reverse=True):
-        if secret:
-            value = value.replace(secret, "[redacted]")
+    spellings = set()
+    for secret in secrets:
+        if not secret:
+            continue
+        encoded = {secret, repr(secret)[1:-1]}
+        # Tool arguments can be JSON text inside an assistant JSON document.
+        for _ in range(2):
+            encoded |= {
+                json.dumps(item, ensure_ascii=ascii_only)[1:-1]
+                for item in encoded for ascii_only in (False, True)
+            }
+        spellings.update(encoded)
+    for secret in sorted(spellings, key=len, reverse=True):
+        value = value.replace(secret, "[redacted]")
     value = _PRIVATE_KEY.sub("[redacted private key]", value)
     value = _COOKIE.sub("[redacted cookie]", value)
     value = _URL_CREDENTIAL.sub(r"\1[redacted]@", value)

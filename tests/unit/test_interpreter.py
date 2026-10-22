@@ -155,10 +155,12 @@ class _RecordingGenerationBackend:
         provider_attempt_key: str,
         result_context: dict,
         maximum_result_bytes: int,
+        verbosity,
     ) -> E01GenerationResult:
         self.calls.append((client_input, provider_attempt_key))
         self.result_context = result_context
         self.maximum_result_bytes = maximum_result_bytes
+        self.verbosity = verbosity
 
         if isinstance(self.result, E01GenerationIndeterminate):
             raise self.result
@@ -385,6 +387,44 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fallback.cancelled)
         self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
+
+    async def test_verbosity_is_separate_from_scientific_admission_and_generation(self):
+        from magnet_provider.result_verbosity import ResultVerbosity
+        for level in ResultVerbosity:
+            with self.subTest(level=level):
+                call = _ScriptedEndpointCall(_assistant_turn("submit_interpretation", {
+                    "value": _semantic_input(), "verbosity": level.value,
+                }))
+                backend = _RecordingGenerationBackend()
+                result = await _processor(_endpoint("only", call), backend).process(
+                    _request(), progress=_RecordingProgress())
+                self.assertIsInstance(result, AnalysisSucceeded)
+                self.assertIs(backend.verbosity, level)
+                self.assertEqual(backend.calls[0][0].as_json_dict(), _semantic_input())
+
+    async def test_missing_or_invalid_verbosity_repairs_before_admission(self):
+        for arguments in ({"value": _semantic_input()},
+                          {"value": {**_semantic_input(), "verbosity": "medium"}},
+                          {"value": _semantic_input(), "verbosity": "verbose"},
+                          {"value": _semantic_input(), "verbosity": []}):
+            with self.subTest(arguments=list(arguments)):
+                call = _ScriptedEndpointCall(
+                    _assistant_turn("submit_interpretation", arguments),
+                    _assistant_turn("submit_interpretation", {"value": _semantic_input(), "verbosity": "medium"}),
+                )
+                backend = _RecordingGenerationBackend()
+                result = await _processor(_endpoint("only", call), backend).process(
+                    _request(), progress=_RecordingProgress())
+                self.assertIsInstance(result, AnalysisSucceeded)
+                self.assertEqual(len(call.prompts), 2)
+                self.assertEqual(len(backend.calls), 1)
+                self.assertEqual(backend.verbosity, "medium")
+                self.assertEqual(len(backend.validated), 1)
+                feedback = call.prompts[1][4]["content"]
+                self.assertIn("verbosity", feedback)
+                if "verbosity" not in arguments:
+                    self.assertIn("value", feedback)
+                    self.assertIn("top-level", feedback)
 
     async def test_prompts_are_reread_for_each_interpretation(self) -> None:
         call = _ScriptedEndpointCall(
@@ -1414,7 +1454,7 @@ def _assistant_turn(
 def _submitted_turn(value: object, *, call_id: str = "call-1") -> InterpreterTurn:
     return _assistant_turn(
         "submit_interpretation",
-        {"value": value},
+        {"value": value, "verbosity": "max"},
         call_id=call_id,
     )
 

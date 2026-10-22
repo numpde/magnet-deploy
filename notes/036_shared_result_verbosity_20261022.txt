@@ -1,0 +1,266 @@
+Shared result verbosity
+=======================
+
+2026-10-22
+
+Implementation
+--------------
+The user selected verbosity low | medium | max, default medium, as a field
+filter. No prose summaries, scientific transformations, changed candidate count,
+reranking, or changes to generation settings are introduced. The earlier G01
+design is in note 035.
+
+The shared interpreter prompt and submit_interpretation tool schema extract
+verbosity alongside the scientific value. The prompt chooses medium when no
+preference is requested. Missing or invalid emitted verbosity follows existing
+tool repair; it is not silently defaulted by Python. InterpretationResult
+carries the typed level; constructors and admission still receive only the
+scientific input.
+
+result_verbosity.py owns the three levels, cumulative low/medium selection and
+max bypass. Analysis exporters supply their own field lists and nesting.
+Missing owned fields fail at the exporter; unknown fields survive max.
+There is no recursive path language, field registry, or separate input parser.
+
+E01/E02 share generation_result.py. Low keeps schema_id, provider_attempt_key,
+branch, interpretation, verbosity, decode, seed, and candidates containing
+smiles, log_probability, token_count and terminated. Medium additionally keeps
+model_input. Max preserves the complete exported document and all candidate
+dataclass fields. Stored smiles retains precedence over its derived display
+default. Both workers filter before public JSON serialization and actual byte
+checking; the existing control-frame check then bounds its escaped envelope.
+The backend and processor continue forwarding opaque result bytes.
+
+G01 filters at its existing provider export boundary. Low retains the entire
+model_input, interpreter provenance, identity and level, plus mapped structure,
+H/C atom indices, shifts and H multiplicities. Medium adds the full J-candidate
+and J-count probability matrices. Max bypasses both public filters. Decimal
+strings, row ordering and scientific values remain unchanged. The existing
+1 MiB private frame limit and exact eight-field native/private contract remain;
+public filtering cannot make an oversized private worker response fit.
+
+Identity
+--------
+Public result schemas:
+  E01 magnet.e01.generation_observation.v4
+  E02 magnet.e02.generation_observation.v3
+  G01 magnet.g01.prediction_observation.v2
+
+E01/E02 pass verbosity explicitly through their generation port and private
+request, outside result_context and outside scientific input. Request IDs are
+magnet.e01.runner.generate.request.v4 and magnet.e02.runner.generate.request.v3;
+runner compatibility identities are magnet.e01.runner.v4 and magnet.e02.runner.v3.
+Success/terminal response envelopes, readiness and admission shapes are
+unchanged. G01 private requests and compatibility identity are unchanged.
+Checkpoint, vendored scientific source and source-closure pins are unchanged.
+
+The future provider-core seam remains consumer-owned interpreted value plus
+verbosity, followed by opaque product bytes. No provider-core dependency or
+adaptation layer was added.
+
+Verification scope
+------------------
+Scripted extraction/repair checks and real private sockets verify the new
+metadata remains separate from scientific admission and execution. Export tests
+check exact low/medium keys, unchanged candidate counts/order/values including
+capped rows, max future fields, and byte caps after filtering. G01 socket tests
+show a full result over the cap can fit at low, while still-oversize output
+fails with one prediction and no recomputation. Heavy inverse worker tests
+exercise all three levels with the same inference arguments and native
+GeneratedCandidate objects; native CPU checkers additionally compare outputs
+at all levels through real loaded model/processor composition.
+
+The model-behavior corpus adds explicit preferences for all three stages and
+checks default-medium expectations on existing submission cases. Scripted
+medium output alone does not establish a live model's preference extraction.
+Native-image identities and completed checks are recorded below. Bounded live
+E01 preference checks and their observed failures are recorded separately.
+
+Independent review covered extraction, field ownership, protocol identity,
+repair diagnostics, prompt instructions and the retained-value assertions.
+No live deployment change is part of this implementation run. Browser
+presentation, CUDA/GPU behavior, serving-limit memory and chemical accuracy
+remain separate qualification claims.
+
+Initial filtering qualification
+-------------------------------
+The production CPU image builds and maintained runner/test/runtime checks
+passed for E01, E02 and G01. Embedded worker suites passed E01 9 tests, E02 8
+tests and G01 30 tests. The inverse proofs compare the same fixed-seed loaded
+checkpoint output at all three field levels, including exact completion-command
+byte encoding. The G01 proof compares all levels of a loaded checkpoint output
+while retaining its existing rejection, reuse and owner-loss proof.
+
+Clean source snapshot: /tmp/magnet-verbosity-qualification-jsbox9h8
+Build/E01/E02/full-provider proof revision:
+  d979e66ea7e34eb20ff8ac2819775e006d5432be
+Final G01 checker proof revision:
+  cf0c11f4ca5be8a96b1fe4865c975ee38f1190e2
+The second revision changes only the G01 checker ordering and its scripted-peer
+test, appending verbosity cases after the original rejection/reuse sequence.
+The selected worker/provider implementation inputs are identical.
+
+Exact native image identities:
+  E01 inputs sha256:5ec7cf35f31b8cc2f13729f1768853b80d39eab2bd64212caed48eed6ed8266f
+  E01 image  sha256:04cc0c2d50247bf8b4f1737975f3e399c0555e3ab422ecabc04d1400eec18e38
+  E02 inputs sha256:7b073b601416fe3b725df1ec93e9efc8a1576adbdada7831e769986773fb2fda
+  E02 image  sha256:690a0a249889a35eda772ca87b1e1d495bde47dd7f95d01a0d6cef82ec72d120
+  G01 inputs sha256:d98b0d2839ef132f9e7511656f326bac6229a7c696a4ace40e1c9e62b418f45c
+  G01 image  sha256:f4bea89a3278c9847578df58ee9acffb85aa8ba7087886c50107c051e3c95aaa
+  ProArt provider inputs sha256:ca27f5fe08268d564dd91e16686059561704260554112b9fc35a872b3ff6e640
+  ProArt provider image  sha256:67163baf1b8c1ea935989d351f1cbd53dd0595c6287e2e1108b5d224e0238ea1
+
+make provider/test/runtime PRODUCT=proart passed its complete three-runner
+composition using private fixture credentials, a scripted interpreter and a
+run-local HTTPS fake API. This proves installed provider transport/publication,
+not delivery through the live nmr.localhost API or browser rendering.
+
+make test/generation-oom passed both updated inverse protocols: one cgroup OOM
+kill, worker status -9, exactly two identical generation requests, recovered
+opaque bytes, and automatic Docker restart. Disposable proof containers and
+volumes were removed. No GPU OOM claim follows.
+
+Evidence logs under /tmp:
+  magnet-verbosity-e01-build.log, magnet-verbosity-e02-build.log
+  magnet-verbosity-g01-build.log, magnet-verbosity-provider-build.log
+  magnet-verbosity-e01-runtime.log, magnet-verbosity-e02-runtime.log
+  magnet-verbosity-g01-final-runtime.log, magnet-verbosity-provider-runtime.log
+  magnet-verbosity-oom.log
+
+The first draft full run found an outdated fixed corpus-size assertion; the
+next found the G01 proof's shifted scripted rejection IDs. Both were corrected
+at their test boundaries. The initial native-build preflight rejected an
+unsorted input manifest before any Docker build; its ordering was corrected.
+A later draft passed repository/unit/contract checks but its integration lane
+found an old scripted submit_interpretation envelope without verbosity. Adding
+explicit medium to that fixture restored the existing fallback/repair tests;
+no legacy production fallback was added. Failed drafts are not counted as
+passing qualification.
+
+The filtering-slice make test aggregate passed all 1,276 checks in the maintained offline
+containers: 201 repository, 848 unit, 25 contract and 202 integration tests.
+Log: /tmp/magnet-verbosity-verified-test.log. The focused integration lane also
+passed all 202 checks after updating its scripted submit envelope; its refusal
+envelope and transport/repair assertions remain unchanged. No host Python test
+fallback was used. git diff --check passes. The source-review session's final
+audit found no implementation blockers.
+Independent comparison with cf0c11f4ca5be8a96b1fe4865c975ee38f1190e2 found only
+notes 035/036, that integration fixture and OOM-test import placement differ
+from the snapshot. Selected runtime inputs match the native qualification.
+
+Live interpreter checks
+-----------------------
+Four bounded E01 checks select the existing acetone__clear_prose case
+(no preference, expected medium) and verbosity_low/medium/max reviewed fixture
+cases. The configuration is codah-openai-gpt-5-6-luna, whose configured
+destination is https://api.openai.com/v1. These are credentialed outbound model
+requests and potentially billable; they use authored public fixture inputs.
+Each maintained invocation first sends a tiny endpoint check, then permits up
+to three fixture interpretation turns with at most two HTTP attempts per turn.
+The four checks normally make eight model requests and are bounded at 32 HTTP
+attempts including endpoint probes, repair and transport retries. The probe
+asks only to report that no interpretation input was supplied. Each selected
+fixture interpretation has the existing 240-second aggregate deadline.
+
+Automatic approval review initially rejected this egress. The user then
+explicitly approved the concrete four quiet checks. Each case ran once:
+  acetone__clear_prose: PASS, default medium, 1 turn, 1 constructor attempt.
+  verbosity_low: FAIL, report_input_problem, 3 turns, 0 constructor attempts.
+  verbosity_medium: FAIL, unavailable, 3 turns, 3 constructor rejections.
+  verbosity_max: PASS, 1 turn, 1 constructor attempt.
+All four endpoint checks passed. Passing cases checked both the requested level
+and the unchanged expected scientific input. These are interpreter checks,
+not new inference Jobs or browser evidence. No live E02/G01 checks ran.
+
+Logs: /tmp/magnet-verbosity-live-acetone__clear_prose.log and
+/tmp/magnet-verbosity-live-verbosity_low.log, verbosity_medium.log and
+verbosity_max.log (each latter name has the same magnet-verbosity-live- prefix).
+The original quiet loop stopped after low failed; the two remaining approved
+quiet cases were subsequently completed once each. These were the original runs.
+
+Quiet mode did not retain assistant arguments or detailed rejection evidence.
+The counters alone did not establish why low/medium failed. An initial attempt
+to enable local model-output capture was rejected before execution because
+the original approval covered quiet checks only. The user subsequently gave
+explicit direction to maximize transparency modulo secrets. Automatic review
+then accepted bounded diagnostic capture on the same endpoint/model.
+
+One diagnostic run per failed fixture followed, before changing the prompt:
+  low: PASS, 1 turn, 1 constructor attempt; original failure cause remains unknown.
+  medium: FAIL, 0 constructor attempts; the model placed verbosity inside value
+    instead of alongside it in its first two submissions, then reported the
+    complete input as rejected.
+Both original quiet failure causes remain unknown because their argument and
+rejection evidence was discarded. In particular, the original medium run
+reached and failed scientific construction three times, whereas the diagnostic
+medium run failed the outer tool shape before construction. The observed nesting
+explains only the later diagnostic failure; it does not establish the cause of
+the original constructor rejections or show that the prompt fix repaired them.
+Logs: /tmp/magnet-verbosity-diagnostic-low.log and
+/tmp/magnet-verbosity-diagnostic-medium.log. These use protected local files;
+captured model arguments and source text are not committed.
+
+The shared prompt and repair message now explicitly require value and verbosity
+as sibling top-level arguments. value contains only scientific input. Protocol
+correction explains that an envelope error does not mean the source is missing.
+There is no nested-field coercion, silent default or scientific schema relaxation.
+The actionable correction was based on observed arguments, not the quiet counters.
+
+Diagnostic mode now retains a deep copy of request messages before I/O, including
+earlier assistant arguments and tool feedback, plus the returned assistant
+message when present. Raw assistant forbidden-marker detection still precedes
+redaction. Existing diagnostic_text owns secret handling, including raw, repr
+and nested JSON/Unicode spellings of configured credentials. The renderer
+redacts normalized string leaves before JSON encoding, preserving the outer
+transcript structure, and bounds each rendered turn at 1,048,576 characters
+with an explicit truncation marker. No journal or second redaction owner was
+introduced. Tests cover independent credential encodings, recognizable secret
+fields, failure before a response, truncation and raw marker detection.
+
+After this fix, exactly one further run each of low and medium passed in
+1 turn with 1 constructor attempt and 0 constructor rejections, checking the
+requested level and unchanged scientific input:
+  /tmp/magnet-verbosity-fixed-low.log
+  /tmp/magnet-verbosity-fixed-medium.log
+Default-medium and max passed before the prompt correction; low and explicit
+medium passed after it. This is not a four-case run on the final prompt, nor
+live E02/G01 qualification. No further model sampling was performed.
+
+Final transparency qualification
+--------------------------------
+Final clean qualification snapshot revision:
+  ff74fe77ee952094668325d6af4b600508e24f20
+Snapshot directory remains /tmp/magnet-verbosity-qualification-jsbox9h8.
+This is an isolated temporary qualification commit, not a root-worktree commit.
+Final make test passed all 1,280 tests: 201 repository, 852 unit, 25 contract and
+202 integration. Log: /tmp/magnet-verbosity-transparency-test.log.
+
+Fresh provider and G01 builds include the shared prompt/diagnostic changes:
+  ProArt provider inputs sha256:4cc985ced245e5d46a1abb1d3f2e9c35598e6d69ff106c017a6d8a5c1c67644e
+  ProArt provider image  sha256:a09f9d480ee5f0b1267d5854268e5ea2b224a41d7eb8f246ee429698048a350c
+  G01 inputs sha256:c167ebc7170112d34b1da7158f7665b7bc0aae29f415b2a65ea6fe949c74e8c5
+  G01 image  sha256:8b624a254c87b3e6e7c86f762a265fbb278c66fcbdbf637062dc9a13b7e8ad42
+Logs: /tmp/magnet-verbosity-transparency-provider-build.log and
+/tmp/magnet-verbosity-transparency-g01-build.log. Both builds passed. E01/E02
+worker selected inputs and image identities above remain unchanged; the later
+interpreter/diagnostic changes are provider inputs, not inverse worker inputs.
+
+Final maintained runtime checks all passed from that snapshot:
+  make runner/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+  make runner/test/runtime RUNNER=e_02_ch_nmrexp TARGET=cpu-x86_64
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
+  make provider/test/runtime PRODUCT=proart
+Logs: /tmp/magnet-verbosity-transparency-e01-runtime.log,
+/tmp/magnet-verbosity-transparency-e02-runtime.log,
+/tmp/magnet-verbosity-transparency-g01-runtime.log and
+/tmp/magnet-verbosity-transparency-provider-runtime.log.
+Each command exited zero and reported its proved composition with the exact
+image identities above. Disposable proof containers, volumes and networks were
+removed by their maintained cleanup lanes. These are loaded CPU model and fake
+API proofs, not new live API Jobs or a deployment. The earlier real cgroup OOM
+qualification remains applicable: the transparency follow-up changes no inverse
+worker input, wire protocol or recovery behavior.
+
+The existing localhost provider and E01/E02 containers retain their earlier
+images, are running with zero restarts, and were not redeployed for this work.
+The new implementation remains uncommitted in the working tree.

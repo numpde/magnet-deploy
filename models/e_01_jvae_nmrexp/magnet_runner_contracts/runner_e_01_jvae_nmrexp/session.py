@@ -12,6 +12,7 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     ClientInputError,
 )
 
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import (
     CanonicalJsonTypeError,
     CanonicalJsonValueError,
@@ -26,7 +27,7 @@ from magnet_provider.runner_session import (
     send_runner_document,
 )
 READY_SCHEMA_ID = "magnet.e01.runner.ready.v1"
-GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v3"
+GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v4"
 GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v3"
 GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v3"
 GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v3"
@@ -265,6 +266,7 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         "request_id",
         "result_context",
         "maximum_result_bytes",
+        "verbosity",
         "schema_id",
         "seed",
     }:
@@ -289,6 +291,8 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         value["maximum_result_bytes"], lower=1, upper=2**32 - 1,
         reason="invalid_result_byte_limit",
     )
+    if type(value["verbosity"]) is not str or value["verbosity"] not in (level.value for level in ResultVerbosity):
+        raise RunnerSessionError("invalid_result_verbosity")
     decode = value["decode"]
     if type(decode) is not dict or set(decode) != {
         "do_sample",

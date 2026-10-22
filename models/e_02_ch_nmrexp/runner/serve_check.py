@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 import asyncio
 from hashlib import sha256
 import json
@@ -66,7 +68,7 @@ async def _check() -> None:
                 or prompt[-1].get("content") != _SOURCE_TEXT
             ):
                 raise AssertionError("processor passed unexpected interpreter facts")
-            arguments = {"value": interpreted.as_json_dict()}
+            arguments = {"value": interpreted.as_json_dict(), "verbosity": verbosity.value}
             assistant_message: dict[str, object] = {
                 "role": "assistant",
                 "content": None,
@@ -101,33 +103,45 @@ async def _check() -> None:
             interpretation_timeout_seconds=30,
             generation_backend=backend,
         )
-        progress = _RecordingProgress()
-        result = await processor.process(
-            _analysis_request(),
-            progress=progress,
-        )
-        if type(result) is not AnalysisSucceeded:
-            raise AssertionError("production composition did not return success")
-        document = json.loads(result.canonical_result)
-        candidates = document["candidates"]
-        assert candidates
-        for candidate in candidates:
-            assert math.isfinite(candidate["log_probability"])
-            assert type(candidate["token_count"]) is int and candidate["token_count"] > 0
-            assert type(candidate["terminated"]) is bool
-            assert {"token_ids", "tokens", "smiles"} <= candidate.keys()
-        means = [row["log_probability"] / row["token_count"] for row in candidates]
-        assert means == sorted(means, reverse=True)
-        command = prepare_attempt_complete(
-            execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
-            result_schema_id=result.result_schema_id, canonical_result=result.canonical_result,
-        )
-        assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.canonical_result
-        if progress.phases != [
-            AttemptProgressPhase.PREPARING,
-            AttemptProgressPhase.RUNNING,
-        ]:
-            raise AssertionError("processor progress phases drifted")
+        documents = {}
+        for verbosity in ResultVerbosity:
+            progress = _RecordingProgress()
+            result = await processor.process(
+                _analysis_request(),
+                progress=progress,
+            )
+            if type(result) is not AnalysisSucceeded:
+                raise AssertionError("production composition did not return success")
+            document = json.loads(result.canonical_result)
+            candidates = document["candidates"]
+            assert candidates
+            for candidate in candidates:
+                assert math.isfinite(candidate["log_probability"])
+                assert type(candidate["token_count"]) is int and candidate["token_count"] > 0
+                assert type(candidate["terminated"]) is bool
+                assert "smiles" in candidate
+                assert ("token_ids" in candidate) == (verbosity is ResultVerbosity.MAX)
+                assert ("tokens" in candidate) == (verbosity is ResultVerbosity.MAX)
+            means = [row["log_probability"] / row["token_count"] for row in candidates]
+            assert means == sorted(means, reverse=True)
+            command = prepare_attempt_complete(
+                execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+                result_schema_id=result.result_schema_id, canonical_result=result.canonical_result,
+            )
+            assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.canonical_result
+            if progress.phases != [
+                AttemptProgressPhase.PREPARING,
+                AttemptProgressPhase.RUNNING,
+            ]:
+                raise AssertionError("processor progress phases drifted")
+            assert document["verbosity"] == verbosity.value
+            assert ("model_input" in document) == (verbosity is not ResultVerbosity.LOW)
+            documents[verbosity] = document
+        complete = documents[ResultVerbosity.MAX]["candidates"]
+        for document in documents.values():
+            assert len(document["candidates"]) == len(complete)
+            for actual, full in zip(document["candidates"], complete, strict=True):
+                assert actual == {key: full[key] for key in actual}
     finally:
         # Closing the Unix backend is the production shutdown signal. The
         # host check subsequently requires the supervisor's owner-loss status.

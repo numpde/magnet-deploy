@@ -8,6 +8,7 @@ from typing import cast
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.runner_session import RunnerSession, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
@@ -58,6 +59,7 @@ class Runner:
         provider_attempt_key: str,
         result_context: dict[str, JsonValue],
         maximum_result_bytes: int,
+        verbosity: ResultVerbosity,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         request: dict[str, JsonValue] = {
             "decode": _decode_policy(),
@@ -65,6 +67,7 @@ class Runner:
             "request_id": self._take_request_id(),
             "result_context": result_context,
             "maximum_result_bytes": maximum_result_bytes,
+            "verbosity": verbosity.value,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
             "seed": _seed_for(provider_attempt_key),
         }

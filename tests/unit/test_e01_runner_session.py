@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 import socket
 import threading
 import unittest
@@ -348,7 +350,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(e01_runner.is_reusable)
             with self.assertRaisesRegex(RuntimeError, "ids are exhausted"):
                 await e01_runner.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -398,7 +400,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 RunnerTerminalOutcome.EXECUTION_FAILED,
             ):
                 outcome, _ = await e01_runner.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=client_input,
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -474,7 +476,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(owner.fileno(), -1)
             with self.assertRaisesRegex(RuntimeError, "retired"):
                 await e01_runner.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=client_input,
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -513,7 +515,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 "generate_request_id_mismatch",
             ):
                 await e01_runner.generate(
-                    result_context={}, maximum_result_bytes=786432,
+                    result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="e01-test-attempt",
                 )
@@ -535,7 +537,7 @@ def _generate_request() -> dict[str, object]:
             "top_k": None, "top_p": "1", "use_cache": True,
         },
         "model_input": {"atom_counts": {"C": 1}, "nmr": {"fixture": True}},
-        "request_id": 7, "result_context": {}, "maximum_result_bytes": 786432,
+        "request_id": 7, "result_context": {}, "maximum_result_bytes": 786432, "verbosity": "max",
         "schema_id": GENERATE_REQUEST_SCHEMA_ID, "seed": 42,
     }
 

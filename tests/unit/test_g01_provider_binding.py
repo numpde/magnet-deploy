@@ -187,7 +187,7 @@ class G01BindingPublicationTests(unittest.TestCase):
         self.assertEqual(implementation.identity.analysis_kind_ref, "peaks_from_mol")
         self.assertEqual(implementation.runner_requirement.runner_ref, RUNNER_REF)
         self.assertEqual(implementation.runner_requirement.runner_contract_id, RUNNER_CONTRACT_ID)
-        self.assertEqual(implementation.result_schema_id, "magnet.g01.prediction_observation.v1")
+        self.assertEqual(implementation.result_schema_id, "magnet.g01.prediction_observation.v2")
         self.assertEqual(implementation.maximum_result_bytes, MAX_CANONICAL_RESULT_BYTES)
         for path in (Path(binding.__file__), implementation.failure_policy_path, implementation.hello_description_path):
             self.assertTrue(path.is_file())

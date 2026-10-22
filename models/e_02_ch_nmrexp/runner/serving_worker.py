@@ -26,6 +26,7 @@ from magnet.stairway.e_02_ch_nmrexp.inference import (
     NmrInference,
 )
 from magnet.stairway.e_02_ch_nmrexp.data.nmr_schema import NMR_J_SLOTS
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
 from magnet.generation import DecodeConfig
 from magnet_provider.generation_result import GenerationResultTooLarge, generation_result_json
@@ -431,6 +432,7 @@ def _execute_generation(
             generation, context=request_json["result_context"],
             model_input=request_json["model_input"], decode=request_json["decode"],
             seed=seed, maximum_bytes=request_json["maximum_result_bytes"],
+            verbosity=ResultVerbosity(request_json["verbosity"]),
         )
     except GenerationResultTooLarge:
         raise

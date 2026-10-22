@@ -1,5 +1,6 @@
 """Check credential exclusion and readable evidence at bounded diagnostic sinks."""
 
+import json
 import unittest
 
 from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
@@ -37,6 +38,25 @@ class DiagnosticTextTests(unittest.TestCase):
         self.assertIn("Cause: [redacted]", rendered)
         self.assertIn("[truncated]", rendered)
         self.assertNotIn("fixture-key", rendered)
+
+    def test_known_secret_json_and_repr_spellings_are_redacted_before_bounds(self):
+        key = 'fixture-secret-"quoted"\\path-☃'
+        arguments = json.dumps({"value": {"echo": key}})
+        examples = {
+            "plain": key,
+            "repr": repr(key),
+            "JSON string": json.dumps(key),
+            "tool arguments": arguments,
+            "assistant containing JSON arguments": json.dumps({"function": {"arguments": arguments}}),
+        }
+        for seam, text in examples.items():
+            with self.subTest(seam=seam):
+                rendered = diagnostic_text("Reason: " + text + " details" * 20,
+                                           secrets=(key,), maximum_chars=100)
+                self.assertIn("Reason:", rendered)
+                self.assertIn("[redacted]", rendered)
+                self.assertNotIn("fixture-secret", rendered)
+                self.assertIn("[truncated]", rendered)
 
     def test_obvious_credentials_survive_neither_structured_nor_freeform_text(self):
         for value in (

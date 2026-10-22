@@ -90,7 +90,9 @@ async def _interpret_authored_job(prompt: InterpreterPrompt) -> InterpreterTurn:
     # Shared interpretation places the immutable source after system and
     # capability instructions; later repair messages must not replace it.
     source = prompt[2]["content"]
-    arguments = {"value": json.loads(source)}
+    value = json.loads(source)
+    verbosity = value.pop("verbosity", "max")
+    arguments = {"value": value, "verbosity": verbosity}
     return InterpreterTurn(
         assistant_message={"role": "assistant", "content": None, "tool_calls": [{
             "id": "g01-runner-proof-call", "type": "function", "function": {
@@ -157,6 +159,17 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
         reused = await _predict(processor, failure_policy, inputs[-1], request_id=request_id)
         _require_correspondence(reused, joint, request_id=request_id)
         request_id += 1
+
+    for index, verbosity in enumerate(("low", "medium", "max"), request_id):
+        filtered = await _predict(processor, failure_policy,
+            {**inputs[-1], "verbosity": verbosity}, request_id=index)
+        expected_keys = {
+            "projected_atom_mapped_cxsmiles", "h_atom_indices", "h_shifts_ppm",
+            "h_multiplicity", "c_atom_indices", "c_shifts_ppm",
+        }
+        if verbosity != "low":
+            expected_keys |= {"h_reported_j_candidates_hz", "h_reported_j_count_probabilities"}
+        assert filtered == {key: joint[key] for key in expected_keys}
 
 
 async def _exchange(

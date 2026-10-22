@@ -7,6 +7,7 @@ from typing import Protocol, TypeAlias, cast
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.text_provenance import ProviderDiagnosticText
 
@@ -78,6 +79,7 @@ class GenerationBackend(Protocol):
         provider_attempt_key: str,
         result_context: dict[str, JsonValue],
         maximum_result_bytes: int,
+        verbosity: ResultVerbosity,
     ) -> GenerationResult: ...
 
     async def aclose(self) -> None: ...

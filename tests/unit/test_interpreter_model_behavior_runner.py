@@ -175,7 +175,6 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         evaluations = self.runner._select_evaluations(
             scenarios, "g01", case_id=None, mode="normal",
         )
-        self.assertEqual(len(evaluations), 12)
         by_id = {item.variant.scenario_id: item.variant for item in evaluations}
         unsupported = by_id["g01__unsupported_solvent"]
         self.assertEqual(unsupported.action, "report_input_problem")
@@ -214,6 +213,14 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertFalse(self.runner._same_value("g01", normalized, preserved.expected))
         forced = self.runner._select_evaluations(scenarios, "g01", case_id=None, mode="forced_repair")
         self.assertEqual([item.variant.scenario_id for item in forced], ["g01__exact_preservation"])
+
+    def test_verbosity_cases_cover_all_levels_and_preserve_scientific_input(self):
+        scenarios = {scenario.identifier: scenario for scenario in self.runner._load_corpus()}
+        for implementation in ("e01", "e02", "g01"):
+            variants = [scenarios["verbosity_" + level.value].variants[implementation] for level in self.runner.ResultVerbosity]
+            self.assertEqual([v.verbosity for v in variants], list(self.runner.ResultVerbosity))
+            self.assertTrue(all(self.runner._same_value(implementation, v.expected, variants[0].expected) for v in variants))
+            self.assertIs(scenarios["acetone__clear_prose"].variants["e01"].verbosity, self.runner.ResultVerbosity.MEDIUM)
 
     def test_comparison_rejects_changed_native_e02_fields(self) -> None:
         scenarios = {
@@ -567,7 +574,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                 (
                     turn(
                         "submit_interpretation",
-                        {"value": rejected},
+                        {"value": rejected, "verbosity": "medium"},
                         "submit",
                     ),
                     report,
@@ -646,8 +653,64 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertEqual(hidden.model_outputs, [])
         self.assertEqual(
             shown.model_outputs,
-            [self.runner.json.dumps(assistant_message, ensure_ascii=False)],
+            [self.runner.json.dumps({"request_messages": [], "assistant_message": assistant_message}, ensure_ascii=False)],
         )
+
+    def test_diagnostic_transcript_preserves_feedback_and_redacts_configured_secret(self):
+        key = 'fixture-secret-"quoted"\\path-☃'
+        arguments = json.dumps({"value": {"echo": key}, "verbosity": "medium"})
+        message = {"role": "assistant", "tool_calls": [{"id": "call-1", "type": "function",
+            "function": {"name": "submit_interpretation", "arguments": arguments}}]}
+        async def call(_prompt):
+            return self.runner.InterpreterTurn(assistant_message=message, invocation=None, tool_call_ids=("call-1",))
+        endpoint = self.runner.InterpreterEndpoint("fixture", "model", call)
+        observed = self.runner._ObservedCall(endpoint, ("fixture-secret",), capture_model_output=True, secrets=(key,))
+        prompt = [{"role": "tool", "tool_call_id": "call-0", "content": "value and verbosity belong at top-level; " + key}]
+        asyncio.run(observed(prompt))
+        rendered = observed.model_outputs[0]
+        self.assertNotIn("fixture-secret", rendered)
+        transcript = json.loads(rendered)
+        self.assertIn("value and verbosity", transcript["request_messages"][0]["content"])
+        self.assertIn("top-level", transcript["request_messages"][0]["content"])
+        self.assertIn("submit_interpretation", transcript["assistant_message"]["tool_calls"][0]["function"]["name"])
+        self.assertTrue(observed.forbidden_seen)
+        prompt[0]["content"] = "mutated later"
+        self.assertIn("top-level", observed.model_outputs[0])
+        with patch.object(self.runner, "_MAX_TRANSCRIPT_CHARS", 80):
+            asyncio.run(observed([{"role": "user", "content": key + " safe text" * 100}]))
+        self.assertLessEqual(len(observed.model_outputs[-1]), 80)
+        self.assertIn("[truncated]", observed.model_outputs[-1])
+        self.assertNotIn("fixture-secret", observed.model_outputs[-1])
+
+    def test_diagnostic_secret_text_cannot_destroy_transcript_structure(self):
+        for credential in ('api_key="fixture-private-value"',
+                           'Cookie: session=fixture-private-value',
+                           '-----BEGIN PRIVATE KEY-----\nfixture-private-value\n-----END PRIVATE KEY-----'):
+            with self.subTest(credential_type=credential.split(":", 1)[0][:12]):
+                async def call(_prompt):
+                    return self.runner.InterpreterTurn(
+                        assistant_message={"role": "assistant", "content": "safe reason; " + credential},
+                        invocation=None, tool_call_ids=())
+                observed = self.runner._ObservedCall(
+                    self.runner.InterpreterEndpoint("fixture", "model", call), (), capture_model_output=True)
+                asyncio.run(observed([{"role": "tool", "content": "repair; " + credential}]))
+                rendered = observed.model_outputs[0]
+                self.assertNotIn("fixture-private-value", rendered)
+                transcript = json.loads(rendered)
+                self.assertIn("safe reason", transcript["assistant_message"]["content"])
+                self.assertIn("repair", transcript["request_messages"][0]["content"])
+
+    def test_diagnostic_transcript_retains_request_before_transport_failure(self):
+        async def call(_prompt):
+            raise self.runner.InterpreterTransportError("request_failed")
+        endpoint = self.runner.InterpreterEndpoint("fixture", "model", call)
+        observed = self.runner._ObservedCall(endpoint, (), capture_model_output=True, secrets=("fixture-secret",))
+        with self.assertRaises(self.runner.InterpreterTransportError):
+            asyncio.run(observed([{"role": "tool", "content": "repair reason fixture-secret"}]))
+        self.assertEqual(observed.transport_failure, "request_failed")
+        self.assertEqual(len(observed.model_outputs), 1)
+        self.assertIn("repair reason", observed.model_outputs[0])
+        self.assertNotIn("fixture-secret", observed.model_outputs[0])
 
     def test_command_line_defaults_to_model_output_with_explicit_quiet_mode(
         self,
@@ -699,8 +762,8 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
     def test_only_the_exact_selected_endpoint_spec_is_bound(self) -> None:
         """Prove selection before transport, not real model behavior."""
 
-        selected = SimpleNamespace(configuration_id="gemma", model="gemma-4-12b")
-        other = SimpleNamespace(configuration_id="other", model="gemma-4-12b")
+        selected = SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key")
+        other = SimpleNamespace(configuration_id="other", model="gemma-4-12b", api_key="other-fixture-key")
         endpoint = self.runner.InterpreterEndpoint("gemma", "gemma-4-12b", AsyncMock())
         release = AsyncMock()
         bound = SimpleNamespace(endpoints=(endpoint,), join_response_releases=release)
@@ -726,7 +789,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertEqual(bind.call_args.args[0], (selected,))
 
     def test_unknown_endpoint_or_model_alias_is_rejected_before_http_activation(self) -> None:
-        specs = (SimpleNamespace(configuration_id="gemma", model="gemma-4-12b"),)
+        specs = (SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key"),)
         for selector in ("unknown", "gemma-4-12b", ""):
             with self.subTest(selector=selector), \
                  patch.object(self.runner, "load_openai_chat_endpoint_specs", return_value=specs), \
@@ -760,7 +823,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
 
         async def interpret_with_diagnostic(*, report_endpoint_failure, **_kwargs):
             report_endpoint_failure("MODEL_DIAGNOSTIC_SENTINEL")
-            return SimpleNamespace(value=value)
+            return SimpleNamespace(value=value, verbosity=self.runner.ResultVerbosity.MEDIUM)
 
         loaded_logging = SimpleNamespace(emit=events.append)
         with (

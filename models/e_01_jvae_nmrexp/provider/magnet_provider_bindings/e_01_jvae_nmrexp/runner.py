@@ -8,6 +8,7 @@ from typing import cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
@@ -64,6 +65,7 @@ class E01Runner:
         provider_attempt_key: str,
         result_context: dict[str, JsonValue],
         maximum_result_bytes: int,
+        verbosity: ResultVerbosity,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         request_id = self._take_request_id()
 
@@ -73,6 +75,7 @@ class E01Runner:
             "request_id": request_id,
             "result_context": result_context,
             "maximum_result_bytes": maximum_result_bytes,
+            "verbosity": verbosity.value,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
             "seed": _seed_for(provider_attempt_key),
         }

@@ -8,6 +8,7 @@ import sys
 import time
 
 from magnet_provider import owner_session_supervisor
+from magnet_provider.result_verbosity import ResultVerbosity
 
 # Reuse the same stage contracts and synthetic inputs as the socket tests.
 sys.path.insert(0, "/test-suites/unit")
@@ -72,7 +73,7 @@ async def client(stage):
     backend = stage.backend(socket_path=SOCKET, startup_timeout=30, request_timeout=25)
     try:
         await backend.ensure_ready()
-        result = await backend.generate(result_context={}, maximum_result_bytes=786432, client_input=stage.client_input, provider_attempt_key="oom-proof")
+        result = await backend.generate(result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX, client_input=stage.client_input, provider_attempt_key="oom-proof")
         assert type(result) is stage.succeeded, "Generation did not succeed after the OOM restart"
         receipt = json.loads((ROOT / "oom.json").read_text())
         assert receipt == {"oom_kills": 1, "worker_status": -9}, f"OOM proof lacks one kernel kill and worker SIGKILL: {receipt}"

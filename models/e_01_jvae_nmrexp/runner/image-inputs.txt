@@ -4,6 +4,7 @@ magnet_provider/failure_message.py
 magnet_provider/generation_result.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/owner_session_supervisor.py
+magnet_provider/result_verbosity.py
 magnet_provider/runner_session.py
 models/e_01_jvae_nmrexp/magnet-closure.sha256
 models/e_01_jvae_nmrexp/magnet/

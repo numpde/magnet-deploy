@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from magnet_provider.result_verbosity import ResultVerbosity
+
 from dataclasses import dataclass
 import json
 import socket
@@ -73,10 +75,16 @@ class ServingWorkerTests(unittest.TestCase):
             codec=SimpleNamespace(node_slots=80), device=SimpleNamespace(type="cpu"),
             generate=lambda **_kwargs: candidates,
         )
+        calls = []
+        def generate(**kwargs):
+            calls.append(kwargs)
+            return candidates
+        inference.generate = generate
+        model_input = object()
         request, _, seed, decode = _parse_generate_command(_generate_request(1))
         response = _execute_generation(
             request_json=request, seed=seed,
-            nmr_input=object(), decode_config=decode, inference=inference,
+            nmr_input=model_input, decode_config=decode, inference=inference,
         )
         client, worker = socket.socketpair()
         self.addCleanup(client.close)
@@ -94,6 +102,20 @@ class ServingWorkerTests(unittest.TestCase):
         self.assertFalse(capped["terminated"])
         self.assertEqual(capped["token_count"], 4)
 
+        for verbosity in (ResultVerbosity.LOW, ResultVerbosity.MEDIUM):
+            request, _, seed, decode = _parse_generate_command({**_generate_request(1), "verbosity": verbosity.value})
+            response = _execute_generation(request_json=request, seed=seed,
+                nmr_input=model_input, decode_config=decode, inference=inference)
+            send_document(worker, response)
+            filtered = json.loads(receive_document(client)["result_json"])
+            self.assertEqual(filtered["verbosity"], verbosity.value)
+            self.assertEqual("model_input" in filtered, verbosity is ResultVerbosity.MEDIUM)
+            self.assertEqual(len(filtered["candidates"]), len(exported["candidates"]))
+            for actual, full in zip(filtered["candidates"], exported["candidates"], strict=True):
+                keys = ("smiles", "log_probability", "token_count", "terminated")
+                self.assertEqual(actual, {key: full[key] for key in keys})
+        self.assertEqual(calls, [calls[0]] * 3)
+
     def test_actual_payload_and_escaped_frame_limits_leave_boot_reusable(self):
         for boundary in ("public", "frame"):
             with self.subTest(boundary=boundary):
@@ -109,7 +131,7 @@ class ServingWorkerTests(unittest.TestCase):
                 if boundary == "frame":
                     payload = generation_result_json(candidates, context=request["result_context"],
                         model_input=request["model_input"], decode=request["decode"], seed=1,
-                        maximum_bytes=786432)
+                        maximum_bytes=786432, verbosity=ResultVerbosity.MAX)
                     self.assertLess(len(payload.encode("utf-8")), request["maximum_result_bytes"])
                     self.assertGreater(len(canonical_json_bytes({
                         "schema_id": GENERATE_RESPONSE_SCHEMA_ID, "request_id": 1,
@@ -347,8 +369,8 @@ def _generate_request(request_id: int) -> dict[str, object]:
         },
         "model_input": _model_input(),
         "request_id": request_id,
-        "result_context": {"schema_id": "public.test.v1"},
-        "maximum_result_bytes": 786432,
+        "result_context": {"schema_id": "public.test.v1", "provider_attempt_key": "worker-test", "interpretation": {}},
+        "maximum_result_bytes": 786432, "verbosity": "max",
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 1,
     }

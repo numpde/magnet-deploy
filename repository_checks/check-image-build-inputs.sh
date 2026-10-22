@@ -458,7 +458,7 @@ run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
     fail 'G01 product image build did not use its captured identity and declared inventory build argument'
 assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
 
-proart_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"e02","runner_contract_id":"magnet.e02.runner.v2","runner_ref":"e_02_ch_nmrexp"},{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"proart"}'
+proart_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"e02","runner_contract_id":"magnet.e02.runner.v3","runner_ref":"e_02_ch_nmrexp"},{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"proart"}'
 run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=proart \
     FAKE_DOCKER_IMAGE_INPUT_ID="$proart_provider_id" \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$proart_inventory"

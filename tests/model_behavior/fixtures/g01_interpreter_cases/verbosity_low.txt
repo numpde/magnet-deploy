@@ -1,0 +1,4 @@
+SMILES: CCO
+Solvent: CDCl3
+
+Return results with verbosity: low.

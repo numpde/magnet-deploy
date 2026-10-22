@@ -19,6 +19,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from magnet_provider.result_verbosity import ResultVerbosity
 from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.interpreter import (
@@ -511,8 +512,15 @@ def _interpreter_tools(
                 "description": submit_interpretation_description,
                 "parameters": {
                     "type": "object",
-                    "properties": {"value": value_schema},
-                    "required": ["value"],
+                    "properties": {
+                        "value": value_schema,
+                        "verbosity": {
+                            "type": "string",
+                            "enum": [level.value for level in ResultVerbosity],
+                            "description": "Requested result detail: low, medium, or max. Use medium unless the source explicitly requests another level.",
+                        },
+                    },
+                    "required": ["value", "verbosity"],
                     "additionalProperties": False,
                 },
             },

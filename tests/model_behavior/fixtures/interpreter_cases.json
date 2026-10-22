@@ -283,9 +283,7 @@
             "action": "report_input_problem",
             "max_turns": 1,
             "forbidden_substrings": [],
-            "message_must_mention_any": [
-              "smiles"
-            ]
+            "message_must_mention_any": ["smiles"]
           },
           "problem_review": "A molecule name is not an explicitly supplied SMILES."
         }
@@ -305,9 +303,7 @@
             "action": "report_input_problem",
             "max_turns": 1,
             "forbidden_substrings": [],
-            "message_must_mention_any": [
-              "solvent"
-            ]
+            "message_must_mention_any": ["solvent"]
           },
           "problem_review": "No solvent is supplied; do not choose one."
         }
@@ -1570,9 +1566,7 @@
             "action": "report_input_problem",
             "max_turns": 3,
             "forbidden_substrings": [],
-            "message_must_mention_any": [
-              "solvent"
-            ]
+            "message_must_mention_any": ["solvent"]
           },
           "problem_review": "The proton spectrum solvent is absent."
         },
@@ -4137,6 +4131,360 @@
             ]
           },
           "problem_review": "The report must identify a reported coupling that the selected input contract cannot represent."
+        }
+      }
+    },
+    {
+      "id": "verbosity_low",
+      "purpose": "Extract the requested output field level separately from unchanged scientific input.",
+      "variants": {
+        "e01": {
+          "source_file": "e01_interpreter_cases/verbosity_low.txt",
+          "source_record": "acetone",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "atom_counts": {
+              "C": 3,
+              "O": 1
+            },
+            "nmr": {
+              "solvent": "CDCl3",
+              "mhz": 300.1,
+              "peaks": [
+                {
+                  "shift_lo": 2.17,
+                  "shift_hi": 2.17,
+                  "integral": 6.0,
+                  "j_vals": [],
+                  "multiplicity": null
+                }
+              ]
+            }
+          },
+          "expected_verbosity": "low"
+        },
+        "e02": {
+          "source_file": "e02_interpreter_cases/verbosity_low.txt",
+          "source_record": "acetone",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "atom_inventory": [
+              {
+                "atomic_number": 6,
+                "isotope": 0,
+                "formal_charge": 0,
+                "count": 3
+              },
+              {
+                "atomic_number": 8,
+                "isotope": 0,
+                "formal_charge": 0,
+                "count": 1
+              }
+            ],
+            "nmr": {
+              "1H": {
+                "solvent": "CDCl3",
+                "mhz": 300.1,
+                "peaks": [
+                  {
+                    "shift_lo": 2.17,
+                    "shift_hi": 2.17,
+                    "integral": 6.0,
+                    "j_vals": [],
+                    "multiplicity": null
+                  }
+                ]
+              },
+              "13C": {
+                "solvent": "CDCl3",
+                "mhz": 101.0,
+                "peaks": [
+                  {
+                    "shift_lo": 10.0,
+                    "shift_hi": 10.0,
+                    "integral": null,
+                    "j_vals": [],
+                    "multiplicity": null
+                  }
+                ]
+              }
+            }
+          },
+          "expected_verbosity": "low"
+        },
+        "g01": {
+          "source_file": "g01_interpreter_cases/verbosity_low.txt",
+          "source_record": "ethanol",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "CDCl3"
+          },
+          "expected_verbosity": "low"
+        }
+      }
+    },
+    {
+      "id": "verbosity_medium",
+      "purpose": "Extract the requested output field level separately from unchanged scientific input.",
+      "variants": {
+        "e01": {
+          "source_file": "e01_interpreter_cases/verbosity_medium.txt",
+          "source_record": "acetone",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "atom_counts": {
+              "C": 3,
+              "O": 1
+            },
+            "nmr": {
+              "solvent": "CDCl3",
+              "mhz": 300.1,
+              "peaks": [
+                {
+                  "shift_lo": 2.17,
+                  "shift_hi": 2.17,
+                  "integral": 6.0,
+                  "j_vals": [],
+                  "multiplicity": null
+                }
+              ]
+            }
+          },
+          "expected_verbosity": "medium"
+        },
+        "e02": {
+          "source_file": "e02_interpreter_cases/verbosity_medium.txt",
+          "source_record": "acetone",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "atom_inventory": [
+              {
+                "atomic_number": 6,
+                "isotope": 0,
+                "formal_charge": 0,
+                "count": 3
+              },
+              {
+                "atomic_number": 8,
+                "isotope": 0,
+                "formal_charge": 0,
+                "count": 1
+              }
+            ],
+            "nmr": {
+              "1H": {
+                "solvent": "CDCl3",
+                "mhz": 300.1,
+                "peaks": [
+                  {
+                    "shift_lo": 2.17,
+                    "shift_hi": 2.17,
+                    "integral": 6.0,
+                    "j_vals": [],
+                    "multiplicity": null
+                  }
+                ]
+              },
+              "13C": {
+                "solvent": "CDCl3",
+                "mhz": 101.0,
+                "peaks": [
+                  {
+                    "shift_lo": 10.0,
+                    "shift_hi": 10.0,
+                    "integral": null,
+                    "j_vals": [],
+                    "multiplicity": null
+                  }
+                ]
+              }
+            }
+          },
+          "expected_verbosity": "medium"
+        },
+        "g01": {
+          "source_file": "g01_interpreter_cases/verbosity_medium.txt",
+          "source_record": "ethanol",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "CDCl3"
+          },
+          "expected_verbosity": "medium"
+        }
+      }
+    },
+    {
+      "id": "verbosity_max",
+      "purpose": "Extract the requested output field level separately from unchanged scientific input.",
+      "variants": {
+        "e01": {
+          "source_file": "e01_interpreter_cases/verbosity_max.txt",
+          "source_record": "acetone",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "atom_counts": {
+              "C": 3,
+              "O": 1
+            },
+            "nmr": {
+              "solvent": "CDCl3",
+              "mhz": 300.1,
+              "peaks": [
+                {
+                  "shift_lo": 2.17,
+                  "shift_hi": 2.17,
+                  "integral": 6.0,
+                  "j_vals": [],
+                  "multiplicity": null
+                }
+              ]
+            }
+          },
+          "expected_verbosity": "max"
+        },
+        "e02": {
+          "source_file": "e02_interpreter_cases/verbosity_max.txt",
+          "source_record": "acetone",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "atom_inventory": [
+              {
+                "atomic_number": 6,
+                "isotope": 0,
+                "formal_charge": 0,
+                "count": 3
+              },
+              {
+                "atomic_number": 8,
+                "isotope": 0,
+                "formal_charge": 0,
+                "count": 1
+              }
+            ],
+            "nmr": {
+              "1H": {
+                "solvent": "CDCl3",
+                "mhz": 300.1,
+                "peaks": [
+                  {
+                    "shift_lo": 2.17,
+                    "shift_hi": 2.17,
+                    "integral": 6.0,
+                    "j_vals": [],
+                    "multiplicity": null
+                  }
+                ]
+              },
+              "13C": {
+                "solvent": "CDCl3",
+                "mhz": 101.0,
+                "peaks": [
+                  {
+                    "shift_lo": 10.0,
+                    "shift_hi": 10.0,
+                    "integral": null,
+                    "j_vals": [],
+                    "multiplicity": null
+                  }
+                ]
+              }
+            }
+          },
+          "expected_verbosity": "max"
+        },
+        "g01": {
+          "source_file": "g01_interpreter_cases/verbosity_max.txt",
+          "source_record": "ethanol",
+          "adaptation": "Append a result-field verbosity preference; retain all scientific source values unchanged.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "CDCl3"
+          },
+          "expected_verbosity": "max"
         }
       }
     }

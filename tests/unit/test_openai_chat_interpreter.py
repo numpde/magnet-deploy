@@ -407,15 +407,11 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             [tool["function"]["name"] for tool in body["tools"]],
             ["submit_interpretation", "report_input_problem"],
         )
-        self.assertEqual(
-            body["tools"][0]["function"]["parameters"],
-            {
-                "type": "object",
-                "properties": {"value": _SUBMIT_VALUE_SCHEMA},
-                "required": ["value"],
-                "additionalProperties": False,
-            },
-        )
+        parameters = body["tools"][0]["function"]["parameters"]
+        self.assertEqual(parameters["properties"]["value"], _SUBMIT_VALUE_SCHEMA)
+        self.assertEqual(parameters["properties"]["verbosity"]["enum"], ["low", "medium", "max"])
+        self.assertEqual(parameters["required"], ["value", "verbosity"])
+        self.assertFalse(parameters["additionalProperties"])
         self.assertEqual(
             json.loads(requests[1].content)["tools"],
             body["tools"],

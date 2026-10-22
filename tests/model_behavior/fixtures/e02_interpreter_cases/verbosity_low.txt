@@ -1,0 +1,5 @@
+Unassigned 1H NMR for a sample with molecular formula C3H6O, recorded in CDCl3 at 300.1 MHz. One peak: 2.17 ppm, integral 6 H. Multiplicity and J couplings were not reported.
+
+13C NMR (101 MHz, CDCl3) δ 10.00.
+
+Return results with verbosity: low.

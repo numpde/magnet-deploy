@@ -230,7 +230,7 @@ def _request() -> dict[str, object]:
         "model_input": encode_model_input(model_input),
         "request_id": 1,
         "result_context": {},
-        "maximum_result_bytes": 786432,
+        "maximum_result_bytes": 786432, "verbosity": "max",
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 1,
     }
