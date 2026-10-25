@@ -1,0 +1,2 @@
+Molecule: C₂H₆O
+Solvent: CDCl3

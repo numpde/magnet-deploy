@@ -1,0 +1,2 @@
+Molecule: chloromethane
+Solvent: chloroform-d

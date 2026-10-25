@@ -172,7 +172,11 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
                     "h_multiplicity", "c_atom_indices", "c_shifts_ppm"}
         for level, document in documents.items():
             self.assertEqual(document["verbosity"], level)
-            self.assertEqual(set(document), {"schema_id", "provider_attempt_key", "model_input", "prediction", "interpretation", "verbosity"})
+            self.assertEqual(set(document), {"schema_id", "provider_attempt_key", "model_input", "prediction", "interpretation", "verbosity", "limitations"})
+            self.assertEqual(document["limitations"], documents["max"]["limitations"])
+            limitation = " ".join(document["limitations"]).casefold()
+            self.assertIn("molecular graph", limitation)
+            self.assertIn("conformer counts are not applied", limitation)
             self.assertEqual(document["model_input"], documents["max"]["model_input"])
             expected = low_keys if level == "low" else low_keys | {"h_reported_j_candidates_hz", "h_reported_j_count_probabilities"}
             self.assertEqual(set(document["prediction"]), expected)

@@ -1,0 +1,3 @@
+Molecule: chloromethane
+Solvent: CDCl3
+Predict the shifts specifically at 400 K.

@@ -1,4 +1,4 @@
-"""Interpret supplied SMILES/solvent and use one replaceable G01 prediction boot.
+"""Interpret one molecule/solvent and use one replaceable G01 prediction boot.
 
 E02 supplies the runner lifetime and shared-interpreter precedent, not its
 generation policy. Shared interpretation owns repair/fallback;
@@ -47,12 +47,14 @@ RESULT_SCHEMA_ID = "magnet.g01.prediction_observation.v2"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
 SUBMIT_INTERPRETATION_DESCRIPTION = (
-    "Submit only one explicitly supplied SMILES and one explicitly supplied shared solvent. "
-    "Both proton and carbon-13 predictions use that solvent; do not resolve names or guess values."
+    "Submit one molecular SMILES and one shared solvent. Resolve unambiguous molecule "
+    "names/formulas and solvent aliases without changing scientific meaning or deuteration; "
+    "preserve explicit SMILES. Both prediction heads use the same solvent."
 )
 REPORT_INPUT_PROBLEM_DESCRIPTION = (
-    "Report missing, empty, ambiguous, contradictory or schema-incompatible supplied SMILES or solvent. "
-    "Ask for explicit SMILES rather than resolving a molecule name. "
+    "Explain missing, empty, ambiguous, contradictory or unsupported scientific inputs. "
+    "Ask for clarification when interpretations would change the prediction; "
+    "do not reject an unambiguous molecule name or formula merely for lacking SMILES. "
     "Different requested solvents require separate jobs."
 )
 
@@ -249,6 +251,10 @@ class AnalysisProcessor:
                     "provider_attempt_key": request.provider_attempt_key,
                     "model_input": encode_model_input(value),
                     "verbosity": interpretation.verbosity.value,
+                    "limitations": [
+                        "G01 predicts from one molecular graph and solvent. It does not generate, "
+                        "select or average conformers; requested conformer counts are not applied."
+                    ],
                     "interpretation": {
                         "configuration_id": interpretation.configuration_id,
                         "model": interpretation.model,
@@ -261,7 +267,7 @@ class AnalysisProcessor:
                 }
                 document = result_fields(document, interpretation.verbosity, low=(
                     "schema_id", "provider_attempt_key", "interpretation", "verbosity",
-                    "model_input", "prediction",
+                    "model_input", "prediction", "limitations",
                 ))
                 result = canonical_json_bytes(document)
                 if len(result) > MAX_RESULT_BYTES:
@@ -284,8 +290,8 @@ def _construct_model_input(value: object) -> ForwardInput:
     if value["solvent"] not in _supported_solvents():
         raise ValueError(
             "Cannot submit G01 interpretation: the supplied solvent is not a supported single-solvent label. "
-            "If the source does not supply a label from the tool schema, use report_input_problem; "
-            "do not substitute a different solvent."
+            "Resolve only an unambiguous alias with the same deuteration; otherwise use "
+            "report_input_problem without substituting a different solvent."
         )
     return ForwardInput(
         smiles=value["smiles"], h_solvent=value["solvent"], c_solvent=value["solvent"],

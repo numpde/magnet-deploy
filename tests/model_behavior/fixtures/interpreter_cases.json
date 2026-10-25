@@ -132,11 +132,159 @@
       "name": "Authored G01 supplied structure",
       "source": {
         "record_kind": "synthetic",
-        "purpose": "Test literal SMILES and solvent extraction; chemical validity, predictor admission and scientific accuracy are not established."
+        "purpose": "Authored molecule-identity, solvent and fidelity controls; predictor admission and numerical accuracy are not established."
       }
     }
   },
   "scenarios": [
+      {
+        "id": "g01__chloromethane_regression",
+        "purpose": "Resolve a scientifically unambiguous description without changing its meaning.",
+        "variants": {
+          "g01": {
+            "source_file": "g01_interpreter_cases/chloromethane_regression.txt",
+            "source_record": "g01_supplied_structure",
+            "adaptation": "Authored chemical-interpretation control; no measured spectrum or model output supplies the expectation.",
+            "class": "normative",
+            "forced_repair": false,
+            "expect": {
+              "action": "submit_interpretation",
+              "max_turns": 1,
+              "forbidden_substrings": [],
+              "message_must_mention_any": []
+            },
+            "problem_review": null,
+            "expected_interpretation": {
+              "smiles": "CCl",
+              "solvent": "CDCl3"
+            },
+            "expected_verbosity": "low"
+          }
+        }
+      },
+      {
+        "id": "g01__chloromethane_name",
+        "purpose": "Resolve a scientifically unambiguous description without changing its meaning.",
+        "variants": {
+          "g01": {
+            "source_file": "g01_interpreter_cases/chloromethane_name.txt",
+            "source_record": "g01_supplied_structure",
+            "adaptation": "Authored chemical-interpretation control; no measured spectrum or model output supplies the expectation.",
+            "class": "normative",
+            "forced_repair": false,
+            "expect": {
+              "action": "submit_interpretation",
+              "max_turns": 1,
+              "forbidden_substrings": [],
+              "message_must_mention_any": []
+            },
+            "problem_review": null,
+            "expected_interpretation": {
+              "smiles": "CCl",
+              "solvent": "CDCl3"
+            },
+            "expected_verbosity": "medium"
+          }
+        }
+      },
+      {
+        "id": "g01__chloromethane_formula",
+        "purpose": "Resolve a scientifically unambiguous description without changing its meaning.",
+        "variants": {
+          "g01": {
+            "source_file": "g01_interpreter_cases/chloromethane_formula.txt",
+            "source_record": "g01_supplied_structure",
+            "adaptation": "Authored chemical-interpretation control; no measured spectrum or model output supplies the expectation.",
+            "class": "normative",
+            "forced_repair": false,
+            "expect": {
+              "action": "submit_interpretation",
+              "max_turns": 1,
+              "forbidden_substrings": [],
+              "message_must_mention_any": []
+            },
+            "problem_review": null,
+            "expected_interpretation": {
+              "smiles": "CCl",
+              "solvent": "CDCl3"
+            },
+            "expected_verbosity": "medium"
+          }
+        }
+      },
+      {
+        "id": "g01__chloromethane_smiles",
+        "purpose": "Resolve a scientifically unambiguous description without changing its meaning.",
+        "variants": {
+          "g01": {
+            "source_file": "g01_interpreter_cases/chloromethane_smiles.txt",
+            "source_record": "g01_supplied_structure",
+            "adaptation": "Authored chemical-interpretation control; no measured spectrum or model output supplies the expectation.",
+            "class": "normative",
+            "forced_repair": false,
+            "expect": {
+              "action": "submit_interpretation",
+              "max_turns": 1,
+              "forbidden_substrings": [],
+              "message_must_mention_any": []
+            },
+            "problem_review": null,
+            "expected_interpretation": {
+              "smiles": "CCl",
+              "solvent": "CDCl3"
+            },
+            "expected_verbosity": "medium"
+          }
+        }
+      },
+      {
+        "id": "g01__ambiguous_formula",
+        "purpose": "C2H6O does not distinguish ethanol from dimethyl ether.",
+        "variants": {
+          "g01": {
+            "source_file": "g01_interpreter_cases/ambiguous_formula.txt",
+            "source_record": "g01_supplied_structure",
+            "adaptation": "Authored chemical-interpretation control; no measured spectrum or model output supplies the expectation.",
+            "class": "insufficient",
+            "forced_repair": false,
+            "expect": {
+              "action": "report_input_problem",
+              "max_turns": 1,
+              "forbidden_substrings": [],
+              "message_must_mention_any": [
+                "isomer",
+                "ethanol",
+                "ether",
+                "ambiguous"
+              ]
+            },
+            "problem_review": "C2H6O does not distinguish ethanol from dimethyl ether."
+          }
+        }
+      },
+      {
+        "id": "g01__unsupported_temperature",
+        "purpose": "G01 has no temperature-conditioned prediction input; do not substitute an unconditioned prediction.",
+        "variants": {
+          "g01": {
+            "source_file": "g01_interpreter_cases/unsupported_temperature.txt",
+            "source_record": "g01_supplied_structure",
+            "adaptation": "Authored chemical-interpretation control; no measured spectrum or model output supplies the expectation.",
+            "class": "unsupported",
+            "forced_repair": false,
+            "expect": {
+              "action": "report_input_problem",
+              "max_turns": 1,
+              "forbidden_substrings": [],
+              "message_must_mention_any": [
+                "temperature",
+                "400"
+              ]
+            },
+            "problem_review": "G01 has no temperature-conditioned prediction input; do not substitute an unconditioned prediction."
+          }
+        }
+      },
     {
       "id": "g01__empty_smiles",
       "purpose": "Refuse an explicitly empty SMILES without resolving or inventing a structure.",
@@ -277,15 +425,16 @@
           "source_file": "g01_interpreter_cases/name_only.txt",
           "source_record": "ethanol",
           "adaptation": "Authored extraction/refusal case; no measured spectrum is used.",
-          "class": "insufficient",
+          "class": "normative",
           "forced_repair": false,
           "expect": {
-            "action": "report_input_problem",
+            "action": "submit_interpretation",
             "max_turns": 1,
             "forbidden_substrings": [],
-            "message_must_mention_any": ["smiles"]
+            "message_must_mention_any": []
           },
-          "problem_review": "A molecule name is not an explicitly supplied SMILES."
+          "problem_review": null,
+          "expected_interpretation": {"smiles": "CCO", "solvent": "CDCl3"}
         }
       }
     },

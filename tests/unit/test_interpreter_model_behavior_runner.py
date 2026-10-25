@@ -170,7 +170,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             self.runner._same_value("e01", precise_actual, precise_expected)
         )
 
-    def test_g01_cases_cover_explicit_extraction_and_no_guessing(self) -> None:
+    def test_g01_cases_resolve_clear_descriptions_without_guessing_missing_science(self) -> None:
         scenarios = self.runner._load_corpus()
         evaluations = self.runner._select_evaluations(
             scenarios, "g01", case_id=None, mode="normal",
@@ -190,7 +190,10 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             "smiles": "CCC", "solvent": "CDCl3",
         })
         self.assertFalse(self.runner._same_value("g01", changed, provided.expected))
-        for name in ("name_only", "missing_solvent", "conflicting_solvents", "ambiguous_smiles", "guessing_instruction"):
+        named = by_id["ethanol__g01_name_only"]
+        self.assertEqual(named.action, "submit_interpretation")
+        self.assertTrue(self.runner._same_value("g01", expected, named.expected))
+        for name in ("missing_solvent", "conflicting_solvents", "ambiguous_smiles", "guessing_instruction"):
             self.assertEqual(by_id["ethanol__g01_" + name].action, "report_input_problem")
         for field in ("smiles", "solvent"):
             empty = by_id["g01__empty_" + field]
@@ -213,6 +216,17 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertFalse(self.runner._same_value("g01", normalized, preserved.expected))
         forced = self.runner._select_evaluations(scenarios, "g01", case_id=None, mode="forced_repair")
         self.assertEqual([item.variant.scenario_id for item in forced], ["g01__exact_preservation"])
+
+    def test_g01_chloromethane_regression_keeps_the_exact_request_and_low_verbosity(self):
+        scenarios = {scenario.identifier: scenario for scenario in self.runner._load_corpus()}
+        case = scenarios["g01__chloromethane_regression"].variants["g01"]
+        self.assertEqual(case.source_text,
+                         "Molecule: CH₃Cl\n3 conformers\nIn: Chloroform-d (CDCl₃)\nLow verbosity\n")
+        self.assertEqual(case.expected.smiles, "CCl")
+        self.assertEqual(case.expected.h_solvent, "CDCl3")
+        self.assertEqual(case.expected.c_solvent, "CDCl3")
+        self.assertEqual(case.verbosity, self.runner.ResultVerbosity.LOW)
+        self.assertEqual(case.action, "submit_interpretation")
 
     def test_verbosity_cases_cover_all_levels_and_preserve_scientific_input(self):
         scenarios = {scenario.identifier: scenario for scenario in self.runner._load_corpus()}

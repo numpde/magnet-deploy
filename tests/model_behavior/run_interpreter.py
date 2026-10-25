@@ -408,7 +408,7 @@ def _load_variant(
     leaked_values = (source_text, *forbidden, *message_terms)
     record_name = source_records[source_record]
     # Reconstruction cases must not reveal molecular identity. G01 instead
-    # extracts explicit values; a name-only refusal deliberately includes a name.
+    # interprets a supplied molecular identity, including unambiguous names.
     if implementation != "g01" and any(record_name.casefold() in item.casefold() for item in leaked_values):
         raise ValueError("source-record identity leaked into a case")
     return _Variant(

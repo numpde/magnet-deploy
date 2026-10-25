@@ -1,0 +1,4 @@
+Molecule: CH₃Cl
+3 conformers
+In: Chloroform-d (CDCl₃)
+Low verbosity

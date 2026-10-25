@@ -1,0 +1,2 @@
+SMILES: CCl
+Solvent: CDCl3
