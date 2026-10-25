@@ -1,0 +1,3 @@
+Molecule: ethanol
+Solvent: ordinary DMSO
+Low verbosity

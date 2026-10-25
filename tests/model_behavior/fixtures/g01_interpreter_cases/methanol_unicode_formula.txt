@@ -1,0 +1,3 @@
+Molecule: CH₄O
+Solvent: CDCl₃
+Low verbosity

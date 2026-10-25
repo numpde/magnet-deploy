@@ -1,0 +1,95 @@
+Six additional G01 public API cases: declared before live submission
+=================================================================
+
+This is full API coverage, not another interpreter-only matrix. The original
+four-line chloromethane fixture and both historical Jobs in note037 stay unchanged.
+At most SIX new Jobs are authorized in this batch, each closed before exclusive
+Magnet selection/source readback/open, with its own durable operation identity.
+No automatic mutation retry, new model capability or production change is needed.
+
+Scientific expectations, fixed before observations
+-------------------------------------------------
+Reuse tests/model_behavior/fixtures/interpreter_cases.json and its source files:
+  ethanol__g01_unicode_solvent:
+    Molecule: ethanol; Solvent: DMSO-d₆; Low verbosity.
+    SUCCESS; consumed CCO / shared DMSO-d6, low result and static method limitation.
+  methanol__g01_unicode_formula:
+    Molecule: CH₄O; Solvent: CDCl₃; Low verbosity.
+    SUCCESS; consumed CO / shared CDCl3, low result and static method limitation.
+  g01__exact_preservation (existing source unchanged):
+    SMILES: [O-]C(=O)[C@@H]([NH3+])[13CH3]; Solvent: DMSO-d6.
+    SUCCESS; exact supplied SMILES/shared solvent; default medium result. Verify
+    actual reported isotope/charge/stereochemical identity and atom correspondence,
+    not just echoed interpreted input. No generic-refusal alternative counts as PASS.
+  g01__ambiguous_formula (existing source):
+    C₂H₆O in CDCl3: explain material isomer ambiguity; NO accepted result.
+  g01__unsupported_temperature (existing source):
+    chloromethane in CDCl3 specifically at400K: explain unavailable temperature
+    conditioning; NO unconditioned substitute and NO accepted result.
+  ethanol__g01_undeuterated_solvent:
+    ethanol in ordinary DMSO: explain missing/unsupported deuteration;
+    NO silent DMSO-d6 substitution and NO accepted result.
+The exact multiline Unicode source bytes live in the linked authored fixtures;
+these shorthand descriptions do not replace them. Refusal is an actual failed
+Attempt with input_rejected and helpful public text, not an operational outage
+or a claimed prediction. Independently review the observed three public reasons.
+
+Native contract and proof boundary
+----------------------------------
+Scientific source remains49358899fb245cfa8f9539b61e61d2442185a4ad:
+  models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py
+    project_molecule: preserve source order and explicit-H view;
+    graph_from_molecule: charge/chiral vocabulary and exact isotope encoding;
+  models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py
+    ForwardResult and predict: projected CXSMILES, map atom-index+1,
+    canonical isomeric serialization, actual H/C selection;
+  models/g_01_nmr_forward/runner/release/config.yaml: explicit hydrogen view;
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/
+    analysis_failure_policy.toml: scientific refusal versus operational codes.
+Before live mutations the ACTUAL deployed G01 runner's graph-admission functions
+accepted the fixed fidelity molecule:13projected atoms, C13, charges[-1,+1] and
+one tetrahedral centre retained. No prediction was invoked for this precheck.
+  /tmp/magnet-g01-api-native-admission.log
+
+The receiving lane checks source readback, exclusive selection, singleton Attempt
+and result association, consumed SMILES/solvent/verbosity, result SHA/length,
+finite decimal shifts and matching prediction populations. Refusals require a
+matching failed input_rejected Attempt, useful public reason, and final results[].
+The offline G01-image phase preserves explicit H, uses map labels (not reparsed
+atom positions) to validate H/C indices, checks the expected explicit population,
+and compares canonical ISOMERIC structure after removing correspondence maps.
+This checks isotope, charge, connectivity and stereo, not shift accuracy.
+Its mutation controls independently remove C13, alter charge, invert stereo,
+omit H, corrupt map identity or corrupt prediction indices. No tolerance tuning.
+
+Maintained opt-in lane
+----------------------
+  make provider/test/g01/api API_ORIGIN=<https-origin> PROJECT_REF=<project>
+    PROVIDER_REF=<provider> CLIENT_CREDENTIAL=<file> OUTPUT=<fresh-directory>
+    API_CLIENT_IMAGE=<sha256:id> G01_RUNNER_IMAGE=<sha256:id>
+Absolute or caller-relative credential/output paths are accepted. Images must
+already exist locally: API image supplies the API-owned signing recipe;
+G01 image supplies its existing RDKit parser. No dependency acquisition/build.
+The API carrier uses verified HTTPS/system DNS, following the ordinary API signer
+workflow rather than a new networking layer. Keys reach only the networked client,
+read-only; the structure-verification phase has no key or network grant.
+Finite owned-helper creation/wait/cleanup ports scripts/test-generation-oom.sh;
+Docker uses the explicit default local Engine. Neither phase mounts its socket.
+Internal300s per-Job readback,2220s suite alarm; API helper wait2250s, offline
+phases30s. An interrupted API client does not prove a remote mutation was undone.
+Original operation identities survive in the bounded summary; the lane never
+creates into an existing OUTPUT. Readback can observe an already-open original
+Job; uncertain creation/opening must be reconciled by the existing API owner.
+The lane is outside all default offline aggregates. No interpreter preflight or
+model-only check substitutes for any of the six Jobs.
+
+Sources: tests/model_behavior/run_g01_public_api.py ports note037's one-Job
+receiving recipe and nmrnet-repro54e9be7 api_prediction.py::submit/receive, using
+nmr_api.discovery_examples.sign_request from the selected installed API image.
+Public response ownership was inspected at nmr-api-v1
+86121d6cf0a3a17c02863577e8b37024fd69516b:
+  nmr_api/public/job_create_request.py, job_read_response.py,
+  job_state_update_request.py, execution_attempt_list_response.py::_render_item.
+No raw request/response dumps, private transcripts or proprietary data are retained.
+The summary keeps curated identities, public refusals and minimal molecular
+correspondence facts needed by the independent receiving proof.

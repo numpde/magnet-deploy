@@ -137,6 +137,80 @@
     }
   },
   "scenarios": [
+    {
+      "id": "ethanol__g01_unicode_solvent",
+      "purpose": "Verify actual API interpretation preserves molecular identity and solvent deuteration.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/ethanol_unicode_solvent.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": "Authored full-API scientific input control; expected values do not come from model output.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_verbosity": "low",
+          "expected_interpretation": {
+            "smiles": "CCO",
+            "solvent": "DMSO-d6"
+          }
+        }
+      }
+    },
+    {
+      "id": "methanol__g01_unicode_formula",
+      "purpose": "Verify actual API interpretation preserves molecular identity and solvent deuteration.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/methanol_unicode_formula.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": "Authored full-API scientific input control; expected values do not come from model output.",
+          "class": "normative",
+          "forced_repair": false,
+          "expect": {
+            "action": "submit_interpretation",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": []
+          },
+          "problem_review": null,
+          "expected_verbosity": "low",
+          "expected_interpretation": {
+            "smiles": "CO",
+            "solvent": "CDCl3"
+          }
+        }
+      }
+    },
+    {
+      "id": "ethanol__g01_undeuterated_solvent",
+      "purpose": "Verify actual API interpretation preserves molecular identity and solvent deuteration.",
+      "variants": {
+        "g01": {
+          "source_file": "g01_interpreter_cases/ethanol_undeuterated_solvent.txt",
+          "source_record": "g01_supplied_structure",
+          "adaptation": "Authored full-API scientific input control; expected values do not come from model output.",
+          "class": "insufficient",
+          "forced_repair": false,
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 1,
+            "forbidden_substrings": [],
+            "message_must_mention_any": [
+              "deuter",
+              "DMSO"
+            ]
+          },
+          "problem_review": "Ordinary DMSO does not establish DMSO-d6; ask for a supported solvent without inventing deuteration.",
+          "expected_verbosity": "low"
+        }
+      }
+    },
       {
         "id": "g01__chloromethane_regression",
         "purpose": "Resolve a scientifically unambiguous description without changing its meaning.",

@@ -120,6 +120,25 @@ override G01_CHECKPOINT_INPUT := $(value G01_CHECKPOINT)
 override G01_CHECKPOINT_INPUT_ORIGIN := $(origin G01_CHECKPOINT)
 override G01_CONFIG_INPUT := $(value G01_CONFIG)
 override G01_CONFIG_INPUT_ORIGIN := $(origin G01_CONFIG)
+override API_ORIGIN_INPUT := $(value API_ORIGIN)
+override API_ORIGIN_INPUT_ORIGIN := $(origin API_ORIGIN)
+override PROJECT_REF_INPUT := $(value PROJECT_REF)
+override PROJECT_REF_INPUT_ORIGIN := $(origin PROJECT_REF)
+override PROVIDER_REF_INPUT := $(value PROVIDER_REF)
+override PROVIDER_REF_INPUT_ORIGIN := $(origin PROVIDER_REF)
+override CLIENT_CREDENTIAL_INPUT := $(value CLIENT_CREDENTIAL)
+override CLIENT_CREDENTIAL_INPUT_ORIGIN := $(origin CLIENT_CREDENTIAL)
+override OUTPUT_INPUT := $(value OUTPUT)
+override OUTPUT_INPUT_ORIGIN := $(origin OUTPUT)
+override API_CLIENT_IMAGE_INPUT := $(value API_CLIENT_IMAGE)
+override API_CLIENT_IMAGE_INPUT_ORIGIN := $(origin API_CLIENT_IMAGE)
+override G01_RUNNER_IMAGE_INPUT := $(value G01_RUNNER_IMAGE)
+override G01_RUNNER_IMAGE_INPUT_ORIGIN := $(origin G01_RUNNER_IMAGE)
+unexport API_ORIGIN PROJECT_REF CLIENT_CREDENTIAL OUTPUT API_CLIENT_IMAGE G01_RUNNER_IMAGE
+export API_ORIGIN_INPUT API_ORIGIN_INPUT_ORIGIN PROJECT_REF_INPUT PROJECT_REF_INPUT_ORIGIN
+export PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
+export CLIENT_CREDENTIAL_INPUT CLIENT_CREDENTIAL_INPUT_ORIGIN OUTPUT_INPUT OUTPUT_INPUT_ORIGIN
+export API_CLIENT_IMAGE_INPUT API_CLIENT_IMAGE_INPUT_ORIGIN G01_RUNNER_IMAGE_INPUT G01_RUNNER_IMAGE_INPUT_ORIGIN
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
 unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
@@ -311,6 +330,9 @@ help:
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
+		'  make provider/test/g01/api API_ORIGIN=<https-origin> PROJECT_REF=<project> PROVIDER_REF=<provider> CLIENT_CREDENTIAL=<file> OUTPUT=<fresh-dir> API_CLIENT_IMAGE=<sha256:id> G01_RUNNER_IMAGE=<sha256:id>' \
+		'                                Creates six fresh G01-only API Jobs; verifies scientific results and meaningful public refusals.' \
+		'                                Existing local API/signing and G01/RDKit images required; no pull, mutation retry or default-test inclusion.' \
 		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02|g01] [REPEATS=1]' \
 		'                                ENDPOINT=<configuration-id> tests only that endpoint; omitted tests all.' \
 		'                                ENDPOINT selects the TOML id, not the model name; LIST only inventories cases.' \
@@ -844,6 +866,10 @@ interpreter/model-behavior:
 		"$${model_behavior_args[@]}"
 
 test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+
+.PHONY: provider/test/g01/api
+provider/test/g01/api:
+	@$(NON_ROOT_GUARD); bash scripts/g01-public-api.sh
 
 # The shared client records current API and interpreter revisions separately
 # from the historical upstream-contract projection.
