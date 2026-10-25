@@ -1,0 +1,140 @@
+G01: interpret clear chemical descriptions without changing their meaning
+======================================================================
+
+User-requested regression specification (verbatim):
+
+A live regression test using the exact request that failed:
+
+```text
+Molecule: CH₃Cl
+3 conformers
+In: Chloroform-d (CDCl₃)
+Low verbosity
+```
+
+Send it to **Magnet/G01**.
+
+**Expected:** resolve chloromethane to SMILES `CCl`, retain solvent `CDCl₃`, and complete prediction with low verbosity.
+
+**Failure:** reject it merely because the molecule was supplied as `CH₃Cl` rather than explicit SMILES.
+
+This tests whether the interpreter can translate an unambiguous chemical description into the model’s required input format.
+
+Meaning and scientific boundary
+-------------------------------
+Accept unambiguous scientific descriptions and translate to the required input.
+Preserve supplied meaning; clarify material ambiguity. Solvent normalization must
+preserve deuteration: chloroform-d/CDCl₃ becomes the release label CDCl3, but ordinary
+chloroform does not establish deuteration. Explicit SMILES retains atom order,
+isotopes, charges and stereochemistry. C2H6O alone does not distinguish ethanol
+from dimethyl ether. Unsupported temperature-specific predictions require a
+useful refusal rather than silently returning an unconditioned prediction.
+
+G01 has no conformer input or count setting. The user/supervisor explicitly
+resolved this conflict in favor of completing the original graph-based prediction
+with a public limitation at ALL verbosity levels: requested conformer counts are
+not applied; G01 does not generate/select/average conformers. This is static
+G01 method disclosure, not an invented interpreter setting or source-text parser.
+The actual API result below carries it, including at low verbosity.
+
+Implementation and precise sources
+----------------------------------
+49358899fb245cfa8f9539b61e61d2442185a4ad:
+  models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/
+    prompts/interpreter.md: chemical-resolution, ambiguity and fidelity policy;
+    processor.py: submit/report tool descriptions, existing closed input schema,
+      existing result construction and all-tier static limitations projection;
+    about/hello.md: matching scientific offering, 993 of1024characters.
+  tests/model_behavior/fixtures/g01_interpreter_cases/: exact original regression,
+    equivalent name/formula/SMILES, ambiguity and unsupported-temperature controls.
+  tests/model_behavior/fixtures/interpreter_cases.json: typed expected inputs,
+    existing exact isotope/charge/stereo case; ethanol name-only now accepted.
+  tests/unit/test_g01_provider_processor.py: same limitations at low/medium/max,
+    unchanged worker input and scientific output;
+  tests/unit/test_interpreter_model_behavior_runner.py: exact four-line Unicode
+    source and intended typed result, retaining the original corpus controls.
+No runner/model dependency, input knob, resolver framework or E01/E02 policy change.
+The existing opaque result document permits the additive static limitations field;
+existing input admission and numerical producer remain unchanged.
+
+Focused evidence
+----------------
+Tests-first: processor20 had exactly one failure, missing result limitations:
+  /tmp/magnet-g01-tests-first.log
+After implementation: processor20, binding15 and behavior-corpus24 all pass:
+  /tmp/magnet-g01-focused-unit.log
+Independent source-aware and isolated reader reviews checked scientific fidelity,
+same-deuteration aliases, ambiguity, errors, result contract and graph/conformer
+claims. Scripted checks establish plumbing/expectations, not actual LLM behavior.
+
+Actual interpretation used the existing opt-in interpreter/model-behavior target,
+IMPLEMENTATION=g01, MODE=normal, REPEATS=1, SHOW_MODEL_OUTPUT=0 and explicit CASE.
+Selected existing endpoint codah-openai-gpt-5-6-luna/model gpt-5.6-luna, using the
+actual G01-configured shared endpoint directory; no endpoint configuration changed.
+All six cases passed in one interpretation turn:
+  g01__chloromethane_name / chloromethane_formula / chloromethane_smiles;
+  g01__ambiguous_formula; g01__unsupported_temperature; g01__exact_preservation.
+  /tmp/magnet-g01-live-interpreter-fallback.log
+Each target also performs its normal endpoint preflight; this is not a claim of
+only six total HTTP requests. The separately selected primary Qwen route returned
+HTTP400 at preflight: executed0/unexecuted1, no behavior verdict. It was not retried
+or repaired. /tmp/magnet-g01-live-interpreter.log
+All submitted molecular strings matched the independent fixture exactly; no
+chemical-equivalence adjudication or widened comparison was needed. These are
+bounded live input-policy witnesses, not a guarantee for every possible name.
+
+Production and one fresh public API witness
+------------------------------------------
+Built only the existing multi-binding production provider product and refreshed
+it via provider/deployment/up. E01/E02/G01 CPU runner image IDs and scopes remained
+unchanged; the healthy provider image is:
+  sha256:3be24770b5c19ee6fe1562c97e1d807c4eaabbe2742df97673149e6f18914320
+  /tmp/magnet-g01-remote-build.log; /tmp/magnet-g01-remote-rollout.log
+
+Original failed evidence was not replayed or changed:
+  job:1c0cbe24277b09670cf514c4e0e57eba94ad92cbd3cee81f3c5e70099f8cc0e8
+  execution_attempt:sha256:5d10b4ce517229a4c205d9519b6083ca6725e1f6359fb637f2181af54c3b6c57
+New witness targeted only provider:magnet-pa-a in project:user-demo, using an
+existing API-issued demo credential. No credential was copied, printed or created.
+The signed lifecycle follows nmrnet-repro54e9be7
+  tests/integration/provider_runtime/api_prediction.py::submit/receive:
+create CLOSED, select only Magnet, GET/verify exact specification, OPEN, read
+result and final Attempt. The API contracts were inspected in nmr-api-v1
+86121d6cf0a3a17c02863577e8b37024fd69516b:
+  nmr_api/public/job_create_request.py, job_state_update_request.py,
+  job_read_response.py; no mutation was automatically retried.
+The existing contained signing helper was use-nmr-api/scripts/nmr_requests.py
+SHA2560a338461d2da9667bdaa32f173291830c734fda55a071aa5770356ba04fb48bc;
+TLS/DNS/TCP used nmrnet-repro/tools/bound_http_proxy.py::connect_bound at54e9be7,
+SHA25698201e5795ba30fa02892efa77799197a8e557e4a6cb42272343d3c30e77ad1a,
+with an explicit interface/resolver and original HTTPS authority. No direct fallback.
+Contained API client image:
+  sha256:f31b7a59af03b7dad7a357c4d900cfc539b50dccf594a712ff94dfbb25552b53
+One-off receiving witness /tmp/magnet-g01-live-regression.py:
+  SHA2568cb69e7eb55afbcafbd0087815bf0f1f5bf772a8233232a5845a7d17fbc5d6de
+It retains only bounded identities/verdicts, not raw request/response/transcript dumps.
+Initial missing import grant and inherited loopback-only DNS stopped before any API
+request. Both were corrected as explicit container grants with the SAME operation
+identity; startup-dns-refusal.json records exchanges[]. No Job was retried.
+
+Observed successful receipt:
+  operation: magnet-g01-chloromethane:20261025-7a8d4338-5b78-4a4f-aed8-76db3b162112
+  Job: job:c48ba4dec9a4baad65931dd769c41867c3e6b025a83006225b4b150ffc97cbf7
+  single SUCCEEDED Attempt:
+    execution_attempt:sha256:0953a16e35b10a742b2d143bb68552f6b58e7713f4c6a2013d635919c0966a0b
+  single result:
+    analysis_result:sha256:14f6f0c4378fce3d0cff388c0feb0b76f587fba239ef09b4af66f9d885d97723
+  exact source/readback fingerprint:
+    sha256:f15d5e594aba62caa8aaff1cff0151b54727181d3f56f2424e8b04507fd0fd29
+  result fingerprint/length:
+    sha256:de198ba233247ec351a7b9ebf71692258d5a879af1ce7c7a57002420c3f7fd4a;885bytes
+Verified actual consumed input: smiles CCl; both solvents CDCl3. Verbosity low;
+exact six low-tier prediction fields,3H/1C entries and static public conformer
+limitation. Result records OpenAI fallback selection and both attempted endpoint
+IDs; the actual route is observed, not inferred from the earlier preflight.
+Result SHA/length, source readback, provider selection, Attempt/result association
+and consumed input were checked; completion alone was not the success criterion.
+  /tmp/magnet-g01-live-witness-20261025/summary.json
+  SHA256dd9f9fab6f8bfa1e66fa2d143b79b22452e90d979d6195fa62670b98a48b4790
+This proves one end-to-end scientific-input translation/prediction/delivery case,
+not numerical accuracy, geometry generation, conformer averaging or GUI behavior.
