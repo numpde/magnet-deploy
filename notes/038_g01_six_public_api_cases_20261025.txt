@@ -93,3 +93,84 @@ Public response ownership was inspected at nmr-api-v1
 No raw request/response dumps, private transcripts or proprietary data are retained.
 The summary keeps curated identities, public refusals and minimal molecular
 correspondence facts needed by the independent receiving proof.
+
+Observed batch: all SIX additional public API cases passed
+---------------------------------------------------------
+Expectations/source were committed BEFORE submission at
+9255b15c28791c80ff2dae6012e01f1b4e140d6c. No assertion or expected value was relaxed
+after seeing model output. No previous Job or interpreter-only case was rerun.
+
+Focused offline evidence:
+ 4 API receiving controls (exclusive selection/source/open order, lost-receipt
+   no-redispatch, specific input refusals rather than operational failure);
+ 24 existing corpus/behavior controls;
+   /tmp/magnet-g01-api-unit-final.log
+ 3 native parser tests with separate isotope/charge/stereo/explicit-H/map/index
+   mutation controls; no predictor or credential/network grant;
+   /tmp/magnet-g01-api-structure.log
+The native fixed-source admission precheck above accepted the fidelity molecule.
+
+The maintained Make lane ran once against https://nmr.dapp32.com, project:user-demo,
+provider:magnet-pa-a, using the existing demo key read-only. Current Qwen selectors
+were already disabled; production configuration, offerings, runner images and
+model code were not changed or rebuilt for this batch.
+ API client image:
+  sha256:f31b7a59af03b7dad7a357c4d900cfc539b50dccf594a712ff94dfbb25552b53
+ Offline G01/RDKit image:
+  sha256:8b624a254c87b3e6e7c86f762a265fbb278c66fcbdbf637062dc9a13b7e8ad42
+ /tmp/magnet-g01-six-api-run.log
+ /tmp/magnet-g01-six-api-20261025/summary.json
+ summary SHA256adf63a5cc9e6b3ae8aacf87e0583cfaf1b3b9d8ac02d11ed1692266f128495a2
+All six actual API outcomes passed; all three positive reported structures passed
+the independent native parser phase. No helper container remained after retirement.
+These are SIX actual API Jobs, not six LLM-only checks or only a COMPLETE receipt.
+
+1 ethanol / DMSO-d6: SUCCESS; CCO, shared DMSO-d6, low.
+ Job job:93569832d6b85120b803e7534901f4cb7cf65359f2ff84491cc60275a8545020
+ Attempt execution_attempt:sha256:6291c1e14cbd288349a72930c5edd6ab4f39eb7b15ebe4861c284c47869e8a6a
+ Result sha256:20bcc3831bad881a27151019e2eb2ec18eea8967e75ed890a8a4c54c340877bc
+2 CH4O / CDCl3: SUCCESS; CO, shared CDCl3, low.
+ Job job:cd41aa001c2c7c53fbbe985bdaabcbfa270d4ca7057dfe94b4cd3ff0db3755af
+ Attempt execution_attempt:sha256:254764e90617a6b70508a4ff5e073d850eef26b691de7ea06ce164e79a154486
+ Result sha256:385b9c39e072ae08119e880a6d36bf6731aff847266de2a708383b0f35308226
+3 explicit isotope/charge/stereo: SUCCESS; exact supplied SMILES/DMSO-d6,
+ default medium; reported molecular identity/correspondence verified.
+ Job job:1c25151cdef1e43180d621fa3d12e51fa47cc3251876ae661644c15d69d75f10
+ Attempt execution_attempt:sha256:18d6529ffe44264b281117e1258926088dcc42d11c011342594a0e33cb5428c4
+ Result sha256:23d34493640d4f58f975c21604a81fec80ff354d636da929126a6b204151619e
+4 ambiguous C2H6O: expected FAILED/input_rejected, ZERO accepted results.
+ Actual public explanation names ethanol versus dimethyl ether and asks for the
+ intended structure rather than selecting an isomer.
+ Job job:de993cba3e2fb0b658800d52989deec19e95d59bfb3b634b5c6116b0a51dbf18
+ Attempt execution_attempt:sha256:15cbf174be2d456a7a29b6282f227f2c40d2b7f3d3f4e1cd82c3a35d9d26cd8c
+5 400K-conditioned shifts: expected FAILED/input_rejected, ZERO accepted results.
+ Actual public explanation identifies unsupported temperature-specific shifts and
+ asks for an unconditioned request or a temperature-aware model; no silent substitute.
+ Job job:2f2f309da425c6c470af1487e3af4b4c94697cf14a9dc034566aa0c2b0e2ab97
+ Attempt execution_attempt:sha256:c0e58638d4aaae57a0ab1128e350bf11e597bf9af1dbc5bef4560cb64e367980
+6 ordinary DMSO: expected FAILED/input_rejected, ZERO accepted results.
+ Actual public explanation distinguishes ordinary DMSO from DMSO-d6 and asks for
+ the intended supported deuterated solvent; it did not invent deuteration.
+ Job job:baaa4c50fddff35bc3d4e66a6273bde855b29d9faada4093ad9bebf120d3c7dd
+ Attempt execution_attempt:sha256:04cd17598083510c9847eb7efeac202215e7ce368e441af60ca2d519ae8dd08a
+
+Each case has exactly one observed Attempt for the selected provider. Positive
+result hashes/lengths and their Attempt association were verified; H/C decimal
+shifts were finite and aligned, and source/returned molecule populations matched.
+All positive results retain the static graph/conformer limitation; no conformer
+ensemble, numeric accuracy or GUI behavior is claimed. Refusal messages above
+were independently read for meaning, not accepted solely for keyword overlap.
+Curated summary preserves the public reasons and minimum reported atom-mapping
+facts; no full shift arrays, raw HTTP bodies, keys or model transcripts were dumped.
+
+Executed maintained command (credential location remains operator-private):
+  make provider/test/g01/api API_ORIGIN=https://nmr.dapp32.com
+    PROJECT_REF=project:user-demo PROVIDER_REF=provider:magnet-pa-a
+    CLIENT_CREDENTIAL=<existing-demo-signing-file>
+    OUTPUT=/tmp/magnet-g01-six-api-20261025
+    API_CLIENT_IMAGE=sha256:f31b7a59af03b7dad7a357c4d900cfc539b50dccf594a712ff94dfbb25552b53
+    G01_RUNNER_IMAGE=sha256:8b624a254c87b3e6e7c86f762a265fbb278c66fcbdbf637062dc9a13b7e8ad42
+The independent supervisor inspected the actual six-case summary and all three
+public refusal messages, and visibly confirmed C13, O-/N+ and tetrahedral stereo
+in the fidelity result. No new material finding remained in this scoped U/A pass.
+No additional live calls or model tests were made for that evidence review.
