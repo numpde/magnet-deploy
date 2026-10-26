@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import NoReturn, TypeAlias, TypeVar
 
 import magnet_provider.provider_events as _events
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_pacing import (
     ProviderPace,
@@ -168,8 +169,8 @@ async def run_with_shutdown_drain(
         if stop_observed:
             try:
                 status_board.publish_stopping()
-            except StatusPublishError:
-                event_logging.emit(_events.StatusPublishFailed())
+            except StatusPublishError as error:
+                event_logging.emit(_events.StatusPublishFailed(detail=core_failure_diagnostic(error)))
                 raise ProcessOperationFailed from None
             drain = asyncio.timeout(shutdown_drain_timeout)
             try:
@@ -201,8 +202,8 @@ async def run_with_shutdown_drain(
                 event_logging.emit(_events.ProviderOperationsFailed())
                 try:
                     status_board.publish_fatal()
-                except StatusPublishError:
-                    event_logging.emit(_events.StatusPublishFailed())
+                except StatusPublishError as error:
+                    event_logging.emit(_events.StatusPublishFailed(detail=core_failure_diagnostic(error)))
                 raise
         return operation_task.result()
     except asyncio.CancelledError as error:

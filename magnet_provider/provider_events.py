@@ -650,6 +650,7 @@ class FatalRun(ProviderEvent):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StatusPublishFailed(ProviderEvent):
     EVENT_CODE = "status_publish_failed"
+    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

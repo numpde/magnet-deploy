@@ -36,6 +36,7 @@ from magnet_provider.analysis_runtime import (
 )
 from magnet_provider.local_input import LocalInputSnapshotError, read_bounded_regular_file
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.provider_pacing import (
     ProviderPace,
     call_provider_pace,
@@ -494,10 +495,10 @@ async def _admit_serially(
             else:
                 raise _run_outcome.FatalRunError("job_feed_missing_terminal_fact")
 
-        except StatusPublishError:
+        except StatusPublishError as error:
             # A second write would not repair the failed transition and could
             # replace the last truthful status with a state never reached.
-            traversal_event_logging.emit(_events.StatusPublishFailed())
+            traversal_event_logging.emit(_events.StatusPublishFailed(detail=core_failure_diagnostic(error)))
             return 1
         except _run_outcome.FatalRunError as error:
             traversal_event_logging.emit(_events.FatalRun(error_reason=error.reason))
@@ -512,8 +513,8 @@ async def _admit_serially(
 
         try:
             status_board.publish_fatal()
-        except StatusPublishError:
-            traversal_event_logging.emit(_events.StatusPublishFailed())
+        except StatusPublishError as error:
+            traversal_event_logging.emit(_events.StatusPublishFailed(detail=core_failure_diagnostic(error)))
         return 1
 
     return 0

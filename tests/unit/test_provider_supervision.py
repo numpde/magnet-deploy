@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from collections.abc import Awaitable, Callable
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -9,6 +10,7 @@ import magnet_provider.provider_events as _events
 from magnet_provider.provider_status import (
     ProviderStatusBoard,
     StatusPublishError,
+    _replace_status,
 )
 from magnet_provider.provider_pacing import ProviderPace, paced_wait
 from magnet_provider.provider_supervision import (
@@ -343,9 +345,10 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
                 force_close=AsyncMock(),
             )
 
-        event_logging.emit.assert_called_once_with(
-            _events.StatusPublishFailed()
-        )
+        event_logging.emit.assert_called_once()
+        event = event_logging.emit.call_args.args[0]
+        self.assertIs(type(event), _events.StatusPublishFailed)
+        self.assertIn("StatusPublishError", event.detail)
 
     async def test_operation_timeout_is_not_reported_as_drain_expiry(self) -> None:
         stop = asyncio.Event()
@@ -427,7 +430,13 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         stop.set()
         failure = RuntimeError("private stopped operation failure")
         status = _status_board(stop)
-        status.publish_fatal.side_effect = StatusPublishError
+        def fail_status():
+            with patch("magnet_provider.provider_status.tempfile.mkstemp", side_effect=PermissionError(
+                13, "private-status-marker", "/private/status-marker",
+            )):
+                _replace_status(Path("/private/status-marker"), "unready:fatal")
+
+        status.publish_fatal.side_effect = fail_status
         event_logging = _event_logging()
 
         async def fail(_pace: ProviderPace) -> int:
@@ -447,13 +456,16 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIs(raised.exception, failure)
-        self.assertEqual(
-            [item.args[0] for item in event_logging.emit.call_args_list],
-            [
-                _events.ProviderOperationsFailed(),
-                _events.StatusPublishFailed(),
-            ],
-        )
+        emitted = [item.args[0] for item in event_logging.emit.call_args_list]
+        self.assertEqual([type(event) for event in emitted], [
+            _events.ProviderOperationsFailed, _events.StatusPublishFailed,
+        ])
+        rendered = _events.render_provider_event(emitted[-1])
+        self.assertIn('"errno": 13', rendered)
+        self.assertIn("PermissionError", rendered)
+        self.assertNotIn("private-status-marker", rendered)
+        self.assertNotIn("/private/status-marker", rendered)
+        status.publish_fatal.assert_called_once_with()
 
     async def test_stopped_operation_cancellation_is_classified(self) -> None:
         stop = asyncio.Event()

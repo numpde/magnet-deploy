@@ -297,7 +297,7 @@ _EVENT_CASES = (
         events.FatalRun(reason="unexpected_job_feed_outcome"),
         "provider_event='fatal_run'; reason='unexpected_job_feed_outcome'",
     ),
-    (events.StatusPublishFailed(), "provider_event='status_publish_failed'"),
+    (events.StatusPublishFailed(detail="Fixture status error."), "provider_event='status_publish_failed'; detail='Fixture status error.'"),
     (events.ShutdownForced(), "provider_event='shutdown_forced'"),
     (
         events.ProviderOperationsFailed(),
@@ -530,7 +530,7 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                     setattr(event, first.name, getattr(event, first.name))
 
     def test_event_admission_is_exact_and_the_hierarchy_is_sealed(self) -> None:
-        event = events.StatusPublishFailed()
+        event = events.StatusPublishFailed(detail="Fixture status error.")
         self.assertIs(events.require_provider_event(event), event)
         with self.assertRaises(events.ProviderEventError) as raised:
             events.ProviderEvent()

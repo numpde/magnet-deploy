@@ -75,7 +75,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
         destinations[events.ProviderHelloUnavailable] = hello_messages.append
         event_logging = ProviderEventLogging(_destinations=destinations)
 
-        status = events.StatusPublishFailed()
+        status = events.StatusPublishFailed(detail="Fixture status error.")
         hello = events.ProviderHelloUnavailable(detail="HTTP 503.")
         event_logging.emit(status)
         event_logging.emit(hello)
@@ -118,7 +118,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
 
         event_logging = ProviderEventLogging(_destinations=_destinations(fail))
         with self.assertRaises(RuntimeError) as raised:
-            event_logging.emit(events.StatusPublishFailed())
+            event_logging.emit(events.StatusPublishFailed(detail="Fixture status error."))
         self.assertIs(raised.exception, failure)
 
     def test_loaded_destination_uses_existing_logger_and_exact_level(self) -> None:
@@ -132,7 +132,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
                 problem_code="code",
                 problem_detail="detail",
             ))
-            loaded.emit(events.StatusPublishFailed())
+            loaded.emit(events.StatusPublishFailed(detail="Fixture status error."))
         self.assertEqual(
             [(record.levelno, record.getMessage()) for record in logs.records],
             [
@@ -142,7 +142,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
                     "http_status=500; operation='execution_attempt_start'; api_problem_diagnostic.code='code'; "
                     "api_problem_diagnostic.detail='detail'",
                 ),
-                (logging.INFO, "provider_event='status_publish_failed'"),
+                (logging.INFO, "provider_event='status_publish_failed'; detail='Fixture status error.'"),
             ],
         )
 

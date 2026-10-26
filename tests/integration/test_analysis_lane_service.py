@@ -1639,6 +1639,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             exit_code = await _admit_serially(**arguments)
 
         self.assertEqual(exit_code, 1)
+        self.assertIn("StatusPublishError", _logged_event(logs.records[-1])[1]["detail"])
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
             [
@@ -1649,7 +1650,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         "has_provider_execution_attempt": True,
                     },
                 ),
-                ("INFO", {"provider_event": "status_publish_failed"}),
+                ("INFO", {"provider_event": "status_publish_failed", "detail": ANY}),
             ],
         )
 
@@ -2065,10 +2066,11 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         self.assertEqual(exit_code, 1)
+        self.assertIn("StatusPublishError", _logged_event(logs.records[-1])[1]["detail"])
         self.assertEqual(publisher.call_count, 1)
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "status_publish_failed"})],
+            [("INFO", {"provider_event": "status_publish_failed", "detail": ANY})],
         )
 
     async def test_feed_outage_precedes_its_failed_status_projection(self) -> None:
@@ -2119,7 +2121,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             if effect == failed_status
         )
         self.assertLess(effects.index(outage), failed_status_index)
-        self.assertIn(_events.StatusPublishFailed(), effects)
+        self.assertTrue(any(type(effect) is _events.StatusPublishFailed for effect in effects))
         pace.assert_not_awaited()
 
     async def test_selected_job_outage_precedes_failed_status_projection(
@@ -2283,6 +2285,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 1)
+        self.assertIn("StatusPublishError", _logged_event(logs.records[-1])[1]["detail"])
         self.assertEqual(statuses, ["unready:server_a", "unready:fatal"])
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
@@ -2296,7 +2299,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         ),
                     },
                 ),
-                ("INFO", {"provider_event": "status_publish_failed"}),
+                ("INFO", {"provider_event": "status_publish_failed", "detail": ANY}),
             ],
         )
 
