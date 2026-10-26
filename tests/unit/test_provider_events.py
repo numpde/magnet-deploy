@@ -36,8 +36,23 @@ class _TupleSubclass(tuple):
 
 
 _EVENT_CASES = (
-    (events.TerminalReportRetained(description="Exact report retained; delivery unconfirmed."),
-     "provider_event='terminal_report_retained'; description='Exact report retained; delivery unconfirmed.'"),
+    *tuple(
+        (event_type(
+            provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
+            terminal_command_sha256="sha256:digest", detail="Intake is unavailable.",
+        ), f"provider_event='{code}'; provider_attempt_key='attempt-key'; "
+           "execution_attempt_ref='execution:one'; terminal_command_sha256='sha256:digest'; "
+           "detail='Intake is unavailable.'")
+        for event_type, code in (
+            (events.TerminalHandoffFailed, "terminal_handoff_failed"),
+            (events.TerminalHandoffDelayed, "terminal_handoff_delayed"),
+        )
+    ),
+    (events.TerminalHandoffAccepted(
+        provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
+        terminal_command_sha256="sha256:digest", operation="complete",
+    ), "provider_event='terminal_handoff_accepted'; provider_attempt_key='attempt-key'; "
+       "execution_attempt_ref='execution:one'; terminal_command_sha256='sha256:digest'; operation='complete'"),
     (
         events.ProviderEndpointProblemDiagnostic(
             operation="execution_attempt_start",
@@ -325,10 +340,6 @@ _EVENT_CASES = (
         "self.identity.analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
-        events.TerminalDeliveryUnavailable(),
-        "provider_event='terminal_delivery_unavailable'",
-    ),
-    (
         events.FeedCapacityReached(has_provider_execution_attempt=True),
         "provider_event='feed_capacity_reached'; "
         "has_provider_execution_attempt=True",
@@ -393,16 +404,6 @@ _EVENT_CASES = (
         f"started_at='{_AT_TEXT}'",
     ),
     (events.ServerAUnavailable(), "provider_event='server_a_unavailable'"),
-    (
-        events.ProviderAttemptReconciliationUnavailable(operation="inventory"),
-        "provider_event='provider_attempt_reconciliation_unavailable'; "
-        "operation='inventory'",
-    ),
-    (
-        events.ProviderAttemptReconciliationRecovered(operation="attempt_read"),
-        "provider_event='provider_attempt_reconciliation_recovered'; "
-        "operation='attempt_read'",
-    ),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
     (events.JobFeedRecovered(implementation_ref="e01"), "provider_event='job_feed_recovered'; implementation_ref='e01'"),
     (
@@ -477,8 +478,8 @@ _EVENT_CASES = (
 
 class ProviderEventCatalogueTests(unittest.TestCase):
     def test_exhaustive_operator_message_golden(self) -> None:
-        self.assertEqual(
-            tuple(type(event) for event, _message in _EVENT_CASES),
+        self.assertCountEqual(
+            [type(event) for event, _message in _EVENT_CASES],
             events.PROVIDER_EVENT_TYPES,
         )
         for event, expected in _EVENT_CASES:

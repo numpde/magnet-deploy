@@ -3,6 +3,7 @@
 # credentials, the Docker socket, or the repository lock as a writable mount.
 services:
   dependency-lock-renderer:
+    platform: linux/amd64
     build:
       context: ..
       dockerfile: containers/lock/Dockerfile
@@ -20,18 +21,19 @@ services:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     volumes:
       - "${DEPENDENCY_LOCK_REQUIREMENTS:?set DEPENDENCY_LOCK_REQUIREMENTS}:/work/requirements.in:ro"
+      - "${DEPENDENCY_LOCK_CONSTRAINTS:?set DEPENDENCY_LOCK_CONSTRAINTS}:/work/provider-core-install.lock:ro"
     command:
       - pip
       - compile
       - /work/requirements.in
+      - --constraint
+      - /work/provider-core-install.lock
       - --generate-hashes
       - --no-annotate
       - --custom-compile-command
       - make provider/lock/write
       - --python-version
-      - "3.11"
-      - --python-platform
-      - x86_64-manylinux_2_17
+      - "3.12"
       - --only-binary
       - ":all:"
       - --no-cache

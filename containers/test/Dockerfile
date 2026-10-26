@@ -97,6 +97,7 @@ RUN python -B -P scripts/toml-to-bash.py strings \
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract
 COPY --chown=65532:65532 tests/integration /test-suites/integration
+COPY --chown=65532:65532 tests/unit/provider_policy_fixture.py /test-suites/integration/provider_policy_fixture.py
 COPY --chown=65532:65532 tests/model_behavior /test-suites/model_behavior
 COPY --chown=65532:65532 contracts/vectors/attempt_keys.v1.json /contracts/vectors/attempt_keys.v1.json
 COPY --chown=65532:65532 contracts/vectors/run_generations.v1.json /contracts/vectors/run_generations.v1.json
@@ -122,7 +123,6 @@ COPY --chown=65532:65532 compose/runner-lock.yml /reviewed-root/compose/runner-l
 COPY --chown=65532:65532 compose/provider.yml /reviewed-root/compose/provider.yml
 COPY --chown=65532:65532 compose/provider-deployment.yml /reviewed-root/compose/provider-deployment.yml
 COPY --chown=65532:65532 compose/provider-teardown.yml /reviewed-root/compose/provider-teardown.yml
-COPY --chown=65532:65532 compose/provider-localhost.yml /reviewed-root/compose/provider-localhost.yml
 COPY --chown=65532:65532 compose/provider-check.yml /reviewed-root/compose/provider-check.yml
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
 COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
@@ -135,6 +135,8 @@ COPY --chown=65532:65532 config/provider.toml.example /reviewed-root/config/prov
 # deny-by-default build-context admissions agree.
 RUN python -P /test-suites/repository/verify_test_image_build_context.py
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
+COPY --chown=65532:65532 scripts/stage-wheels.py /reviewed-root/scripts/stage-wheels.py
+COPY --chown=65532:65532 provider-core-release.json provider-core-install.lock /reviewed-root/
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
 COPY --chown=65532:65532 scripts/operator-input.sh /reviewed-root/scripts/operator-input.sh
 COPY --chown=65532:65532 scripts/operator-git.sh /reviewed-root/scripts/operator-git.sh
@@ -151,8 +153,6 @@ COPY --chown=65532:65532 scripts/provider-deployment.sh /reviewed-root/scripts/p
 COPY --chown=65532:65532 scripts/provider-product-admission.sh /reviewed-root/scripts/provider-product-admission.sh
 COPY --chown=65532:65532 scripts/image-build-proxy.py /reviewed-root/scripts/image-build-proxy.py
 COPY --chown=65532:65532 scripts/selected-image-build.py /reviewed-root/scripts/selected-image-build.py
-COPY --chown=65532:65532 scripts/provider-journal-inspect.py /reviewed-root/scripts/provider-journal-inspect.py
-COPY --chown=65532:65532 magnet_provider/inspection_document.py /reviewed-root/magnet_provider/inspection_document.py
 COPY --chown=65532:65532 scripts/provider-implementation-manifest.py /reviewed-root/scripts/provider-implementation-manifest.py
 COPY --chown=65532:65532 scripts/toml-to-bash.py /reviewed-root/scripts/toml-to-bash.py
 COPY --chown=65532:65532 products/default/provider-deployment.toml /reviewed-root/products/default/provider-deployment.toml
@@ -169,6 +169,10 @@ COPY --chown=65532:65532 products/proart/deployment.toml.example /reviewed-root/
 COPY --chown=65532:65532 products/proart/provider.toml.example /reviewed-root/products/proart/provider.toml.example
 COPY --chown=65532:65532 products/proart/provider/proof /reviewed-root/products/proart/provider/proof
 COPY --chown=65532:65532 models /reviewed-root/models
+
+RUN mkdir -p /run/provider-delivery \
+    && chown 65532:65531 /run/provider-delivery \
+    && chmod 0710 /run/provider-delivery
 
 USER 65532:65532
 # Exercise the helper under the final image identity. Runtime posture tests

@@ -38,7 +38,6 @@ from magnet_provider.analysis_contract import AnalysisFailed
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete, prepare_attempt_fail,
-    restore_attempt_complete, parse_attempt_complete_response,
 )
 from magnet_provider.attempt_progress import (
     ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase, prepare_attempt_progress,
@@ -46,16 +45,11 @@ from magnet_provider.attempt_progress import (
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.attempt_start import ATTEMPT_START_RESPONSE_SCHEMA_ID, prepare_attempt_start
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
-from magnet_provider.execution_attempt_inventory import (
-    EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
-    MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS, render_execution_attempt_inventory_query,
-)
 from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
 from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID, JOB_INPUT_SCHEMA_ID
 from magnet_provider.provider_hello import (
     PROVIDER_HELLO_RESPONSE_SCHEMA_ID, ProviderHelloAnalysisOffering, prepare_provider_hello,
 )
-from magnet_provider.terminal_outbox import TerminalOutbox
 from magnet_provider._nmr_api_failures import terminal_report_condition
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
@@ -168,7 +162,7 @@ def _initialize(output: Path) -> None:
         "schema_id": "nmr.provider.private_signing_credential.v1",
     }) + b"\n")
     _write(provider / "provider.toml", (
-        'schema_id = "magnet.provider.process.config.v1-5"\nproduct_id = "g01_local"\n\n'
+        'schema_id = "magnet.provider.process.config.v1-6"\nproduct_id = "g01_local"\n\n'
         '[signing_identity]\nprofile = "run"\n'
         f'provider_ref = "{_PROVIDER_REF}"\ncredential_ref = "{_CREDENTIAL_REF}"\n\n'
         '[server_a]\norigin = "https://fixture:8443"\nhttp_io_timeout_seconds = 30\n'
@@ -176,7 +170,8 @@ def _initialize(output: Path) -> None:
         '[shutdown]\ndrain_timeout_seconds = 330\n\n'
         f'[hello]\ndisplay_name = "{_DISPLAY_NAME}"\ndescription = "{_DESCRIPTION}"\n'
         'publication_interval_seconds = 60\n\n'
-        '[attempt_reconciliation]\npoll_interval_seconds = 12\n\n'
+        '[delivery]\nsocket_path = "/run/provider-delivery/api.sock"\n'
+        'socket_group_id = 65531\nexchange_seconds = 30\nretirement_seconds = 5\n\n'
         '[implementations.g01]\noperational_poll_interval_seconds = 1\n\n'
         '[implementations.g01.run_generation]\nid = "g01-local-proof"\n'
         'not_before = 2026-07-17T00:00:00Z\nnot_after = 2026-07-18T00:00:00Z\n\n'
@@ -386,6 +381,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Send one complete canonical receipt; propagate an uncertain write."""
         raw = canonical_json_bytes(value)
         self.send_response(200)
+        self.send_header("NMR-API-Topology", "dev-local")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Content-Type", "application/json")
@@ -445,20 +441,6 @@ class _Handler(BaseHTTPRequestHandler):
                 if path == "/provider/v1/jobs":
                     attempted = self._feed(target.query)
                     self.server.finish_after_feed(attempted)
-                    return
-                if path == "/provider/v1/execution-attempts":
-                    expected = render_execution_attempt_inventory_query(limit=MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS).decode("ascii")
-                    if target.query != expected:
-                        raise ValueError("inventory_query")
-                    self._send_json({
-                        "schema_id": EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
-                        "next_cursor": None,
-                        "attempts": [{
-                            "analysis_kind_ref": ANALYSIS_KIND_REF, "execution_attempt_ref": job.attempt_ref,
-                            "job_ref": job.job_ref, "provider_attempt_key": job.attempt.provider_attempt_key,
-                            "started_at": _STARTED_AT, "state": "in_progress",
-                        } for job in self.server.jobs if job.attempt is not None and job.attempt.state == "in_progress"],
-                    })
                     return
                 job = self._job(path.split("/")[-2] if path.endswith("/input") else path.split("/")[-1],
                                 attempt=not path.endswith("/input"))
@@ -726,70 +708,6 @@ class _Handler(BaseHTTPRequestHandler):
             self._reject("invalid_progress")
 
 
-def _check_journal(directory: Path, *, confirmed: bool, fingerprint: str) -> int:
-    """Observe persisted replay evidence without modifying the outbox.
-
-    TerminalOutbox validates ownership, schema, commands and receipts. Its public
-    records() omits confirmed rows; the final witness uses local read-only SQL
-    under the same exclusive lock to expose those already-validated receipts.
-    This proof-only query is not an operator reader or a new recovery policy.
-    """
-
-    phase = "confirmed" if confirmed else "pending"
-    store = None
-    failed = False
-    try:
-        store = TerminalOutbox(directory, read_only=True,
-                               binding=f"https://fixture:8443|{_PROVIDER_REF}")
-        records = store.records()
-        if not confirmed:
-            if len(records) != 1:
-                raise ValueError("pending_record_count")
-            key, command, state = records[0]
-            facts = store.inspection_facts(key)
-            value = parse_canonical_json_bytes(command.canonical_result)
-            if (state != "pending" or facts["operation"] != "complete"
-                    or facts["job_ref"] != _REPLAY_JOB or command.execution_attempt_ref != _REPLAY_ATTEMPT
-                    or facts["command_fingerprint"] != fingerprint
-                    or facts["command_byte_count"] != len(command.canonical_body)
-                    or value["provider_attempt_key"] != key
-                    or facts["send_certainty"] != "may_have_committed"
-                    or facts["on_restart"]["automatic_resends"] != "exact_command"):
-                raise ValueError("pending_record_facts")
-        else:
-            if records:
-                raise ValueError("unconfirmed_obligation")
-            rows = store._db.execute("SELECT key,kind,body,state,receipt,job_ref FROM terminal").fetchall()
-            if len(rows) != 2 or {row[5] for row in rows} != {_REPLAY_JOB, _NEXT_JOB}:
-                raise ValueError("confirmed_record_count")
-            for key, kind, body, state, receipt, job_ref in rows:
-                command = restore_attempt_complete(body)
-                parsed = parse_attempt_complete_response(receipt, command=command)
-                first = job_ref == _REPLAY_JOB
-                value = parse_canonical_json_bytes(command.canonical_result)
-                if (kind != "complete" or state != "confirmed"
-                        or command.execution_attempt_ref != (_REPLAY_ATTEMPT if first else _NEXT_ATTEMPT)
-                        or value["provider_attempt_key"] != key or parsed.replayed is not first
-                        or (first and "sha256:" + sha256(body).hexdigest() != fingerprint)):
-                    raise ValueError("confirmed_record_facts")
-    except Exception:
-        # Bodies, model results, signatures and private storage errors are not
-        # diagnostic text. This reader has no write or API authority.
-        print(f"Cannot verify G01 {phase} journal: retained ownership, command or receipt facts did not match the campaign. No journal changes were made.", flush=True)
-        failed = True
-    finally:
-        if store is not None:
-            try:
-                store.close()
-            except Exception:
-                print(f"Cannot finish G01 {phase} journal verification: read-only storage cleanup failed. No journal changes were made.", flush=True)
-                failed = True
-    if failed:
-        return 1
-    print(f"G01 {phase} terminal journal verified", flush=True)
-    return 0
-
-
 class _OpenAIHandler(_Handler):
     """Return authored extraction only for the known source and fixture route."""
 
@@ -910,22 +828,16 @@ def main() -> int:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("init", "serve", "serve-recovery", "serve-terminal-replay", "serve-start-replay", "serve-named-replacement",
-                                          "journal-pending", "journal-confirmed", "healthcheck"))
+                                          "healthcheck"))
     parser.add_argument("directory", nargs="?", type=Path)
-    parser.add_argument("--command-fingerprint")
     arguments = parser.parse_args()
     if arguments.action == "healthcheck":
         return _healthcheck()
     if arguments.directory is None:
-        parser.error("directory is required for initialization, serving and journal checks")
+        parser.error("directory is required for initialization and serving")
     if arguments.action == "init":
         _initialize(arguments.directory)
         return 0
-    if arguments.action in {"journal-pending", "journal-confirmed"}:
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", arguments.command_fingerprint or ""):
-            parser.error("journal checks require --command-fingerprint=sha256:<64 lowercase hex digits>")
-        return _check_journal(arguments.directory, confirmed=arguments.action == "journal-confirmed",
-                              fingerprint=arguments.command_fingerprint)
     scenario = {"serve": _Scenario.NOMINAL, "serve-recovery": _Scenario.PROJECTION_RECOVERY,
                 "serve-terminal-replay": _Scenario.TERMINAL_REPLAY,
                 "serve-start-replay": _Scenario.START_REPLAY,

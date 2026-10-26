@@ -20,6 +20,7 @@ from magnet_provider.run_generation import CreatedAtWindow
 
 class _Status:
     def __init__(self) -> None:
+        self.stop_event = asyncio.Event()
         self.calls: list[tuple[str, object]] = []
 
     def set_attempt_observation_available(
@@ -237,10 +238,7 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             control = self.control()
             self.assertTrue(await control.wait_before_terminal_redelivery())
             self.assertTrue(await control.wait_before_terminal_redelivery())
-        self.assertEqual(
-            [type(call.args[1]) for call in emit.call_args_list],
-            [_events.TerminalDeliveryUnavailable],
-        )
+        emit.assert_not_called()
         self.assertEqual([name for name, _ in control.status_board.calls], ["terminal"])
 
         cutoff = self.control(pace=AsyncMock(return_value=True))

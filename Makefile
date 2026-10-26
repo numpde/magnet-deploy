@@ -21,7 +21,7 @@ override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(T
 # terminal; code under test must not turn fixture inputs into operator prompts.
 override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --no-TTY
 override IMAGE_PLATFORM := linux/amd64
-override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
+override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock provider-core-install.lock provider-core-release.json | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
 override NMR_API_V1_REVISION := 27c8b94075961ffb057f1ad28e5d52e9f991acd6
 override INSTALLED_TEST_TARGETS := check/container-posture test/unit test/contract test/integration
@@ -33,13 +33,19 @@ override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
-override READER_PRODUCT_INPUT := $(value READER_PRODUCT)
-override READER_PRODUCT_INPUT_ORIGIN := $(origin READER_PRODUCT)
-ifneq ($(READER_PRODUCT_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/deployment/journal/inspect,$(MAKECMDGOALS)),)
-$(error Cannot use READER_PRODUCT: select provider/deployment/journal/inspect or help; it selects only an offline read-only reader image)
+override WHEELHOUSE_INPUT := $(value WHEELHOUSE)
+override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
+unexport WHEELHOUSE
+export WHEELHOUSE_INPUT WHEELHOUSE_INPUT_ORIGIN
+ifneq ($(WHEELHOUSE_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help provider/image/build test-image/base/build,$(MAKECMDGOALS)),)
+$(error Cannot use WHEELHOUSE: select provider/image/build, test-image/base/build or help)
 endif
 endif
+override DELIVERY_BINDINGS_INPUT := $(value DELIVERY_BINDINGS)
+override DELIVERY_BINDINGS_INPUT_ORIGIN := $(origin DELIVERY_BINDINGS)
+override DELIVERY_BINDING_INPUT := $(value DELIVERY_BINDING)
+override DELIVERY_BINDING_INPUT_ORIGIN := $(origin DELIVERY_BINDING)
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
 ifneq ($(filter-out help provider/image/build provider/test/runtime provider/deployment/init,$(MAKECMDGOALS)),)
 $(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
@@ -59,25 +65,16 @@ $(error Cannot use OPERATION: select image-build/reconcile or help)
 endif
 endif
 ifneq ($(IMAGE_BUILD_INTERFACE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/image/build runner/image/build,$(MAKECMDGOALS)),)
-$(error Cannot use IMAGE_BUILD_INTERFACE: select provider/image/build, runner/image/build, or help)
+ifneq ($(filter-out help runner/image/build,$(MAKECMDGOALS)),)
+$(error Cannot use IMAGE_BUILD_INTERFACE: select runner/image/build or help; provider/image/build installs from WHEELHOUSE offline)
 endif
 endif
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
 override IMPLEMENTATION_INPUT_ORIGIN := $(origin IMPLEMENTATION)
-override REPLACE_INPUT := $(value REPLACE)
-override REPLACE_INPUT_ORIGIN := $(origin REPLACE)
 override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
 override GPU_DEVICE_INPUT_ORIGIN := $(origin GPU_DEVICE)
 override LOCALHOST_CA_CERTIFICATE_INPUT := $(value LOCALHOST_CA_CERTIFICATE)
 override LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN := $(origin LOCALHOST_CA_CERTIFICATE)
-override ARCHIVE_KEY_INPUT := $(value PROVIDER_ATTEMPT_KEY)
-override ARCHIVE_ATTEMPT_INPUT := $(value EXECUTION_ATTEMPT_REF)
-override ARCHIVE_DIGEST_INPUT := $(value RECORD_DIGEST)
-override ARCHIVE_REASON_INPUT := $(value REASON)
-unexport PROVIDER_ATTEMPT_KEY EXECUTION_ATTEMPT_REF RECORD_DIGEST REASON
-export ARCHIVE_KEY_INPUT ARCHIVE_ATTEMPT_INPUT ARCHIVE_DIGEST_INPUT ARCHIVE_REASON_INPUT
-override PROVIDER_LOCALHOST := 0
 override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
 override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
@@ -144,14 +141,14 @@ export API_CLIENT_IMAGE_INPUT API_CLIENT_IMAGE_INPUT_ORIGIN G01_RUNNER_IMAGE_INP
 unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
-export REPLACE_INPUT REPLACE_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
-export READER_PRODUCT_INPUT READER_PRODUCT_INPUT_ORIGIN
+unexport DELIVERY_BINDINGS DELIVERY_BINDING
+export DELIVERY_BINDINGS_INPUT DELIVERY_BINDINGS_INPUT_ORIGIN DELIVERY_BINDING_INPUT DELIVERY_BINDING_INPUT_ORIGIN
 export IMAGE_BUILD_INTERFACE_INPUT IMAGE_BUILD_INTERFACE_INPUT_ORIGIN
 export IMAGE_BUILD_OPERATION_INPUT IMAGE_BUILD_OPERATION_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
-export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_LOCALHOST
+export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
 export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_CASE_INPUT INTERPRETER_CASE_INPUT_ORIGIN
 export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN
@@ -172,19 +169,20 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: provider/deployment/journal/archive-closed provider/deployment/journal/inspect help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
 .PHONY: g01-release/write g01-release/check check/g01-release-inputs
 
 help:
 	@printf '%s\n' \
-		'Magnet provider' \
+		'Provider operations' \
 		'' \
 		'Verify this checkout:' \
 		'  make test                     Run the complete default test and check lane.' \
 		'                                Uses no network, credentials, OpenAI, GPU, sibling checkout, or lock resolution.' \
 		'                                Test and check lanes do not write the checkout.' \
 		'                                Production-image runtime proofs and external-service checks remain opt-in.' \
-		'  make test-image/base/build    Build the exact local test dependency base after checkout or lock/base changes.' \
+		'  make test-image/base/build WHEELHOUSE=/absolute/wheelhouse' \
+		'                                Prepare the exact offline dependency base after lock/base changes.' \
 		'                                This explicit preparation is networked; make test itself is not.' \
 		'  make check/test-image         Rebuild the current checkout test/probe image from that prepared base.' \
 		'                                Networkless; fails with the base-build command when its exact base is absent.' \
@@ -196,16 +194,7 @@ help:
 		'  Test-image preparation intentionally rebuilds current checkout bytes and is not deployment provenance.' \
 		'  provider/deployment/up and both runtime proof lanes require a clean committed checkout throughout selection.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
-		'  Selectors prompt on a terminal when safe; automation and localhost CA selection pass inputs explicitly.' \
-		'' \
-		'Provider signing credentials (local host operation):' \
-		'  make provider/credential/install DEPLOYMENT=<name>' \
-		'                                Discover and validate API-issued starter credentials from ~/repos/nmr-api-v1.' \
-		'                                Requires the current input-matched provider image; build it first.' \
-		'                                Reads the exact signing identity from the deployment provider.toml.' \
-		'                                Use NMR_API_V1_DIR=/absolute/checkout when the sibling is elsewhere.' \
-		'                                A different installed credential requires confirmation or REPLACE=1.' \
-		'                                Root is accepted only from a root-protected checkout and destination.' \
+		'  Selectors prompt on a terminal when safe; automation passes inputs explicitly.' \
 		'' \
 		'Runner dependency locks (networked):' \
 		'  make runner/list              List current filesystem declarations; no Docker or network.' \
@@ -224,7 +213,7 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'Provider deployment (networked image builds; local runtime):' \
+		'Provider deployment (offline provider builds; local runtime):' \
 		'  A deployment name owns one config, credential set, Compose project, lock, and retained state.' \
 		'  Images remain shared across deployments.' \
 		'  make provider/deployment/init DEPLOYMENT=<name> [PRODUCT=default|g01_local|proart]' \
@@ -233,21 +222,22 @@ help:
 		'                                Adds missing reviewed examples without replacement.' \
 		'                                Rerunning may tighten modes throughout existing implementation private-input directories.' \
 		'  make provider/deployment/list List initialized deployments.' \
-		'  First deployment: initialize, build provider, install credentials, edit config/endpoints and target map, build runners, then run up.' \
+		'  First deployment: initialize, select shared delivery, edit scientific policy and targets, build images, then run up.' \
 		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
-		'  make provider/image/build' \
+		'  make provider/image/build WHEELHOUSE=/absolute/wheelhouse' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT=default (also used when omitted), g01_local or proart selects its package.' \
 		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
 		'                                proart combines E01/E02/G01 under one identity.' \
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
-		'                                Config, up, status, runner logs, credential install and journal archive read saved product_id.' \
+		'                                Config, up, status and runner logs read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'  If IMAGE_BUILD_INTERFACE is omitted, either image build prompts once: choose system or a host interface.' \
-		'  Unattended builds require IMAGE_BUILD_INTERFACE=system or IMAGE_BUILD_INTERFACE=<interface>.' \
+		'  Provider and test-base builds install offline from the selected WHEELHOUSE.' \
+		'  If IMAGE_BUILD_INTERFACE is omitted, runner builds prompt once: choose system or a host interface.' \
+		'  Unattended runner builds require IMAGE_BUILD_INTERFACE=system or IMAGE_BUILD_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative build HTTP/DNS through that device; it is not an egress firewall.' \
 		'  Named-interface builds require private state/image-build.toml with schema_id="magnet.image-build.v1"' \
 		'  and apparmor_profile naming an existing host-loaded AppArmor profile for rootless BuildKit.' \
@@ -255,10 +245,10 @@ help:
 		'                                Retire a failed reservation after rechecking its exact existing unit and engine.' \
 		'                                Retains capture/logs; does not rebuild or verify the failed image.' \
 		'                                Refuses active, missing or foreign units and unresolved container journal states.' \
-		'  make provider/deployment/config DEPLOYMENT=<name>' \
+		'  make provider/deployment/config DEPLOYMENT=<name> DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name>' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
 		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
-		'  make provider/deployment/up DEPLOYMENT=<name>' \
+		'  make provider/deployment/up DEPLOYMENT=<name> DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name>' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \
@@ -266,21 +256,9 @@ help:
 		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
-		'                                Continual reconciliation retires API-indexed orphaned Attempts without gating normal lane work.' \
-		'                                After readiness, prunes superseded frozen inputs and any owned obsolete provider-state volume.' \
+		'                                The shared outbox owns terminal publication after durable local acknowledgment.' \
+		'                                After readiness, prunes superseded frozen inputs; legacy terminal state remains preserved.' \
 		'                                Retained runner volumes are not removed.' \
-		'  make provider/deployment/config/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
-		'                                Render the same deployment with the nmr.localhost host-gateway mapping and CA mount.' \
-		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
-		'  make provider/deployment/up/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
-		'                                Replace the deployment with that same-host mapping and CA mount.' \
-		'                                Set [server_a].origin in config/deployments/<name>/provider.toml to the intended URL.' \
-		'                                This modifier neither rewrites nor probes that endpoint.' \
-		'  make provider/deployment/journal/inspect DEPLOYMENT=<name>' \
-		'                                Use a current provider image selected by deployment.toml; inspect the stopped deployment offline and read-only.' \
-		'                                READER_PRODUCT=<product> explicitly selects a reader package, including when targets are damaged.' \
-		'                                It does not change deployment identity or authorize archival; no default-image fallback.' \
-		'  make provider/deployment/journal/archive-closed DEPLOYMENT=<name> PROVIDER_ATTEMPT_KEY=<key> EXECUTION_ATTEMPT_REF=<ref> RECORD_DIGEST=<digest> REASON=<reason>' \
 		'  make provider/deployment/status DEPLOYMENT=<name>' \
 		'                                Show provider identity, each implementation runner, checkout, retained volumes, then lifecycle.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
@@ -300,10 +278,6 @@ help:
 		'                                Prove checkpoint output failure, runner retirement (70 or owner-loss 72),' \
 		'                                same-image container replacement, then a new Job prediction.' \
 		'                                Private CPU proof; no PRODUCT input or live deployment.' \
-		'  make provider/test/g01-terminal-replay' \
-		'                                Lose a completion receipt via 502, inspect retained bytes, replace the provider,' \
-		'                                then prove exact signed replay, persisted receipts and the next Job without recomputation.' \
-		'                                Private CPU process-loss proof; no PRODUCT input or live deployment.' \
 		'  make provider/test/g01-start-replay' \
 		'                                Commit a start but lose its receipt via 502; hold the sole exact replay,' \
 		'                                verify no prediction before receipt, then complete both Jobs on one CPU boot.' \
@@ -387,7 +361,6 @@ help:
 		'Focused checks (included by make test):' \
 		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
-		'  make check/provider-credential-install Verify host credential installation semantics.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
 		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
@@ -403,16 +376,19 @@ help:
 runner/list:
 	@scripts/list-runner-targets.sh
 
-provider/credential/install:
-	@scripts/provider-credential-install.sh
-
-# Remote test dependencies are acquired only through this explicit operation;
-# its local tag is derived from precisely the Dockerfile and lock inputs.
+# Prepare dependencies from the explicitly selected cache. The local tag is
+# derived from the Dockerfile, both locks and the shared release pin.
 test-image/base/build:
 	@$(NON_ROOT_GUARD); \
-	docker build --pull \
-		--file containers/test/Dockerfile.base \
-		--tag "$(TEST_BASE_IMAGE)" .
+	source scripts/operator-input.sh; \
+	resolve_operator_input wheelhouse WHEELHOUSE "$(WHEELHOUSE_INPUT_ORIGIN)" "$$WHEELHOUSE_INPUT"; \
+	[[ "$$wheelhouse" == /* ]] || { printf '%s\n' 'Cannot prepare test dependencies: WHEELHOUSE must be an absolute directory.' >&2; exit 2; }; \
+	context="$$(mktemp -d)"; trap 'rm -rf -- "$$context"' EXIT; \
+	cp pyproject.toml requirements.lock provider-core-install.lock provider-core-release.json "$$context/"; \
+	cp containers/test/Dockerfile.base "$$context/Dockerfile"; \
+	python3 -B -P scripts/stage-wheels.py "$$context" "$$wheelhouse"; \
+	docker build --pull=false --network none --file "$$context/Dockerfile" \
+		--tag "$(TEST_BASE_IMAGE)" "$$context"
 
 # One shared prerequisite rebuilds current checkout content exactly once per
 # Make invocation. Focused targets remain safe alone; one aggregate no longer
@@ -430,7 +406,7 @@ check/test-image:
 			'Cannot prepare the checkout test image: Docker could not inspect its exact local dependency base.' \
 			"  required image: $(TEST_BASE_IMAGE)" \
 			'  Docker diagnostic:' "$$inspection" \
-			'If Docker is available and the image is absent, run: make test-image/base/build' >&2; \
+			'If Docker is available and the image is absent, run: make test-image/base/build WHEELHOUSE=/absolute/wheelhouse' >&2; \
 		exit 2; \
 	fi; \
 	$(TEST_COMPOSE_CMD) config --quiet; \
@@ -453,34 +429,24 @@ image-build/reconcile:
 	}; \
 	python3 -I -B scripts/selected-image-build.py reconcile "$${IMAGE_BUILD_OPERATION_INPUT}"
 runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
-provider/deployment/config/localhost: override PROVIDER_DEPLOYMENT_ACTION := config
-provider/deployment/up/localhost: override PROVIDER_DEPLOYMENT_ACTION := up
-provider/deployment/config/localhost provider/deployment/up/localhost: override PROVIDER_LOCALHOST := 1
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
 provider/test/g01-recovery: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-recovery-check
-provider/test/g01-terminal-replay: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-terminal-replay-check
 provider/test/g01-start-replay: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-start-replay-check
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
-provider/deployment/journal/archive-closed:
-	@scripts/provider-deployment.sh journal-archive-closed
-
-provider/deployment/journal/inspect:
-	@scripts/provider-deployment.sh journal-inspect
-
 provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
 	@scripts/provider-deployment.sh "$(@F)"
 
-provider/image/build runner/image/build provider/deployment/config/localhost provider/deployment/up/localhost provider/logs runner/logs:
+provider/image/build runner/image/build provider/logs runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # Runtime proofs share the reviewed probe image prerequisite, then each action
 # selects its campaign. The runner proof freezes one prebuilt runner identity;
 # provider proofs exercise HTTPS to a run-local peer and UDS to every runner
 # selected by that product's reviewed deployment targets.
-.PHONY: provider/test/g01-recovery provider/test/g01-terminal-replay provider/test/g01-start-replay
-runner/test/runtime provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-terminal-replay provider/test/g01-start-replay: check/test-image
+.PHONY: provider/test/g01-recovery provider/test/g01-start-replay
+runner/test/runtime provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
@@ -621,9 +587,6 @@ test/generation-oom:
 check/image-build-inputs:
 	@repository_checks/check-image-build-inputs.sh
 
-check/provider-credential-install:
-	@repository_checks/check-provider-credential-install.sh
-
 check/operator-git:
 	@repository_checks/check-operator-git.sh
 
@@ -657,12 +620,13 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi; \
-	for input in RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION PRODUCT READER_PRODUCT; do \
+	for input in WHEELHOUSE RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
-		if [[ "$$input" == IMAGE_BUILD_INTERFACE ]]; then expected='Cannot begin the image build'; fi; \
+		goal=provider/image/build; \
+		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot prepare test dependencies'; fi; \
 		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
-		if $(MAKE) --no-print-directory provider/image/build "$$literal" > /dev/null 2> "$$diagnostic"; then \
+		if $(MAKE) --no-print-directory "$$goal" "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid operation input unexpectedly reached provider image preparation.' >&2; exit 2; \
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "$$expected" "$$diagnostic"; then \
@@ -693,15 +657,6 @@ check/runner-selector:
 		if [[ -e "$$tmp/expanded" || -s "$$tmp/help.stderr" ]]; then \
 			printf '%s\n' 'An operation input changed help rendering or evaluated Make syntax.' >&2; exit 2; \
 		fi; \
-		if [[ "$$input" == READER_PRODUCT ]]; then \
-			mkdir -m 0700 "$$tmp/runtime"; \
-			if XDG_RUNTIME_DIR="$$tmp/runtime" $(MAKE) --no-print-directory provider/deployment/journal/inspect DEPLOYMENT=selector-probe "$$literal" >/dev/null 2> "$$diagnostic"; then \
-				printf '%s\n' 'An invalid reader product unexpectedly reached journal inspection.' >&2; exit 2; \
-			fi; \
-			if [[ -e "$$tmp/expanded" ]] || ! grep -Fq 'Cannot select a provider product' "$$diagnostic"; then \
-				printf '%s\n' 'Journal inspection evaluated Make syntax or missed reader-product admission.' >&2; exit 2; \
-			fi; \
-		fi; \
 		if [[ "$$input" == OPERATION ]]; then \
 			if $(MAKE) --no-print-directory image-build/reconcile "$$literal" >/dev/null 2> "$$diagnostic"; then \
 				printf '%s\n' 'An invalid operation path unexpectedly reconciled a build.' >&2; exit 2; \
@@ -711,7 +666,7 @@ check/runner-selector:
 			fi; \
 		fi; \
 	done; \
-	for proof in provider/test/g01-recovery provider/test/g01-terminal-replay provider/test/g01-start-replay; do \
+	for proof in provider/test/g01-recovery provider/test/g01-start-replay; do \
 		if $(MAKE) --no-print-directory "$$proof" PRODUCT=g01_local > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'A fixed G01 proof unexpectedly accepted PRODUCT.' >&2; exit 2; \
 		fi; \
@@ -865,7 +820,7 @@ interpreter/model-behavior:
 		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
-test: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:

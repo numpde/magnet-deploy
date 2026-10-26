@@ -23,29 +23,3 @@ services:
     environment:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-
-  journal-check:
-    # Only explicit Compose run grants this stopped-owner read. Keep the HTTPS
-    # peer live, without weakening the operator reader's all-project-stop rule.
-    profiles: [journal-check]
-    image: "${PROVIDER_CHECK_FIXTURE_IMAGE_REF:?set by provider proof}"
-    pull_policy: never
-    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
-    user: "65532:65532"
-    init: true
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    pids_limit: 32
-    cpus: 0.5
-    mem_limit: 128m
-    memswap_limit: 128m
-    logging:
-      driver: none
-    volumes:
-      - terminal-outbox:/var/lib/magnet-provider/terminal:ro
-    entrypoint:
-      - python
-      - -P
-      - /reviewed-root/products/g01_local/provider/proof/provider_process_fixture.py

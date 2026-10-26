@@ -66,10 +66,10 @@ class RunOutcomePostureTests(unittest.TestCase):
                 "magnet_provider.attempt_observation",
                 "magnet_provider.controller",
                 "magnet_provider.job_feed",
-                "magnet_provider.provider_attempt_recovery",
+                "magnet_provider.attempt_ownership",
                 "magnet_provider.provider_process",
                 "magnet_provider.provider_supervision",
-                "magnet_provider.terminal_delivery",
+                "magnet_provider.terminal_handoff",
             }
         )
 

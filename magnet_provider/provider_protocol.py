@@ -5,12 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from magnet_provider._nmr_api_failures import FailureInterpretation
-from typing import cast, Protocol, TypeAlias
+from typing import cast, Protocol
 
-from magnet_provider.attempt_outcome import (
-    PreparedAttemptComplete,
-    PreparedAttemptFail,
-)
 from magnet_provider.attempt_progress import PreparedAttemptProgress
 from magnet_provider.attempt_start import PreparedAttemptStart
 
@@ -94,15 +90,6 @@ class ExecutionAttemptConflict:
 
 
 
-TerminalDeliveryOutcome: TypeAlias = (
-    bytes
-    | ExecutionAttemptUnavailable
-    | ExecutionAttemptNotFound
-    | ExecutionAttemptConflict
-    | ProviderProtocolFailure
-)
-
-
 class ProviderJobInputClient(Protocol):
     async def read_job_input(
         self,
@@ -157,26 +144,11 @@ class ProviderAttemptProgressClient(Protocol):
 
         ...
 
-class ProviderTerminalMutationClient(Protocol):
-    async def complete_attempt(
-        self,
-        command: PreparedAttemptComplete,
-        /,
-    ) -> TerminalDeliveryOutcome: ...
-
-    async def fail_attempt(
-        self,
-        command: PreparedAttemptFail,
-        /,
-    ) -> TerminalDeliveryOutcome: ...
-
-
 class ProviderProtocolClient(
     ProviderJobInputClient,
     ProviderAttemptStartClient,
     ProviderAttemptReadClient,
     ProviderAttemptProgressClient,
-    ProviderTerminalMutationClient,
     Protocol,
 ):
     """Complete Server A port required by one selected-Job lifecycle."""
@@ -228,16 +200,6 @@ def require_provider_attempt_progress_client(
     )
 
 
-def require_provider_terminal_mutation_client(
-    value: object,
-    /,
-) -> ProviderTerminalMutationClient:
-    return cast(
-        ProviderTerminalMutationClient,
-        _require_ports(value, ("complete_attempt", "fail_attempt")),
-    )
-
-
 def require_provider_protocol_client(
     value: object,
     /,
@@ -246,5 +208,4 @@ def require_provider_protocol_client(
     require_provider_attempt_start_client(value)
     require_provider_attempt_read_client(value)
     require_provider_attempt_progress_client(value)
-    require_provider_terminal_mutation_client(value)
     return cast(ProviderProtocolClient, value)

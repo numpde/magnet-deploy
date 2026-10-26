@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from provider_core.delivery_client import DeliveryEndpoint
+
 from datetime import UTC, datetime
 from pathlib import Path
 import unittest
@@ -7,7 +9,7 @@ import unittest
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    ProviderAttemptReconciliationPolicy,
+    ProviderDeliveryPolicy,
 )
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 from magnet_provider.run_generation import CreatedAtWindow
@@ -20,10 +22,6 @@ class ProviderSharedPolicyTests(unittest.TestCase):
         self.assertIs(type(policy.server_a_http_io_timeout_seconds), float)
         self.assertIs(type(policy.shutdown_drain_timeout_seconds), float)
         self.assertIs(type(policy.hello_publication_interval_seconds), float)
-        self.assertIs(
-            type(policy.attempt_reconciliation.poll_interval_seconds),
-            float,
-        )
 
     def test_rejects_invalid_origin_and_trust_path(self) -> None:
         invalid = (("server_a_origin", " origin "), ("server_a_origin", object()))
@@ -45,31 +43,6 @@ class ProviderSharedPolicyTests(unittest.TestCase):
                 with self.subTest(field=field, value=value):
                     with self.assertRaises((TypeError, ValueError)):
                         _shared(**{field: value})
-
-    def test_requires_exact_attempt_reconciliation_policy(self) -> None:
-        for value in (None, object()):
-            with self.subTest(value=value), self.assertRaises(TypeError):
-                _shared(attempt_reconciliation=value)
-
-
-class ProviderAttemptReconciliationPolicyTests(unittest.TestCase):
-    def test_normalizes_poll_interval(self) -> None:
-        policy = ProviderAttemptReconciliationPolicy(
-            poll_interval_seconds=2,
-        )
-
-        self.assertEqual(policy.poll_interval_seconds, 2.0)
-        self.assertIs(type(policy.poll_interval_seconds), float)
-
-    def test_rejects_invalid_interval(self) -> None:
-        for value in (True, 0, -1, float("inf"), float("nan"), "12"):
-            with self.subTest(value=value), self.assertRaises(
-                (TypeError, ValueError)
-            ):
-                ProviderAttemptReconciliationPolicy(
-                    poll_interval_seconds=value,
-                )
-
 
 class AnalysisLanePolicyTests(unittest.TestCase):
     def test_normalizes_valid_intervals(self) -> None:
@@ -120,9 +93,7 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
         "hello_display_name": "Fixture provider",
         "hello_description": "Fixture service",
         "hello_publication_interval_seconds": 60,
-        "attempt_reconciliation": ProviderAttemptReconciliationPolicy(
-            poll_interval_seconds=12,
-        ),
+        "delivery": ProviderDeliveryPolicy(DeliveryEndpoint("https://api.example.test", "provider:fixture", Path("/run/provider-delivery/api.sock"), 65531), 30, 5),
         **changes,
     }
     return ProviderSharedPolicy(**values)

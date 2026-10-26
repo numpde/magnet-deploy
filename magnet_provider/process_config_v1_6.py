@@ -1,21 +1,22 @@
-"""Decode generic provider policy from process configuration v1-5."""
+"""Decode generic provider policy from process configuration v1-6."""
 
 from __future__ import annotations
 
 from pathlib import Path
 import tomllib
+from provider_core.delivery_client import DeliveryEndpoint
 
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    ProviderAttemptReconciliationPolicy,
+    ProviderDeliveryPolicy,
 )
 from magnet_provider.provider_product import DecodedProviderPolicy
 from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
-SCHEMA_ID = "magnet.provider.process.config.v1-5"
+SCHEMA_ID = "magnet.provider.process.config.v1-6"
 _Table = dict[str, object]
 _TOP_LEVEL = frozenset(
     {
@@ -25,7 +26,7 @@ _TOP_LEVEL = frozenset(
         "server_a",
         "shutdown",
         "hello",
-        "attempt_reconciliation",
+        "delivery",
         "implementations",
     }
 )
@@ -40,7 +41,7 @@ _LANE_FIELDS = frozenset(
 )
 
 
-def decode_provider_policy_v1_5(
+def decode_provider_policy_v1_6(
     raw: bytes,
     /,
     *,
@@ -115,10 +116,10 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
             {"display_name", "description", "publication_interval_seconds"}
         ),
     )
-    attempt_reconciliation = _closed_table(
+    delivery = _closed_table(
         document,
-        "attempt_reconciliation",
-        required=frozenset({"poll_interval_seconds"}),
+        "delivery",
+        required=frozenset({"socket_path", "socket_group_id", "exchange_seconds", "retirement_seconds"}),
     )
     ca_path = server.get("tls_ca_certificate_path")
     if ca_path is not None and type(ca_path) is not str:
@@ -141,8 +142,13 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         hello_publication_interval_seconds=(
             hello["publication_interval_seconds"]
         ),
-        attempt_reconciliation=ProviderAttemptReconciliationPolicy(
-            poll_interval_seconds=attempt_reconciliation["poll_interval_seconds"],
+        delivery=ProviderDeliveryPolicy(
+            endpoint=DeliveryEndpoint(
+                server["origin"], document["signing_identity"]["provider_ref"],
+                Path(delivery["socket_path"]), delivery["socket_group_id"],
+            ),
+            exchange_seconds=delivery["exchange_seconds"],
+            retirement_seconds=delivery["retirement_seconds"],
         ),
     )
 

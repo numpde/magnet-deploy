@@ -22,10 +22,6 @@ from magnet_provider.attempt_progress import (
     prepare_attempt_progress,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.execution_attempt_inventory import (
-    ExecutionAttemptInventoryPage,
-    ExecutionAttemptInventoryUnavailable,
-)
 from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
@@ -134,65 +130,6 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.method, "GET")
             self.assertEqual(await request.aread(), b"")
             self.assertNotIn("content-digest", request.headers)
-
-    async def test_attempt_inventory_get_emits_exact_fixed_view_target(self) -> None:
-        captured: list[httpx.Request] = []
-
-        async def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return _inventory_response(request=request)
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client)
-            outcome = await client.read_execution_attempt_inventory_page(
-                limit=1,
-                cursor=None,
-            )
-
-        self.assertIs(type(outcome), ExecutionAttemptInventoryPage)
-        self.assertEqual(len(captured), 1)
-        request = captured[0]
-        self.assertEqual(request.method, "GET")
-        self.assertEqual(
-            request.url.raw_path,
-            b"/provider/v1/execution-attempts?state=in_progress&limit=1",
-        )
-        self.assertEqual(await request.aread(), b"")
-        self.assertNotIn("content-digest", request.headers)
-        _assert_signature(
-            self,
-            request,
-            components=("@method", "@authority", "@path", "@query"),
-            values={
-                "@method": "GET",
-                "@authority": _AUTHORITY,
-                "@path": "/provider/v1/execution-attempts",
-                "@query": "?state=in_progress&limit=1",
-            },
-        )
-
-    async def test_attempt_inventory_preserves_read_failure_meaning(self) -> None:
-        cases = (
-            (_unavailable_response(503), ExecutionAttemptInventoryUnavailable),
-            (_problem_response(401), ProviderProtocolFailure),
-        )
-        for response, expected_type in cases:
-            with self.subTest(status=response.status_code):
-                async with httpx.AsyncClient(
-                    transport=httpx.MockTransport(
-                        lambda _request, response=response: response
-                    ),
-                    trust_env=False,
-                ) as http_client:
-                    client = _client(http_client)
-                    outcome = await client.read_execution_attempt_inventory_page(
-                        limit=1,
-                        cursor=None,
-                    )
-                self.assertIs(type(outcome), expected_type)
 
     async def test_get_signs_and_sends_one_exact_target(self) -> None:
         captured: list[httpx.Request] = []
@@ -443,16 +380,6 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                 "start_attempt",
                 fail_command,
                 "command must be an exact PreparedAttemptStart",
-            ),
-            (
-                "complete_attempt",
-                start_command,
-                "command must be an exact PreparedAttemptComplete",
-            ),
-            (
-                "fail_attempt",
-                start_command,
-                "command must be an exact PreparedAttemptFail",
             ),
             (
                 "report_attempt_progress",
@@ -965,16 +892,16 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertEqual(outcome, expected)
 
-    async def test_terminal_not_found_uses_attempt_route_context(self) -> None:
+    async def test_progress_not_found_uses_attempt_route_context(self) -> None:
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(lambda _request: _problem_response(404)),
             trust_env=False,
         ) as http_client:
-            outcome = await _client(http_client).fail_attempt(
-                prepare_attempt_fail(
+            outcome = await _client(http_client).report_attempt_progress(
+                prepare_attempt_progress(
                     execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                    failure_code="model_unavailable",
-                    failure_message="model unavailable",
+                    phase=AttemptProgressPhase.RUNNING,
+                    condition_code=None,
                 )
             )
         self.assertIs(type(outcome), ExecutionAttemptNotFound)
@@ -1538,24 +1465,6 @@ def _success_response(request: httpx.Request | None = None) -> httpx.Response:
         200,
         headers={"content-type": "application/json"},
         stream=_BytesStream((b'{"ok":true}',)),
-        request=request,
-    )
-
-
-def _inventory_response(
-    *, request: httpx.Request | None = None
-) -> httpx.Response:
-    body = canonical_json_bytes(
-        {
-            "attempts": [],
-            "next_cursor": None,
-            "schema_id": "nmr.provider.execution_attempts.list.response.v1",
-        }
-    )
-    return httpx.Response(
-        200,
-        headers={"content-type": "application/json"},
-        stream=_BytesStream((body,)),
         request=request,
     )
 

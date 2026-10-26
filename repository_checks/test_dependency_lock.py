@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 import shutil
 import stat
@@ -37,6 +38,15 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
         REVIEWED_ROOT / "scripts/toml-to-bash.py",
         root / "scripts/toml-to-bash.py",
     )
+    for filename in ("provider-core-release.json", "provider-core-install.lock"):
+        shutil.copy2(REVIEWED_ROOT / filename, root / filename)
+    shutil.copy2(REVIEWED_ROOT / "scripts/stage-wheels.py", root / "scripts/stage-wheels.py")
+    version = json.loads((root / "provider-core-release.json").read_bytes())["version"]
+    project = root / "pyproject.toml"
+    project.write_text(project.read_text().replace(
+        'dependencies = ["core-only==1"]',
+        f'dependencies = ["core-only==1", "provider-core=={version}"]',
+    ))
     lock = root / "requirements.lock"
     lock.write_bytes(_fixture_lock(b"old\n"))
     return root, lock

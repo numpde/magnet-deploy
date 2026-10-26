@@ -18,7 +18,6 @@ EventDestination = Callable[[str], None]
 
 _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyType(
     {
-        _events.TerminalReportRetained: logging.WARNING,
         _events.ProviderEndpointProblemDiagnostic: logging.DEBUG,
         _events.InterpreterEndpointFailed: logging.WARNING,
         _events.ProgressUnconfirmed: logging.WARNING,
@@ -41,6 +40,9 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.AttemptStarted: logging.INFO,
         _events.AttemptCompleted: logging.INFO,
         _events.AttemptFailed: logging.INFO,
+        _events.TerminalHandoffFailed: logging.ERROR,
+        _events.TerminalHandoffAccepted: logging.INFO,
+        _events.TerminalHandoffDelayed: logging.WARNING,
         _events.FatalRun: logging.INFO,
         _events.StatusPublishFailed: logging.INFO,
         _events.ShutdownForced: logging.INFO,
@@ -50,7 +52,6 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.AttemptObservationRecovered: logging.INFO,
         _events.AnalysisUnavailable: logging.INFO,
         _events.AnalysisRecovered: logging.INFO,
-        _events.TerminalDeliveryUnavailable: logging.INFO,
         _events.FeedCapacityReached: logging.INFO,
         _events.AttemptConflict: logging.INFO,
         _events.ReconciliationRequired: logging.INFO,
@@ -58,8 +59,6 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.AttemptExpired: logging.INFO,
         _events.AttemptTerminalReplayed: logging.INFO,
         _events.ServerAUnavailable: logging.INFO,
-        _events.ProviderAttemptReconciliationUnavailable: logging.INFO,
-        _events.ProviderAttemptReconciliationRecovered: logging.INFO,
         _events.JobFeedUnavailable: logging.INFO,
         _events.JobFeedRecovered: logging.INFO,
         _events.JobFeedInvalid: logging.INFO,

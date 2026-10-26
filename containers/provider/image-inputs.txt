@@ -1,4 +1,6 @@
 containers/provider/Dockerfile
 magnet_provider/
+provider-core-install.lock
+provider-core-release.json
 pyproject.toml
 requirements.lock

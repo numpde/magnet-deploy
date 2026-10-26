@@ -28,6 +28,7 @@ export IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT=
 export PRODUCT_INPUT_ORIGIN=undefined PRODUCT_INPUT=''
 for script in \
     image-build-inputs.sh \
+    stage-wheels.py \
     check-product-runner-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
@@ -89,8 +90,20 @@ assert_context_paths() {
 
 write_fixture containers/provider/Dockerfile $'FROM scratch\n'
 write_fixture containers/provider/image-inputs.txt \
-    $'containers/provider/Dockerfile\nprovider/\nshared/protocol.py\n'
+    $'containers/provider/Dockerfile\nprovider-core-install.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nshared/protocol.py\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
+
+mkdir "$work/wheelhouse"
+printf '%s\n' 'synthetic core wheel' > "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl"
+write_fixture pyproject.toml $'[project]\nname="fixture-core"\ndependencies=["provider-core==0.2.0"]\n'
+write_fixture requirements.lock $'fixture-dependency==1.0\n'
+write_fixture provider-core-install.lock $'provider-core==0.2.0\n'
+core_digest="$(sha256sum < "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl")"
+lock_digest="$(sha256sum < "$fixture/provider-core-install.lock")"
+write_fixture provider-core-release.json \
+    "{\"version\":\"0.2.0\",\"wheel_sha256\":\"${core_digest%% *}\",\"install_lock_sha256\":\"${lock_digest%% *}\"}"
+export WHEELHOUSE_INPUT_ORIGIN='command line' WHEELHOUSE_INPUT="$work/wheelhouse"
+
 write_fixture products/default/provider/image-inputs.txt \
     $'products/default/provider/product.py\nproducts/default/provider/pyproject.toml\n'
 write_fixture products/default/provider/product.py $'PRODUCT=1\n'
@@ -129,7 +142,6 @@ write_fixture models/other_runner/runner/targets/edge/serve.compose.yml \
     $'services:\n  runner-other:\n    environment:\n      GPU: ${OTHER_GPU_DEVICE:?}\n'
 write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
-write_fixture compose/provider-localhost.yml $'services: {}\n'
 mkdir -p "$fixture/products/default" \
     "$fixture/config/deployments/test" \
     "$fixture/models/e_01_jvae_nmrexp/provider" \
@@ -166,13 +178,19 @@ write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
 write_fixture models/other/provider/image-inputs.txt \
     $'models/other/provider/binding.py\nmodels/other/pyproject.toml\n'
 write_fixture models/other/pyproject.toml $'[project]\nname="fixture-other"\n'
-write_fixture secrets/deployments/test/provider.signing.private.json \
-    $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/implementations/e01/openai-chat-completions.d/.keep ''
 write_fixture secrets/deployments/test/implementations/other/batch-credentials.d/.keep ''
 mkdir -p \
     "$fixture/secrets/deployments/test/implementations/embedded_fixture"
-write_fixture localhost-ca.crt $'fixture CA\n'
+write_fixture selected-ca.crt $'fixture CA\n'
+write_fixture selected-credential.json $'{"fixture": true}\n'
+write_fixture delivery-bindings.toml $'definition = "captured"\n'
+export DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDINGS_INPUT="$fixture/delivery-bindings.toml"
+export DELIVERY_BINDING_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT=selected
+export FAKE_DELIVERY_CREDENTIAL="$fixture/selected-credential.json" FAKE_DELIVERY_CA="$fixture/selected-ca.crt"
+export FAKE_DELIVERY_DEFINITION="$fixture/delivery-bindings.toml"
+chmod 0600 "$fixture/delivery-bindings.toml" "$fixture/config/deployments/test/provider.toml"
+
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
 write_fixture .gitignore $'/config/deployments/\n/secrets/\nbuild/\ndist/\n'
@@ -211,7 +229,11 @@ assert_context_paths "$work/provider-initial" \
     products/default/provider-deployment.toml \
     products/default/provider/product.py \
     products/default/provider/pyproject.toml \
+    provider-core-install.lock \
+    provider-core-release.json \
     provider/process.py \
+    pyproject.toml \
+    requirements.lock \
     shared/protocol.py
 cp "$work/actual-paths" "$work/provider-singleton-paths"
 
@@ -274,7 +296,11 @@ assert_context_paths "$work/provider-g01" 'G01 provider context differs from its
     products/g01_local/provider/magnet_provider_products/g01_local/__init__.py \
     products/g01_local/provider/magnet_provider_products/g01_local/command.py \
     products/g01_local/provider/pyproject.toml \
+    provider-core-install.lock \
+    provider-core-release.json \
     provider/process.py \
+    pyproject.toml \
+    requirements.lock \
     shared/protocol.py
 # Combined selection reuses the existing fixture E01 authority and adds only
 # the real lightweight E02/G01 packages. It must not broaden sibling captures.
@@ -404,7 +430,7 @@ run_provider_build() {
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
-        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system \
+        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT='' \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$provider_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
@@ -468,35 +494,32 @@ run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=proart \
     fail 'ProArt build did not use its selected identity and three-contract inventory'
 assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
 
-# Worktree movement after immutable capture cannot revoke a verified build.
+# Cache selection is explicit; missing or relative paths must fail before Docker.
 for invalid_choice in \
-    'IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=environment' \
-    'IMAGE_BUILD_INTERFACE_INPUT=' \
-    'IMAGE_BUILD_INTERFACE_INPUT=missing9999'; do
+    'WHEELHOUSE_INPUT_ORIGIN=environment' \
+    'WHEELHOUSE_INPUT=' \
+    'WHEELHOUSE_INPUT=relative' \
+    'WHEELHOUSE_INPUT=/missing-wheel-cache'; do
     run_provider_build "$invalid_choice"
     [[ "$build_status" == 2 && ! -s "$docker_log" && \
         -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
-        fail 'an invalid routing choice reached capture or Docker build effects'
+        fail 'invalid wheelhouse selection reached Docker or retained capture'
 done
-run_provider_build IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT=''
+run_provider_build WHEELHOUSE_INPUT_ORIGIN=undefined WHEELHOUSE_INPUT=''
 [[ "$build_status" == 2 && ! -s "$docker_log" && \
     "$(<"$build_stderr")" == *'must be set on the make command line'* ]] ||
-    fail 'an unattended image build silently selected a network route'
-interactive_build_choice=1
-run_provider_build IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT='' <<< '1'
-interactive_build_choice=0
-[[ "$build_status" == 0 && "$(<"$build_stdout")" == *'Select IMAGE_BUILD_INTERFACE:'* && \
-    "$(<"$build_stdout")" == *'built and verified'* && \
-    "$(head -n1 "$docker_log")" == *'build --pull --platform linux/amd64'* ]] ||
-    fail 'the controlling-terminal chooser did not select the normal build path'
-assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
+    fail 'an unattended provider build silently selected a cache'
+
+run_provider_build IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system
+[[ "$build_status" == 2 && ! -s "$docker_log" ]] ||
+    fail 'offline provider build accepted a network-route input'
 
 run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
 [[ "$build_status" == 0 && ! -s "$build_stderr" ]] ||
     fail 'provider build did not accept its verified captured context'
 mapfile -t build_commands < "$docker_log"
 [[ ${#build_commands[@]} -eq 3 && \
-    "${build_commands[0]}" == *"build --pull --platform linux/amd64"* && \
+    "${build_commands[0]}" == *"build --pull=false --network none --platform linux/amd64"* && \
     "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
     "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$provider_id"* && \
     "${build_commands[0]}" == *"--build-arg PROVIDER_CONTRACT_INVENTORY=$provider_contract_inventory"* && \
@@ -711,6 +734,8 @@ run_named_deployment_action() {
     env \
         PATH="$test_tools:$PATH" IMAGE_PLATFORM=linux/amd64 \
         DEPLOYMENT_INPUT=test DEPLOYMENT_INPUT_ORIGIN='command line' \
+        DELIVERY_BINDINGS_INPUT_ORIGIN='command line' DELIVERY_BINDING_INPUT_ORIGIN='command line' \
+        XDG_RUNTIME_DIR="$work/runtime" \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
         LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
@@ -722,10 +747,15 @@ run_named_deployment_action() {
 }
 
 run_deployment_config() {
+    local preview_revision preview_product preview_id
+    preview_revision="$(git -C "$fixture" rev-parse HEAD)"
+    preview_product="$(python3 -B -P "$fixture/scripts/toml-to-bash.py" string "$fixture/config/deployments/test/deployment.toml" product_id)" || preview_product=default
+    preview_id="$(input_id "$preview_revision" provider "$preview_product" 2>/dev/null)" || preview_id=$provider_id
     : > "$docker_log"
     : > "$config_stdout"
     : > "$config_stderr"
     run_named_deployment_action config "$config_stdout" "$config_stderr" \
+        FAKE_DOCKER_IMAGE_INPUT_ID="$preview_id" FAKE_DOCKER_IMAGE_REVISION="$preview_revision" \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
@@ -733,25 +763,37 @@ run_deployment_config() {
     config_status=$deployment_action_status
 }
 
-# A preview names committed image inputs while showing the current worktree's
-# Compose projection; it neither selects a local image nor changes runtime.
+# A preview resolves the provider image, freezes selected inputs and removes its private staging.
 write_fixture unrelated.txt $'dirty preview\n'
 run_deployment_config
-mapfile -t config_commands < "$docker_log"
-[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
+[[ "$config_status" == 0 && "$(<"$config_stderr")" == *'Preview only:'* && \
     ${#config_commands[@]} -eq 2 && \
     "${config_commands[0]}" == \
         *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == \
-        *"-p magnet-deploy-provider-test --project-directory $fixture -f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
-    "$(<"$config_stdout")" == *"PROVIDER_IMAGE_REF=$provider_reference"* && \
+        *"-p magnet-deploy-provider-test --project-directory $fixture -f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml -f "*"/config/delivery.compose.json config"* && \
+    "$(<"$config_stdout")" == *"PROVIDER_IMAGE_REF=sha256:0000000000000000000000000000000000000000000000000000000000000001"* && \
     "$(<"$config_stdout")" == *"$e01_runner_image_env=$runner_reference"* && \
     "$(<"$config_stdout")" == *"PROVIDER_DEPLOYMENT=test"* && \
-    "$(<"$config_stdout")" == *"PROVIDER_CONFIG_PATH=$fixture/config/deployments/test/provider.toml"* && \
-    "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/config/deployments/test/implementations/e01.toml"* && \
-    "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
-    "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/implementations/e01"* ]] ||
+    "$(<"$config_stdout")" == *"PROVIDER_CONFIG_PATH=$fixture/secrets/deployments/test/bundles/generation-"*"/config/provider.toml"* && \
+    "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/secrets/deployments/test/bundles/generation-"*"/config/implementations/e01.toml"* && \
+    "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/provider.signing.private.json"* && \
+    "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/implementations/e01"* ]] ||
     fail 'deployment config did not atomically project its exact committed inputs'
+[[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
+    fail 'successful preview retained its private input staging'
+run_deployment_config FAKE_DELIVERY_MUTATE_DEFINITION=1
+[[ "$config_status" == 0 && "$(<"$fixture/delivery-bindings.toml")" == 'definition = "changed"' ]] ||
+    fail 'preview did not freeze the captured definition across source mutation'
+assert_file_contains "$docker_log" "dst=/grants$fixture/selected-credential.json,readonly" \
+    'freeze did not receive the exact selected credential grant'
+assert_file_contains "$docker_log" "dst=/grants$fixture/selected-ca.crt,readonly" \
+    'freeze did not receive the exact selected CA grant'
+assert_file_excludes "$docker_log" '/unselected/' 'helper received an unselected trust input'
+git -C "$fixture" restore -- delivery-bindings.toml
+chmod 0600 "$fixture/delivery-bindings.toml"
+
 git -C "$fixture" restore -- unrelated.txt
 
 run_deployment_config \
@@ -763,7 +805,7 @@ run_deployment_config \
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-cuda.toml" \
     "$fixture/config/deployments/test/deployment.toml"
 run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables"
-[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+[[ "$config_status" == 0 && "$(<"$config_stderr")" == *'Preview only:'* && \
     "$(<"$config_stdout")" == *"$e01_runner_image_env=$cuda_reference"* && \
     "$(<"$config_stdout")" == \
         *"$e01_gpu_env=GPU-11111111-2222-3333-4444-555555555555"* ]] ||
@@ -781,26 +823,17 @@ run_deployment_config GPU_DEVICE_INPUT_ORIGIN='command line'
     "$(<"$config_stderr")" == *"GPU_DEVICE is not an input"* ]] ||
     fail 'deployment config accepted command-line GPU authority'
 
-run_deployment_config \
-    PROVIDER_LOCALHOST=1 \
-    LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
-    LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt"
-mapfile -t config_commands < "$docker_log"
-[[ "$config_status" == 0 && ! -s "$config_stderr" && \
-    "$(<"$config_stdout")" == \
-        *"LOCALHOST_CA_CERTIFICATE_PATH=$fixture/localhost-ca.crt"* && \
-    "${config_commands[1]}" == \
-        *"-f $fixture/compose/provider-deployment.yml -f $fixture/compose/provider-localhost.yml config"* ]] ||
-    fail 'localhost config did not add its explicit trust overlay once'
+run_deployment_config LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/selected-ca.crt"
+[[ "$config_status" == 2 && ! -s "$docker_log" && \
+    "$(<"$config_stderr")" == *'DELIVERY_BINDINGS'* ]] ||
+    fail 'preview accepted a second API trust authority'
 
 run_deployment_config FAKE_DOCKER_COMPOSE_CONFIG_STATUS=7
-[[ "$config_status" == 7 && ! -s "$config_stdout" && \
-    "$(<"$config_stderr")" == *'no preview was published'* ]] ||
+[[ "$config_status" == 7 && ! -s "$config_stdout" ]] ||
     fail 'failed deployment config published a partial preview'
 
 run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_STATUS=7
-[[ "$config_status" == 7 && ! -s "$config_stdout" && \
-    "$(<"$config_stderr")" == *'no preview was published'* ]] ||
+[[ "$config_status" == 7 && ! -s "$config_stdout" ]] ||
     fail 'runner-input inspection failure lost deployment-preview context'
 
 select_two_implementation_deployment() {
@@ -886,20 +919,20 @@ other_reference="$(
 run_deployment_config \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_implementation_variables" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_implementation_echo_names"
-mapfile -t config_commands < "$docker_log"
+mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
 two_config_output="$(<"$config_stdout")"
-[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+[[ "$config_status" == 0 && "$(<"$config_stderr")" == *'Preview only:'* && \
     ${#config_commands[@]} -eq 3 && \
     "${config_commands[0]}" == *"models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == *"models/other_runner/runner/targets/edge/serve.compose.yml config --variables"* && \
     "${config_commands[2]}" == \
-        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/models/other_runner/runner/serve.compose.yml -f $fixture/models/other_runner/runner/targets/edge/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/other/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
+        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/models/other_runner/runner/serve.compose.yml -f $fixture/models/other_runner/runner/targets/edge/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/other/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml -f "*"/config/delivery.compose.json config"* && \
     "$two_config_output" == *"$e01_runner_image_env=$two_e01_reference"* && \
     "$two_config_output" == *"$other_runner_image_env=$other_reference"* && \
     "$two_config_output" == *"$e01_gpu_env="$'\n'* && \
     "$two_config_output" == *"$other_gpu_env=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"* && \
-    "$two_config_output" == *"$other_binding_env=$fixture/config/deployments/test/implementations/other.toml"* && \
-    "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/implementations/other"* ]] ||
+    "$two_config_output" == *"$other_binding_env=$fixture/secrets/deployments/test/bundles/generation-"*"/config/implementations/other.toml"* && \
+    "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/implementations/other"* ]] ||
     fail 'deployment config did not render every implementation in product order'
 
 select_mixed_deployment
@@ -934,16 +967,16 @@ printf '%s\n' \
 run_deployment_config \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$mixed_implementation_echo_names"
-mapfile -t config_commands < "$docker_log"
+mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
 mixed_config_output="$(<"$config_stdout")"
-[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+[[ "$config_status" == 0 && "$(<"$config_stderr")" == *'Preview only:'* && \
     ${#config_commands[@]} -eq 2 && \
     "${config_commands[0]}" == *"models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == \
-        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/embedded_fixture/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
+        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/embedded_fixture/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml -f "*"/config/delivery.compose.json config"* && \
     "$mixed_config_output" == *"$e01_runner_image_env=$two_e01_reference"* && \
-    "$mixed_config_output" == *"$embedded_binding_env=$fixture/config/deployments/test/implementations/embedded_fixture.toml"* && \
-    "$mixed_config_output" == *"$embedded_secret_env=$fixture/secrets/deployments/test/implementations/embedded_fixture"* && \
+    "$mixed_config_output" == *"$embedded_binding_env=$fixture/secrets/deployments/test/bundles/generation-"*"/config/implementations/embedded_fixture.toml"* && \
+    "$mixed_config_output" == *"$embedded_secret_env=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/implementations/embedded_fixture"* && \
     "$mixed_config_output" != *'EMBEDDED_FIXTURE_RUNNER_IMAGE_REF'* && \
     "$mixed_config_output" != *'EMBEDDED_FIXTURE_GPU_DEVICE'* ]] ||
     fail 'mixed deployment did not render the runnerless provider contribution without runner inputs'
@@ -951,29 +984,30 @@ mixed_config_output="$(<"$config_stdout")"
 write_fixture config/deployments/test/deployment.toml \
     $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations.embedded_fixture]\ntarget = []\n'
 run_deployment_config
-[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+[[ "$config_status" == 2 && ! -s "$config_stdout" && $(grep -c '^compose ' "$docker_log") == 0 && \
     "$(<"$config_stderr")" == *'implementation without a runner requirement: embedded_fixture'* ]] ||
     fail 'deployment targets accepted a runnerless implementation'
 
 write_fixture config/deployments/test/deployment.toml \
     $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations.foreign]\ntarget = []\n'
 run_deployment_config
-[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+[[ "$config_status" == 2 && ! -s "$config_stdout" && $(grep -c '^compose ' "$docker_log") == 0 && \
     "$(<"$config_stderr")" == *'foreign implementation: foreign'* ]] ||
     fail 'deployment targets interpreted a foreign implementation body'
 
 write_fixture config/deployments/test/deployment.toml \
     $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations]\n'
 run_deployment_config
-[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+[[ "$config_status" == 2 && ! -s "$config_stdout" && $(grep -c '^compose ' "$docker_log") == 0 && \
     "$(<"$config_stderr")" == *'do not match the runner-backed provider implementations'* ]] ||
     fail 'deployment targets accepted a missing runner-backed implementation'
 
 select_runnerless_deployment
+commit_fixture 'capture runnerless preview product' >/dev/null
 write_fixture config/deployments/test/deployment.toml \
     $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "runnerless_fixture"\n\n[implementations.""]\ntarget = "cpu"\n'
 run_deployment_config
-[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+[[ "$config_status" == 2 && ! -s "$config_stdout" && $(grep -c '^compose ' "$docker_log") == 0 && \
     "$(<"$config_stderr")" == *'keys cannot represent empty table keys'* ]] ||
     fail 'runnerless deployment targets accepted an empty implementation key'
 
@@ -1003,9 +1037,7 @@ readonly malformed_owned_topology=$'runner/[old]\tFalse\t'"$retired_runner_conta
 run_deployment_up() {
     : > "$docker_log"
     run_named_deployment_action up "$up_stdout" "$up_stderr" \
-        XDG_RUNTIME_DIR="$work/runtime" PROVIDER_LOCALHOST=1 \
-        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
-        LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt" \
+        XDG_RUNTIME_DIR="$work/runtime" \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
         FAKE_RUNNER_IMAGE_IDS="$singleton_runner_images" \
@@ -1018,6 +1050,17 @@ run_deployment_up() {
         FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" "$@"
     up_status=$deployment_action_status
 }
+
+run_deployment_up FAKE_DELIVERY_FREEZE_STATUS=7
+[[ "$up_status" == 7 && ! -s "$up_stdout" && \
+    "$(<"$up_stderr")" == *'selected provider inputs could not be frozen'* ]] ||
+    fail 'failed input freezing did not preserve its refusal before replacement'
+assert_file_excludes "$docker_log" ' stop provider' \
+    'failed input freezing stopped the incumbent provider'
+assert_file_excludes "$docker_log" ' up -d ' \
+    'failed input freezing started deployment services'
+[[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
+    fail 'a retired failed freezer left unpublished inputs'
 
 run_deployment_up \
     FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=''
@@ -1058,7 +1101,7 @@ assert_file_equals "$input_bundle/secrets/provider.signing.private.json" \
 assert_file_equals "$input_bundle/config/implementations/e01.toml" 'e01 = 1' \
     'frozen implementation binding document changed'
 assert_file_equals "$input_bundle/config/server-a-ca.crt" 'fixture CA' \
-    'frozen localhost CA certificate changed'
+    'frozen selected CA certificate changed'
 [[ -f "$input_bundle/secrets/implementations/e01/openai-chat-completions.d/.keep" ]] ||
     fail 'frozen implementation input omitted a directory entry'
 assert_file_contains "$input_bundle/compose.yml" "$input_bundle" \
@@ -1067,13 +1110,13 @@ assert_file_excludes "$input_bundle/compose.yml" \
     "$fixture/config/deployments/test" \
     'frozen Compose still mounts live provider configuration'
 assert_file_excludes "$input_bundle/compose.yml" \
-    "$fixture/secrets/deployments/test/provider.signing.private.json" \
-    'frozen Compose still mounts the live signing credential'
+    "$fixture/selected-credential.json" \
+    'frozen Compose still mounts the live selected credential'
 assert_file_excludes "$input_bundle/compose.yml" \
     "$fixture/secrets/deployments/test/implementations/e01" \
     'frozen Compose still mounts the live implementation input'
-assert_file_excludes "$input_bundle/compose.yml" "$fixture/localhost-ca.crt" \
-    'frozen Compose still mounts the live localhost CA certificate'
+assert_file_excludes "$input_bundle/compose.yml" "$fixture/selected-ca.crt" \
+    'frozen Compose still mounts the live selected CA certificate'
 assert_file_contains "$up_stderr" 'startup validation' \
     'provider validation failure lost its operation context'
 assert_file_contains "$up_stderr" 'input bundle retained' \

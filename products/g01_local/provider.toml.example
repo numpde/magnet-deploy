@@ -1,18 +1,6 @@
 # Copy the shared default process policy, with only the G01 forward-NMR lane.
 # This scaffold does not create an API catalog entry or select this provider.
-schema_id = "magnet.provider.process.config.v1-5"
 product_id = "g01_local"
-
-[signing_identity]
-profile = "run"
-provider_ref = "provider:replace-with-provider"
-credential_ref = "credential:replace-with-provider-ed25519"
-
-[server_a]
-origin = "https://api.example.test"
-http_io_timeout_seconds = 30
-# Use the localhost deployment modifier to mount a local API's CA here.
-# tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"
 
 [shutdown]
 # Preserve the shared deployment's bounded drain and owner-cleanup budget.
@@ -35,9 +23,9 @@ calibrated. This is a local deployment fixture, not an offering in the public
 API catalog."""
 publication_interval_seconds = 3600
 
-[attempt_reconciliation]
-# Interrupted-work reconciliation retries API outages without blocking lanes.
-poll_interval_seconds = 12
+[delivery]
+exchange_seconds = 30
+retirement_seconds = 5
 
 [implementations.g01]
 operational_poll_interval_seconds = 5

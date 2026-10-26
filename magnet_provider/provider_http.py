@@ -29,12 +29,6 @@ import magnet_provider.provider_events as _events
 from http_sf import ser as serialize_structured_field
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
-from magnet_provider.attempt_outcome import (
-    MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
-    MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
-    PreparedAttemptComplete,
-    PreparedAttemptFail,
-)
 from magnet_provider.attempt_read import MAX_ATTEMPT_READ_RESPONSE_BYTES
 from magnet_provider.attempt_progress import (
     MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
@@ -44,13 +38,6 @@ from magnet_provider.attempt_start import (
     MAX_ATTEMPT_START_RESPONSE_BYTES,
     PreparedAttemptStart,
     is_execution_attempt_ref,
-)
-from magnet_provider.execution_attempt_inventory import (
-    MAX_EXECUTION_ATTEMPT_INVENTORY_RESPONSE_BYTES,
-    ExecutionAttemptInventoryPage,
-    ExecutionAttemptInventoryUnavailable,
-    parse_execution_attempt_inventory_page,
-    render_execution_attempt_inventory_query,
 )
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.http_response import best_effort_release_response
@@ -80,10 +67,7 @@ _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
 _JOB_FEED_PATH = "/provider/v1/jobs"
 _PROVIDER_HELLO_PATH = "/provider/v1/hello"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
-_ATTEMPT_INVENTORY_PATH = "/provider/v1/execution-attempts"
 _ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
-_ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
-_ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
 _ATTEMPT_PROGRESS_PATH = (
     "/provider/v1/execution-attempts/{execution_attempt_ref}/progress"
 )
@@ -300,60 +284,6 @@ class ProviderHttpClient:
             not_found=_provider_protocol.ProviderJobNotFound(),
         )
 
-    async def read_execution_attempt_inventory_page(
-        self,
-        *,
-        limit: int,
-        cursor: str | None,
-    ) -> (
-        ExecutionAttemptInventoryPage
-        | ExecutionAttemptInventoryUnavailable
-        | _provider_protocol.ProviderProtocolFailure
-    ):
-        """Read one exact provider-owned in-progress Attempt page."""
-
-        query = render_execution_attempt_inventory_query(
-            limit=limit,
-            cursor=cursor,
-        )
-        request = self._signed_request(
-            method="GET",
-            path=_ATTEMPT_INVENTORY_PATH,
-            query=query,
-        )
-        try:
-            status, headers, body = await self._send(
-                request,
-                success_limit=MAX_EXECUTION_ATTEMPT_INVENTORY_RESPONSE_BYTES,
-            )
-        except (httpx.TransportError, TimeoutError):
-            return ExecutionAttemptInventoryUnavailable()
-        if status == 200:
-            if not _has_valid_success_envelope(headers):
-                return _provider_protocol.ProviderProtocolFailure(
-                    (
-                        _provider_protocol.ProviderProtocolFailureReason
-                        .INVALID_SUCCESS_ENVELOPE
-                    ),
-                    (
-                        _provider_protocol.ExecutionAttemptCommitCertainty
-                        .PROVEN_NOT_COMMITTED
-                    ),
-                )
-            return parse_execution_attempt_inventory_page(body, limit=limit)
-        problem = _observe_problem_response(
-            status, headers, body, operation="execution_attempts_list"
-        )
-        if _is_unavailable_response(status, problem):
-            return ExecutionAttemptInventoryUnavailable()
-        return _protocol_failure(
-            problem,
-            unexpected_certainty=(
-                _provider_protocol.ExecutionAttemptCommitCertainty
-                .PROVEN_NOT_COMMITTED
-            ),
-        )
-
     async def start_attempt(
         self,
         command: PreparedAttemptStart,
@@ -461,50 +391,6 @@ class ProviderHttpClient:
             unexpected_certainty=(
                 _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             ),
-        )
-
-    async def complete_attempt(
-        self,
-        command: PreparedAttemptComplete,
-        /,
-    ) -> (
-        bytes
-        | _provider_protocol.ExecutionAttemptNotFound
-        | _provider_protocol.ExecutionAttemptUnavailable
-        | _provider_protocol.ExecutionAttemptConflict
-        | _provider_protocol.ProviderProtocolFailure
-    ):
-        if type(command) is not PreparedAttemptComplete:
-            raise TypeError("command must be an exact PreparedAttemptComplete")
-        return await self._attempt_mutation(
-            operation="execution_attempt_complete",
-            method="POST",
-            path=_ATTEMPT_COMPLETE_PATH,
-            body=command.canonical_body,
-            success_limit=MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
-            not_found=_provider_protocol.ExecutionAttemptNotFound(),
-        )
-
-    async def fail_attempt(
-        self,
-        command: PreparedAttemptFail,
-        /,
-    ) -> (
-        bytes
-        | _provider_protocol.ExecutionAttemptNotFound
-        | _provider_protocol.ExecutionAttemptUnavailable
-        | _provider_protocol.ExecutionAttemptConflict
-        | _provider_protocol.ProviderProtocolFailure
-    ):
-        if type(command) is not PreparedAttemptFail:
-            raise TypeError("command must be an exact PreparedAttemptFail")
-        return await self._attempt_mutation(
-            operation="execution_attempt_fail",
-            method="POST",
-            path=_ATTEMPT_FAIL_PATH,
-            body=command.canonical_body,
-            success_limit=MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
-            not_found=_provider_protocol.ExecutionAttemptNotFound(),
         )
 
     async def report_attempt_progress(

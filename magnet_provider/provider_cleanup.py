@@ -14,6 +14,7 @@ from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.terminal_handoff import TerminalHandoff
 
 
 CleanupFailureKey = tuple[str | None, str | None, str]
@@ -113,10 +114,18 @@ async def finalize_provider(
     loop: asyncio.AbstractEventLoop,
     installed_signal_handlers: tuple[signal.Signals, ...],
     failures: set[CleanupFailureKey],
+    *,
+    terminal_handoff: TerminalHandoff,
 ) -> None:
     """Close process-owned resources under one final-cleanup policy snapshot."""
 
     event_logging = ProviderEventLogging.load()
+    await _attempt_cleanup(
+        terminal_handoff.retire(),
+        event_logging=event_logging,
+        failures=failures,
+        operation="terminal_handoff_retire",
+    )
     await close_server_and_services(
         server_http,
         services,

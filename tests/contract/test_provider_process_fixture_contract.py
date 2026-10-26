@@ -10,12 +10,6 @@ from types import SimpleNamespace
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.execution_attempt_inventory import (
-    ExecutionAttemptInventoryPage,
-    MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
-    parse_execution_attempt_inventory_page,
-    render_execution_attempt_inventory_query,
-)
 from magnet_provider.job_feed import (
     JobFeedPage,
     parse_job_feed_page,
@@ -99,25 +93,6 @@ class ProviderProcessFixtureContractTests(unittest.TestCase):
                         next_cursor=None,
                     ),
                 )
-
-    def test_attempt_reconciliation_receives_a_valid_empty_inventory(
-        self,
-    ) -> None:
-        query = render_execution_attempt_inventory_query(
-            limit=MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
-        ).decode("ascii")
-        response = self.fixture["_ServerAHandler"]._attempt_inventory(
-            SimpleNamespace(),
-            query,
-        )
-
-        self.assertEqual(
-            parse_execution_attempt_inventory_page(
-                canonical_json_bytes(response),
-                limit=MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
-            ),
-            ExecutionAttemptInventoryPage(attempts=(), next_cursor=None),
-        )
 
     def test_missing_first_progress_fails_the_fixture_promptly(self) -> None:
         failures: list[str] = []

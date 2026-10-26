@@ -89,87 +89,15 @@ def _is_analysis_lane_hold_outcome(value: object, /) -> bool:
 
 
 def _reconciliation_required_event(
-    outcome: _run_outcome.ReconciliationEvidence,
+    outcome: _run_outcome.AttemptStateContradiction,
     identity: AnalysisImplementationIdentity,
 ) -> _events.ReconciliationRequired:
-    match outcome:
-        case _run_outcome.AttemptStateContradiction():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="attempt_observation",
-                reconciliation_evidence="required",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.CompleteReconciliationNeeded():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="complete",
-                reconciliation_evidence="required",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason.value,
-                protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.FailReconciliationNeeded():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="fail",
-                reconciliation_evidence="required",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason.value,
-                protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.InvalidCompleteResponseEvidence():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="complete",
-                reconciliation_evidence="invalid_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.DriftingCompleteResponseEvidence():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="complete",
-                reconciliation_evidence="drifting_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.InvalidFailResponseEvidence():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="fail",
-                reconciliation_evidence="invalid_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.DriftingFailResponseEvidence():
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="fail",
-                reconciliation_evidence="drifting_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _:
-            raise _run_outcome.FatalRunError("unexpected_reconciliation_evidence")
+    return _events.ReconciliationRequired(
+        provider_attempt_key=outcome.provider_attempt_key,
+        reconciliation_stage="attempt_observation",
+        reconciliation_evidence="required",
+        execution_attempt_ref=outcome.execution_attempt_ref,
+        reconciliation_reason=outcome.reason,
+        implementation_ref=identity.implementation_ref,
+        analysis_kind_ref=identity.analysis_kind_ref,
+    )

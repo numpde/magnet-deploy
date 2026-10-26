@@ -6,7 +6,14 @@ services:
     depends_on:
       fixture:
         condition: service_healthy
+      delivery:
+        condition: service_healthy
+    group_add: ["65531"]
     volumes:
+      - type: volume
+        source: proof-delivery-ipc
+        target: /run/provider-delivery
+        read_only: true
       # The fake API remains behind the production HTTPS boundary. Its
       # run-local CA enters through the same explicit trust seam used by a
       # localhost deployment, never through Python package internals.
@@ -42,6 +49,57 @@ services:
       options:
         max-file: "1"
         max-size: 1m
+
+  delivery:
+    image: "${PROVIDER_CHECK_FIXTURE_IMAGE_REF:?set by provider proof}"
+    pull_policy: never
+    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
+    entrypoint: [python, -I, -B, /test-suites/integration/provider_delivery_fixture.py]
+    user: "65532:65531"
+    init: true
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    cpus: 0.5
+    mem_limit: 128m
+    memswap_limit: 128m
+    stop_grace_period: 10s
+    tmpfs:
+      - /tmp:size=32m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65531
+    depends_on:
+      fixture:
+        condition: service_healthy
+    volumes:
+      - type: volume
+        source: proof-delivery-ipc
+        target: /run/provider-delivery
+      - type: bind
+        source: "${PROVIDER_CONFIG_PATH:?set through make}"
+        target: /fixture/provider.toml
+        read_only: true
+      - type: bind
+        source: "${PROVIDER_SIGNING_CREDENTIAL_PATH:?set through make}"
+        target: /fixture/provider.signing.private.json
+        read_only: true
+      - type: bind
+        source: "${PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE:?set through make}"
+        target: /fixture/server-a-ca.crt
+        read_only: true
+    healthcheck:
+      test: [CMD, test, -S, /run/provider-delivery/api.sock]
+      interval: 1s
+      timeout: 3s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-file: "1"
+        max-size: 1m
+
+volumes:
+  proof-delivery-ipc:
 
 networks:
   default:

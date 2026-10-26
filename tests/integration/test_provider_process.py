@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from provider_policy_fixture import runtime_policy_for_example
+
+from provider_core.delivery_client import DeliveryEndpoint
+
 import ast
 import asyncio
 from base64 import b64encode
@@ -107,7 +111,7 @@ from magnet_provider.provider_http import ProviderHttpClient as RealProviderHttp
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    ProviderAttemptReconciliationPolicy,
+    ProviderDeliveryPolicy,
 )
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -208,121 +212,15 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn('private', raised.exception.detail)
                     self.assertNotIn(directory, raised.exception.detail)
 
-    def test_journal_archive_uses_same_dispatch_for_default_and_g01(self) -> None:
-        """Prove PRODUCT/argument routing, not an authenticated API archive."""
-
-        g01_product = runpy.run_path(
-            "/reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py"
-        )["PRODUCT"]
-        archive_options = [
-            "--provider-attempt-key", "key", "--execution-attempt-ref", "attempt",
-            "--record-digest", "digest", "--reason", "investigated closure",
-            "--maximum-shutdown-drain-seconds", "330",
-        ]
-        for product in (PRODUCT, g01_product):
-            for arguments in ([], archive_options):
-                with self.subTest(product=product.product_id, count=len(arguments)), patch(
-                    "magnet_provider.journal_archive.main", return_value=7
-                ) as archive:
-                    self.assertEqual(main(product, ["journal-archive-closed", *arguments]), 7)
-                    archive.assert_called_once_with(product, arguments)
-
-    def test_inspect_config_identity_uses_actual_product_without_activation(self) -> None:
-        """Check core dispatch and real declarations, not an installed G01 CLI."""
-
-        g01_product = runpy.run_path(
-            "/reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py"
-        )["PRODUCT"]
-        g01_config = _CONFIG.partition("[implementations.e02]")[0].replace(
-            'product_id = "default"', 'product_id = "g01_local"'
-        ).replace("implementations.e01", "implementations.g01")
-        at_limit = _CONFIG + " " * (PROVIDER_CONFIG_MAX_BYTES - len(_CONFIG.encode("utf-8")))
-        self.assertEqual(len(at_limit.encode("utf-8")), PROVIDER_CONFIG_MAX_BYTES)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "provider.toml"
-            for product, raw in ((PRODUCT, _CONFIG), (PRODUCT, at_limit), (g01_product, g01_config)):
-                with self.subTest(product=product.product_id, size=len(raw.encode("utf-8"))):
-                    path.write_text(raw, encoding="utf-8")
-                    stdout, stderr = io.StringIO(), io.StringIO()
-                    with patch("sys.stdout", stdout), patch("sys.stderr", stderr), patch(
-                        "magnet_provider.provider_process._run_provider"
-                    ) as run, patch("magnet_provider.provider_process._validate_startup") as validate:
-                        result = main(product, ["inspect-config-identity", str(path)])
-                    self.assertEqual(result, 0)
-                    self.assertEqual(stdout.getvalue(), "run\tprovider:nmr-core\tcredential:run-nmr-core-ed25519\n")
-                    self.assertEqual(stderr.getvalue(), "")
-                    run.assert_not_called()
-                    validate.assert_not_called()
-
     def test_g01_deployment_example_uses_actual_product_policy(self) -> None:
         """Validate the scaffold through G01 policy without activating a runtime."""
         product = runpy.run_path(
             "/reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py"
         )["PRODUCT"]
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
-            status = main(product, ["inspect-config-identity", "/reviewed-root/products/g01_local/provider.toml.example"])
-        self.assertEqual(status, 0, stderr.getvalue())
-        self.assertEqual(stdout.getvalue(), "run\tprovider:replace-with-provider\tcredential:replace-with-provider-ed25519\n")
-
-    def test_inspect_config_identity_rejects_files_and_policy_without_private_text(self) -> None:
-        private = "private-configuration-marker"
-        over_limit = _CONFIG + " " * (PROVIDER_CONFIG_MAX_BYTES + 1 - len(_CONFIG.encode("utf-8")))
-        self.assertEqual(len(over_limit.encode("utf-8")), PROVIDER_CONFIG_MAX_BYTES + 1)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            valid = root / "valid.toml"
-            valid.write_text(_CONFIG, encoding="utf-8")
-            link = root / "link.toml"
-            link.symlink_to(valid)
-            fifo = root / "fifo.toml"
-            os.mkfifo(fifo)
-            bad = root / "bad.toml"
-            cases = (
-                (root / "missing", None), (root, None), (link, None), (fifo, None),
-                (bad, over_limit), (bad, private),
-                (bad, _CONFIG.replace("drain_timeout_seconds = 330", f'drain_timeout_seconds = "{private}"')),
-                (bad, _CONFIG.replace('product_id = "default"', 'product_id = "g01_local"')),
-            )
-            for path, raw in cases:
-                with self.subTest(path=path.name, size=None if raw is None else len(raw)):
-                    if raw is not None:
-                        path.write_text(raw, encoding="utf-8")
-                    stdout, stderr = io.StringIO(), io.StringIO()
-                    with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
-                        result = main(PRODUCT, ["inspect-config-identity", str(path)])
-                    self.assertEqual(result, 2)
-                    self.assertEqual(stdout.getvalue(), "")
-                    self.assertIn("Cannot inspect signing identity", stderr.getvalue())
-                    self.assertIn("default", stderr.getvalue())
-                    self.assertIn("No identity was returned", stderr.getvalue())
-                    self.assertNotIn(private, stderr.getvalue())
-                    self.assertNotIn(str(root), stderr.getvalue())
-
-    def test_inspect_config_identity_distinguishes_policy_rejection_from_runtime_failure(self) -> None:
-        private = "private-configuration-cause"
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "provider.toml"
-            path.write_text(_CONFIG, encoding="utf-8")
-            for error, expected in (
-                (TypeError(private), 2), (ValueError(private), 2),
-                (RuntimeError(private), 1), (OSError(private), 1),
-            ):
-                with self.subTest(error=type(error).__name__), patch.object(ProviderProduct, "configure", side_effect=error):
-                    stdout, stderr = io.StringIO(), io.StringIO()
-                    with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
-                        result = main(PRODUCT, ["inspect-config-identity", str(path)])
-                    self.assertEqual(result, expected)
-                    self.assertEqual(stdout.getvalue(), "")
-                    self.assertNotIn(private, stderr.getvalue())
-                    self.assertNotIn("Traceback", stderr.getvalue())
-                    self.assertIn("No identity was returned", stderr.getvalue())
-                    self.assertIn(type(error).__name__ + " at ", stderr.getvalue())
-                    self.assertIn("provider_process._inspect_config_identity:", stderr.getvalue())
-                    if expected == 2:
-                        self.assertIn("configuration validation failed", stderr.getvalue())
-                    else:
-                        self.assertIn("during product_policy", stderr.getvalue())
+        raw = Path("/reviewed-root/products/g01_local/provider.toml.example").read_bytes()
+        configured = product.configure(runtime_policy_for_example(raw))
+        self.assertEqual(configured.product_id, "g01_local")
+        self.assertEqual(configured.signing_identity.provider_ref, "provider:fixture")
 
     def test_startup_stages_are_open_but_log_safe(self) -> None:
         future = _StartupValidationError(
@@ -667,7 +565,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                         "provider_event": "startup_validated",
                         "product_id": "default",
                         "config_schema_id": (
-                            "magnet.provider.process.config.v1-5"
+                            "magnet.provider.process.config.v1-6"
                         ),
                     },
                 )
@@ -1182,7 +1080,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     loop, "add_signal_handler", side_effect=lambda _signal, callback: signals.append(callback)
                 ), patch.object(loop, "remove_signal_handler"), self.assertLogs("magnet_provider", logging.INFO) as logs:
                     operation = asyncio.create_task(_run_provider(_product(spec.implementation), Path("/unused"),
-                        maximum_shutdown_drain_seconds=330, terminal_outbox_directory=Path(temporary) / "terminal"))
+                        maximum_shutdown_drain_seconds=330))
                     try:
                         await asyncio.wait_for(settled.wait(), 2)
                         self.assertEqual(waits, expected_waits)
@@ -1318,6 +1216,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                         )),
                         ("lifecycle", lambda supplied_pace: _run_provider_lifecycle(
                             supplied_pace, configured=configured,
+                            terminal_handoff=sentinel.terminal_handoff,
                             credential=_signing_credential(), provider_client=client,
                             services=tuple(services), status_board=board,
                             forced_shutdown=asyncio.Event(),
@@ -1370,20 +1269,16 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(stop_event, status_board.stop_event)
             self.assertEqual(
                 tuple(name for name, _ in operations),
-                ("attempt-reconciliation", "first", "second"),
+                ("first", "second"),
             )
-            reconciliation = operations[0][1]
-            first_lane = operations[1][1]
-            second_lane = operations[2][1]
-            ownership = reconciliation.keywords["attempt_ownership"]
-            self.assertIs(first_lane.keywords["attempt_ownership"], ownership)
+            first_lane = operations[0][1]
+            second_lane = operations[1][1]
+            ownership = first_lane.keywords["attempt_ownership"]
             self.assertIs(second_lane.keywords["attempt_ownership"], ownership)
-            self.assertIs(
-                reconciliation.keywords["policy"],
-                configured.shared.attempt_reconciliation,
-            )
-            self.assertIs(reconciliation.keywords["provider_client"], provider_client)
-            self.assertIs(reconciliation.keywords["status_board"], status_board)
+            for lane in (first_lane, second_lane):
+                self.assertIs(lane.keywords["terminal_handoff"], sentinel.terminal_handoff)
+                self.assertIs(lane.keywords["provider_client"], provider_client)
+                self.assertIs(lane.keywords["status_board"], status_board)
             return 7
 
         with patch(
@@ -1392,6 +1287,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await _run_provider_lifecycle(
                 pace,
+                terminal_handoff=sentinel.terminal_handoff,
                 configured=configured,
                 credential=credential,
                 provider_client=provider_client,
@@ -1573,7 +1469,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     _product(),
                     Path("/unused"),
                     maximum_shutdown_drain_seconds=330,
-                    terminal_outbox_directory=Path(outbox_parent) / "terminal",
                 )
 
         self.assertIs(raised.exception, primary)
@@ -1796,13 +1691,6 @@ class _TrackedProviderClient:
         self, *_args: object, **_kwargs: object
     ) -> object:
         raise AssertionError("provider lane operation was not expected")
-
-    async def complete_attempt(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider lane operation was not expected")
-
-    async def fail_attempt(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider lane operation was not expected")
-
 
 class _ExecutionForbiddenProcessor:
     async def process(
@@ -2064,7 +1952,6 @@ async def _run_with_implementation(
             _product(implementation),
             Path("/unused"),
             maximum_shutdown_drain_seconds=330,
-            terminal_outbox_directory=Path(outbox_parent) / "terminal",
         )
 
 
@@ -2109,16 +1996,6 @@ def _implementation_process_patches(
     )
 
 
-async def _reconcile_until_stop(
-    _pace: object,
-    /,
-    **arguments: object,
-) -> int:
-    status_board = arguments["status_board"]
-    await status_board.stop_event.wait()
-    return 0
-
-
 def _process_patches_with_status(**replacements: object) -> ExitStack:
     service_names = {
         "_admit_serially",
@@ -2131,15 +2008,10 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
         for name, value in replacements.items()
         if name in service_names
     }
-    attempt_recovery = replacements.get(
-        "reconcile_provider_attempts",
-        _reconcile_until_stop,
-    )
     process = {
         name: value
         for name, value in replacements.items()
         if name not in service_names
-        and name != "reconcile_provider_attempts"
         and name != "lane_run"
     }
     with ExitStack() as stack:
@@ -2154,13 +2026,6 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
             stack.enter_context(
                 patch.multiple("magnet_provider.analysis_lane_service", **service)
             )
-        stack.enter_context(
-            patch(
-                "magnet_provider.provider_attempt_recovery."
-                "reconcile_provider_attempts",
-                attempt_recovery,
-            )
-        )
         if "lane_run" in replacements:
             replacement = replacements["lane_run"]
 
@@ -2243,9 +2108,7 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
         hello_publication_interval_seconds=60,
-        attempt_reconciliation=ProviderAttemptReconciliationPolicy(
-            poll_interval_seconds=12,
-        ),
+        delivery=ProviderDeliveryPolicy(DeliveryEndpoint("https://api.example.test", "provider:nmr-core", Path("/run/provider-delivery/api.sock"), 65531), 30, 5),
     )
 
 
@@ -2310,7 +2173,7 @@ def _credential(
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-5"
+schema_id = "magnet.provider.process.config.v1-6"
 product_id = "default"
 
 [signing_identity]
@@ -2330,8 +2193,11 @@ display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
 
-[attempt_reconciliation]
-poll_interval_seconds = 12
+[delivery]
+socket_path = "/run/provider-delivery/api.sock"
+socket_group_id = 65531
+exchange_seconds = 30
+retirement_seconds = 5
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

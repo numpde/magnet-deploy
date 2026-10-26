@@ -15,18 +15,11 @@ fail() {
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 
-if [[ -n "${READER_PRODUCT_INPUT_ORIGIN:-}" && "${READER_PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
-    [[ "$action" == journal-inspect ]] || fail \
-        'Cannot use READER_PRODUCT: it is accepted only by provider/deployment/journal/inspect, not archival or deployment changes.'
-    [[ "${READER_PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
-        'Cannot select the journal reader from ambient or file-based configuration: supply READER_PRODUCT explicitly on the make command line.'
-fi
-
 # Product selection initializes a deployment or selects a build/proof package;
 # product-dependent named operations read their persisted targets instead.
 # Refuse ambient selection and wrong actions before source or engine effects.
 provider_product_selection=default
-if [[ "$action" == provider-g01-recovery-check || "$action" == provider-g01-terminal-replay-check || "$action" == provider-g01-start-replay-check ]]; then
+if [[ "$action" == provider-g01-recovery-check || "$action" == provider-g01-start-replay-check ]]; then
     provider_product_selection=g01_local
 fi
 if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]]; then
@@ -42,8 +35,8 @@ fi
 readonly provider_product_selection
 
 if [[ -n "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN:-}" && "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN}" != undefined ]]; then
-    [[ "$action" == provider-build || "$action" == runner-build ]] || fail \
-        'Cannot use IMAGE_BUILD_INTERFACE: select provider/image/build or runner/image/build.'
+    [[ "$action" == runner-build ]] || fail \
+        'Cannot use IMAGE_BUILD_INTERFACE: runner/image/build uses routing selection; provider/image/build installs from WHEELHOUSE offline.'
     [[ "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN}" == 'command line' ]] || fail \
         'Cannot use IMAGE_BUILD_INTERFACE from ambient or file-based configuration: supply it explicitly on the make command line.'
     [[ "${IMAGE_BUILD_INTERFACE_INPUT:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || fail \
@@ -59,6 +52,19 @@ reject_command_line_input() {
 [[ "$action" == runner-logs ]] ||
     reject_command_line_input IMPLEMENTATION "${IMPLEMENTATION_INPUT_ORIGIN:-}"
 
+if [[ "$action" == config || "$action" == up ]]; then
+    [[ "${DELIVERY_BINDINGS_INPUT_ORIGIN:-}" == 'command line' && \
+        "${DELIVERY_BINDING_INPUT_ORIGIN:-}" == 'command line' && \
+        -n "${DELIVERY_BINDING_INPUT:-}" ]] || fail \
+        'Select shared delivery with DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name> on this make command.'
+    [[ "${DELIVERY_BINDINGS_INPUT:-}" == /* && \
+        "${DELIVERY_BINDINGS_INPUT}" != *[$'\r\n,']* ]] || fail \
+        'Cannot select delivery bindings: use an absolute definition path without commas or line breaks.'
+else
+    reject_command_line_input DELIVERY_BINDINGS "${DELIVERY_BINDINGS_INPUT_ORIGIN:-}"
+    reject_command_line_input DELIVERY_BINDING "${DELIVERY_BINDING_INPUT_ORIGIN:-}"
+fi
+
 reject_non_deployment_inputs() {
     reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
     reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
@@ -72,8 +78,11 @@ reject_deployment_and_runner_inputs() {
     reject_non_deployment_inputs
 }
 
+[[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-undefined}" != 'command line' ]] || fail \
+    'Cannot use LOCALHOST_CA_CERTIFICATE: select API routing and trust through DELIVERY_BINDINGS and DELIVERY_BINDING.'
+
 case "$action" in
-    init|status|provider-logs|runner-logs|down|journal-inspect|journal-archive-closed) reject_non_deployment_inputs ;;
+    init|status|provider-logs|runner-logs|down) reject_non_deployment_inputs ;;
     list|provider-build) reject_deployment_and_runner_inputs ;;
     runner-build)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
@@ -86,24 +95,12 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check|provider-g01-start-replay-check) \
+    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-start-replay-check) \
         reject_deployment_and_runner_inputs ;;
     config|up)
         reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
         reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
         reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
-        [[ "${PROVIDER_LOCALHOST:-0}" == 0 || \
-            "${PROVIDER_LOCALHOST:-0}" == 1 ]] ||
-            fail 'PROVIDER_LOCALHOST must be supplied by make as 0 or 1'
-        if [[ "${PROVIDER_LOCALHOST:-0}" == 1 ]]; then
-            [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == \
-                'command line' ]] ||
-                fail 'LOCALHOST_CA_CERTIFICATE must be set on the make command line for a localhost deployment operation'
-        elif [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == \
-            'command line' ]]; then
-            fail \
-                'LOCALHOST_CA_CERTIFICATE is accepted only by provider/deployment/config/localhost or provider/deployment/up/localhost'
-        fi
         ;;
     *) fail "unknown repository operation: $action" ;;
 esac
@@ -184,7 +181,6 @@ source "$product_admission"
 readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
-readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/$provider_product_selection/provider-deployment.toml"
 readonly provider_targets_example="${provider_product_deployment%/*}/deployment.toml.example"
@@ -931,8 +927,15 @@ build_captured_image() {
     shift 3
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] ||
         fail 'captured image build received a malformed Git revision'
-    local build_interface
-    resolve_image_build_interface build_interface || exit $?
+    local build_interface=system wheelhouse=''
+    if [[ "$component" == provider ]]; then
+        resolve_operator_input wheelhouse WHEELHOUSE \
+            "${WHEELHOUSE_INPUT_ORIGIN:-undefined}" "${WHEELHOUSE_INPUT:-}" || exit $?
+        [[ "$wheelhouse" == /* ]] || fail \
+            'Cannot build the provider image: WHEELHOUSE must be an absolute directory. No image build was started.'
+    else
+        resolve_image_build_interface build_interface || exit $?
+    fi
 
     local deadline dockerfile rerun runner='' target=''
     local provider_contract_inventory=''
@@ -948,7 +951,7 @@ build_captured_image() {
                 'provider captured image build accepts no component coordinates'
             deadline=10m
             dockerfile=containers/provider/Dockerfile
-            rerun="Rerun: make provider/image/build PRODUCT=$provider_product_selection IMAGE_BUILD_INTERFACE=$build_interface"
+            rerun="Rerun: make provider/image/build PRODUCT=$provider_product_selection WHEELHOUSE=$wheelhouse"
             provider_contract_inventory="$(render_provider_contract_inventory)"
             materialize_arguments+=("$provider_product_selection")
             component_build_arguments=(
@@ -988,6 +991,10 @@ build_captured_image() {
         "Cannot begin $component image build: committed $component inputs could not be captured. No Docker image build was started."
     [[ "$input_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
         "Cannot begin $component image build: input capture returned a malformed identity. No Docker image build was started."
+    if [[ "$component" == provider ]]; then
+        python3 -B -P "$repo_root/scripts/stage-wheels.py" \
+            "$image_build_context" "$wheelhouse" || return
+    fi
     if [[ "$component" == runner ]]; then
         read_runner_identity runner_ref runner_contract \
             "$image_build_context" "$runner"
@@ -1018,6 +1025,9 @@ build_captured_image() {
         --build-arg "SOURCE_REVISION=$revision" --build-arg "IMAGE_INPUT_ID=$input_id"
         --file "$image_build_context/$dockerfile" --tag "$image_reference" "$image_build_context"
     )
+    if [[ "$component" == provider ]]; then
+        captured_build_arguments=(--pull=false --network none "${captured_build_arguments[@]:1}")
+    fi
     local selected_operation='' exported_image_id=''
     status=0
     if [[ "$build_interface" != system ]]; then
@@ -1560,24 +1570,18 @@ verify_g01_prediction_count() {
 render_provider_proof_compose() {
     local scenario=$1 project=$2
     shift 2
-    local -a profiles=()
-    # config filters inactive profiles. Include the reader in the snapshot,
-    # retaining its opt-in profile so normal up still does not start it.
-    [[ "$scenario" != g01-terminal-replay ]] || profiles=(--profile journal-check)
     run_bounded 60s docker compose -p "$project" \
-        --project-directory "$repo_root" "$@" "${profiles[@]}" config
+        --project-directory "$repo_root" "$@" config
 }
 
 run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
     local scenario=$1
-    [[ "$scenario" == nominal || "$scenario" == interpreter-outage || "$scenario" == g01-recovery || "$scenario" == g01-terminal-replay || "$scenario" == g01-start-replay ]] ||
+    [[ "$scenario" == nominal || "$scenario" == interpreter-outage || "$scenario" == g01-recovery || "$scenario" == g01-start-replay ]] ||
         fail "unknown provider proof scenario: $scenario"
     [[ "$scenario" != g01-recovery || "$provider_product_selection" == g01_local ]] ||
         fail 'Cannot begin G01 recovery proof: this scenario requires the repository-owned g01_local product.'
-    [[ "$scenario" != g01-terminal-replay || "$provider_product_selection" == g01_local ]] ||
-        fail 'Cannot begin G01 terminal replay proof: this scenario requires the repository-owned g01_local product.'
     [[ "$scenario" != g01-start-replay || "$provider_product_selection" == g01_local ]] ||
         fail 'Cannot begin G01 start replay proof: this scenario requires the repository-owned g01_local product.'
     local -r interpreter_outage_observation_seconds=120
@@ -1670,40 +1674,6 @@ run_provider_check() (
             --project-directory "$repo_root" -f "$composition_snapshot" "$@"
     }
 
-    run_g01_journal_check() {
-        local phase=$1 fingerprint=$2 reader="$project-journal-check" observed_volume users remaining reader_status=0
-        local query_status=0
-        observed_volume="$(run_bounded 30s docker volume inspect --format \
-            '{{index .Labels "com.docker.compose.project"}} {{index .Labels "com.docker.compose.volume"}} {{index .Labels "io.magnet.deployment"}}' \
-            "${project}_terminal-outbox")" || query_status=$?
-        (( query_status == 0 )) || exit_external_failure "$query_status" \
-            'Cannot inspect the G01 proof journal: Docker could not verify the exact terminal volume labels. The reader was not started.'
-        [[ "$observed_volume" == "$project terminal-outbox $project" ]] || fail \
-            'Cannot inspect the G01 proof journal: terminal volume ownership does not match the disposable project.'
-        query_status=0
-        users="$(run_bounded 30s docker ps -q --no-trunc --filter "volume=${project}_terminal-outbox")" || query_status=$?
-        (( query_status == 0 )) || exit_external_failure "$query_status" \
-            'Cannot inspect the G01 proof journal: Docker could not identify its running volume users. The reader was not started.'
-        [[ -z "$users" ]] || fail \
-            'Cannot inspect the G01 proof journal: a running container still uses its terminal volume. The reader was not started.'
-        query_status=0
-        remaining="$(run_bounded 30s docker ps -a -q --no-trunc --filter "name=^/$reader$")" || query_status=$?
-        (( query_status == 0 )) || exit_external_failure "$query_status" \
-            'Cannot inspect the G01 proof journal: Docker could not check for its prior named reader. No reader was started.'
-        [[ -z "$remaining" ]] || fail \
-            'Cannot inspect the G01 proof journal: its named reader already exists. The disposable project must be reconciled before another reader starts.'
-        run_provider_check_compose 60s run --rm --no-deps --no-TTY \
-            --name "$reader" journal-check "journal-$phase" \
-            /var/lib/magnet-provider/terminal --command-fingerprint "$fingerprint" || reader_status=$?
-        (( reader_status == 0 )) || exit_external_failure "$reader_status" \
-            'Cannot complete G01 terminal replay proof: the read-only journal witness did not verify the retained command and receipt facts.'
-        query_status=0
-        remaining="$(run_bounded 30s docker ps -a -q --no-trunc --filter "name=^/$reader$")" || query_status=$?
-        (( query_status == 0 )) || exit_external_failure "$query_status" \
-            'Cannot continue G01 terminal replay proof: Docker could not confirm the named journal reader retired. No replacement or Job release was authorized.'
-        [[ -z "$remaining" ]] || fail \
-            'Cannot continue G01 terminal replay proof: the one-off journal reader did not retire. No replacement or Job release was authorized.'
-    }
 
     finish_provider_check() {
         local primary_status=$? cleanup_status=0 evidence_status=0
@@ -1772,6 +1742,16 @@ run_provider_check() (
                     elif (( evidence_status != 0 )); then
                         printf 'Warning: Docker Compose could not report bounded provider proof logs for project %s.\n' \
                             "$project" >&2 || true
+                    fi
+                    # Shared delivery emits the core-owned bounded diagnostic
+                    # projection, without scientific bodies or private causes.
+                    evidence_status=0
+                    run_provider_check_compose 60s logs --no-color --tail 80 delivery >&2 || evidence_status=$?
+                    if (( evidence_status == 130 || evidence_status == 143 )); then
+                        exit_external_failure "$evidence_status" \
+                            'Delivery diagnostic collection was interrupted; the disposable proof may remain.'
+                    elif (( evidence_status != 0 )); then
+                        printf '%s\n' 'Warning: bounded delivery diagnostics could not be collected.' >&2 || true
                     fi
                 else
                     printf 'Warning: could not stop provider proof project %s; skipped mutable failure logs.\n' \
@@ -1896,7 +1876,7 @@ run_provider_check() (
     local -r interpreter_outage_container_path=/fixture/interpreter.unavailable
     local interpreter_outage_marker=''
     local replacement_hold=''
-    local terminal_replay_hold='' next_job_hold=''
+    local next_job_hold=''
     local start_replay_hold=''
     if [[ "$scenario" == interpreter-outage ]]; then
         interpreter_outage_marker="$peer_fixture/${interpreter_outage_container_path##*/}"
@@ -1912,16 +1892,6 @@ run_provider_check() (
         install -m 0600 /dev/null "$replacement_hold" || fail \
             'Cannot begin G01 recovery proof: the host-owned replacement hold could not be created. No service was started.'
         fixture_files+=("$replacement_hold")
-    fi
-    if [[ "$scenario" == g01-terminal-replay ]]; then
-        terminal_replay_hold="$peer_fixture/terminal-replay.hold"
-        next_job_hold="$peer_fixture/next-job.hold"
-        local marker
-        for marker in "$terminal_replay_hold" "$next_job_hold"; do
-            install -m 0600 /dev/null "$marker" || fail \
-                'Cannot begin G01 terminal replay proof: a host-owned replay or next-Job hold could not be created. No service was started.'
-            fixture_files+=("$marker")
-        done
     fi
     if [[ "$scenario" == g01-start-replay ]]; then
         start_replay_hold="$peer_fixture/start-replay.hold"
@@ -1985,13 +1955,6 @@ run_provider_check() (
             'Cannot begin G01 recovery proof: the private peer command could not be frozen. No service was started.'
         compose_files+=(-f "$recovery_peer_override")
     fi
-    if [[ "$scenario" == g01-terminal-replay ]]; then
-        local terminal_peer_override="$fixture_directory/terminal-peer.yml"
-        freeze_compose_snapshot "$terminal_peer_override" \
-            $'services:\n  fixture:\n    command: [serve-terminal-replay, /fixture]' || fail \
-            'Cannot begin G01 terminal replay proof: the private peer command could not be frozen. No service was started.'
-        compose_files+=(-f "$terminal_peer_override")
-    fi
     if [[ "$scenario" == g01-start-replay ]]; then
         local start_peer_override="$fixture_directory/start-peer.yml"
         freeze_compose_snapshot "$start_peer_override" \
@@ -2048,10 +2011,13 @@ run_provider_check() (
     scenario_start_attempted=1
     run_provider_check_compose 3m up -d --no-build --pull never
 
-    local fixture_container provider_container service container
+    local fixture_container delivery_container provider_container service container
     local -a runner_containers=()
     fixture_container="$(
         run_provider_check_compose 60s ps -q --no-trunc --all fixture
+    )"
+    delivery_container="$(
+        run_provider_check_compose 60s ps -q --no-trunc --all delivery
     )"
     provider_container="$(
         run_provider_check_compose 60s ps -q --no-trunc --all provider
@@ -2064,13 +2030,13 @@ run_provider_check() (
     done
     local observed
     for observed in \
-        "$fixture_container" "$provider_container" "${runner_containers[@]}"; do
+        "$fixture_container" "$delivery_container" "$provider_container" "${runner_containers[@]}"; do
         [[ "$observed" =~ ^[0-9a-f]{64}$ ]] || fail \
             'Cannot complete provider proof: the disposable project did not identify exactly one container per service.'
     done
 
     local observed_images expected_images
-    local -a expected_image_records=("$fixture_image_id" "$provider_image_id")
+    local -a expected_image_records=("$fixture_image_id" "$fixture_image_id" "$provider_image_id")
     for key in "${product_implementation_refs[@]}"; do
         [[ -z "${product_runner_ref_by_implementation[$key]}" ]] ||
             expected_image_records+=("${runner_images[$key]}")
@@ -2080,7 +2046,7 @@ run_provider_check() (
     status=0
     observed_images="$(
         run_bounded 60s docker inspect --format '{{.Image}}' \
-            "$fixture_container" "$provider_container" \
+            "$fixture_container" "$delivery_container" "$provider_container" \
             "${runner_containers[@]}"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
@@ -2114,7 +2080,7 @@ run_provider_check() (
             status=0
             participant_states="$(
                 run_bounded 5s docker inspect --format '{{.State.Running}}' \
-                    "$fixture_container" "$provider_container" \
+                    "$fixture_container" "$delivery_container" "$provider_container" \
                     "${runner_containers[@]}"
             )" || status=$?
             if (( status == 130 || status == 143 )); then
@@ -2128,7 +2094,7 @@ run_provider_check() (
             expected_running_states=${expected_running_states%$'\n'}
             [[ "$participant_states" == "$expected_running_states" ]] || fail \
                 'Cannot complete provider outage proof: a scenario participant stopped before live interpreter degradation was proved.' \
-                "Running states (fixture, provider, runners): ${participant_states//$'\n'/, }"
+                "Running states (fixture, delivery, provider, runners): ${participant_states//$'\n'/, }"
             if (( status_observed )) && \
                 [[ "$observed_status" == unready:analysis ]]; then
                 break
@@ -2204,118 +2170,6 @@ run_provider_check() (
         rm -- "$next_job_hold" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
             'Cannot continue G01 start replay: the first Job completed, but the next-Job hold could not be removed.'
-    fi
-    if [[ "$scenario" == g01-terminal-replay ]]; then
-        local first_provider=$provider_container first_runner=${runner_containers[0]}
-        local peer_logs first_logs replacement_logs provider_observation='' replacement_state
-        local gate_deadline=$((SECONDS + 120)) commit_observed=0 redelivery_observed=0
-        while (( SECONDS < gate_deadline )); do
-            status=0
-            peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
-            (( status == 0 )) || exit_external_failure "$status" \
-                'Cannot begin G01 process-loss replay: bounded peer logs could not be inspected for the initial commit event.'
-            if [[ "$peer_logs" =~ event=terminal_committed_without_receipt\ command_fingerprint=(sha256:[0-9a-f]{64}) ]]; then
-                terminal_fingerprint=${BASH_REMATCH[1]}
-                commit_observed=1
-            fi
-            status=0
-            provider_observation="$(run_bounded 5s docker exec "$first_provider" magnet-provider-product status 2>/dev/null)" || status=$?
-            if (( status == 130 || status == 143 )); then exit "$status"; fi
-            if (( status == 0 )) && [[ "$provider_observation" == unready:terminal_redelivery ]]; then
-                redelivery_observed=1
-            fi
-            if (( commit_observed && redelivery_observed )); then break; fi
-            sleep 1
-        done
-        (( commit_observed && redelivery_observed )) || fail \
-            'Cannot begin G01 process-loss replay: the committed-without-receipt event and live terminal-redelivery status were not both observed within two minutes. Replay and the next Job remain held.'
-        status=0
-        run_bounded 30s docker kill --signal KILL "$first_provider" >/dev/null || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot continue G01 process-loss replay: forced termination of the exact first provider was not confirmed. Replay and the next Job remain held.'
-        status=0
-        provider_status="$(run_bounded 30s docker wait "$first_provider")" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot inspect the G01 replay journal: the first provider terminal status was not observed within 30 seconds.'
-        [[ "$provider_status" == 137 ]] || fail \
-            'Cannot complete G01 process-loss replay: the exact first provider did not report the expected forced-stop status 137.'
-        status=0
-        runner_status="$(run_bounded 45s docker wait "$first_runner")" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot continue G01 process-loss replay: the original runner terminal status was not observed within 45 seconds.'
-        [[ "$runner_status" == 72 ]] || fail \
-            'Cannot complete G01 process-loss replay: the original runner did not retire with owner-loss status 72.'
-        status=0
-        first_logs="$(run_bounded 30s docker logs --tail 80 "$first_runner" 2>&1)" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot verify G01 process-loss replay: bounded original-runner logs could not be inspected for the prediction count.'
-        verify_g01_prediction_count 1 "$first_logs"
-        run_g01_journal_check pending "$terminal_fingerprint"
-
-        status=0
-        run_provider_check_compose 3m up -d --no-build --pull never --no-deps \
-            --force-recreate runner-g01 provider || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot continue G01 terminal replay: provider/runner replacement did not complete. Replay and the next Job remain held.'
-        status=0
-        container="$(run_provider_check_compose 60s ps -q --no-trunc --all runner-g01)" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot release G01 terminal replay: the replacement runner identity could not be queried.'
-        status=0
-        provider_container="$(run_provider_check_compose 60s ps -q --no-trunc --all provider)" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot release G01 terminal replay: the replacement provider identity could not be queried.'
-        [[ "$container" =~ ^[0-9a-f]{64}$ && "$container" != "$first_runner" && \
-            "$provider_container" =~ ^[0-9a-f]{64}$ && "$provider_container" != "$first_provider" ]] || fail \
-            'Cannot release G01 terminal replay: Docker did not identify distinct replacement provider and runner containers.'
-        status=0
-        replacement_state="$(run_bounded 30s docker inspect --format '{{.Image}} {{.State.Running}}' "$provider_container" "$container")" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot release G01 terminal replay: replacement image and running-state evidence could not be inspected.'
-        [[ "$replacement_state" == "$provider_image_id true"$'\n'"${runner_images[g01]} true" ]] || fail \
-            'Cannot release G01 terminal replay: a replacement is not running its selected immutable image.'
-        runner_containers[0]=$container
-        gate_deadline=$((SECONDS + 120))
-        local held_observed=0
-        while (( SECONDS < gate_deadline )); do
-            status=0
-            peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
-            (( status == 0 )) || exit_external_failure "$status" \
-                'Cannot release G01 terminal replay: bounded peer logs could not be inspected for the held-replay event.'
-            if [[ "$peer_logs" == *event=terminal_replay_held* ]]; then held_observed=1; break; fi
-            sleep 1
-        done
-        (( held_observed )) || fail \
-            'Cannot release G01 terminal replay: no exact resend received a peer 503 write while held within two minutes. The next Job remains held.'
-        status=0
-        rm -- "$terminal_replay_hold" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot continue G01 terminal replay: its host-owned replay hold could not be removed. The next Job remains held.'
-        gate_deadline=$((SECONDS + 120))
-        local replay_observed=0
-        while (( SECONDS < gate_deadline )); do
-            status=0
-            peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
-            (( status == 0 )) || exit_external_failure "$status" \
-                'Cannot release the next G01 Job: bounded peer logs could not be inspected for the replay receipt event.'
-            if [[ "$peer_logs" == *event=terminal_replay_receipt_sent* ]]; then
-                replay_observed=1
-                break
-            fi
-            sleep 1
-        done
-        (( replay_observed )) || fail \
-            'Cannot release the next G01 Job: the peer did not send a matching exact-command replay receipt within two minutes.'
-        status=0
-        replacement_logs="$(run_bounded 30s docker logs --tail 80 "$container" 2>&1)" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot release the next G01 Job: bounded replacement-runner logs could not be inspected for recomputation.'
-        verify_g01_prediction_count 0 "$replacement_logs"
-        status=0
-        rm -- "$next_job_hold" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot continue G01 terminal replay: the replay receipt was sent, but the next-Job hold could not be removed.'
-        printf 'G01 terminal replay used distinct provider/runner containers without repeating the first prediction.\n'
     fi
     if [[ "$scenario" == g01-recovery ]]; then
         local first_runner=${runner_containers[0]} first_logs peer_logs replacement_image_state
@@ -2416,15 +2270,6 @@ run_provider_check() (
         [[ "$runner_status" == 72 ]] || fail \
             "Cannot complete provider proof: ${runner_services[$index]} returned $runner_status after provider owner close; expected owner-loss status 72."
     done
-    if [[ "$scenario" == g01-terminal-replay ]]; then
-        local final_runner_logs
-        status=0
-        final_runner_logs="$(run_bounded 30s docker logs --tail 80 "${runner_containers[0]}" 2>&1)" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot complete G01 terminal replay proof: bounded final-runner logs could not be inspected for the next-Job prediction count.'
-        verify_g01_prediction_count 1 "$final_runner_logs"
-        run_g01_journal_check confirmed "$terminal_fingerprint"
-    fi
     if [[ "$scenario" == g01-start-replay ]]; then
         local final_start_logs
         status=0
@@ -2552,24 +2397,6 @@ resolve_configured_gpu_device() {
     selected_output=$configured
 }
 
-resolve_localhost_ca_certificate() {
-    [[ "${PROVIDER_LOCALHOST:-0}" == 1 ]] || return 0
-    local input=${LOCALHOST_CA_CERTIFICATE_INPUT:-}
-    [[ "$input" == /* ]] ||
-        fail 'LOCALHOST_CA_CERTIFICATE must be an absolute path'
-    [[ -f "$input" && ! -L "$input" ]] ||
-        fail "expected a regular non-symlink localhost CA certificate: $input"
-
-    local certificate status=0
-    certificate="$(realpath -e -- "$input")" || status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || fail \
-        "Cannot resolve the selected localhost CA certificate: $input"
-    printf '%s\n' "$certificate"
-}
-
 select_configured_runner_gpu_device() {
     local runner=$1 target=$2 gpu_environment=$3 configured=$4
     local runner_root="$repo_root/models/$runner/runner"
@@ -2613,15 +2440,15 @@ append_frozen_product_compose_files() {
 render_deployment_composition() (
     [[ $# -eq 8 ]] || fail \
         'selected deployment renderer received incomplete inputs'
-    local deployment=$1 provider_image=$2 localhost_ca=$3 platform=$4 bundle=$5
-    local targets_name=$6 images_name=$7 gpus_name=$8
+    local deployment=$1 provider_image=$2 platform=$3 bundle=$4
+    local targets_name=$5 images_name=$6 gpus_name=$7 delivery_overlay=$8
     local -a compose_files=()
     export_frozen_provider_inputs \
         "$deployment" "$provider_image" "$platform" "$bundle" || return
     append_frozen_product_compose_files \
         "$targets_name" "$images_name" "$gpus_name" "$bundle" compose_files || return
-    [[ -z "$localhost_ca" ]] || append_localhost_compose \
-        compose_files "$bundle/config/server-a-ca.crt" || return
+    require_source_file "$delivery_overlay" || return
+    compose_files+=(-f "$delivery_overlay")
     render_selected_compose_files "$deployment" compose_files
 )
 
@@ -2635,9 +2462,54 @@ freeze_implementation_input_bundle() {
         "$stage/secrets/implementations/$key"
 }
 
+run_provider_input_helper() {
+    local deployment=$1 project=$2 image=$3 stage=$4 mode=$5 runtime_bundle=$6
+    local validator="$project-startup-validation" status=0 path
+    local -a arguments=(provider-inputs paths /input/delivery-bindings.toml "$DELIVERY_BINDING_INPUT")
+    local -a mounts=(--mount "type=bind,src=$stage/.inputs/delivery-bindings.toml,dst=/input/delivery-bindings.toml,readonly")
+    if [[ "$mode" == capture ]]; then
+        local live_config="$repo_root/config/deployments/$deployment"
+        arguments=(provider-inputs capture /input/provider-policy.toml /input/live-bindings.toml /output)
+        mounts=(--mount "type=bind,src=$live_config/provider.toml,dst=/input/provider-policy.toml,readonly" \
+            --mount "type=bind,src=$DELIVERY_BINDINGS_INPUT,dst=/input/live-bindings.toml,readonly" \
+            --mount "type=bind,src=$stage/.inputs,dst=/output")
+    elif [[ "$mode" == freeze ]]; then
+        arguments=(provider-inputs freeze /input/provider-policy.toml /input/delivery-bindings.toml \
+            "$DELIVERY_BINDING_INPUT" /output "$runtime_bundle")
+        mounts+=(--mount "type=bind,src=$stage/.inputs/provider-policy.toml,dst=/input/provider-policy.toml,readonly" \
+            --mount "type=bind,src=$stage/config,dst=/output/config" \
+            --mount "type=bind,src=$stage/secrets,dst=/output/secrets")
+        local -a selected_paths=()
+        mapfile -d '' -t selected_paths < "$stage/.inputs/paths"
+        for path in "${selected_paths[@]}"; do
+            [[ -f "$path" && ! -L "$path" ]] || fail \
+                'Cannot freeze the selected API inputs: a named credential or CA is not a regular non-symlink file.'
+            mounts+=(--mount "type=bind,src=$path,dst=/grants$path,readonly")
+        done
+    fi
+    reconcile_owned_provider_validation_container "$deployment" "$project" "$validator"
+    bundle_may_be_referenced=1
+    run_bounded 60s docker run --pull never --rm --name "$validator" \
+        --label "com.docker.compose.project=$project" \
+        --label com.docker.compose.service=provider \
+        --label com.docker.compose.oneoff=True \
+        --label "com.docker.compose.project.working_dir=$repo_root" \
+        --label "io.magnet.deployment=$deployment" \
+        --label "io.magnet.operation=$provider_validation_operation" \
+        --network none --read-only --user "$operator_uid:$(id -g)" \
+        --cap-drop ALL --security-opt no-new-privileges:true \
+        --pids-limit 32 --memory 128m --memory-swap 128m --cpus 0.5 \
+        "${mounts[@]}" "$image" "${arguments[@]}" || status=$?
+    # A timed-out Docker client does not retire the writer. Reconcile its full
+    # owner receipt before allowing the caller to remove unpublished inputs.
+    reconcile_owned_provider_validation_container "$deployment" "$project" "$validator"
+    bundle_may_be_referenced=0
+    return "$status"
+}
+
 stage_deployment_input_bundle() {
     local -n stage_output=$1 bundle_output=$2
-    local deployment=$3 localhost_ca=$4
+    local deployment=$3 provider_image=$4
     local secret_root="$repo_root/secrets/deployments/$deployment"
     local bundle_root="$secret_root/bundles"
     local live_config="$repo_root/config/deployments/$deployment"
@@ -2655,19 +2527,25 @@ stage_deployment_input_bundle() {
     stage_output="$(mktemp -d "$bundle_root/.staging.XXXXXXXXXX")" || return
     bundle_output="$bundle_root/generation-${stage_output##*.staging.}"
     install -d -m 0700 -- "$stage_output/config/implementations" \
-        "$stage_output/secrets/implementations" || return
-    freeze_provider_input_file \
-        "$live_config/provider.toml" "$stage_output/config/provider.toml" || return
+        "$stage_output/secrets/implementations" "$stage_output/.inputs" || return
+    run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
+        "$provider_image" "$stage_output" capture "$bundle_output" || return
+    run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
+        "$provider_image" "$stage_output" paths "$bundle_output" \
+        > "$stage_output/.inputs/paths" || return
+    run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
+        "$provider_image" "$stage_output" freeze "$bundle_output" || return
+    local generated
+    for generated in "$stage_output/config/provider.toml" "$stage_output/config/delivery.compose.json" \
+        "$stage_output/secrets/provider.signing.private.json" "$stage_output/config/server-a-ca.crt"; do
+        [[ ! -e "$generated" ]] || provider_input_apply_file_acl "$generated" || return
+    done
+    rm -rf -- "$stage_output/.inputs" || return
     freeze_provider_input_file \
         "$live_config/deployment.toml" \
         "$stage_output/config/deployment.toml" || return
     visit_provider_implementations freeze_implementation_input_bundle \
         "$live_config" "$secret_root" "$stage_output" || return
-    freeze_provider_input_file \
-        "$secret_root/provider.signing.private.json" \
-        "$stage_output/secrets/provider.signing.private.json" || return
-    [[ -z "$localhost_ca" ]] || freeze_provider_input_file \
-        "$localhost_ca" "$stage_output/config/server-a-ca.crt"
 }
 
 publish_deployment_input_bundle() {
@@ -2708,65 +2586,6 @@ prune_superseded_input_bundles() (
     done
 )
 
-export_implementation_provider_inputs() {
-    local key=$1 _manifest=$2 deployment=$3
-    local binding_environment secret_environment
-    local binding="$repo_root/config/deployments/$deployment/implementations/$key.toml"
-    local secret="$repo_root/secrets/deployments/$deployment/implementations/$key"
-    require_source_file "$binding" || return
-    require_source_directory "$secret" || return
-    implementation_binding_config_environment binding_environment "$key"
-    implementation_secret_root_environment secret_environment "$key"
-    export "$binding_environment=$binding" "$secret_environment=$secret"
-}
-
-export_implementation_runner_inputs() {
-    local key=$1 runner=$2 target=$3 revision=$4 platform=$5 gpu=$6
-    local image image_environment gpu_environment
-    read_runner_compose_environments \
-        image_environment gpu_environment "$runner"
-    resolve_preview_runner_image image "$runner" "$target" \
-        "$revision" "$platform" || return
-    gpu="$(select_configured_runner_gpu_device \
-        "$runner" "$target" "$gpu_environment" "$gpu")" || return
-    export_runner_compose_inputs "$image_environment" "$image" \
-        "$gpu_environment" "$gpu" || return
-}
-
-append_implementation_runner() {
-    local key=$1 _manifest=$2 runner=$3 targets=$4
-    local revision=$5 platform=$6 files_name=$7 target gpu
-    read_implementation_target target gpu "$targets" "$key" || return
-    export_implementation_runner_inputs \
-        "$key" "$runner" "$target" "$revision" "$platform" "$gpu" || return
-    append_runner_compose_files "$files_name" "$runner" "$target" || return
-}
-
-append_implementation_provider() {
-    local key=$1 manifest=$2 deployment=$3 files_name=$4
-    local -n compose_output=$files_name
-    local contribution="${manifest%/*}/provider.compose.yml"
-    export_implementation_provider_inputs \
-        "$key" "$manifest" "$deployment" || return
-    require_source_file "$contribution" || return
-    compose_output+=(-f "$contribution")
-}
-
-export_provider_render_inputs() {
-    local deployment=$1 image=$2 platform=$3
-    local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
-    local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
-    require_source_file "$provider_config" || return
-    require_source_file "$signing_credential" || return
-    export IMAGE_PLATFORM="$platform" PROVIDER_IMAGE_REF="$image" || return
-    export PROVIDER_CONFIG_PATH="$provider_config" || return
-    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential" || return
-    export PROVIDER_DEPLOYMENT="$deployment" || return
-    export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds" || return
-    export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds" || return
-    export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
-}
-
 render_selected_compose_files() {
     local deployment=$1
     local -n files=$2
@@ -2778,28 +2597,6 @@ render_selected_compose_files() {
     [[ -n "$rendered" ]] || fail \
         'Cannot render the selected provider deployment: Docker Compose returned an empty composition. No runtime state was changed.'
     printf '%s\n' "$rendered"
-}
-
-append_product_compose_files() {
-    local targets=$1 revision=$2 platform=$3 deployment=$4 files_name=$5
-    local -n files=$files_name
-    visit_runner_backed_implementations append_implementation_runner \
-        "$targets" "$revision" "$platform" "$files_name" || return
-    require_source_file "$provider_compose" || return
-    files+=(-f "$provider_compose")
-    visit_provider_implementations append_implementation_provider \
-        "$deployment" "$files_name" || return
-    require_source_file "$provider_deployment_compose" || return
-    files+=(-f "$provider_deployment_compose")
-}
-
-append_localhost_compose() {
-    local -n files=$1
-    local certificate=$2
-    [[ -n "$certificate" ]] || return 0
-    require_source_file "$provider_localhost_compose" || return
-    export LOCALHOST_CA_CERTIFICATE_PATH="$certificate" || return
-    files+=(-f "$provider_localhost_compose")
 }
 
 append_frozen_implementation_runner() {
@@ -2826,18 +2623,6 @@ append_frozen_implementation_provider() {
     files+=(-f "${manifest%/*}/provider.compose.yml")
 }
 
-render_deployment_preview() (
-    [[ $# -eq 6 ]] || fail 'deployment renderer received incomplete inputs'
-    local deployment=$1 targets=$2 provider_image=$3
-    local localhost_ca=$4 platform=$5 revision=$6
-    local -a compose_files=()
-    export_provider_render_inputs "$deployment" "$provider_image" "$platform" || return
-    append_product_compose_files \
-        "$targets" "$revision" "$platform" "$deployment" compose_files || return
-    append_localhost_compose compose_files "$localhost_ca" || return
-    render_selected_compose_files "$deployment" compose_files || return
-)
-
 read_preview_revision() {
     local -n revision_output=$1
     local status=0
@@ -2859,46 +2644,62 @@ resolve_preview_provider_image() {
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot render provider deployment config: committed provider inputs could not be identified.'
-    image_output="$(
-        "$local_image_reference" provider "$input_id"
-    )" || return
+    local tag
+    tag="$("$local_image_reference" provider "$input_id")" || return
+    image_output="$("$image_identity_resolver" provider "$tag" "$input_id")" || return
 }
 
-publish_deployment_preview() {
-    local deployment=$1 targets=$2 provider_image=$3 localhost_ca=$4
-    local platform=$5 revision=$6 rendered_config status=0
-    rendered_config="$(
-        render_deployment_preview \
-            "$deployment" "$targets" "$provider_image" \
-            "$localhost_ca" "$platform" "$revision"
-    )" || status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: selected implementation inputs or Docker Compose could not be resolved. No runtime state was changed and no preview was published.'
-    printf '%s\n' "$rendered_config"
+retain_preview_runner_image() {
+    local key=$1 _manifest=$2 runner=$3 targets_name=$4 revision=$5 platform=$6 output_name=$7
+    local -n targets=$targets_name output=$output_name
+    resolve_preview_runner_image "output[$key]" "$runner" "${targets[$key]}" "$revision" "$platform"
 }
 
-render_deployment_config() {
-    local platform=${IMAGE_PLATFORM:-}
-    [[ "$platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
-        'Cannot render provider deployment config: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
-    require_source_executable "$image_build_inputs"
-    require_source_executable "$local_image_reference"
-    local deployment targets localhost_ca revision provider_image
+render_deployment_config() (
+    local platform=${IMAGE_PLATFORM:-} deployment revision provider_image
     resolve_initialized_deployment deployment || exit $?
     load_deployment_product_declaration "$deployment" || exit $?
-    targets="$repo_root/config/deployments/$deployment/deployment.toml"
-    require_source_file "$targets"
-    require_deployment_targets "$targets"
-    localhost_ca="$(resolve_localhost_ca_certificate)"
+    local project="$deployment_project_prefix-$deployment"
+    acquire_runtime_lock "$project" "provider config preview for DEPLOYMENT=$deployment"
+    local secret_directory="$repo_root/secrets/deployments/$deployment" secret_lock_fd
+    source "$repo_root/scripts/provider-secret-access.sh"
+    local lock_status=0
+    provider_secret_lock_directory "$secret_directory" secret_lock_fd || lock_status=$?
+    (( lock_status != 130 && lock_status != 143 )) || exit "$lock_status"
+    (( lock_status == 0 )) || fail \
+        'Cannot preview provider config: the deployment input lock could not be acquired. No service was changed.'
     read_preview_revision revision
     resolve_preview_provider_image provider_image "$revision" "$platform"
-    publish_deployment_preview \
-        "$deployment" "$targets" "$provider_image" \
-        "$localhost_ca" "$platform" "$revision"
-}
+    local bundle_stage='' bundle_directory='' bundle_may_be_referenced=0
+    cleanup_preview() {
+        local status=$?
+        trap - EXIT
+        if (( bundle_may_be_referenced )); then
+            printf 'Preview inputs retained because a helper may reference them: %s\n' "$bundle_stage" >&2
+        elif [[ -n "$bundle_stage" ]]; then
+            remove_deployment_input_tree "$secret_directory" "$bundle_stage" || {
+                (( status != 0 )) || status=1
+            }
+        fi
+        exit "$status"
+    }
+    trap cleanup_preview EXIT
+    stage_deployment_input_bundle bundle_stage bundle_directory "$deployment" "$provider_image"
+    local targets="$bundle_stage/config/deployment.toml" rendered
+    local -A selected_targets=() selected_gpus=() runner_images=()
+    require_deployment_targets "$targets"
+    visit_runner_backed_implementations retain_runner_selection \
+        "$targets" selected_targets selected_gpus
+    visit_runner_backed_implementations retain_preview_runner_image \
+        selected_targets "$revision" "$platform" runner_images
+    rendered="$(render_deployment_composition \
+        "$deployment" "$provider_image" "$platform" "$bundle_directory" \
+        selected_targets runner_images selected_gpus "$bundle_stage/config/delivery.compose.json")"
+    remove_deployment_input_tree "$secret_directory" "$bundle_stage"
+    bundle_stage=''
+    printf '%s\n' 'Preview only: captured private input paths are removed after rendering.' >&2
+    printf '%s\n' "$rendered"
+)
 
 require_deployment_resource_ownership() {
     local deployment=$1 project=$2
@@ -2966,6 +2767,59 @@ require_deployment_resource_ownership() {
                 "Cannot begin provider replacement: retained volume $volume_name is not owned by this deployment." \
                 'No existing provider was stopped.'
     done <<< "$snapshot"
+}
+
+require_legacy_terminal_adoption() {
+    local deployment=$1 project=$2 image=$3 bundle=$4
+    local volume="${project}_terminal-outbox" inventory candidate found=0 status=0
+    inventory="$(run_bounded 60s docker volume ls \
+        --filter "name=$volume" --format '{{.Name}}')" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot adopt shared delivery: Docker could not inspect the legacy volume. The provider is stopped; no replacement was started.'
+    while IFS= read -r candidate; do
+        [[ "$candidate" != "$volume" ]] || found=1
+    done <<< "$inventory"
+    (( found )) || return 0
+
+    local users
+    status=0
+    users="$(run_bounded 60s docker ps -q --filter "volume=$volume")" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot adopt shared delivery: Docker could not confirm exclusive access to the legacy volume. The provider is stopped; its volume is unchanged.'
+    [[ -z "$users" ]] || fail \
+        'Cannot adopt shared delivery: a running container still uses the legacy terminal volume. No replacement was started; preserve the volume and inspect its owner.'
+
+    local origin provider_ref validator="$project-startup-validation"
+    read_toml_string origin "$bundle/config/provider.toml" server_a origin || return
+    read_toml_string provider_ref "$bundle/config/provider.toml" signing_identity provider_ref || return
+    status=0
+    run_bounded 60s docker run --pull never --rm --name "$validator" \
+        --label "com.docker.compose.project=$project" \
+        --label com.docker.compose.service=provider \
+        --label com.docker.compose.oneoff=True \
+        --label "com.docker.compose.project.working_dir=$repo_root" \
+        --label "io.magnet.deployment=$deployment" \
+        --label "io.magnet.operation=$provider_validation_operation" \
+        --network none --read-only --user 65532:65532 \
+        --cap-drop ALL --security-opt no-new-privileges:true \
+        --pids-limit 32 --memory 64m --memory-swap 64m --cpus 0.5 \
+        --mount "type=volume,src=$volume,dst=/run/legacy-terminal,readonly" \
+        --entrypoint python "$image" \
+        -I -B -m magnet_provider.legacy_terminal_adoption \
+        /run/legacy-terminal "$origin|$provider_ref" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Shared-delivery adoption did not complete. The provider remains stopped; no runner replacement or new provider startup was requested.' \
+        'The legacy volume is unchanged. Recover unresolved reports with the previous provider revision; do not delete the volume or rerun science.' \
+        'If the read-only checker timed out, rerun the same make provider/deployment/up command to reconcile it before using the previous revision recovery tools.' \
+        "Inspect the stopped provider and retained volumes with: make provider/deployment/status DEPLOYMENT=$deployment"
+    local remaining
+    status=0
+    remaining="$(run_bounded 60s docker ps -aq --no-trunc \
+        --filter "name=^/${validator}$")" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot finish shared-delivery adoption: Docker could not confirm read-only checker retirement. The provider remains stopped and the legacy volume is unchanged.'
+    [[ -z "$remaining" ]] || fail \
+        'Cannot finish shared-delivery adoption: retirement of the read-only checker is unconfirmed. The provider remains stopped and the legacy volume is unchanged; rerun the same deployment operation to reconcile its validator.'
 }
 
 remove_obsolete_provider_state_volume() {
@@ -3187,8 +3041,6 @@ run_deployment_up() (
 
     local deployment
     resolve_initialized_deployment deployment || exit $?
-    local localhost_ca_certificate
-    localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local -A selected_targets=() selected_gpus=() runner_images=()
     local status=0
 
@@ -3247,7 +3099,7 @@ run_deployment_up() (
         local operation_status=$? cleanup_status=0
         trap - EXIT
         if [[ -n "$bundle_stage" && \
-            ( -e "$bundle_stage" || -L "$bundle_stage" ) ]]; then
+            ( -e "$bundle_stage" || -L "$bundle_stage" ) ]] && (( ! bundle_may_be_referenced )); then
             remove_deployment_input_tree \
                 "$secret_directory" "$bundle_stage" || cleanup_status=$?
         elif (( ! bundle_may_be_referenced )) && \
@@ -3277,7 +3129,7 @@ run_deployment_up() (
                 operation_status=$?
         elif (( bundle_may_be_referenced )); then
             printf 'Provider input bundle retained because a container may reference it: %s\n' \
-                "$bundle_directory" >&2 || true
+                "${bundle_stage:-$bundle_directory}" >&2 || true
         fi
         exit "$operation_status"
     }
@@ -3287,7 +3139,7 @@ run_deployment_up() (
     status=0
     stage_deployment_input_bundle \
         bundle_stage bundle_directory "$deployment" \
-        "$localhost_ca_certificate" || status=$?
+        "$provider_image_id" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
@@ -3316,9 +3168,8 @@ run_deployment_up() (
     status=0
     rendered_composition="$(
         render_deployment_composition \
-            "$deployment" "$provider_image_id" "$localhost_ca_certificate" \
-            "$image_platform" "$bundle_directory" \
-            selected_targets runner_images selected_gpus
+            "$deployment" "$provider_image_id" "$image_platform" "$bundle_directory" \
+            selected_targets runner_images selected_gpus "$bundle_stage/config/delivery.compose.json"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -3378,6 +3229,9 @@ run_deployment_up() (
 
     stop_provider_and_require_stable_stop \
         "$deployment" "$project" "$composition_snapshot"
+
+    require_legacy_terminal_adoption \
+        "$deployment" "$project" "$provider_image_id" "$bundle_directory"
 
     reconcile_selected_runners \
         "$project" "$composition_snapshot" runner_images "$deployment"
@@ -3672,7 +3526,7 @@ initialize_deployment() {
     visit_provider_implementations with_implementation_initialization_paths \
         describe_implementation_initialization "$config_directory" "$secret_directory"
     printf '%s\n' \
-        "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment"
+        '  Select API identity, routing and trust with DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name> on config/up.'
 }
 
 resolve_observed_deployment() {
@@ -3701,53 +3555,6 @@ resolve_observed_deployment() {
         "${choices[@]}" || exit $?
     validate_deployment_name "$selected" || exit $?
     resolved_deployment=$selected
-}
-
-inspect_deployment_journal() {
-    local deployment project revision input_id image_ref image_id
-    resolve_observed_deployment deployment
-    project="$deployment_project_prefix-$deployment"
-    acquire_runtime_lock "$project" "provider deployment operation for DEPLOYMENT=$deployment"
-    require_source_executable "$image_build_inputs"
-    require_source_executable "$local_image_reference"
-    require_source_executable "$image_identity_resolver"
-    require_source_file "$repo_root/scripts/provider-journal-inspect.py"
-    require_source_file "$repo_root/magnet_provider/inspection_document.py"
-    read_preview_revision revision
-    local inspection_product
-    if [[ "$action" == journal-inspect && "${READER_PRODUCT_INPUT_ORIGIN:-}" == 'command line' ]]; then
-        # This package supplies the generic offline reader, not PRODUCT policy
-        # or API authority. Explicit recovery must not depend on damaged targets.
-        inspection_product="$(admit_provider_product "$repo_root" "${READER_PRODUCT_INPUT:-}")" || return
-        printf 'Using read-only journal reader package %s; deployment product identity is unchanged.\n' \
-            "$inspection_product" >&2
-    else
-        inspection_product="$(read_deployment_product "$repo_root" "$deployment")" || {
-            local selection_status=$?
-            (( selection_status != 130 && selection_status != 143 )) || return "$selection_status"
-            [[ "$action" != journal-inspect ]] || printf '%s\n' \
-                'Cannot select a journal reader from saved targets. Restore deployment.toml or supply READER_PRODUCT=<product> for an existing current reader image; this permits read-only inspection only.' >&2
-            return "$selection_status"
-        }
-    fi
-    input_id="$("$image_build_inputs" id provider "$revision" "$IMAGE_PLATFORM" "$inspection_product")" || return
-    image_ref="$("$local_image_reference" provider "$input_id")" || return
-    image_id="$("$image_identity_resolver" provider "$image_ref" "$input_id")" ||
-        fail "Required inspection image is unavailable locally. Build it with: make provider/image/build PRODUCT=$inspection_product"
-    local -a archive_arguments=()
-    if [[ "$action" == journal-archive-closed ]]; then
-        local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
-        local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
-        local ca="$repo_root/config/deployments/$deployment/server-a-ca.crt"
-        require_source_file "$provider_config"
-        require_source_file "$signing_credential"
-        if [[ -e "$ca" ]]; then require_source_file "$ca"; else ca=''; fi
-        [[ -n "${ARCHIVE_KEY_INPUT:-}" && -n "${ARCHIVE_ATTEMPT_INPUT:-}" && -n "${ARCHIVE_DIGEST_INPUT:-}" && -n "${ARCHIVE_REASON_INPUT:-}" ]] ||
-            fail 'Supply PROVIDER_ATTEMPT_KEY, EXECUTION_ATTEMPT_REF, RECORD_DIGEST and REASON from inspection and investigation.'
-        archive_arguments=("$ARCHIVE_KEY_INPUT" "$ARCHIVE_ATTEMPT_INPUT" "$ARCHIVE_DIGEST_INPUT" "$ARCHIVE_REASON_INPUT" "$provider_config" "$signing_credential" "$ca" "$provider_maximum_shutdown_drain_seconds")
-    fi
-    python3 -B -P "$repo_root/scripts/provider-journal-inspect.py" \
-        "$repo_root" "$project" "$deployment" "$image_id" "${archive_arguments[@]}"
 }
 
 run_deployment_down() {
@@ -4081,7 +3888,7 @@ list_deployments() {
 
 case "$action" in
     provider-build) load_provider_product_declaration ;;
-    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-terminal-replay-check|provider-g01-start-replay-check)
+    provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-start-replay-check)
         load_provider_product_proof
         ;;
     init) load_provider_product_declaration ;;
@@ -4090,13 +3897,11 @@ esac
 case "$action" in
     config) render_deployment_config ;;
     down) run_deployment_down ;;
-    journal-inspect|journal-archive-closed) inspect_deployment_journal ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;
     provider-check) run_provider_check nominal ;;
     provider-g01-recovery-check) run_provider_check g01-recovery ;;
-    provider-g01-terminal-replay-check) run_provider_check g01-terminal-replay ;;
     provider-g01-start-replay-check) run_provider_check g01-start-replay ;;
     provider-interpreter-outage-check) \
         run_provider_check interpreter-outage ;;

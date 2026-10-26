@@ -1,6 +1,6 @@
-# magnet-deploy
+# Model provider deployment
 
-Deployment repository for verified Magnet model providers.
+Deployment and runtime for NMR model providers.
 
 The repository contains the production provider process, signed NMR API
 lifecycle, recurring bounded Job discovery, generic OpenAI-compatible
@@ -34,125 +34,81 @@ selectors and examples, networked maintenance lanes, local runtime operations,
 and the checkout artifacts each command may replace. Do not infer commands from
 older design notes.
 
-### Connection material
+### Shared API and delivery binding
 
-`nmr-api-v1` owns provider credential issuance and public registration; follow
-`~/repos/nmr-api-v1/secrets/README.md` for that workflow and its current provider
-inventory. After the API has imported the public registration, initialize one
-local deployment and install its matching private signing artifact:
+The API owns provider credential issuance and public registration. The
+[shared delivery service](https://github.com/numpde/nmr-provider-tools/tree/v0.2.0)
+owns the operator binding definition and terminal publication. Install that
+service before starting a provider; keep the original API-issued credential and
+optional CA paths in its binding. This repository no longer installs a second
+API credential or owns a terminal outbox.
 
-```sh
-make provider/deployment/init DEPLOYMENT=localhost
-make provider/image/build
-make provider/credential/install DEPLOYMENT=localhost
-```
-
-The installer discovers API-issued provider credentials under
-`~/repos/nmr-api-v1/secrets/<profile>/providers/<provider-id>/` by default,
-validates each `signing.private.json` with the provider's production parser from
-the exact input-matched provider image, and prompts if more than one is
-compatible. Use `PROFILE` and `PROVIDER_REF` for unattended selection, plus
-`CREDENTIAL_REF` when one provider has multiple issued artifacts. Use
-`NMR_API_V1_DIR` when the sibling checkout is elsewhere. A different installed
-credential is never replaced silently.
-
-Do not copy the sibling provider `registration.json` or API runtime secrets into
-Magnet: the former is imported by the API authority and the latter never belong
-in the provider. Interpreter credentials are separate: copy the initialized
-deployment's `00-remote.toml.example` to an ignored `*.toml` file in the same
-directory and fill in one usable endpoint under
-`secrets/deployments/localhost/implementations/e01/openai-chat-completions.d/`.
-
-Under `config/deployments/localhost/`, review `provider.toml`,
-`deployment.toml`, and `implementations/e01.toml`. The process document owns
-generic process and lane policy, the deployment document selects the E01
-target, and the implementation document owns E01 runner and interpreter policy.
-The provider never mounts these live inputs. Deployment startup copies the
-exact selected inputs into a private provider-readable generation, validates
-that generation, and retains it for container restart. Each deployment name
-owns its config, credentials, Compose project, lifecycle lock, containers, and
-retained runner state; provider and runner images remain shared.
-
-### Build the deployment images
-
-Both connection modes use the same independently identified provider and runner
-images. The checkout must be clean when a build captures its revision. The build
-then consumes only those committed Git bytes, so later checkout movement cannot
-alter or revoke a verified artifact; matching existing images may be reused:
+Initialize the scientific deployment and review its policy, implementation
+inputs and runner targets:
 
 ```sh
-make provider/image/build
-make runner/image/build \
-  RUNNER=e_01_jvae_nmrexp \
-  TARGET=cpu-x86_64
+make provider/deployment/init DEPLOYMENT=example
 ```
 
-### Same-host `nmr.localhost`
+`config/deployments/example/provider.toml` owns process/lane policy and local
+handoff time budgets. API origin, signing identity, trust, socket and group come
+from the selected shared binding. Interpreter credentials remain separate under
+`secrets/deployments/example/implementations/<implementation>/`.
 
-Use this mode when the provider container and the dev-local edge run on the same
-Docker host. Configure the provider with the edge's HTTPS origin and the stable
-in-container CA path:
+Config preview and startup capture the same selected definition and inputs,
+using the installed provider image. The signing credential must be owned by the
+operator with mode 0400 or 0600; configuration and CA inputs must be owned by
+root or the operator and must not allow group/other writes. The provider mounts
+its frozen generation, which is retained for container restart.
 
-```toml
-[server_a]
-origin = "https://nmr.localhost:10443"
-tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"
-```
+The current producer HTTP client supports `local` and `mapped` routes with
+explicit API addresses reachable from both its container network and the host
+shared delivery service. Host loopback mappings and external interface-bound
+routing are refused before replacement. The producer still owns Hello, START,
+progress and reads; the shared service owns terminal HTTP delivery. Do not copy a
+host-only `127.0.0.1` mapping into the producer container.
 
-Optionally render the deployment first, then start it with the edge repository's
-public CA:
+### Build and inspect
+
+Prepare the released shared wheel and its dependencies in an explicit common
+wheelhouse, following the shared service's acquisition instructions. The
+checked-in release pin and install lock identify the consumed release. Provider
+and test-base dependency installation run offline; missing or mismatched wheels
+fail locally.
 
 ```sh
-make provider/deployment/config/localhost \
-  DEPLOYMENT=localhost \
-  LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
-
-make provider/deployment/up/localhost \
-  DEPLOYMENT=localhost \
-  LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
+make test-image/base/build WHEELHOUSE=/absolute/wheelhouse
+make provider/image/build WHEELHOUSE=/absolute/wheelhouse
+make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
 ```
 
-The edge must already publish HTTPS on Docker's host-gateway interface. This
-mode maps `nmr.localhost` to that gateway and mounts only the CA certificate;
-the provider does not join the edge or API-private network. The command-line
-path is on the host, while `tls_ca_certificate_path` is its fixed location
-inside the provider container.
+Build capture requires a clean committed checkout. Provider and runner images
+have independent input identities; a matching image can be reused across
+unrelated commits. Runner builds retain their explicit network-interface choice.
 
-### Production or other public HTTPS deployment
-
-Set `[server_a].origin` to the reachable provider API origin and omit
-`tls_ca_certificate_path` when its certificate chains to the provider image's
-normal public trust roots. Start it with the ordinary deployment target:
-
-Repeat the connection-material setup with `DEPLOYMENT=prod` and the production
-credential before starting it; the `localhost` and `prod` trees are independent.
+Select the same shared definition and binding for preview and startup:
 
 ```sh
-make provider/deployment/init DEPLOYMENT=prod
-make provider/credential/install DEPLOYMENT=prod
-# Review provider.toml, deployment.toml, and implementations/e01.toml.
-# Then add the production interpreter endpoint.
-make provider/deployment/config DEPLOYMENT=prod
-
-make provider/deployment/up DEPLOYMENT=prod
+make provider/deployment/config DEPLOYMENT=example \
+  DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=example
+make provider/deployment/up DEPLOYMENT=example \
+  DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=example
 ```
 
-There is no separate `prod` target: the ordinary target is the production path.
-The `/localhost` suffix is the narrow exception that adds same-host routing and
-private-CA trust.
-
-For either mode, use the deployment name that was started. For example, inspect
-the production deployment above with:
+Preview requires the input-matched provider image because it executes its
+freezer. It prints a composition for inspection; its temporary captured input
+paths are removed afterward. Startup validates the frozen inputs before stopping
+the incumbent, then starts selected runners and the provider.
 
 ```sh
-make provider/deployment/status DEPLOYMENT=prod
-make provider/logs DEPLOYMENT=prod
-make runner/logs DEPLOYMENT=prod
+make provider/deployment/status DEPLOYMENT=example
+make provider/logs DEPLOYMENT=example
+make runner/logs DEPLOYMENT=example IMPLEMENTATION=e01
 ```
 
 ### Stop and clean up
 
-Both connection modes use the same idempotent teardown command; pass the name
+Use the idempotent teardown command; pass the name
 that was started. It does not need the target, CA, configuration, or credentials:
 
 ```sh
@@ -228,74 +184,43 @@ forms are redacted before a 1,048,576-character limit per turn; truncation is ma
 Use `SHOW_MODEL_OUTPUT=0` to suppress transcripts. Keep captured diagnostics
 private; they may contain fixture inputs and model reasoning.
 
-## Terminal lifecycle contracts
+## Terminal delivery
 
-Complete and fail commands are retained before sending in the private
-`terminal-outbox` deployment volume. Restart restores the exact bytes and claims
-their Attempt keys before generic interruption reconciliation. A matching
-validated receipt confirms delivery; later refusals preserve earlier uncertainty.
-Held reports stop startup admission and retain their result or failure payload.
-Do not delete the volume or edit records to clear a hold. Operator
-inspection/reconciliation/archive commands are the next required slice and are
-not implemented yet; see `notes/023_durable_terminal_outbox_20260914.txt`.
+The provider submits the exact prepared COMPLETE/FAIL bytes to the shared outbox.
+A matching durable local acknowledgment transfers publication ownership; it does
+not prove API completion. The shared service owns publication, retries and
+pending or held obligations. Scientific execution is never replayed to recover a
+terminal report.
 
-The API remains authoritative for Attempt state. Generic reconciliation may fail
-an abandoned in-progress Attempt only when no retained terminal obligation owns
-its key. Provider computations are not resumed or regenerated from the outbox.
+While intake is full or temporarily unavailable, the provider retains the result
+in memory, retries the same bytes and pauses new admissions across lanes. A lost
+acknowledgment can be retried safely: the shared queue deduplicates exact outcomes.
+If the producer dies before receiving an acknowledgment, the Attempt may remain
+unresolved. The provider does not infer failure from a missing queue row or
+synthesize an orphan FAIL. API expiry remains server-owned; this work does not
+qualify production expiry maintenance.
 
-`run_outcome.py` is the single exact-type runtime membership authority for both
-authoritative terminal outcomes and terminal reconciliation evidence. Delivery,
-recovery, and lane-service consumers use those predicates instead of maintaining
-parallel carrier inventories.
+Before adopting shared delivery, replacement checks the old private terminal
+volume offline and read-only. Unresolved or unrecognized state refuses startup
+and preserves the volume. Closed history may remain; it is never imported,
+republished or deleted by this cutover. Recover unresolved old obligations with
+the previous owning revision before adopting the new producer.
+
+See `notes/040_shared_terminal_handoff_20261026.txt` for the current boundary and
+qualification limits. Older journal/reconciliation notes record displaced
+implementations and do not define current commands.
 
 ## Design map
 
-- `notes/000_analysis_lifecycle.html` teaches the current and target processes,
-  boundaries, responsibilities, and value flow.
-- `notes/011_provider_process_vertical_slice_20260717.txt` is the authoritative
-  provider-process and runtime-composition design.
-- `notes/012_named_provider_deployments_20260721.txt` records the named-deployment
+- `notes/000_analysis_lifecycle.html` illustrates the earlier lifecycle and its
+  target responsibilities; note 040 owns the current delivery boundary.
+- `notes/011_provider_process_vertical_slice_20260717.txt` records the
+  historical provider-process design; note 040 supersedes terminal ownership.
+- `notes/012_named_provider_deployments_20260721.txt` records the earlier named-deployment
   isolation and credential-installation design.
-- `notes/013_proart_provider_operation_20260721.txt` is the host-specific runbook
-  for the public ProArt CUDA deployment.
+- `notes/013_proart_provider_operation_20260721.txt` records earlier host-specific operations
+  for the public ProArt deployment.
 
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and
 `make help` remain authoritative for current commands.
-
-Inspect retained terminal work after stopping the owning deployment with
-`make provider/deployment/down DEPLOYMENT=<name>`, then run
-`make provider/deployment/journal/inspect DEPLOYMENT=<name>`. The command requires
-the current committed provider image locally (`make provider/image/build`). It
-checks deployment and volume ownership and uses an offline, read-only reader
-without credentials. Output describes retained terminal obligations only; it is
-not an inventory of starts or active computations. Recorded ownership identifies
-the journal's existing owner, without asserting agreement with current credentials.
-The output distinguishes stopped automation from permitted recovery on restart.
-Preserve retained commands; inspection neither replays nor resolves held reports
-and does not establish that an end user received an update.
-
-After investigating a held terminal report, stop the deployment and inspect its
-journal. If a fresh authenticated API read proves the exact Attempt closed,
-archive that one obligation with the full `record_digest` from inspection:
-
-```sh
-make provider/deployment/journal/archive-closed DEPLOYMENT=<name> \
-  PROVIDER_ATTEMPT_KEY='<retained key>' EXECUTION_ATTEMPT_REF='<Attempt reference>' \
-  RECORD_DIGEST='sha256:<full record digest>' REASON='<investigation and disposition>'
-```
-
-This uses the locally installed image matching the checkout, the deployment's
-provider configuration and signing credential, and its exclusively owned outbox.
-For private TLS trust, put the CA at
-`config/deployments/<name>/server-a-ca.crt` and configure the standard container CA
-path. No interpreter credentials are mounted. Live, unverified, foreign, stale,
-or legacy records without retained Job identity remain held.
-
-The command retains exact report bytes, identity, uncertainty, original evidence,
-reason and verified snapshot inside `terminal.sqlite3`; its output identifies the
-archive key and digest. Archival changes no API state, proves no report delivery,
-and sends no end-user update. The provider stays stopped. Restart resumes eligible
-work and will not resend the archived command. If the command or cleanup fails,
-archive state can be uncertain: preserve the volume, inspect it, and retry only
-the same investigated selection after confirming the temporary container stopped.

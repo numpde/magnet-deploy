@@ -17,6 +17,8 @@ readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly toml_adapter="$repo_root/scripts/toml-to-bash.py"
 readonly product_declaration="$repo_root/products/default/provider-deployment.toml"
 readonly lock="$repo_root/requirements.lock"
+readonly core_release="$repo_root/provider-core-release.json"
+readonly core_lock="$repo_root/provider-core-install.lock"
 readonly compose_file="$repo_root/compose/lock.yml"
 readonly dockerfile="$repo_root/containers/lock/Dockerfile"
 readonly dockerignore="$repo_root/containers/lock/Dockerfile.dockerignore"
@@ -63,7 +65,7 @@ validate_checkout_inputs() {
     for path in "${implementation_manifests[@]}" "${package_intents[@]}"; do
         require_repo_file "$repo_root/$path"
     done
-    for path in "$lock" "$compose_file" "$dockerfile" "$dockerignore"; do
+    for path in "$lock" "$core_release" "$core_lock" "$compose_file" "$dockerfile" "$dockerignore"; do
         require_repo_file "$path"
     done
     [[ -s "$lock" ]] || fail "dependency lock is empty: $lock"
@@ -96,7 +98,7 @@ readonly compose_snapshot="$snapshot_root/lock.yml"
 readonly dockerfile_snapshot="$snapshot_root/Dockerfile"
 readonly dockerignore_snapshot="$snapshot_root/Dockerfile.dockerignore"
 mkdir -m 0700 -- "$repository_snapshot"
-transaction_inputs=(scripts/toml-to-bash.py products/default/provider-deployment.toml)
+transaction_inputs=(scripts/toml-to-bash.py scripts/stage-wheels.py products/default/provider-deployment.toml)
 for path in "${transaction_inputs[@]}"; do
     mkdir -p -- "$repository_snapshot/$(dirname -- "$path")"
     cp -- "$repo_root/$path" "$repository_snapshot/$path"
@@ -106,10 +108,11 @@ readonly snapshot_product="$repository_snapshot/products/default/provider-deploy
 select_package_intents "$snapshot_adapter" "$snapshot_product"
 validate_checkout_inputs
 transaction_inputs+=("${package_intents[@]}")
+transaction_inputs+=(provider-core-release.json provider-core-install.lock)
 
 snapshot_transaction_inputs() {
     local path
-    for path in "${package_intents[@]}"; do
+    for path in "${package_intents[@]}" provider-core-release.json provider-core-install.lock; do
         mkdir -p -- "$repository_snapshot/$(dirname -- "$path")"
         cp -- "$repo_root/$path" "$repository_snapshot/$path"
     done
@@ -207,6 +210,11 @@ render_requirements_intent() {
 
 declare -a local_requirements=()
 collect_project_identities
+# The separately released core wheel is installed from its immutable asset,
+# while its dependency constraints participate in this resolver transaction.
+core_version="$(python3 -B -P "$repository_snapshot/scripts/stage-wheels.py" verify "$repository_snapshot")"
+require_exact_pin "provider-core==$core_version" provider-core-release.json
+local_requirements+=("provider-core==$core_version")
 render_requirements_intent
 
 read -r repo_digest _ < <(printf '%s' "$repo_root" | sha256sum)
@@ -219,6 +227,7 @@ dependency_compose() {
         LOCK_UID="$(id -u)" \
         LOCK_GID="$(id -g)" \
         DEPENDENCY_LOCK_REQUIREMENTS="$requirements_snapshot" \
+        DEPENDENCY_LOCK_CONSTRAINTS="$repository_snapshot/provider-core-install.lock" \
         timeout --foreground --kill-after=30s "$deadline" \
         docker compose -p "$project" -f "$compose_file" "$@"
 }

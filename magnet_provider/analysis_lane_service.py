@@ -16,7 +16,8 @@ import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
-import magnet_provider.provider_attempt_recovery as _attempt_recovery
+import magnet_provider.attempt_ownership as _attempt_ownership
+from magnet_provider.terminal_handoff import TerminalHandoff
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_contract import AnalysisFailurePolicy, RunAuthority
@@ -185,9 +186,10 @@ class AnalysisLaneService:
         provider_client: AnalysisLaneProviderClient,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
-        attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
+        attempt_ownership: _attempt_ownership.ProviderAttemptOwnership,
+        terminal_handoff: TerminalHandoff,
     ) -> int:
-        """Activate and serve this lane beside continual reconciliation."""
+        """Activate and serve this lane using the shared terminal handoff."""
 
         pace = require_provider_pace(pace)
         if type(credential) is not ProviderSigningCredential:
@@ -206,6 +208,7 @@ class AnalysisLaneService:
             forced_shutdown=forced_shutdown,
             pace=pace,
             attempt_ownership=attempt_ownership,
+            terminal_handoff=terminal_handoff,
         )
 
     async def interrupt(self) -> None:
@@ -338,7 +341,8 @@ async def _admit_serially(
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
-    attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
+    attempt_ownership: _attempt_ownership.ProviderAttemptOwnership,
+    terminal_handoff: TerminalHandoff,
 ) -> int:
     """Traverse the feed while delegating each selection as one closed unit."""
 
@@ -465,6 +469,7 @@ async def _admit_serially(
                             forced_shutdown=forced_shutdown,
                             pace=pace,
                             attempt_ownership=attempt_ownership,
+                            terminal_handoff=terminal_handoff,
                         )
 
                         match disposition:

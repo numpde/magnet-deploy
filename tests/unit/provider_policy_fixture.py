@@ -1,0 +1,42 @@
+"""Project scientific policy examples through an admitted synthetic binding."""
+
+from provider_core.deployment_binding import parse_deployment_bindings
+
+from magnet_provider.deployment_inputs import runtime_policy_bytes
+from magnet_provider.signing_identity import ProviderSigningIdentity
+
+
+IDENTITY = ProviderSigningIdentity("run", "provider:fixture", "credential:fixture-ed25519")
+_BINDING = parse_deployment_bindings(b'''
+project = "fixture-delivery"
+uid = 65532
+gid = 65531
+request_seconds = 1
+retry_initial_seconds = 0.01
+retry_max_seconds = 0.1
+[limits]
+provider_items = 1
+provider_bytes = 4096
+total_items = 1
+total_bytes = 4096
+[[bindings]]
+name = "fixture"
+socket_path = "/run/delivery/api.sock"
+[bindings.api]
+origin = "https://api.example.test"
+profile = "run"
+topology = "dev-local"
+provider_ref = "provider:fixture"
+credential_file = "/private/fixture-credential.json"
+exchange_seconds = 17
+retirement_seconds = 3
+[bindings.route]
+mode = "mapped"
+interface = "lo"
+log_level = "INFO"
+addresses = ["api.example.test=127.0.0.1"]
+''').selected("fixture")
+
+
+def runtime_policy_for_example(raw):
+    return runtime_policy_bytes(raw, _BINDING, IDENTITY)

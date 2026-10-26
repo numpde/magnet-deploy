@@ -6,27 +6,22 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 import unittest
 
-from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailReceipt
 from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
-from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.run_outcome import (
     AttemptExpired,
     AttemptStateContradiction,
     CompleteDeliveryUncertainty,
-    CompleteReconciliationNeeded,
     ExistingInProgress,
     ExistingTerminal,
     FailDeliveryUncertainty,
-    FailReconciliationNeeded,
     FatalRunError,
-    InvalidCompleteResponseEvidence,
     JobCancelled,
     RunOutcomeError,
     StartConflict,
     TerminalDeliveryEvidenceReason,
+    TerminalHandoffAccepted,
     is_authoritative_terminal_outcome,
     is_terminal_delivery_uncertainty,
-    is_terminal_reconciliation_evidence,
 )
 
 
@@ -40,81 +35,18 @@ class RunOutcomeTests(unittest.TestCase):
         self.assertEqual(
             [(item.name, item.value) for item in TerminalDeliveryEvidenceReason],
             [
-                ("EXECUTION_ATTEMPT_NOT_FOUND", "execution_attempt_not_found"),
-                ("EXECUTION_ATTEMPT_CONFLICT", "execution_attempt_conflict"),
                 ("DELIVERY_PROVEN_NOT_COMMITTED", "delivery_proven_not_committed"),
                 ("DELIVERY_COMMIT_POSSIBLE", "delivery_commit_possible"),
             ],
         )
 
-    def test_authoritative_terminal_membership_is_exact_and_union_derived(self) -> None:
-        complete = AttemptCompleteReceipt(
-            execution_attempt_ref=_ATTEMPT_REF,
-            analysis_result_ref="analysis_result:sha256:" + "4" * 64,
-            committed_at=datetime(2026, 1, 1, tzinfo=UTC),
-            replayed=False,
-        )
-        failed = AttemptFailReceipt(
-            execution_attempt_ref=_ATTEMPT_REF,
-            committed_at=datetime(2026, 1, 1, tzinfo=UTC),
-            replayed=False,
-        )
-        cancelled = JobCancelled(_ATTEMPT_KEY, _ATTEMPT_REF)
-        expired = AttemptExpired(_ATTEMPT_KEY, _ATTEMPT_REF)
-        for value in (complete, failed, cancelled, expired):
-            self.assertTrue(is_authoritative_terminal_outcome(value))
-
-        class CompleteSubclass(AttemptCompleteReceipt):
-            pass
-
-        class Lookalike:
-            pass
-
-        self.assertFalse(
-            is_authoritative_terminal_outcome(
-                CompleteSubclass(
-                    execution_attempt_ref=_ATTEMPT_REF,
-                    analysis_result_ref="analysis_result:sha256:" + "4" * 64,
-                    committed_at=datetime(2026, 1, 1, tzinfo=UTC),
-                    replayed=False,
-                )
-            )
-        )
-        self.assertFalse(is_authoritative_terminal_outcome(Lookalike()))
-
-    def test_terminal_reconciliation_membership_is_exact(self) -> None:
-        complete = CompleteReconciliationNeeded(
-            reason=TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND,
-            provider_attempt_key=_ATTEMPT_KEY,
-            execution_attempt_ref=_ATTEMPT_REF,
-            terminal_command_sha256=_COMMAND_SHA256,
-        )
-        failed = FailReconciliationNeeded(
-            reason=TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT,
-            provider_attempt_key=_ATTEMPT_KEY,
-            execution_attempt_ref=_ATTEMPT_REF,
-            terminal_command_sha256=_COMMAND_SHA256,
-        )
-        for value in (complete, failed):
-            self.assertTrue(is_terminal_reconciliation_evidence(value))
-
-        class CompleteSubclass(CompleteReconciliationNeeded):
-            pass
-
-        class Lookalike:
-            pass
-
-        self.assertFalse(
-            is_terminal_reconciliation_evidence(
-                CompleteSubclass(
-                    reason=complete.reason,
-                    provider_attempt_key=complete.provider_attempt_key,
-                    execution_attempt_ref=complete.execution_attempt_ref,
-                    terminal_command_sha256=complete.terminal_command_sha256,
-                )
-            )
-        )
-        self.assertFalse(is_terminal_reconciliation_evidence(Lookalike()))
+    def test_api_observation_is_terminal_but_local_handoff_is_not(self) -> None:
+        for outcome in (JobCancelled(_ATTEMPT_KEY, _ATTEMPT_REF), AttemptExpired(_ATTEMPT_KEY, _ATTEMPT_REF)):
+            self.assertTrue(is_authoritative_terminal_outcome(outcome))
+        accepted = TerminalHandoffAccepted(_ATTEMPT_KEY, _ATTEMPT_REF, _COMMAND_SHA256, "complete")
+        self.assertFalse(is_authoritative_terminal_outcome(accepted))
+        self.assertFalse(hasattr(accepted, "committed_at"))
+        self.assertFalse(hasattr(accepted, "analysis_result_ref"))
 
     def test_terminal_delivery_uncertainty_membership_is_exact(self) -> None:
         facts = {
@@ -173,52 +105,11 @@ class RunOutcomeTests(unittest.TestCase):
                 self.assertEqual(caught.exception.reason, reason)
 
     def test_terminal_evidence_rejects_mixed_states(self) -> None:
-        for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
-            with self.subTest(result_type=result_type.__name__):
-                with self.assertRaises(RunOutcomeError) as caught:
-                    result_type(
-                        reason="execution_attempt_not_found",
-                        provider_attempt_key=_ATTEMPT_KEY,
-                        execution_attempt_ref=_ATTEMPT_REF,
-                        terminal_command_sha256=_COMMAND_SHA256,
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "terminal_reconciliation_reason",
-                )
-
-                with self.assertRaises(RunOutcomeError) as caught:
-                    result_type(
-                        reason=TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND,
-                        provider_attempt_key=_ATTEMPT_KEY,
-                        execution_attempt_ref=_ATTEMPT_REF,
-                        terminal_command_sha256=_COMMAND_SHA256,
-                        protocol_failure_reason=(
-                            ProviderProtocolFailureReason.AUTHENTICATION_FAILED
-                        ),
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "terminal_protocol_failure_reason",
-                )
-
-                with self.assertRaises(RunOutcomeError) as caught:
-                    result_type(
-                        reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
-                        provider_attempt_key=_ATTEMPT_KEY,
-                        execution_attempt_ref=_ATTEMPT_REF,
-                        terminal_command_sha256=_COMMAND_SHA256,
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "terminal_protocol_failure_reason",
-                )
-
         for result_type in (CompleteDeliveryUncertainty, FailDeliveryUncertainty):
             with self.subTest(result_type=result_type.__name__):
                 with self.assertRaises(RunOutcomeError) as caught:
                     result_type(
-                        reason=TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND,
+                        reason="execution_attempt_not_found",
                         provider_attempt_key=_ATTEMPT_KEY,
                         execution_attempt_ref=_ATTEMPT_REF,
                         terminal_command_sha256=_COMMAND_SHA256,
@@ -297,8 +188,8 @@ class RunOutcomeTests(unittest.TestCase):
                 "execution_attempt_ref",
             ),
             (
-                lambda: InvalidCompleteResponseEvidence(
-                    reason="invalid_json",
+                lambda: CompleteDeliveryUncertainty(
+                    reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
                     provider_attempt_key=_ATTEMPT_KEY,
                     execution_attempt_ref=_ATTEMPT_REF,
                     terminal_command_sha256="bad",

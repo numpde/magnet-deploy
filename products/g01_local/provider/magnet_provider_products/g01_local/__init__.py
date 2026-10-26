@@ -6,12 +6,12 @@ install a catalog row, grant project access or activate a deployment.
 """
 
 from magnet_provider.provider_product import ProviderProduct
-from magnet_provider.process_config_v1_5 import decode_provider_policy_v1_5
+from magnet_provider.process_config_v1_6 import decode_provider_policy_v1_6
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 
 
 PRODUCT = ProviderProduct(
     product_id="g01_local",
     implementations=(IMPLEMENTATION,),
-    decode_policy=decode_provider_policy_v1_5,
+    decode_policy=decode_provider_policy_v1_6,
 )

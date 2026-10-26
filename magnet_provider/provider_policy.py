@@ -5,21 +5,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from pathlib import Path
+from provider_core.delivery_client import DeliveryEndpoint
 
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 from magnet_provider.run_generation import CreatedAtWindow, require_generation_id
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderAttemptReconciliationPolicy:
-    poll_interval_seconds: float
+class ProviderDeliveryPolicy:
+    endpoint: DeliveryEndpoint
+    exchange_seconds: float
+    retirement_seconds: float
 
     def __post_init__(self) -> None:
-        interval = _positive_seconds(
-            self.poll_interval_seconds,
-            "attempt_reconciliation.poll_interval_seconds",
-        )
-        object.__setattr__(self, "poll_interval_seconds", interval)
+        object.__setattr__(self, "exchange_seconds", _positive_seconds(self.exchange_seconds, "delivery.exchange_seconds"))
+        object.__setattr__(self, "retirement_seconds", _positive_seconds(self.retirement_seconds, "delivery.retirement_seconds"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +33,7 @@ class ProviderSharedPolicy:
     hello_display_name: str
     hello_description: str
     hello_publication_interval_seconds: float
-    attempt_reconciliation: ProviderAttemptReconciliationPolicy
+    delivery: ProviderDeliveryPolicy
 
     def __post_init__(self) -> None:
         _require_text(self.server_a_origin, "server_a_origin")
@@ -50,11 +50,6 @@ class ProviderSharedPolicy:
             self.hello_publication_interval_seconds,
             "hello_publication_interval_seconds",
         )
-        if (
-            type(self.attempt_reconciliation)
-            is not ProviderAttemptReconciliationPolicy
-        ):
-            raise TypeError("attempt_reconciliation policy is invalid")
         object.__setattr__(self, "server_a_http_io_timeout_seconds", http_timeout)
         object.__setattr__(self, "shutdown_drain_timeout_seconds", drain_timeout)
         object.__setattr__(

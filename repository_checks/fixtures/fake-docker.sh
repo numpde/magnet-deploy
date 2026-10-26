@@ -21,6 +21,69 @@ EOF
     return 1
 }
 
+# The installed helper is opaque here; this fixture observes the real host
+# grants and supplies its output contract without importing product code.
+if [ "${1:-}" = run ]; then
+    helper_action=
+    previous_argument=
+    runtime_bundle=
+    for argument in "$@"; do
+        [ "$previous_argument" != provider-inputs ] || helper_action=$argument
+        previous_argument=$argument
+        runtime_bundle=$argument
+    done
+    if [ -n "$helper_action" ]; then
+        definition_source= policy_source= config_output= secrets_output=
+        credential_source= ca_source= capture_output=
+        for argument in "$@"; do
+            case "$argument" in
+                type=bind,src=*,dst=*)
+                    source=${argument#type=bind,src=}
+                    source=${source%%,dst=*}
+                    target=${argument#*,dst=}
+                    target=${target%%,*}
+                    case "$target" in
+                        /input/delivery-bindings.toml|/input/live-bindings.toml) definition_source=$source ;;
+                        /input/provider-policy.toml) policy_source=$source ;;
+                        /output/config) config_output=$source ;;
+                        /output/secrets) secrets_output=$source ;;
+                        /output) capture_output=$source ;;
+                        "/grants${FAKE_DELIVERY_CREDENTIAL:-}") credential_source=$source ;;
+                        "/grants${FAKE_DELIVERY_CA:-}") ca_source=$source ;;
+                        *) printf '%s\n' 'unexpected helper mount destination' >&2; exit 96 ;;
+                    esac
+                    ;;
+            esac
+        done
+        [ -n "$definition_source" ] || exit 95
+        [ "$(cat "$definition_source")" = 'definition = "captured"' ] || exit 94
+        if [ "$helper_action" = capture ]; then
+            [ -n "$policy_source$capture_output" ] || exit 93
+            [ -z "$credential_source$ca_source$config_output$secrets_output" ] || exit 93
+            cp "$policy_source" "$capture_output/provider-policy.toml"
+            cp "$definition_source" "$capture_output/delivery-bindings.toml"
+            chmod 0600 "$capture_output/provider-policy.toml" "$capture_output/delivery-bindings.toml"
+        elif [ "$helper_action" = paths ]; then
+            [ -z "$credential_source$ca_source$config_output$secrets_output$policy_source" ] || exit 93
+            printf '%s\0%s\0' "$FAKE_DELIVERY_CA" "$FAKE_DELIVERY_CREDENTIAL"
+            if [ "${FAKE_DELIVERY_MUTATE_DEFINITION:-0}" = 1 ]; then
+                printf '%s\n' 'definition = "changed"' > "$FAKE_DELIVERY_DEFINITION"
+            fi
+        elif [ "$helper_action" = freeze ]; then
+            [ "$credential_source" = "$FAKE_DELIVERY_CREDENTIAL" ] || exit 92
+            [ "$ca_source" = "$FAKE_DELIVERY_CA" ] || exit 91
+            [ "${FAKE_DELIVERY_FREEZE_STATUS:-0}" = 0 ] || exit "$FAKE_DELIVERY_FREEZE_STATUS"
+            cp "$policy_source" "$config_output/provider.toml"
+            cp "$credential_source" "$secrets_output/provider.signing.private.json"
+            cp "$ca_source" "$config_output/server-a-ca.crt"
+            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"shared-delivery","target":"/run/provider-delivery","read_only":true},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]}},"volumes":{"shared-delivery":{"external":true,"name":"fixture-delivery-ipc"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
+        else
+            exit 90
+        fi
+        exit 0
+    fi
+fi
+
 if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     if [ "${FAKE_DOCKER_IMAGE_INSPECT_STATUS:-0}" -ne 0 ]; then
         exit "$FAKE_DOCKER_IMAGE_INSPECT_STATUS"
@@ -263,31 +326,6 @@ if [ "${1:-}" = compose ]; then
     done
 fi
 
-case " $* " in
-    *" run "*"/provider.toml:ro"*"--entrypoint magnet-provider-product "*" inspect-config-identity /provider.toml "*)
-        if [ -n "${FAKE_CONFIG_TARGETS_MUTATION_FILE:-}" ]; then
-            printf '\n# fixture target changed during inspection\n' >> "$FAKE_CONFIG_TARGETS_MUTATION_FILE"
-        fi
-        if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
-            exit "$FAKE_DOCKER_RUN_STATUS"
-        fi
-        printf '%s\t%s\t%s\n' \
-            "${FAKE_CONFIG_PROFILE-run}" \
-            "${FAKE_CONFIG_PROVIDER_REF-provider:fw-a}" \
-            "${FAKE_CONFIG_CREDENTIAL_REF-credential:run-fw-a-ed25519}"
-        exit 0
-        ;;
-    *" run "*"/credential:ro"*" /inspect.py "*)
-        if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
-            exit "$FAKE_DOCKER_RUN_STATUS"
-        fi
-        printf '%s\t%s\t%s\n' \
-            "${FAKE_CREDENTIAL_PROFILE-run}" \
-            "${FAKE_CREDENTIAL_PROVIDER_REF-provider:fw-a}" \
-            "${FAKE_CREDENTIAL_REF-credential:run-fw-a-ed25519}"
-        exit 0
-        ;;
-esac
 
 printf '%s\n' "unexpected fake docker invocation: $*" >&2
 exit "${FAKE_DOCKER_UNEXPECTED_STATUS:-97}"

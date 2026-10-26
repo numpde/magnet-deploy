@@ -28,9 +28,6 @@ services:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
       - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
-      - type: volume
-        source: terminal-outbox
-        target: /var/lib/magnet-provider/terminal
       - type: bind
         source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/provider.toml
@@ -55,8 +52,3 @@ services:
       options:
         max-file: "3"
         max-size: 10m
-
-volumes:
-  terminal-outbox:
-    labels:
-      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

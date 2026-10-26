@@ -32,7 +32,7 @@ from magnet_provider.attempt_progress import AttemptProgressReporter
 from magnet_provider.controller import SelectedJobDisposition, run_selected_job
 from magnet_provider.job_feed import SelectedJob
 from magnet_provider.job_input import AdmittedFeedInputFacts
-from magnet_provider.provider_attempt_recovery import ProviderAttemptOwnership
+from magnet_provider.attempt_ownership import ProviderAttemptOwnership
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import ProviderHoldStatus
 from magnet_provider.run_generation import (
@@ -255,6 +255,7 @@ async def _run_selected_job_script(
             selected_job(),
             lane=running_lane(),
             provider_client=object(),
+            terminal_handoff=object(),
             status_board=status_board,
             forced_shutdown=(
                 asyncio.Event() if forced_shutdown is None else forced_shutdown

@@ -9,7 +9,6 @@ from typing import TypeAlias, TypeGuard, get_args
 
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
-from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailReceipt
 from magnet_provider.attempt_start import (
     AttemptStartReceipt,
     StartDisposition,
@@ -18,7 +17,6 @@ from magnet_provider.attempt_start import (
 from magnet_provider.protocol_values import is_sha256_fingerprint
 
 
-_SAFE_RESPONSE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 
 
@@ -137,9 +135,17 @@ class AttemptRecoveryPending:
     """The selected operation left an in-progress Attempt for recovery."""
 
 
+@dataclass(frozen=True, slots=True)
+class TerminalHandoffAccepted:
+    """The shared outbox durably owns publication; no API receipt is implied."""
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+    operation: str
+
+
 class TerminalDeliveryEvidenceReason(Enum):
-    EXECUTION_ATTEMPT_NOT_FOUND = "execution_attempt_not_found"
-    EXECUTION_ATTEMPT_CONFLICT = "execution_attempt_conflict"
     DELIVERY_PROVEN_NOT_COMMITTED = "delivery_proven_not_committed"
     DELIVERY_COMMIT_POSSIBLE = "delivery_commit_possible"
 
@@ -150,62 +156,6 @@ _TERMINAL_DELIVERY_UNCERTAINTY_REASONS = frozenset(
         TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
     }
 )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class CompleteReconciliationNeeded:
-    reason: TerminalDeliveryEvidenceReason
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-    protocol_failure_reason: (
-        _provider_protocol.ProviderProtocolFailureReason | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not TerminalDeliveryEvidenceReason:
-            raise RunOutcomeError("terminal_reconciliation_reason")
-        _validate_terminal_protocol_failure_reason(
-            self.reason,
-            self.protocol_failure_reason,
-        )
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class FailReconciliationNeeded:
-    reason: TerminalDeliveryEvidenceReason
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-    protocol_failure_reason: (
-        _provider_protocol.ProviderProtocolFailureReason | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not TerminalDeliveryEvidenceReason:
-            raise RunOutcomeError("terminal_reconciliation_reason")
-        _validate_terminal_protocol_failure_reason(
-            self.reason,
-            self.protocol_failure_reason,
-        )
-        _validate_terminal_evidence_fields(self)
-
-
-TerminalReconciliationEvidence: TypeAlias = (
-    CompleteReconciliationNeeded
-    | FailReconciliationNeeded
-)
-_TERMINAL_RECONCILIATION_EVIDENCE_TYPES = get_args(
-    TerminalReconciliationEvidence
-)
-
-
-def is_terminal_reconciliation_evidence(
-    value: object,
-    /,
-) -> TypeGuard[TerminalReconciliationEvidence]:
-    return type(value) in _TERMINAL_RECONCILIATION_EVIDENCE_TYPES
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -274,76 +224,15 @@ class AttemptStateContradiction:
         return f"attempt_{self.attempt_state}_job_{self.job_state}"
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class InvalidFailResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
+ReconciliationEvidence: TypeAlias = AttemptStateContradiction
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class InvalidCompleteResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DriftingCompleteResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DriftingFailResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-ReconciliationEvidence: TypeAlias = (
-    AttemptStateContradiction
-    | TerminalReconciliationEvidence
-    | InvalidCompleteResponseEvidence
-    | DriftingCompleteResponseEvidence
-    | InvalidFailResponseEvidence
-    | DriftingFailResponseEvidence
-)
-_RECONCILIATION_EVIDENCE_TYPES = get_args(ReconciliationEvidence)
-
-
-def is_reconciliation_evidence(
-    value: object,
-    /,
-) -> TypeGuard[ReconciliationEvidence]:
-    return type(value) in _RECONCILIATION_EVIDENCE_TYPES
+def is_reconciliation_evidence(value: object, /) -> TypeGuard[AttemptStateContradiction]:
+    return type(value) is AttemptStateContradiction
 
 
 AuthoritativeTerminalOutcome: TypeAlias = (
-    AttemptCompleteReceipt
-    | AttemptFailReceipt
-    | JobCancelled
+    JobCancelled
     | AttemptExpired
 )
 _AUTHORITATIVE_TERMINAL_OUTCOME_TYPES = get_args(AuthoritativeTerminalOutcome)
@@ -358,13 +247,14 @@ def is_authoritative_terminal_outcome(
 
 TerminalCommandOutcome: TypeAlias = (
     AuthoritativeTerminalOutcome
+    | TerminalHandoffAccepted
     | TerminalDeliveryUncertainty
-    | TerminalReconciliationEvidence
 )
 
 
 RunOneOutcome: TypeAlias = (
     AuthoritativeTerminalOutcome
+    | TerminalHandoffAccepted
     | ExistingInProgress
     | ExistingTerminal
     | SelectionNotAdmitted
@@ -377,7 +267,6 @@ RunOneOutcome: TypeAlias = (
     | StartNotDelivered
     | StartCommitUnresolved
     | TerminalDeliveryUncertainty
-    | TerminalReconciliationEvidence
 )
 
 
@@ -406,35 +295,12 @@ class FatalRunError(RuntimeError):
         super().__init__(f"run one stopped: {reason}")
 
 
-def _validate_terminal_protocol_failure_reason(
-    reason: TerminalDeliveryEvidenceReason,
-    protocol_failure_reason: _provider_protocol.ProviderProtocolFailureReason | None,
-) -> None:
-    if (
-        protocol_failure_reason is not None
-        and type(protocol_failure_reason)
-        is not _provider_protocol.ProviderProtocolFailureReason
-    ):
-        raise RunOutcomeError("provider_protocol_failure_reason")
-    if reason in _TERMINAL_DELIVERY_UNCERTAINTY_REASONS:
-        if protocol_failure_reason is None:
-            raise RunOutcomeError("terminal_protocol_failure_reason")
-        return
-    if protocol_failure_reason is not None:
-        raise RunOutcomeError("terminal_protocol_failure_reason")
-
-
 def _validate_terminal_delivery_uncertainty_reason(reason: object) -> None:
     if (
         type(reason) is not TerminalDeliveryEvidenceReason
         or reason not in _TERMINAL_DELIVERY_UNCERTAINTY_REASONS
     ):
         raise RunOutcomeError("terminal_delivery_uncertainty_reason")
-
-
-def _validate_response_reason(reason: object) -> None:
-    if type(reason) is not str or _SAFE_RESPONSE_REASON.fullmatch(reason) is None:
-        raise RunOutcomeError("response_reconciliation_reason")
 
 
 def _validate_terminal_evidence_fields(value: object) -> None:

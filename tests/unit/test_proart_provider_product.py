@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_policy_fixture import runtime_policy_for_example
+
 from pathlib import Path
 import subprocess
 import sys
@@ -70,10 +72,10 @@ class ProArtProviderProductTests(unittest.TestCase):
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
             side_effect=AssertionError("configuration read binding document"),
         ):
-            configured = PRODUCT.configure(_POLICY)
+            configured = PRODUCT.configure(runtime_policy_for_example(_POLICY))
 
         self.assertEqual(
-            configured.config_schema_id, "magnet.provider.process.config.v1-5"
+            configured.config_schema_id, "magnet.provider.process.config.v1-6"
         )
         self.assertEqual(configured.product_id, "proart")
 
@@ -159,7 +161,7 @@ class ProArtProviderProductTests(unittest.TestCase):
 
         This proves local preparation, not API acceptance or model execution.
         """
-        configured = PRODUCT.configure(_POLICY)
+        configured = PRODUCT.configure(runtime_policy_for_example(_POLICY))
         self.assertEqual(
             tuple(lane.implementation for lane in configured.lanes),
             PRODUCT.implementations,
@@ -168,7 +170,7 @@ class ProArtProviderProductTests(unittest.TestCase):
             configured, configured.signing_identity.provider_ref
         )
         document = parse_canonical_json_bytes(hello.canonical_body)
-        self.assertEqual(hello.provider_ref, "provider:replace-with-provider")
+        self.assertEqual(hello.provider_ref, "provider:fixture")
         offerings = document["analysis_offerings"]
         self.assertEqual(
             [offering["analysis_kind_ref"] for offering in offerings],
@@ -186,7 +188,7 @@ class ProArtProviderProductTests(unittest.TestCase):
         for name, policy in (("missing", missing), ("foreign", foreign)):
             with self.subTest(lane=name):
                 with self.assertRaises(ValueError):
-                    PRODUCT.configure(policy)
+                    PRODUCT.configure(runtime_policy_for_example(policy))
 
     def test_cpu_example_has_exact_membership_without_devices(self) -> None:
         targets = tomllib.loads(Path(

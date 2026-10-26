@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from provider_core.delivery_client import DeliveryEndpoint
+
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +17,7 @@ from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    ProviderAttemptReconciliationPolicy,
+    ProviderDeliveryPolicy,
 )
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -87,9 +89,7 @@ def _shared_policy() -> ProviderSharedPolicy:
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
         hello_publication_interval_seconds=60,
-        attempt_reconciliation=ProviderAttemptReconciliationPolicy(
-            poll_interval_seconds=12,
-        ),
+        delivery=ProviderDeliveryPolicy(DeliveryEndpoint("https://api.example.test", "provider:fixture", Path("/run/provider-delivery/api.sock"), 65531), 30, 5),
     )
 
 

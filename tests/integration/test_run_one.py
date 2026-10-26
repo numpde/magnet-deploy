@@ -26,6 +26,7 @@ from magnet_provider.analysis_contract import (
     ReportedFailurePublication,
     RunAuthority,
 )
+from magnet_provider.run_outcome import TerminalHandoffAccepted
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
@@ -60,10 +61,8 @@ from magnet_provider.run_outcome import (
     AttemptObservationGapExpired,
     AttemptRecoveryPending,
     CompleteDeliveryUncertainty,
-    CompleteReconciliationNeeded,
     FatalRunError,
     FailDeliveryUncertainty,
-    FailReconciliationNeeded,
     ExistingInProgress,
     ExistingTerminal,
     InputReadUnavailable,
@@ -417,27 +416,6 @@ class _ProtocolScript:
             raise outcome
         return outcome
 
-    async def fail_attempt(
-        self,
-        command: PreparedAttemptFail,
-        /,
-    ) -> (
-        bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ):
-        delivery_index = len(self.fail_commands)
-        if (
-            delivery_index >= len(self._fail_outcomes)
-            or type(command) is not PreparedAttemptFail
-        ):
-            raise AssertionError("unexpected attempt fail")
-        self._calls.append("attempt.fail")
-        self.fail_commands.append(command)
-        return self._fail_outcomes[delivery_index]
-
     async def report_attempt_progress(
         self,
         command: PreparedAttemptProgress,
@@ -453,28 +431,6 @@ class _ProtocolScript:
                 raise outcome
             return outcome
         return _progress_response(command)
-
-    async def complete_attempt(
-        self,
-        command: PreparedAttemptComplete,
-        /,
-    ) -> (
-        bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ):
-        delivery_index = len(self.complete_commands)
-        if (
-            delivery_index >= len(self._complete_outcomes)
-            or type(command) is not PreparedAttemptComplete
-        ):
-            raise AssertionError("unexpected attempt complete")
-        self._calls.append("attempt.complete")
-        self.complete_commands.append(command)
-        return self._complete_outcomes[delivery_index]
-
 
 class _AnalysisScript:
     def __init__(
@@ -564,6 +520,25 @@ async def _wait_until_observation_is_cancelled() -> bool:
     raise AssertionError("unreachable")
 
 
+class _HandoffScript:
+    admission_paused = False
+
+    def __init__(self, provider):
+        self.provider = provider
+
+    async def submit(self, command, *, job_ref, provider_attempt_key, wait_before_retry):
+        complete = type(command) is PreparedAttemptComplete
+        self.provider._calls.append("handoff.complete" if complete else "handoff.fail")
+        commands = self.provider.complete_commands if complete else self.provider.fail_commands
+        commands.append(command)
+        return TerminalHandoffAccepted(
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=command.execution_attempt_ref,
+            terminal_command_sha256="sha256:" + sha256(command.canonical_body).hexdigest(),
+            operation="complete" if complete else "fail",
+        )
+
+
 async def _run_one(
     selection: SelectedJob,
     *,
@@ -571,6 +546,8 @@ async def _run_one(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    terminal_handoff: _HandoffScript | None = None,
+    wait_before_admission: Callable[[], Awaitable[bool]] = _reject_unexpected_start_retry,
     report_attempt_observation_availability: Callable[
         [bool], Awaitable[bool]
     ] = _accept_observation_availability,
@@ -603,6 +580,8 @@ async def _run_one(
         implementation_ref=implementation_ref,
         authority=authority,
         provider_client=provider_client,
+        terminal_handoff=(_HandoffScript(provider_client) if terminal_handoff is None else terminal_handoff),
+        wait_before_admission=wait_before_admission,
         analysis_processor=analysis_processor,
         report_attempt_observation_availability=(
             report_attempt_observation_availability
@@ -620,6 +599,35 @@ async def _run_one(
 
 class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     """Prove reversible gates and authoritative Attempt admission."""
+
+    async def test_intake_pause_during_readiness_gates_first_start(self):
+        for resume in (False, True):
+            with self.subTest(resume=resume):
+                calls = []
+                client = _ProtocolScript(calls)
+                handoff = _HandoffScript(client)
+
+                class Processor(_AnalysisScript):
+                    async def ensure_ready(self):
+                        handoff.admission_paused = True
+                        return True
+
+                processor = Processor(calls, AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT))
+
+                async def admit():
+                    self.assertEqual(client.start_commands, [])
+                    self.assertEqual(processor.requests, [])
+                    handoff.admission_paused = not resume
+                    return resume
+
+                result = await _run_one(
+                    _selection(), authority=_authority(), provider_client=client,
+                    analysis_processor=processor, terminal_handoff=handoff,
+                    wait_before_admission=admit,
+                )
+                self.assertIs(type(result), TerminalHandoffAccepted if resume else StartNotDelivered)
+                self.assertEqual(len(client.start_commands), int(resume))
+                self.assertEqual(len(processor.requests), int(resume))
 
     async def test_processor_readiness_gates_attempt_admission(self) -> None:
         for readiness in (False, RuntimeError("private readiness diagnostic")):
@@ -699,17 +707,22 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             calls,
             ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
         )
-        wait_before_start_retry = AsyncMock(return_value=True)
+        handoff = _HandoffScript(client)
+
+        async def wait_before_start_retry():
+            handoff.admission_paused = True
+            return True
 
         result = await _run_one(
             _selection(),
             authority=_authority(),
             provider_client=client,
             analysis_processor=processor,
+            terminal_handoff=handoff,
             wait_before_start_retry=wait_before_start_retry,
         )
 
-        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertIs(client.start_commands[0], client.start_commands[1])
         self.assertEqual(calls[:3], ["input.read", "attempt.start", "attempt.start"])
         self.assertEqual(len(processor.requests), 1)
@@ -1463,10 +1476,10 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             wait_before_analysis_retry=retry,
         )
 
-        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertEqual(calls.count("attempt.start"), 1)
         self.assertEqual(calls.count("analysis.process"), 2)
-        self.assertEqual(calls.count("attempt.complete"), 1)
+        self.assertEqual(calls.count("handoff.complete"), 1)
         self.assertEqual(client.fail_commands, [])
         self.assertEqual(len(client.progress_commands), 3)
 
@@ -1578,239 +1591,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_terminal_conflict_requires_confirmed_expiry(self) -> None:
-        confirmations = (
-            _attempt_read_response(),
-            _attempt_read_response(job_state="cancelled"),
-            _attempt_read_response(attempt_state="succeeded"),
-            _attempt_read_response(attempt_state="failed"),
-        )
-        for confirmation in confirmations:
-            with self.subTest(confirmation=confirmation):
-                calls: list[str] = []
-                client = _ProtocolScript(
-                    calls,
-                    complete_outcomes=(ExecutionAttemptConflict(),),
-                    attempt_read_outcomes=(
-                        _attempt_read_response(),
-                        confirmation,
-                    ),
-                )
-
-                result = await _run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=client,
-                    analysis_processor=_AnalysisScript(
-                        calls,
-                        AnalysisSucceeded(
-                            RESULT_SCHEMA_ID,
-                            CANONICAL_RESULT,
-                        ),
-                    ),
-                )
-
-                self.assertIs(type(result), CompleteReconciliationNeeded)
-                self.assertIs(
-                    result.reason,
-                    TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT,
-                )
-                self.assertIsNotNone(client.complete_command)
-                self.assertEqual(len(client.attempt_reads), 2)
-
-    async def test_terminal_conflict_confirmed_expired_discards_local_outcome(
-        self,
-    ) -> None:
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                {"complete_outcomes": (ExecutionAttemptConflict(),)},
-            ),
-            (
-                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
-                {"fail_outcomes": (ExecutionAttemptConflict(),)},
-            ),
-        )
-        for analysis_outcome, terminal_outcomes in cases:
-            with self.subTest(outcome_type=type(analysis_outcome).__name__):
-                calls: list[str] = []
-                client = _ProtocolScript(
-                    calls,
-                    attempt_read_outcomes=(
-                        _attempt_read_response(),
-                        _attempt_read_response(attempt_state="expired"),
-                    ),
-                    **terminal_outcomes,
-                )
-
-                result = await _run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=client,
-                    analysis_processor=_AnalysisScript(calls, analysis_outcome),
-                )
-
-                self.assertIs(type(result), AttemptExpired)
-                self.assertEqual(len(client.attempt_reads), 2)
-
-    async def test_terminal_conflict_waits_through_read_outage_for_expiry(
-        self,
-    ) -> None:
-        calls: list[str] = []
-        availability: list[bool] = []
-
-        async def report(available: bool) -> bool:
-            availability.append(available)
-            return True
-
-        client = _ProtocolScript(
-            calls,
-            complete_outcomes=(ExecutionAttemptConflict(),),
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                ExecutionAttemptReadUnavailable(),
-                _attempt_read_response(attempt_state="expired"),
-            ),
-        )
-
-        result = await _run_one(
-            _selection(),
-            authority=_authority(),
-            provider_client=client,
-            analysis_processor=_AnalysisScript(
-                calls,
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-            ),
-            report_attempt_observation_availability=report,
-            wait_before_attempt_observation=AsyncMock(return_value=True),
-        )
-
-        self.assertIs(type(result), AttemptExpired)
-        self.assertEqual(availability, [False])
-        self.assertEqual(len(client.attempt_reads), 3)
-
-    async def test_untrusted_terminal_conflict_confirmation_is_not_expiry(
-        self,
-    ) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(
-            calls,
-            complete_outcomes=(ExecutionAttemptConflict(),),
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                canonical_json_bytes({"not": "an Attempt snapshot"}),
-            ),
-        )
-
-        with self.assertLogs("magnet_provider", logging.WARNING):
-            result = await _run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=_AnalysisScript(
-                    calls,
-                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                ),
-            )
-
-        self.assertIs(type(result), CompleteReconciliationNeeded)
-        self.assertIs(
-            result.reason,
-            TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT,
-        )
-
-    async def test_terminal_conflict_confirmation_propagates_cancellation(
-        self,
-    ) -> None:
-        calls: list[str] = []
-        waits = 0
-
-        async def cancel_wait() -> bool:
-            nonlocal waits
-            waits += 1
-            if waits == 1:
-                await asyncio.Future()
-            raise asyncio.CancelledError
-
-        client = _ProtocolScript(
-            calls,
-            complete_outcomes=(ExecutionAttemptConflict(),),
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                ExecutionAttemptReadUnavailable(),
-            ),
-        )
-
-        with self.assertRaises(asyncio.CancelledError):
-            await _run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=_AnalysisScript(
-                    calls,
-                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                ),
-                wait_before_attempt_observation=cancel_wait,
-            )
-
-    async def test_transient_terminal_unavailability_redelivers_exact_intent(
-        self,
-    ) -> None:
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                "complete",
-                _complete_response(replayed=True),
-                AttemptCompleteReceipt,
-            ),
-            (
-                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
-                "fail",
-                _fail_response(replayed=True),
-                AttemptFailReceipt,
-            ),
-        )
-        for analysis_outcome, stage, replay_response, receipt_type in cases:
-            for certainty in ExecutionAttemptCommitCertainty:
-                with self.subTest(stage=stage, certainty=certainty.value):
-                    calls: list[str] = []
-                    unavailable = ExecutionAttemptUnavailable(certainty)
-                    client = _ProtocolScript(
-                        calls,
-                        complete_outcomes=(unavailable, replay_response),
-                        fail_outcomes=(unavailable, replay_response),
-                    )
-                    waits = 0
-
-                    async def wait_before_redelivery() -> bool:
-                        nonlocal waits
-                        waits += 1
-                        return True
-
-                    result = await _run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=client,
-                        analysis_processor=_AnalysisScript(
-                            calls,
-                            analysis_outcome,
-                        ),
-                        wait_before_terminal_redelivery=wait_before_redelivery,
-                    )
-
-                    commands = (
-                        client.complete_commands
-                        if stage == "complete"
-                        else client.fail_commands
-                    )
-                    self.assertIs(type(result), receipt_type)
-                    self.assertTrue(result.replayed)
-                    self.assertEqual(waits, 1)
-                    self.assertEqual(len(commands), 2)
-                    self.assertIs(commands[0], commands[1])
-                    self.assertEqual(calls.count("analysis.process"), 1)
-                    self.assertEqual(calls.count(f"attempt.{stage}"), 2)
-
     async def test_unavailability_cannot_escape_the_retry_boundary(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(calls)
@@ -1883,7 +1663,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
-        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertEqual(
             calls,
             [
@@ -1892,7 +1672,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 "analysis.process",
                 "attempt.progress:preparing",
                 "attempt.progress:running",
-                "attempt.complete",
+                "handoff.complete",
             ],
         )
         self.assertEqual(
@@ -1912,7 +1692,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 "attempt_started",
                 "progress_confirmed",
                 "progress_confirmed",
-                "attempt_completed",
             ],
         )
         self.assertEqual(
@@ -1932,20 +1711,12 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private", message)
             self.assertNotIn("opaque generic result", message)
         self.assertEqual(event_facts[0]["feed.job_ref"], JOB_REF)
-        self.assertEqual(
-            event_facts[-1]["provider_attempt_key"], expected_attempt_key
-        )
-        self.assertEqual(
-            event_facts[-1]["receipt.execution_attempt_ref"],
-            EXECUTION_ATTEMPT_REF,
-        )
-        self.assertIs(event_facts[-1]["receipt.replayed"], False)
 
 
 class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
     """Prove scientific outcome authorization and terminal-command choice."""
 
-    async def test_indeterminate_analysis_defers_to_continual_recovery(
+    async def test_indeterminate_analysis_leaves_attempt_unresolved(
         self,
     ) -> None:
         calls: list[str] = []
@@ -1979,14 +1750,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             FAILURE_KIND,
             "Ambiguous интеграл; provide 核磁共鳴 evidence 🧪.",
         )
-        client = _ProtocolScript(
-            calls,
-            fail_outcomes=(
-                _fail_response(
-                    failure_message=processor_outcome.reported_message,
-                ),
-            ),
-        )
+        client = _ProtocolScript(calls)
         processor = _AnalysisScript(calls, processor_outcome)
 
         with self.assertLogs("magnet_provider", logging.INFO) as logs:
@@ -1999,7 +1763,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             calls,
-            ["input.read", "attempt.start", "analysis.process", "attempt.fail"],
+            ["input.read", "attempt.start", "analysis.process", "handoff.fail"],
         )
         expected_attempt_key = provider_attempt_key(
             provider_ref=PROVIDER_REF,
@@ -2038,15 +1802,12 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 }
             ),
         )
-        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
-        self.assertEqual(
-            result.committed_at,
-            datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
-        )
-        self.assertFalse(result.replayed)
+        self.assertEqual(result.operation, "fail")
+        self.assertEqual(result.terminal_command_sha256, "sha256:" + sha256(client.fail_command.canonical_body).hexdigest())
         messages = [record.getMessage() for record in logs.records]
-        self.assertEqual(len(messages), 2)
+        self.assertEqual(len(messages), 1)
         self.assertEqual(
             _structured_event_facts(messages[0]),
             {
@@ -2057,23 +1818,12 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 "started_at": "2026-07-13T12:34:56.123456Z",
             },
         )
-        self.assertEqual(
-            _structured_event_facts(messages[1]),
-            {
-                "provider_event": "attempt_failed",
-                "provider_attempt_key": expected_attempt_key,
-                "receipt.execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                "command.failure_code": FAILURE_CODE,
-                "committed_at": "2026-07-13T12:35:00Z",
-                "receipt.replayed": False,
-            },
-        )
         for message in messages:
             self.assertNotIn(processor_outcome.reported_message, message)
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
 
-    async def test_unpublished_failure_defers_to_continual_recovery(
+    async def test_unpublished_failure_leaves_attempt_unresolved(
         self,
     ) -> None:
         policy = AnalysisFailurePolicy(
@@ -2134,7 +1884,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 "input.read",
                 "attempt.start",
                 "analysis.process",
-                "attempt.complete",
+                "handoff.complete",
             ],
         )
         self.assertEqual(
@@ -2162,15 +1912,15 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 }
             ),
         )
-        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
-        self.assertEqual(result.analysis_result_ref, ANALYSIS_RESULT_REF)
-        self.assertEqual(
-            result.committed_at,
-            datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
-        )
-        self.assertFalse(result.replayed)
+        self.assertEqual(result.operation, "complete")
+        self.assertEqual(result.provider_attempt_key, client.start_command.provider_attempt_key)
+        self.assertEqual(result.terminal_command_sha256, "sha256:" + sha256(client.complete_command.canonical_body).hexdigest())
         for forbidden in (
+            "analysis_result_ref",
+            "committed_at",
+            "replayed",
             "canonical_result",
             "result_schema_id",
             "result_fingerprint",
@@ -2715,121 +2465,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
-    async def test_terminal_delivery_exceptions_retain_exact_command_evidence(self) -> None:
-        class CompleteExceptionClient(_ProtocolScript):
-            async def complete_attempt(
-                self,
-                command: PreparedAttemptComplete,
-                /,
-            ) -> bytes:
-                self._calls.append("attempt.complete")
-                self.complete_commands.append(command)
-                raise RuntimeError("private complete diagnostic")
-
-        class FailExceptionClient(_ProtocolScript):
-            async def fail_attempt(
-                self,
-                command: PreparedAttemptFail,
-                /,
-            ) -> bytes:
-                self._calls.append("attempt.fail")
-                self.fail_commands.append(command)
-                raise RuntimeError("private fail diagnostic")
-
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                CompleteExceptionClient,
-                "provider_complete_delivery_exception",
-                CompleteDeliveryUncertainty,
-                ("provider_client", "complete_command"),
-            ),
-            (
-                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
-                FailExceptionClient,
-                "provider_fail_delivery_exception",
-                FailDeliveryUncertainty,
-                (
-                    "provider_client",
-                    "fail_command",
-                    "outcome",
-                    "failure_code",
-                    "failure_message",
-                ),
-            ),
-        )
-        for (
-            analysis_outcome,
-            client_type,
-            fatal_reason,
-            uncertainty_type,
-            removed_locals,
-        ) in cases:
-            with self.subTest(reason=fatal_reason):
-                calls: list[str] = []
-                client = client_type(calls)
-                processor = _AnalysisScript(calls, analysis_outcome)
-                try:
-                    await _run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=client,
-                        analysis_processor=processor,
-                    )
-                except FatalRunError as exc:
-                    caught = exc
-                else:
-                    self.fail("terminal delivery exception did not stop run_one")
-
-                terminal_commands = (
-                    client.complete_commands
-                    if uncertainty_type is CompleteDeliveryUncertainty
-                    else client.fail_commands
-                )
-                self.assertEqual(len(terminal_commands), 1)
-                terminal_command = terminal_commands[0]
-                self.assertEqual(caught.reason, fatal_reason)
-                self.assertEqual(
-                    caught.evidence,
-                    uncertainty_type(
-                        reason=(
-                            TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
-                        ),
-                        provider_attempt_key=(
-                            client.start_command.provider_attempt_key
-                        ),
-                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                        terminal_command_sha256=(
-                            "sha256:"
-                            + sha256(terminal_command.canonical_body).hexdigest()
-                        ),
-                    ),
-                )
-                self.assertIsNone(caught.__cause__)
-                self.assertIsNone(caught.__context__)
-                self.assertNotIn("private", str(caught))
-                self.assertNotIn("private", repr(caught))
-
-                traceback = caught.__traceback__
-                found_run_one = False
-                while traceback is not None:
-                    if traceback.tb_frame.f_code.co_name == "run_one":
-                        found_run_one = True
-                        retained_locals = traceback.tb_frame.f_locals
-                        for name in removed_locals:
-                            self.assertNotIn(name, retained_locals)
-                        for retained in retained_locals.values():
-                            self.assertIsNot(
-                                type(retained),
-                                type(terminal_command),
-                            )
-                    traceback = traceback.tb_next
-                self.assertTrue(found_run_one)
-                if uncertainty_type is CompleteDeliveryUncertainty:
-                    self.assertIsNone(client.fail_command)
-                else:
-                    self.assertIsNone(client.complete_command)
 
     async def test_wrong_analysis_carrier_stops_before_terminal_delivery(
         self,

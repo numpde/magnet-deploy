@@ -604,6 +604,36 @@ class AttemptFailed(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class TerminalHandoffFailed(ProviderEvent):
+    EVENT_CODE = "terminal_handoff_failed"
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TerminalHandoffAccepted(ProviderEvent):
+    EVENT_CODE = "terminal_handoff_accepted"
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+    operation: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TerminalHandoffDelayed(ProviderEvent):
+    EVENT_CODE = "terminal_handoff_delayed"
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FatalRun(ProviderEvent):
     EVENT_CODE = "fatal_run"
 
@@ -671,11 +701,6 @@ class AnalysisRecovered(ProviderEvent):
     retry_count: int = _event_field(label="self._analysis_retry_count")
     implementation_ref: str = _event_field(label="self.identity.implementation_ref")
     analysis_kind_ref: str = _event_field(label="self.identity.analysis_kind_ref")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalDeliveryUnavailable(ProviderEvent):
-    EVENT_CODE = "terminal_delivery_unavailable"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -792,28 +817,6 @@ class ServerAUnavailable(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ProviderAttemptReconciliationUnavailable(ProviderEvent):
-    EVENT_CODE = "provider_attempt_reconciliation_unavailable"
-
-    operation: str
-
-    def _validate_shape(self) -> None:
-        if self.operation not in {"inventory", "attempt_read", "attempt_fail"}:
-            raise ProviderEventError("provider_attempt_reconciliation_operation")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ProviderAttemptReconciliationRecovered(ProviderEvent):
-    EVENT_CODE = "provider_attempt_reconciliation_recovered"
-
-    operation: str
-
-    def _validate_shape(self) -> None:
-        if self.operation not in {"inventory", "attempt_read", "attempt_fail"}:
-            raise ProviderEventError("provider_attempt_reconciliation_operation")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class JobFeedUnavailable(ProviderEvent):
     EVENT_CODE = "job_feed_unavailable"
 
@@ -907,16 +910,7 @@ class StartupValidated(ProviderEvent):
     config_schema_id: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalReportRetained(ProviderEvent):
-    """Retained terminal evidence and the next recovery action for provider ops."""
-
-    EVENT_CODE = "terminal_report_retained"
-    description: str
-
-
 PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
-    TerminalReportRetained,
     ProviderEndpointProblemDiagnostic,
     InterpreterEndpointFailed,
     ProgressUnconfirmed,
@@ -939,6 +933,9 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptStarted,
     AttemptCompleted,
     AttemptFailed,
+    TerminalHandoffFailed,
+    TerminalHandoffAccepted,
+    TerminalHandoffDelayed,
     FatalRun,
     StatusPublishFailed,
     ShutdownForced,
@@ -948,7 +945,6 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptObservationRecovered,
     AnalysisUnavailable,
     AnalysisRecovered,
-    TerminalDeliveryUnavailable,
     FeedCapacityReached,
     AttemptConflict,
     ReconciliationRequired,
@@ -956,8 +952,6 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     AttemptExpired,
     AttemptTerminalReplayed,
     ServerAUnavailable,
-    ProviderAttemptReconciliationUnavailable,
-    ProviderAttemptReconciliationRecovered,
     JobFeedUnavailable,
     JobFeedRecovered,
     JobFeedInvalid,

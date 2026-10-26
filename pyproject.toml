@@ -1,16 +1,18 @@
 [build-system]
-requires = ["setuptools==79.0.1"]
+requires = ["setuptools==84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "magnet-provider-core"
 version = "0.1.0"
 description = "Verified Magnet model provider runtime"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
-    "cryptography==49.0.0",
+    "cryptography==50.0.0",
     "http-sf==1.2.1",
     "httpx==0.28.1",
+    "provider-core==0.2.0",
+    "tomli-w==1.2.0",
 ]
 
 [tool.setuptools.packages.find]

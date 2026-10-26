@@ -14,7 +14,7 @@ from magnet_provider.provider_event_logging import (
 _DEBUG_EVENTS = {events.ProviderEndpointProblemDiagnostic}
 _WARNING_EVENTS = {
     events.ProviderHelloRejected,
-    events.TerminalReportRetained,
+    events.TerminalHandoffDelayed,
     events.InterpreterEndpointFailed,
     events.ProgressUnconfirmed,
     events.CleanupFailed,
@@ -27,6 +27,7 @@ _WARNING_EVENTS = {
     events.AnalysisRetryStoppedByControl,
 }
 _ERROR_EVENTS = {
+    events.TerminalHandoffFailed,
     events.AnalysisRetryBoundaryViolation,
     events.AnalysisOutcomeInvalid,
     events.AnalysisImplementationActivationFailed,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from provider_policy_fixture import runtime_policy_for_example
+
 from pathlib import Path
 import subprocess
 import sys
@@ -59,10 +61,10 @@ class DefaultProviderProductTests(unittest.TestCase):
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
             side_effect=AssertionError("configuration read binding document"),
         ):
-            configured = PRODUCT.configure(_POLICY)
+            configured = PRODUCT.configure(runtime_policy_for_example(_POLICY))
 
         self.assertEqual(
-            configured.config_schema_id, "magnet.provider.process.config.v1-5"
+            configured.config_schema_id, "magnet.provider.process.config.v1-6"
         )
         self.assertEqual(configured.product_id, "default")
 

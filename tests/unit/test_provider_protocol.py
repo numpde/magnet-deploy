@@ -22,13 +22,10 @@ from magnet_provider.provider_protocol import (
     ProviderAttemptStartClient,
     ProviderAttemptReadClient,
     ProviderAttemptProgressClient,
-    ProviderTerminalMutationClient,
-    TerminalDeliveryOutcome,
     require_provider_job_input_client,
     require_provider_attempt_start_client,
     require_provider_attempt_read_client,
     require_provider_attempt_progress_client,
-    require_provider_terminal_mutation_client,
     require_provider_protocol_client,
 )
 
@@ -101,27 +98,12 @@ class ProviderProtocolValueTests(unittest.TestCase):
             "execution_attempt_commit_certainty",
         )
 
-    def test_terminal_delivery_outcome_has_exact_membership(self) -> None:
-        self.assertEqual(
-            get_args(TerminalDeliveryOutcome),
-            (
-                bytes,
-                ExecutionAttemptUnavailable,
-                ExecutionAttemptNotFound,
-                ExecutionAttemptConflict,
-                ProviderProtocolFailure,
-            ),
-        )
-
-
 class ProviderProtocolClientTests(unittest.TestCase):
     _PORTS = (
         "read_job_input",
         "start_attempt",
         "read_execution_attempt",
         "report_attempt_progress",
-        "complete_attempt",
-        "fail_attempt",
     )
 
     def test_validator_returns_exact_client_without_invoking_ports(self) -> None:
@@ -149,7 +131,6 @@ class ProviderProtocolClientTests(unittest.TestCase):
             (ProviderAttemptStartClient, require_provider_attempt_start_client, ("start_attempt",)),
             (ProviderAttemptReadClient, require_provider_attempt_read_client, ("read_execution_attempt",)),
             (ProviderAttemptProgressClient, require_provider_attempt_progress_client, ("report_attempt_progress",)),
-            (ProviderTerminalMutationClient, require_provider_terminal_mutation_client, ("complete_attempt", "fail_attempt")),
         )
         for _protocol, validator, owned in cases:
             with self.subTest(owned=owned):
@@ -172,6 +153,5 @@ class ProviderProtocolClientTests(unittest.TestCase):
             ProviderAttemptStartClient,
             ProviderAttemptReadClient,
             ProviderAttemptProgressClient,
-            ProviderTerminalMutationClient,
         ):
             self.assertIn(port, ProviderProtocolClient.__mro__)

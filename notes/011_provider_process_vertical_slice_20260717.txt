@@ -1,17 +1,16 @@
-2026-09-14 terminal durability update
------------------------------------
-The no-journal statements below describe the superseded memory-only design.
-Current terminal delivery retains exact complete/fail bytes in a private
-provider-owned deployment volume before sending. Restart claims retained keys
-before interruption reconciliation; validated matching receipts retire active
-obligations. Held reports stop admission and preserve bytes and uncertainty.
-No stochastic computation is resumed. Note 023 owns the current replacement
-and outstanding ops-resolution/deployment acceptance work.
+2026-10-26 shared delivery update
+---------------------------------
+Note 040 owns the current terminal handoff and intermediate publication boundary.
+The provider prepares exact COMPLETE/FAIL bytes; a matching durable local ACK
+transfers publication to the shared outbox. The provider-owned journal, direct
+terminal HTTP publisher and orphan-FAIL campaign described by later historical
+amendments below are removed. Pre-ACK producer loss remains uncertain; science
+is not replayed. Remaining API/proxy replacement and route rollout are pending.
 
 Provider process vertical slice
 ===============================
 
-Status: authoritative design; process root and deployment implemented
+Status: historical process design; current delivery boundary is in note 040
 Date: 2026-07-17
 Lifecycle overview: notes/000_analysis_lifecycle.html
 Supersedes: notes/010_provider_process_root_20260717.txt

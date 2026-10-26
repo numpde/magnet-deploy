@@ -157,6 +157,13 @@ class SelectedJobControl:
             self._retain_operation_control_error(error)
             return False
 
+    async def wait_before_admission(self) -> bool:
+        return not await call_provider_pace(
+            self.pace,
+            self.status_board.stop_event,
+            self.policy.operational_poll_interval_seconds,
+        )
+
     async def wait_before_start_redelivery(self) -> bool:
         try:
             return not await call_provider_pace(
@@ -185,7 +192,6 @@ class SelectedJobControl:
     def _announce_terminal_redelivery(self) -> None:
         if self._terminal_redelivery_announced:
             return
-        self.event_logging.emit(_events.TerminalDeliveryUnavailable())
         self._terminal_redelivery_announced = True
         self.status_board.set_terminal_redelivery(
             self.identity.implementation_ref, True

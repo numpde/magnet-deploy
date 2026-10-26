@@ -1,10 +1,10 @@
-"""Prove generic policy decoding preserves expected implementation-ref order."""
+"""Prove runtime policy decoding preserves expected implementation-ref order."""
 
 from __future__ import annotations
 
 import unittest
 
-from magnet_provider.process_config_v1_5 import decode_provider_policy_v1_5
+from magnet_provider.process_config_v1_6 import decode_provider_policy_v1_6
 
 
 def _lane(implementation_ref: str) -> str:
@@ -31,7 +31,7 @@ maximum_retry_interval_seconds = 60
 
 def _document(*implementation_refs: str) -> bytes:
     shared = """\
-schema_id = "magnet.provider.process.config.v1-5"
+schema_id = "magnet.provider.process.config.v1-6"
 product_id = "fixture"
 
 [signing_identity]
@@ -51,8 +51,11 @@ display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
 
-[attempt_reconciliation]
-poll_interval_seconds = 12
+[delivery]
+socket_path = "/run/provider-delivery/api.sock"
+socket_group_id = 65531
+exchange_seconds = 30
+retirement_seconds = 5
 """
     return (
         shared + "".join(_lane(ref) for ref in implementation_refs)
@@ -61,7 +64,7 @@ poll_interval_seconds = 12
 
 class ProcessConfigV15Tests(unittest.TestCase):
     def test_decodes_reversed_tables_in_expected_ref_order(self) -> None:
-        decoded = decode_provider_policy_v1_5(
+        decoded = decode_provider_policy_v1_6(
             _document("second", "first"),
             expected_product_id="fixture",
             expected_implementation_refs=("first", "second"),
@@ -78,32 +81,13 @@ class ProcessConfigV15Tests(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            decoded.config_schema_id, "magnet.provider.process.config.v1-5"
+            decoded.config_schema_id, "magnet.provider.process.config.v1-6"
         )
         self.assertEqual(decoded.signing_identity.provider_ref, "provider:fixture")
         self.assertEqual(decoded.shared.hello_display_name, "Fixture provider")
         self.assertEqual(decoded.shared.hello_publication_interval_seconds, 60.0)
-        recovery_interval = (
-            decoded.shared.attempt_reconciliation.poll_interval_seconds
-        )
-        self.assertIs(type(recovery_interval), float)
-        self.assertGreater(recovery_interval, 0)
-
-    def test_attempt_reconciliation_interval_is_bounded(self) -> None:
-        replacements = (
-            (b'poll_interval_seconds = 12', b'poll_interval_seconds = 0'),
-            (
-                b'poll_interval_seconds = 12',
-                b'poll_interval_seconds = "slow"',
-            ),
-        )
-        for old, new in replacements:
-            with self.subTest(new=new), self.assertRaises((TypeError, ValueError)):
-                decode_provider_policy_v1_5(
-                    _document("first").replace(old, new),
-                    expected_product_id="fixture",
-                    expected_implementation_refs=("first",),
-                )
+        self.assertEqual(decoded.shared.delivery.endpoint.socket_group_id, 65531)
+        self.assertEqual(str(decoded.shared.delivery.endpoint.socket_path), "/run/provider-delivery/api.sock")
 
     def test_rejects_product_and_implementation_set_drift(self) -> None:
         cases = (
@@ -115,7 +99,7 @@ class ProcessConfigV15Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_5(
+                decode_provider_policy_v1_6(
                     _document("first"),
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,
@@ -135,7 +119,7 @@ class ProcessConfigV15Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_5(
+                decode_provider_policy_v1_6(
                     malformed_lane,
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,

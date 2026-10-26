@@ -237,8 +237,11 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT, signal.SIGTERM),
                 set(),
+                terminal_handoff=Mock(retire=AsyncMock(side_effect=lambda: events.append("handoff_retire"))),
             )
 
+        self.assertEqual(events[0], "handoff_retire")
+        self.assertEqual(events.count("handoff_retire"), 1)
         load.assert_called_once_with()
         runtime_indices = [events.index("first_close"), events.index("second_close")]
         response_index = events.index("response_cleanup")
@@ -274,6 +277,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT,),
                 set(),
+                terminal_handoff=Mock(retire=AsyncMock()),
             )
 
         self.assertIn("response_cleanup", events)
@@ -318,6 +322,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT,),
                 failures,
+                terminal_handoff=Mock(retire=AsyncMock()),
             )
 
         self.assertEqual(
@@ -357,6 +362,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT, signal.SIGTERM),
                 set(),
+                terminal_handoff=Mock(retire=AsyncMock()),
             )
 
         self.assertEqual(events, [signal.SIGTERM, signal.SIGINT])

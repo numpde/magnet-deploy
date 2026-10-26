@@ -15,8 +15,6 @@ _CAMPAIGN_CAPABILITIES = {
         "ProviderAttemptProgressClient",
     ("attempt_observation.py", "begin_attempt_observation"):
         "ProviderAttemptReadClient",
-    ("terminal_delivery.py", "deliver_terminal_command"):
-        "TerminalDeliveryProviderClient",
 }
 
 

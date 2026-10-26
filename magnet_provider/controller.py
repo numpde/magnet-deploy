@@ -25,12 +25,10 @@ import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.attempt_observation as _attempt_observation
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
-import magnet_provider.provider_attempt_recovery as _attempt_recovery
+import magnet_provider.attempt_ownership as _attempt_ownership
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
-import magnet_provider.terminal_delivery as _terminal_delivery
-from magnet_provider.terminal_outbox import DurableTerminalClient
-from magnet_provider.terminal_reconciliation import reconcile_terminal_command
+from magnet_provider.terminal_handoff import TerminalHandoff
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.analysis_lane import RunningAnalysisLane
 from magnet_provider.attempt_identity import (
@@ -106,10 +104,11 @@ async def run_selected_job(
     *,
     lane: RunningAnalysisLane,
     provider_client: _provider_protocol.ProviderProtocolClient,
+    terminal_handoff: TerminalHandoff,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
-    attempt_ownership: _attempt_recovery.ProviderAttemptOwnership,
+    attempt_ownership: _attempt_ownership.ProviderAttemptOwnership,
 ) -> SelectedJobDisposition:
     """Own one selected Job and return only the next feed-level action.
 
@@ -122,8 +121,6 @@ async def run_selected_job(
     if not attempt_ownership.claim(provider_attempt_key):
         return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
     try:
-        if type(provider_client) is DurableTerminalClient:
-            provider_client.terminal_outbox.reserve(provider_attempt_key)
         policy = lane.configured.policy
         identity = lane.identity
         stop_event = status_board.stop_event
@@ -149,6 +146,8 @@ async def run_selected_job(
                     implementation_ref=identity.implementation_ref,
                     authority=lane.authority,
                     provider_client=provider_client,
+                    terminal_handoff=terminal_handoff,
+                    wait_before_admission=control.wait_before_admission,
                     analysis_processor=lane.processor,
                     report_attempt_observation_availability=(
                         control.report_attempt_observation_availability
@@ -249,7 +248,17 @@ async def run_selected_job(
                 )
                 return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
-            if _run_outcome.is_authoritative_terminal_outcome(outcome):
+            if type(outcome) is _run_outcome.TerminalHandoffAccepted:
+                event_logging.emit(_events.TerminalHandoffAccepted(
+                    provider_attempt_key=outcome.provider_attempt_key,
+                    execution_attempt_ref=outcome.execution_attempt_ref,
+                    terminal_command_sha256=outcome.terminal_command_sha256,
+                    operation=outcome.operation,
+                ))
+            if (
+                type(outcome) is _run_outcome.TerminalHandoffAccepted
+                or _run_outcome.is_authoritative_terminal_outcome(outcome)
+            ):
                 if type(outcome) is _run_outcome.JobCancelled:
                     event_logging.emit(
                         _events.JobCancelled(
@@ -354,8 +363,6 @@ async def run_selected_job(
 
         return SelectedJobDisposition.EXIT_SUCCESS
     finally:
-        if type(provider_client) is DurableTerminalClient:
-            provider_client.terminal_outbox.release_reservation(provider_attempt_key)
         attempt_ownership.release(provider_attempt_key)
 
 
@@ -379,6 +386,8 @@ async def run_one(
     implementation_ref: str,
     authority: _analysis.RunAuthority,
     provider_client: _provider_protocol.ProviderProtocolClient,
+    terminal_handoff: TerminalHandoff,
+    wait_before_admission: Callable[[], Awaitable[bool]],
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_attempt_observation_availability: (
         _attempt_observation.AttemptObservationAvailability
@@ -388,7 +397,7 @@ async def run_one(
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     wait_before_start_retry: Callable[[], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_redelivery: _terminal_delivery.TerminalRedeliveryWait,
+    wait_before_terminal_redelivery: Callable[[], Awaitable[bool]],
 ) -> _run_outcome.RunOneOutcome:
     """Advance one Job through the Attempt transition engine.
 
@@ -404,6 +413,8 @@ async def run_one(
         implementation_ref=implementation_ref,
         authority=authority,
         provider_client=provider_client,
+        terminal_handoff=terminal_handoff,
+        wait_before_admission=wait_before_admission,
         analysis_processor=analysis_processor,
         report_attempt_observation_availability=(
             report_attempt_observation_availability
@@ -421,7 +432,7 @@ async def run_one(
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and bounded evidence through this frame.
     del selection, event_logging, implementation_ref, authority
-    del provider_client, analysis_processor
+    del provider_client, analysis_processor, terminal_handoff, wait_before_admission
     del report_attempt_observation_availability
     del wait_before_attempt_observation
     del report_analysis_availability, wait_before_analysis_retry
@@ -450,6 +461,8 @@ async def _run_one_lifecycle(
     implementation_ref: str,
     authority: _analysis.RunAuthority,
     provider_client: _provider_protocol.ProviderProtocolClient,
+    terminal_handoff: TerminalHandoff,
+    wait_before_admission: Callable[[], Awaitable[bool]],
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_attempt_observation_availability: (
         _attempt_observation.AttemptObservationAvailability
@@ -459,7 +472,7 @@ async def _run_one_lifecycle(
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     wait_before_start_retry: Callable[[], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_redelivery: _terminal_delivery.TerminalRedeliveryWait,
+    wait_before_terminal_redelivery: Callable[[], Awaitable[bool]],
 ) -> _run_outcome.RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
@@ -527,6 +540,12 @@ async def _run_one_lifecycle(
         provider_ref=provider_ref,
         provider_attempt_key=provider_attempt_key,
     )
+    # Another lane can block intake during input reading or readiness. Make
+    # this the final reversible admission gate, before the first START send.
+    # Once START may have committed, its exact replay campaign owns progress.
+    while terminal_handoff.admission_paused:
+        if not await wait_before_admission():
+            return _run_outcome.StartNotDelivered()
     start_replay_performed = False
     while True:
         try:
@@ -712,20 +731,11 @@ async def _run_one_lifecycle(
             result_schema_id=outcome.result_schema_id,
             canonical_result=outcome.canonical_result,
         )
-        return await _deliver_terminal_command_with_conflict_confirmation(
+        return await terminal_handoff.submit(
             complete_command,
-            event_logging=event_logging,
             provider_attempt_key=provider_attempt_key,
             job_ref=feed.job_ref,
-            provider_client=provider_client,
-            report_observation_availability=(
-                report_attempt_observation_availability
-            ),
-            wait_before_observation=wait_before_attempt_observation,
-            maximum_observation_gap_seconds=(
-                maximum_cancellation_observation_gap_seconds
-            ),
-            wait_before_redelivery=wait_before_terminal_redelivery,
+            wait_before_retry=wait_before_terminal_redelivery,
         )
 
     if type(outcome) is not _analysis.ClassifiedAnalysisFailure:
@@ -763,86 +773,12 @@ async def _run_one_lifecycle(
     # The prepared command now owns the exact terminal bytes. Drop the semantic
     # carrier before I/O so detached delivery failures retain one representation.
     del outcome, resolved_failure
-    return await _deliver_terminal_command_with_conflict_confirmation(
+    return await terminal_handoff.submit(
         fail_command,
-        event_logging=event_logging,
         provider_attempt_key=provider_attempt_key,
         job_ref=feed.job_ref,
-        provider_client=provider_client,
-        report_observation_availability=(
-            report_attempt_observation_availability
-        ),
-        wait_before_observation=wait_before_attempt_observation,
-        maximum_observation_gap_seconds=(
-            maximum_cancellation_observation_gap_seconds
-        ),
-        wait_before_redelivery=wait_before_terminal_redelivery,
+        wait_before_retry=wait_before_terminal_redelivery,
     )
-
-
-async def _deliver_terminal_command_with_conflict_confirmation(
-    command: _terminal_delivery.TerminalCommand,
-    *,
-    event_logging: ProviderEventLogging,
-    provider_attempt_key: str,
-    job_ref: str,
-    provider_client: _provider_protocol.ProviderProtocolClient,
-    report_observation_availability: (
-        _attempt_observation.AttemptObservationAvailability
-    ),
-    wait_before_observation: _attempt_observation.AttemptObservationWait,
-    maximum_observation_gap_seconds: float,
-    wait_before_redelivery: _terminal_delivery.TerminalRedeliveryWait,
-) -> _run_outcome.TerminalCommandOutcome:
-    if type(provider_client) is DurableTerminalClient:
-        provider_client.terminal_outbox.retain(provider_attempt_key, command)
-        provider_client.terminal_outbox.bind_job(provider_attempt_key, job_ref)
-    outcome = await _terminal_delivery.deliver_terminal_command(
-        command,
-        event_logging=event_logging,
-        provider_attempt_key=provider_attempt_key,
-        provider_client=provider_client,
-        wait_before_redelivery=wait_before_redelivery,
-    )
-    if (
-        not _run_outcome.is_terminal_reconciliation_evidence(outcome)
-        or outcome.reason
-        is not _run_outcome.TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT
-    ):
-        return outcome
-
-    if type(provider_client) is DurableTerminalClient:
-        await reconcile_terminal_command(command, provider_attempt_key=provider_attempt_key,
-                                         provider_client=provider_client, wait_before_read=wait_before_observation)
-        return outcome
-
-    try:
-        observation = await _attempt_observation.begin_attempt_observation(
-            provider_client=provider_client,
-            execution_attempt_ref=command.execution_attempt_ref,
-            job_ref=job_ref,
-            report_availability=report_observation_availability,
-            wait_before_observation=wait_before_observation,
-            maximum_observation_gap_seconds=maximum_observation_gap_seconds,
-        )
-        if type(observation) is _attempt_observation.RunningAttemptObservation:
-            observation = await observation.aclose()
-    except _attempt_observation.AttemptObservationError as error:
-        event_logging.emit(
-            _events.AttemptObservationFailed(
-                provider_attempt_key=provider_attempt_key,
-                execution_attempt_ref=command.execution_attempt_ref,
-                reason=error.reason,
-            )
-        )
-        return outcome
-
-    if type(observation) is _attempt_observation.AttemptExpiredObserved:
-        return _run_outcome.AttemptExpired(
-            provider_attempt_key=provider_attempt_key,
-            execution_attempt_ref=command.execution_attempt_ref,
-        )
-    return outcome
 
 
 async def _race_analysis_with_attempt_observation(

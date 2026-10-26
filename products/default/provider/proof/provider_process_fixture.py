@@ -48,11 +48,6 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider.execution_attempt_inventory import (
-    EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
-    MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
-    render_execution_attempt_inventory_query,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
     ANALYSIS_KIND_REF as E01_ANALYSIS_KIND_REF,
 )
@@ -201,8 +196,8 @@ def _write_provider_config(provider: Path) -> None:
         f'[hello]\ndisplay_name = "{_HELLO_DISPLAY_NAME}"\n'
         f'description = "{_HELLO_SERVICE_DESCRIPTION}"\n'
         "publication_interval_seconds = 60\n\n"
-        "[attempt_reconciliation]\n"
-        "poll_interval_seconds = 12\n\n"
+        '[delivery]\nsocket_path = "/run/provider-delivery/api.sock"\n'
+        'socket_group_id = 65531\nexchange_seconds = 30\nretirement_seconds = 5\n\n'
     ).encode("utf-8")
     implementation_policies = "".join(
         _implementation_policy(implementation)
@@ -210,7 +205,7 @@ def _write_provider_config(provider: Path) -> None:
     ).encode("utf-8")
     _write(
         provider / "provider.toml",
-        b'schema_id = "magnet.provider.process.config.v1-5"\n'
+        b'schema_id = "magnet.provider.process.config.v1-6"\n'
         b'product_id = "default"\n\n'
         b"[signing_identity]\n"
         b'profile = "run"\n'
@@ -397,6 +392,7 @@ class _BaseHandler(BaseHTTPRequestHandler):
     def _send_json(self, value: JsonValue) -> None:
         raw = canonical_json_bytes(value)
         self.send_response(200)
+        self.send_header("NMR-API-Topology", "dev-local")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Content-Type", "application/json")
@@ -432,9 +428,6 @@ class _ServerAHandler(_BaseHandler):
             target = urlsplit(self.path)
             if target.path == "/provider/v1/jobs":
                 self._send_json(self._feed(target.query))
-                return
-            if target.path == "/provider/v1/execution-attempts":
-                self._send_json(self._attempt_inventory(target.query))
                 return
             if unquote(target.path) == f"/provider/v1/jobs/{_JOB_REF}/input":
                 self._send_json(self._input())
@@ -562,18 +555,6 @@ class _ServerAHandler(_BaseHandler):
             ] if job_is_visible else [],
             "next_cursor": None,
             "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
-        }
-
-    def _attempt_inventory(self, raw_query: str) -> dict[str, object]:
-        expected_query = render_execution_attempt_inventory_query(
-            limit=MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
-        ).decode("ascii")
-        if raw_query != expected_query:
-            raise ValueError("invalid_attempt_inventory_query_value")
-        return {
-            "attempts": [],
-            "next_cursor": None,
-            "schema_id": EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
         }
 
     def _input(self) -> dict[str, object]:

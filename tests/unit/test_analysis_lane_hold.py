@@ -15,12 +15,6 @@ from magnet_provider.provider_status import ProviderHoldStatus
 from magnet_provider.run_outcome import (
     AttemptStateContradiction,
     CompleteDeliveryUncertainty,
-    CompleteReconciliationNeeded,
-    DriftingCompleteResponseEvidence,
-    DriftingFailResponseEvidence,
-    FailReconciliationNeeded,
-    InvalidCompleteResponseEvidence,
-    InvalidFailResponseEvidence,
     ReconciliationEvidence,
     StartConflict,
     TerminalDeliveryEvidenceReason,
@@ -31,6 +25,10 @@ _IDENTITY = AnalysisImplementationIdentity("fixture", "fixture_analysis")
 _ATTEMPT_KEY = "magnet-provider.v1:" + "1" * 64
 _ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _COMMAND_SHA = "sha256:" + "3" * 64
+
+
+def _fields(event: object) -> dict[str, object]:
+    return {field.name: getattr(event, field.name) for field in fields(event)}
 
 
 class _Status:
@@ -277,71 +275,4 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                     "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
                 },
             ),
-            *AnalysisLaneHoldTests._terminal_reconciliation_cases("complete"),
-            *AnalysisLaneHoldTests._terminal_reconciliation_cases("fail"),
         )
-
-    @staticmethod
-    def _terminal_reconciliation_cases(stage: str) -> tuple[tuple[ReconciliationEvidence, dict[str, object]], ...]:
-        reason = (
-            TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND
-            if stage == "complete"
-            else TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_CONFLICT
-        )
-        carrier = (
-            CompleteReconciliationNeeded
-            if stage == "complete"
-            else FailReconciliationNeeded
-        )
-        invalid = (
-            InvalidCompleteResponseEvidence
-            if stage == "complete"
-            else InvalidFailResponseEvidence
-        )
-        drifting = (
-            DriftingCompleteResponseEvidence
-            if stage == "complete"
-            else DriftingFailResponseEvidence
-        )
-        base = {
-            "provider_attempt_key": _ATTEMPT_KEY,
-            "reconciliation_stage": stage,
-            "reconciliation_evidence": "required",
-            "execution_attempt_ref": _ATTEMPT_REF,
-            "terminal_command_sha256": _COMMAND_SHA,
-            "reconciliation_reason": reason.value,
-            "protocol_failure_reason": None,
-            "implementation_ref": _IDENTITY.implementation_ref,
-            "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
-        }
-        return (
-            (carrier(reason=reason, provider_attempt_key=_ATTEMPT_KEY, execution_attempt_ref=_ATTEMPT_REF, terminal_command_sha256=_COMMAND_SHA), base),
-            (invalid(reason="invalid_response_json", provider_attempt_key=_ATTEMPT_KEY, execution_attempt_ref=_ATTEMPT_REF, terminal_command_sha256=_COMMAND_SHA), {**base, "reconciliation_evidence": "invalid_response", "reconciliation_reason": "invalid_response_json"}),
-            (drifting(reason="result_fingerprint_mismatch", provider_attempt_key=_ATTEMPT_KEY, execution_attempt_ref=_ATTEMPT_REF, terminal_command_sha256=_COMMAND_SHA), {**base, "reconciliation_evidence": "drifting_response", "reconciliation_reason": "result_fingerprint_mismatch"}),
-            (
-                carrier(
-                    reason=(
-                        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
-                        if stage == "complete"
-                        else TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED
-                    ),
-                    provider_attempt_key=_ATTEMPT_KEY,
-                    execution_attempt_ref=_ATTEMPT_REF,
-                    terminal_command_sha256=_COMMAND_SHA,
-                    protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                ),
-                {
-                    **base,
-                    "reconciliation_reason": (
-                        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE.value
-                        if stage == "complete"
-                        else TerminalDeliveryEvidenceReason.DELIVERY_PROVEN_NOT_COMMITTED.value
-                    ),
-                    "protocol_failure_reason": ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                },
-            ),
-        )
-
-
-def _fields(event: object) -> dict[str, object]:
-    return {field.name: getattr(event, field.name) for field in fields(event)}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_core.delivery_client import DeliveryEndpoint
+
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -38,7 +40,7 @@ from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
-    ProviderAttemptReconciliationPolicy,
+    ProviderDeliveryPolicy,
 )
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -91,9 +93,7 @@ _SHARED_POLICY = ProviderSharedPolicy(
     hello_display_name="Fixture provider",
     hello_description="Fixture service",
     hello_publication_interval_seconds=60,
-    attempt_reconciliation=ProviderAttemptReconciliationPolicy(
-            poll_interval_seconds=12,
-    ),
+    delivery=ProviderDeliveryPolicy(DeliveryEndpoint("https://api.example.test", "provider:fixture", Path("/run/provider-delivery/api.sock"), 65531), 30, 5),
 )
 _LANE_POLICY = AnalysisLanePolicy(
     generation_id="fixture-generation",

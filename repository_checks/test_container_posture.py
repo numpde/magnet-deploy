@@ -362,45 +362,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(forged.returncode, 2)
         self.assertIn("malformed image metadata", forged.stderr)
 
-    def test_localhost_trust_requires_the_explicit_operator_lane(self) -> None:
-        script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
-        base_environment = os.environ.copy() | {
-            "DEPLOYMENT_INPUT": "test-deployment",
-            "DEPLOYMENT_INPUT_ORIGIN": "command line",
-        }
-        for name in (
-            "LOCALHOST_CA_CERTIFICATE_INPUT",
-            "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN",
-        ):
-            base_environment.pop(name, None)
-        cases = (
-            (
-                {"PROVIDER_LOCALHOST": "1"},
-                "LOCALHOST_CA_CERTIFICATE must be set on the make command line",
-            ),
-            (
-                {
-                    "PROVIDER_LOCALHOST": "0",
-                    "LOCALHOST_CA_CERTIFICATE_INPUT": "/tmp/ca.crt",
-                    "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN": "command line",
-                },
-                "LOCALHOST_CA_CERTIFICATE is accepted only by "
-                "provider/deployment/config/localhost or "
-                "provider/deployment/up/localhost",
-            ),
-        )
-        for additions, diagnostic in cases:
-            with self.subTest(diagnostic=diagnostic):
-                result = subprocess.run(
-                    ["bash", str(script), "config"],
-                    env=base_environment | additions,
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(result.returncode, 2)
-                self.assertIn(diagnostic, result.stderr)
-
     def test_named_deployment_inventory_is_atomic_and_docker_free(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory) / "checkout"
@@ -1647,6 +1608,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         admissions = [line for line in lines if line.startswith("!")]
         allowed_roots = {
             ".dockerignore",
+            ".wheelhouse",
+            "provider-core-release.json",
+            "provider-core-install.lock",
             "Makefile",
             "compose",
             "config",
@@ -1714,7 +1678,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             if line.startswith("FROM ")
         )
         self.assertIn("@sha256:", from_line)
-        self.assertIn("pip install --require-hashes", base_dockerfile)
+        for option in ("--network=none", "--no-index", "--find-links", "--require-hashes", "provider-core-install.lock", "requirements.lock"):
+            with self.subTest(option=option):
+                self.assertIn(option, base_dockerfile)
         self.assertIn("USER 65532:65532", dockerfile)
         self.assertEqual(
             [
@@ -1849,24 +1815,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, product_compose)
 
-        localhost_compose = (
-            REVIEWED_ROOT / "compose/provider-localhost.yml"
-        ).read_text(encoding="utf-8")
-        for required in (
-            '"nmr.localhost:host-gateway"',
-            "LOCALHOST_CA_CERTIFICATE_PATH",
-            "/run/config/magnet-provider/server-a-ca.crt",
-            "read_only: true",
-        ):
-            self.assertIn(required, localhost_compose)
-        for forbidden in (
-            "network_mode: host",
-            "nmr_api_edge_dev_local",
-            "/var/run/docker.sock",
-            "privileged:",
-        ):
-            self.assertNotIn(forbidden, localhost_compose)
-
         check_compose = (
             REVIEWED_ROOT / "compose/provider-check.yml"
         ).read_text(encoding="utf-8")
@@ -1901,7 +1849,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "- no-new-privileges:true",
             "${DEPENDENCY_LOCK_REQUIREMENTS:?set DEPENDENCY_LOCK_REQUIREMENTS}:/work/requirements.in:ro",
             "--generate-hashes",
-            "x86_64-manylinux_2_17",
+            "platform: linux/amd64",
+            '${DEPENDENCY_LOCK_CONSTRAINTS:?set DEPENDENCY_LOCK_CONSTRAINTS}:/work/provider-core-install.lock:ro',
+            '"3.12"',
             "--only-binary",
             "--no-python-downloads",
         ):

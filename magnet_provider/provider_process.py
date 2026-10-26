@@ -1,8 +1,8 @@
 """Compose and own the production provider process.
 
 This module joins startup files, shared external clients, lane services, status
-projection, signals, bounded drain, and ordered parent cleanup. It composes
-continual Attempt reconciliation beside lane activation and serial admission.
+projection, signals, bounded drain, and ordered parent cleanup. Final request
+publication belongs to the shared outbox after its durable acknowledgment.
 """
 
 from __future__ import annotations
@@ -20,18 +20,12 @@ import time
 
 import httpx
 
-import magnet_provider.provider_attempt_recovery as _attempt_recovery
-from magnet_provider.terminal_outbox import TerminalOutbox, TerminalOutboxError, DurableTerminalClient
-from magnet_provider.terminal_delivery import deliver_terminal_command
-from magnet_provider.terminal_reconciliation import reconcile_terminal_command
-from magnet_provider.terminal_conditions import publish_terminal_condition
+import magnet_provider.attempt_ownership as _attempt_ownership
+from magnet_provider.terminal_handoff import TerminalHandoff
+from provider_core.delivery_client import DeliveryClient
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import exception_diagnostic
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
-from magnet_provider.run_outcome import (
-    is_terminal_delivery_uncertainty, is_terminal_reconciliation_evidence,
-    is_authoritative_terminal_outcome, FatalRunError,
-)
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
@@ -193,77 +187,30 @@ async def _run_provider_lifecycle(
     configured: ConfiguredProvider,
     credential: ProviderSigningCredential,
     provider_client: ProviderHttpClient,
+    terminal_handoff: TerminalHandoff,
     services: tuple[AnalysisLaneService, ...],
     status_board: ProviderStatusBoard,
     forced_shutdown: asyncio.Event,
-    terminal_outbox: TerminalOutbox | None = None,
 ) -> int:
-    """Run reconciliation and lane work under one shared ownership authority."""
+    """Run lanes with process-local ownership and one shared outbox intake."""
 
-    attempt_ownership = _attempt_recovery.ProviderAttemptOwnership(
-        retained=(terminal_outbox.retains if terminal_outbox is not None else lambda _key: False)
-    )
-    if terminal_outbox is not None:
-        provider_client = DurableTerminalClient(provider_client, terminal_outbox)
-        records = terminal_outbox.records()
-        for key, _command, _state in records:
-            attempt_ownership.claim(key)
-        for key, command, state in records:
-            if state == "held":
-                await publish_terminal_condition(provider_client, key, command, "held")
-                raise TerminalOutboxError("Startup work admission is stopped. " + terminal_outbox.describe(key))
-            async def retry():
-                return not await call_provider_pace(pace, status_board.stop_event, configured.shared.attempt_reconciliation.poll_interval_seconds)
-            if state == "reconciling":
-                await reconcile_terminal_command(command, provider_attempt_key=key,
-                                                 provider_client=provider_client, wait_before_read=retry)
-                if status_board.stop_event.is_set():
-                    return 0
-                raise TerminalOutboxError("Startup work admission is stopped. " + terminal_outbox.describe(key))
-            outcome = await deliver_terminal_command(
-                command, event_logging=ProviderEventLogging.load(),
-                provider_attempt_key=key, provider_client=provider_client,
-                wait_before_redelivery=retry,
-            )
-            if (is_terminal_delivery_uncertainty(outcome)
-                    or is_terminal_reconciliation_evidence(outcome)):
-                ProviderEventLogging.load().emit(_events.TerminalReportRetained(description=
-                    "Startup terminal recovery stopped without admitting work. "
-                    "Automatic retries are stopped in this process; restart resumes only the retained command's permitted recovery. "
-                    "Provider ops must restore service access before restarting. " + terminal_outbox.describe(key)))
-                return 0 if status_board.stop_event.is_set() else 1
-            if not is_authoritative_terminal_outcome(outcome):
-                raise FatalRunError("startup_terminal_delivery_outcome")
-            attempt_ownership.release(key)
-
-
+    attempt_ownership = _attempt_ownership.ProviderAttemptOwnership()
     return await run_process_operations(
         pace,
-        operations=(
+        operations=tuple(
             (
-                "attempt-reconciliation",
+                service.identity.implementation_ref,
                 partial(
-                    _attempt_recovery.reconcile_provider_attempts,
-                    policy=configured.shared.attempt_reconciliation,
-                    attempt_ownership=attempt_ownership,
+                    service.run,
+                    credential=credential,
                     provider_client=provider_client,
+                    terminal_handoff=terminal_handoff,
                     status_board=status_board,
+                    forced_shutdown=forced_shutdown,
+                    attempt_ownership=attempt_ownership,
                 ),
-            ),
-            *tuple(
-                (
-                    service.identity.implementation_ref,
-                    partial(
-                        service.run,
-                        credential=credential,
-                        provider_client=provider_client,
-                        status_board=status_board,
-                        forced_shutdown=forced_shutdown,
-                        attempt_ownership=attempt_ownership,
-                    ),
-                )
-                for service in services
-            ),
+            )
+            for service in services
         ),
         stop_event=status_board.stop_event,
     )
@@ -274,7 +221,6 @@ async def _run_provider(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-    terminal_outbox_directory: Path = Path("/var/lib/magnet-provider/terminal"),
 ) -> int:
     """Load process authority and run continual provider work."""
 
@@ -289,15 +235,13 @@ async def _run_provider(
     provider_http_profile = _prepare_provider_http_profile(
         configured.shared, credential
     )
-    terminal_outbox = TerminalOutbox(
-        terminal_outbox_directory,
-        binding=configured.shared.server_a_origin + "|" + credential.identity.provider_ref,
-    )
-    try:
-        server_http = _open_server_http_client(server_tls_trust)
-    except BaseException:
-        terminal_outbox.close()
-        raise
+    delivery = configured.shared.delivery
+    terminal_handoff = TerminalHandoff(DeliveryClient(
+        delivery.endpoint,
+        exchange_seconds=delivery.exchange_seconds,
+        retirement_seconds=delivery.retirement_seconds,
+    ))
+    server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
     services: list[AnalysisLaneService] = []
     stop_event = asyncio.Event()
@@ -338,7 +282,7 @@ async def _run_provider(
                     services=tuple(services),
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
-                    terminal_outbox=terminal_outbox,
+                    terminal_handoff=terminal_handoff,
                 ),
             ),
             (
@@ -401,13 +345,11 @@ async def _run_provider(
                 loop,
                 tuple(installed_signal_handlers),
                 cleanup_failures,
+                terminal_handoff=terminal_handoff,
             ),
             name="provider-final-cleanup",
         )
-        try:
-            await join_cleanup_task(finalizer)
-        finally:
-            terminal_outbox.close()
+        await join_cleanup_task(finalizer)
     if cleanup_failures:
         return 1
     return exit_code
@@ -613,48 +555,6 @@ def _open_server_http_client(
     )
 
 
-def _inspect_config_identity(product: ProviderProduct, path: Path) -> int:
-    """Inspect with the installed product's rules, without activating runtimes."""
-
-    phase = "local_file"
-    try:
-        raw = _read_regular_file(
-            path, maximum_bytes=PROVIDER_CONFIG_MAX_BYTES,
-            purpose="provider configuration",
-        )
-        phase = "product_policy"
-        identity = product.configure(raw).signing_identity
-    except (TypeError, ValueError) as error:
-        # Only the mechanical reader owns a reviewed input-free explanation.
-        # A decoder's TypeError/ValueError may reproduce its private document.
-        if phase == "local_file":
-            detail = str(error)
-        else:
-            detail = (
-                "Product configuration validation failed. "
-                f"{exception_diagnostic(error, include_messages=False, maximum_chars=4096)}. "
-                "Exception messages and local values are omitted because they may contain private inputs."
-            )
-        print(
-            f"Cannot inspect signing identity for product {product.product_id}: "
-            f"{detail} No identity was returned.",
-            file=sys.stderr,
-        )
-        return 2
-    except Exception as error:
-        print(
-            f"Cannot inspect signing identity for product {product.product_id}: "
-            f"unexpected failure during {phase}: "
-            f"{exception_diagnostic(error, include_messages=False, maximum_chars=4096)}. "
-            "Exception messages and local values are omitted because they may contain private inputs. "
-            "No identity was returned.",
-            file=sys.stderr,
-        )
-        return 1
-    print(f"{identity.profile}\t{identity.provider_ref}\t{identity.credential_ref}")
-    return 0
-
-
 def _load_config(
     product: ProviderProduct,
     path: Path,
@@ -709,7 +609,7 @@ def _usage(program_name: str) -> int:
         f"usage: {program_name} "
         "((run | validate-startup) PROVIDER_TOML "
         "--maximum-shutdown-drain-seconds SECONDS | "
-        "inspect-config-identity PROVIDER_TOML | journal-archive-closed OPTIONS | healthcheck | status)",
+        "healthcheck | status)",
         file=sys.stderr,
     )
     return 2
@@ -775,13 +675,9 @@ def main(
 ) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     match arguments:
-        case ["journal-archive-closed", *archive_arguments]:
-            # The archive module imports startup helpers here; defer its import
-            # until dispatch to avoid a module-initialization cycle.
-            from magnet_provider.journal_archive import main as archive_journal
-            return archive_journal(product, archive_arguments)
-        case ["inspect-config-identity", config_path]:
-            return _inspect_config_identity(product, Path(config_path))
+        case ["provider-inputs", *input_arguments]:
+            from magnet_provider.deployment_inputs import main as provider_inputs
+            return provider_inputs(product, input_arguments)
         case ["healthcheck"]:
             try:
                 status_value = read_provider_status(STATUS_PATH)

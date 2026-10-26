@@ -6,6 +6,10 @@
 !Makefile
 !pyproject.toml
 !requirements.lock
+!provider-core-install.lock
+!provider-core-release.json
+!.wheelhouse/
+!.wheelhouse/*.whl
 !config/
 config/*
 !config/provider.toml.example
@@ -33,7 +37,6 @@ compose/*
 !compose/provider.yml
 !compose/provider-deployment.yml
 !compose/provider-teardown.yml
-!compose/provider-localhost.yml
 !compose/provider-check.yml
 !containers/
 containers/*
@@ -56,6 +59,7 @@ containers/provider/*
 !scripts/
 scripts/*
 !scripts/dependency-lock.sh
+!scripts/stage-wheels.py
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
 !scripts/operator-git.sh
@@ -220,5 +224,3 @@ models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/*
 **/.env.*
 **/*.key
 **/*.pem
-
-!scripts/provider-journal-inspect.py

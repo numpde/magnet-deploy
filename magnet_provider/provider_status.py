@@ -43,27 +43,6 @@ class StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
-class ProviderAttemptReconciliationStatusBoard(Protocol):
-    stop_event: asyncio.Event
-
-    def set_attempt_reconciliation_server_available(
-        self, available: bool, /
-    ) -> None: ...
-
-
-def require_provider_attempt_reconciliation_status_board(
-    value: object,
-    /,
-) -> ProviderAttemptReconciliationStatusBoard:
-    if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
-        raise TypeError("provider Attempt reconciliation stop event is invalid")
-    if not callable(
-        getattr(value, "set_attempt_reconciliation_server_available", None)
-    ):
-        raise TypeError("provider Attempt reconciliation status port is invalid")
-    return cast(ProviderAttemptReconciliationStatusBoard, value)
-
-
 class AnalysisLaneTerminalStatusBoard(Protocol):
     def set_terminal_redelivery(
         self, implementation_ref: str, active: bool, /
@@ -83,6 +62,8 @@ class AnalysisLaneControlStatusBoard(
     AnalysisLaneTerminalStatusBoard,
     Protocol,
 ):
+    stop_event: asyncio.Event
+
     def set_attempt_observation_available(
         self, implementation_ref: str, available: bool, /
     ) -> None: ...
@@ -175,11 +156,6 @@ class _AnalysisLaneStatusFacts:
     hold_status: ProviderHoldStatus | None = None
 
 
-@dataclass(slots=True)
-class _ProviderAttemptReconciliationStatusFacts:
-    server_available: bool = True
-
-
 @dataclass(slots=True, eq=False)
 class ProviderStatusBoard:
     path: Path
@@ -189,14 +165,9 @@ class ProviderStatusBoard:
     _fatal: bool = field(init=False, default=False, repr=False)
     _stopping: bool = field(init=False, default=False, repr=False)
     _hello_rejected: bool = field(init=False, default=False, repr=False)
-    _attempt_reconciliation: _ProviderAttemptReconciliationStatusFacts = field(
-        init=False,
-        repr=False,
-    )
     _facts: dict[str, _AnalysisLaneStatusFacts] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._attempt_reconciliation = _ProviderAttemptReconciliationStatusFacts()
         self._facts = {
             ref: _AnalysisLaneStatusFacts() for ref in self.implementation_refs
         }
@@ -209,13 +180,6 @@ class ProviderStatusBoard:
     def set_hello_rejected(self, rejected: bool, /) -> None:
         self._require_boolean(rejected)
         self._hello_rejected = rejected
-        self._publish_projection()
-
-    def set_attempt_reconciliation_server_available(
-        self, available: bool, /
-    ) -> None:
-        self._require_boolean(available)
-        self._attempt_reconciliation.server_available = available
         self._publish_projection()
 
     def set_feed_available(self, implementation_ref: str, available: bool, /) -> None:
@@ -294,8 +258,6 @@ class ProviderStatusBoard:
     def _project(self) -> str | None:
         if self._fatal:
             return "unready:fatal"
-        if not self._attempt_reconciliation.server_available:
-            return "unready:server_a"
         statuses = tuple(self._lane_status(ref) for ref in self.implementation_refs)
         if len(statuses) == 1 and statuses[0] == "unready:processor":
             only_facts = self._facts[self.implementation_refs[0]]

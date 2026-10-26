@@ -1,3 +1,10 @@
+2026-10-26 operator workflow update
+----------------------------------
+Use make help and note 040 for the current shared-binding workflow. API identity,
+credential and trust come from that binding; the old installer and localhost
+modifier are removed. Existing scientific input generations remain deployment-
+owned. The structures below explain the earlier named-deployment design.
+
 Deployment shape
 ================
 

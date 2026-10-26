@@ -7,7 +7,7 @@ import unittest
 
 import test_run_one as _fixture
 from magnet_provider.analysis_contract import AnalysisRequest, AnalysisSucceeded
-from magnet_provider.attempt_outcome import AttemptCompleteReceipt
+from magnet_provider.run_outcome import TerminalHandoffAccepted
 from magnet_provider.attempt_progress import AttemptProgressReporter
 
 
@@ -79,7 +79,7 @@ class JobClosureAttemptLifecycleTests(unittest.IsolatedAsyncioTestCase):
             timeout=5,
         )
 
-        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertTrue(closed_interpreted_as_active.is_set())
         self.assertEqual(observation_waits, 2)
         self.assertEqual(
@@ -90,7 +90,7 @@ class JobClosureAttemptLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(client.complete_commands), 1)
         self.assertEqual(client.fail_commands, [])
         self.assertEqual(calls.count("analysis.process"), 1)
-        self.assertEqual(calls.count("attempt.complete"), 1)
+        self.assertEqual(calls.count("handoff.complete"), 1)
 
 
 if __name__ == "__main__":

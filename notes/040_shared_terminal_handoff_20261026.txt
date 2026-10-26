@@ -1,0 +1,104 @@
+Shared terminal handoff -- implementation in progress
+====================================================
+
+End state
+---------
+Magnet prepares the existing exact COMPLETE/FAIL body, binds it to the admitted
+Job/Attempt and configured API/provider, and submits it through the released
+provider-core DeliveryClient. A correlated durable local acknowledgment ends
+Magnet's publication ownership. It does not establish API completion. The shared
+outbox alone publishes, retries and retains pending/held terminal obligations.
+
+One process-owned intake client serves all lanes. Submission and its retry
+decision are serialized; pacing releases that grant. Full/unavailable intake
+retains the result in memory and pauses new admissions across lanes. Already
+running analysis may finish. Process shutdown settles lane owners before retiring
+the shared client. No per-Attempt finalizer may retire another lane's exchange.
+
+Delete Magnet's terminal store, archive/import commands, startup terminal drain,
+direct terminal HTTP publisher and abandoned-Attempt FAIL campaign. Retain local
+selection ownership, START identity, live cancellation/expiry observation and
+scientific execution/replacement semantics. Replayed in-progress START skips that
+Attempt without repeating science or stopping unrelated Jobs.
+
+Uncertainty
+-----------
+Before the local ACK, loss of the producer can leave an unresolved Attempt. This
+cut does not add a payload spool or replay science. A missing relay row cannot
+prove no handoff: published rows are deleted and an old submission may still be
+settling. Magnet must not synthesize FAIL from local absence. Expiry remains an
+API authority; production maintenance/policy has not been verified by this work.
+
+Errors retain digest-bound uncertainty and protected original IPC causes. Operator
+events reuse core-owned failure projection for status, native errno and cleanup
+facts; private response/native exception text is excluded. Diagnostic failure is
+secondary to the handoff refusal. The controller's privacy boundary strips raw
+exception graphs, so operator facts must be emitted before that boundary.
+
+Release consumption
+-------------------
+The shared owner publishes provider-core 0.2.0 through GitHub releases. Consumer
+acquisition must use the qualified wheel URL/hash and complete install lock;
+wheelhouse is a cache. No sibling imports, consumer wheel rebuild, implicit PyPI
+provider-core resolution or guessed hash. Both installed tests and production
+images consume the same pin. The Git-selected provider image identity includes
+the release pin and install inputs. Published v0.2.0 wheel, install lock and sdist
+were downloaded anonymously and match the qualified candidate byte for byte:
+wheel 248bcf548a25edb5d3b349e024d2ace568a5f9d2d01474d7a14d2c1d0394f6da;
+lock 7833b80727a2c58699f9f0a60ec5c8fc39b5d3aa9a3903c14ffdd757911fd671;
+sdist 7b872bc620f56417eeab7fb0a16b5dd30e200dd18f8c3a84074996860c8d9867.
+The maintained resolver regenerated the root lock using the shared lock as
+constraints. The maintained test base installed both locks offline successfully.
+
+Best-practices audit
+--------------------
+Read /home/ra/repos/best-practices/docs/index.html criteria-source on 2026-10-26.
+U05/U20: pin the actual consumed release bytes; explicit acquisition is separate
+from ordinary offline checks. No handcrafted generated lock/hash refresh.
+U07/U11/U26: adapter exchange mocks establish byte/identity/retry decisions, not
+installed socket behavior. Add focused composed producer-to-relay proof and reuse
+shared IPC/retirement witnesses; no live-model rerun or exhaustive fault matrix.
+U08/U14/U23: keep local ACK, remote receipt, uncertainty, retirement and secondary
+diagnostic failures distinct and carry safe causes to the actual operator sink.
+U27/A11: an outage must recover in-process without duplicate science or manual
+record repair; waiting must stop promptly. Removing a fatal path alone is not
+proof of resilience. Shared publisher retry policy remains at its existing owner.
+A05: remove displaced authority rather than keep a compatibility publisher,
+duplicate payload store, generic retry framework or ceremonial observer campaign.
+
+Qualification status
+--------------------
+Adapter source independently reviewed by shared-tools and NMRNet peers. Installed
+candidate checks passed ten handoff cases (including real Unix-socket cancellation
+and confirmed retirement), four input-freezing cases and seven legacy-adoption
+cases. Corrected event/hold/lane checks passed 84 cases; HTTP checks passed 47.
+These qualify identified source snapshots, not a finished deployment or live run.
+The actual-inbox outage/lost-ACK witness passed: exact retries retained one queue
+row and released the producer admission gate only after its matching ACK.
+The final maintained aggregate passed 192 repository checks, 816 unit tests,
+23 contract tests and 168 integration tests. Independent host grant/retirement audits and the
+maintained synthetic Git/fake-Docker build/capture lane passed. A disposable
+Compose proof confirmed actual named-volume initialization, SDK listener startup,
+synthetic TLS verification and the unstarted producer's read-only IPC/group grant;
+all owned resources were removed. It did not run science or publish a terminal
+request. The aggregate also passed all maintained host build/capture, selector,
+release-input and operator-Git checks. The lock's maintained no-write check passed.
+
+Python 3.12 exposed two existing failures during installed verification. Commits
+a874c40 and 6195139 respectively fix cleanup callback starvation and normalize
+excessive nesting during canonical JSON validation. Both have real failing and
+passing witnesses; the cleanup regression bounds the former CPU spin externally.
+
+Intermediate publication boundary
+---------------------------------
+This handoff is an intermediate source milestone, not a local/production rollout.
+The current producer HTTPX client still owns Hello/START/progress/reads. A
+host-only loopback route cannot be copied into its bridged namespace; the freezer
+refuses that grant before replacement instead of inventing a working route.
+Replacing the remaining API/proxy machinery with shared package owners is the
+next authorized work after publishing this source boundary. Local and production
+route closure remain pending, and the overall implementation goal stays active.
+The shared owner separately controls Docker-owned delivery installation and
+proxy grants. This work does not create a DELIVERY_ROOT or shared deployment
+directory. Source publication is authorized by subsequent maintainer direction;
+live deployment remains outside this milestone.

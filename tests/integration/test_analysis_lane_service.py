@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 
 import ast
 
@@ -66,7 +68,7 @@ import httpx
 import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.provider_events as _events
-from magnet_provider.provider_attempt_recovery import ProviderAttemptOwnership
+from magnet_provider.attempt_ownership import ProviderAttemptOwnership
 
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -89,8 +91,6 @@ from magnet_provider.analysis_contract import (
 
 from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-    AttemptCompleteReceipt,
-    AttemptFailReceipt,
     prepare_attempt_fail,
 )
 
@@ -126,15 +126,15 @@ from magnet_provider.analysis_lane_service import (
 
 
 from magnet_provider.run_outcome import (
+    TerminalHandoffAccepted,
+    AttemptStateContradiction,
     AnalysisProcessorUnavailable,
     StartCommitUnresolved,
     AttemptExpired,
     AttemptObservationGapExpired,
     CompleteDeliveryUncertainty,
-    CompleteReconciliationNeeded,
     ExistingInProgress,
     ExistingTerminal,
-    FailReconciliationNeeded,
     FatalRunError,
     InputReadUnavailable,
     JobCancelled,
@@ -206,7 +206,7 @@ from magnet_provider.provider_product import (
 )
 
 
-from magnet_provider.process_config_v1_5 import decode_provider_policy_v1_5
+from magnet_provider.process_config_v1_6 import decode_provider_policy_v1_6
 
 
 from magnet_provider.provider_status import (
@@ -250,7 +250,7 @@ _ADMISSION_IDENTITY = E01_IMPLEMENTATION.identity
 _LANE_SERVICE_PRODUCT = ProviderProduct(
     product_id="lane_service_fixture",
     implementations=(E01_IMPLEMENTATION,),
-    decode_policy=decode_provider_policy_v1_5,
+    decode_policy=decode_provider_policy_v1_6,
 )
 
 
@@ -611,6 +611,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
                 attempt_ownership=ownership,
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -648,6 +649,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
                 attempt_ownership=ownership,
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
@@ -679,6 +681,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
                     attempt_ownership=ownership,
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
             )
             await entered.wait()
@@ -722,6 +725,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
                 attempt_ownership=ownership,
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -751,6 +755,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
                 attempt_ownership=ownership,
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -826,6 +831,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=forced_shutdown,
                 pace=AsyncMock(),
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(result, _controller.SelectedJobDisposition.EXIT_SUCCESS)
@@ -861,6 +867,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
                     attempt_ownership=ProviderAttemptOwnership(),
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         self.assertIs(raised.exception, failure)
@@ -905,6 +912,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=forced_shutdown,
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -961,6 +969,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(return_value=False),
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -987,12 +996,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await report(False))
             self.assertTrue(await report(True))
             terminal_outcome_reached = True
-            return AttemptCompleteReceipt(
-                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                analysis_result_ref="analysis_result:sha256:" + "1" * 64,
-                committed_at=datetime(2026, 7, 21, tzinfo=UTC),
-                replayed=False,
-            )
+            return _handoff_accepted()
 
         def publish(_path: Path, status: str) -> None:
             if status == "ready":
@@ -1017,6 +1021,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=pace,
                     attempt_ownership=ProviderAttemptOwnership(),
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         self.assertTrue(terminal_outcome_reached)
@@ -1061,6 +1066,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(return_value=False),
                     attempt_ownership=ProviderAttemptOwnership(),
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         hold.assert_not_awaited()
@@ -1106,6 +1112,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -1370,6 +1377,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -1433,13 +1441,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         scripted_run = AsyncMock(
             side_effect=(
                 InputReadUnavailable(),
-                AttemptFailReceipt(
-                    execution_attempt_ref=(
-                        "execution_attempt:sha256:" + "2" * 64
-                    ),
-                    committed_at=datetime(2026, 7, 19, tzinfo=UTC),
-                    replayed=False,
-                ),
+                _handoff_accepted("fail"),
             )
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -1684,6 +1686,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -1736,6 +1739,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -1773,6 +1777,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
@@ -1813,6 +1818,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(side_effect=failure),
                     attempt_ownership=ownership,
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         self.assertIs(raised.exception, failure)
@@ -1859,6 +1865,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertIs(
@@ -1895,7 +1902,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_status._replace_status",
             side_effect=StatusPublishError(),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
+        ), self.assertNoLogs("magnet_provider", logging.INFO):
             with self.assertRaises(StatusPublishError):
                 await _controller.run_selected_job(
                     _selection("job:first"),
@@ -1905,18 +1912,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
                     attempt_ownership=ProviderAttemptOwnership(),
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         self.assertTrue(controller_released)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {"provider_event": "terminal_delivery_unavailable"},
-                ),
-            ],
-        )
 
     async def test_forced_shutdown_does_not_discard_redelivery_failure(
         self,
@@ -1967,6 +1966,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=forced_shutdown,
                     pace=AsyncMock(),
                     attempt_ownership=ProviderAttemptOwnership(),
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         self.assertIs(raised.exception, failure)
@@ -2001,6 +2001,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(return_value=True),
                     attempt_ownership=ProviderAttemptOwnership(),
+                    terminal_handoff=SimpleNamespace(admission_paused=False),
                 )
 
         self.assertIs(raised.exception, failure)
@@ -2163,6 +2164,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
                 attempt_ownership=ProviderAttemptOwnership(),
+                terminal_handoff=SimpleNamespace(admission_paused=False),
             )
 
         self.assertEqual(
@@ -2411,12 +2413,12 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async def complete_selected_job(
             selected: SelectedJob, **arguments: object
-        ) -> AttemptCompleteReceipt:
+        ) -> TerminalHandoffAccepted:
             self.assertIs(selected, selection)
             self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], available)
             await processor_waiting.wait()
-            return _attempt_complete_receipt()
+            return _handoff_accepted()
 
         with tempfile.TemporaryDirectory() as directory:
             status_board = ProviderStatusBoard(
@@ -2498,7 +2500,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(selected, second_selection)
             self.assertIs(arguments["analysis_processor"], second_processor)
             await analysis_waiting.wait()
-            return _attempt_complete_receipt()
+            return _handoff_accepted()
 
         with tempfile.TemporaryDirectory() as directory:
             status_board = ProviderStatusBoard(
@@ -2642,15 +2644,13 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async def reconcile(
             selected: SelectedJob, **arguments: object
-        ) -> CompleteReconciliationNeeded:
+        ) -> AttemptStateContradiction:
             self.assertIs(selected, first_selection)
             self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], first_processor)
-            return CompleteReconciliationNeeded(
-                reason=TerminalDeliveryEvidenceReason.EXECUTION_ATTEMPT_NOT_FOUND,
+            return AttemptStateContradiction(
                 provider_attempt_key="magnet-provider.v1:" + "a" * 64,
                 execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-                terminal_command_sha256="sha256:" + "c" * 64,
             )
 
         async def poll_after_hold(**arguments: object) -> JobFeedPage:
@@ -2871,6 +2871,7 @@ def _admission_operation(
             forced_shutdown=forced_shutdown,
             pace=pace,
             attempt_ownership=ProviderAttemptOwnership(),
+            terminal_handoff=SimpleNamespace(admission_paused=False),
         )
 
     return run
@@ -3090,12 +3091,12 @@ def _selection_for_implementation(
     )
 
 
-def _attempt_complete_receipt() -> AttemptCompleteReceipt:
-    return AttemptCompleteReceipt(
+def _handoff_accepted(operation="complete") -> TerminalHandoffAccepted:
+    return TerminalHandoffAccepted(
+        provider_attempt_key="magnet-provider.v1:" + "2" * 64,
         execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-        analysis_result_ref="analysis_result:sha256:" + "1" * 64,
-        committed_at=datetime(2026, 7, 26, tzinfo=UTC),
-        replayed=False,
+        terminal_command_sha256="sha256:" + "1" * 64,
+        operation=operation,
     )
 
 
@@ -3209,6 +3210,7 @@ def _lane_executor_arguments(
         "pace": AsyncMock(),
         "forced_shutdown": asyncio.Event(),
         "attempt_ownership": ProviderAttemptOwnership(),
+        "terminal_handoff": SimpleNamespace(admission_paused=False),
     }
 
 
@@ -3256,6 +3258,7 @@ def _admission_arguments(
         "forced_shutdown": asyncio.Event(),
         "pace": pace,
         "attempt_ownership": ProviderAttemptOwnership(),
+        "terminal_handoff": SimpleNamespace(admission_paused=False),
     }
 
 
@@ -3319,7 +3322,7 @@ def _signing_credential() -> ProviderSigningCredential:
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-5"
+schema_id = "magnet.provider.process.config.v1-6"
 product_id = "lane_service_fixture"
 
 [signing_identity]
@@ -3339,8 +3342,11 @@ display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
 
-[attempt_reconciliation]
-poll_interval_seconds = 12
+[delivery]
+socket_path = "/run/provider-delivery/api.sock"
+socket_group_id = 65531
+exchange_seconds = 30
+retirement_seconds = 5
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

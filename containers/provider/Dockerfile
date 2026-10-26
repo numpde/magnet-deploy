@@ -1,15 +1,17 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
-FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f
+FROM docker.io/library/python:3.12.15-slim-bookworm@sha256:57d96f71de145a98e7ceca18ee4ade77bba4103a33a72dfaea026b23625c6bf0
 
 RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
     && printf '%s\n' 'magnet:x:65532:65532:magnet provider:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
 
 WORKDIR /build
-COPY requirements.lock /build/
-# Locked third-party dependencies change independently of provider source.
-# Keep their networked installation reusable across ordinary application edits.
-RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
-        --requirement requirements.lock
+ENV PROVIDER_CORE_IN_CONTAINER=1
+COPY requirements.lock provider-core-install.lock /build/
+COPY .wheelhouse /build/.wheelhouse
+RUN --network=none python -m pip install --no-cache-dir --no-index \
+        --find-links=/build/.wheelhouse --require-hashes --only-binary=:all: \
+        --requirement requirements.lock --requirement provider-core-install.lock \
+    && rm -rf /build/.wheelhouse
 
 # The Git-backed materializer supplies only generic core, selected product,
 # and selected binding files. Docker therefore consumes the already-closed
@@ -38,10 +40,6 @@ ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONSAFEPATH=1 \
     PYTHONUNBUFFERED=1
-
-RUN mkdir -p /var/lib/magnet-provider/terminal \
-    && chown 65532:65532 /var/lib/magnet-provider/terminal \
-    && chmod 0700 /var/lib/magnet-provider/terminal
 
 USER 65532:65532
 WORKDIR /tmp
