@@ -13,6 +13,8 @@ the composed provider proof establishes the HTTP interpreter handoff.
 
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 import asyncio
 import json
 from hashlib import sha256
@@ -29,11 +31,10 @@ from magnet_provider.analysis_contract import (
 from magnet_provider.attempt_outcome import prepare_attempt_fail
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.interpreter import InterpreterEndpoint, InterpreterPrompt, InterpreterToolInvocation, InterpreterTurn
 from magnet_provider.runner_session import RunnerTerminalOutcome
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider.text_provenance import UserProvidedText
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import parse_binding_config_v2
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor, UnixRunnerBackend
@@ -182,10 +183,13 @@ async def _exchange(
     request = AnalysisRequest(
         provider_attempt_key=f"g01-runtime-check-{request_id}",
         job_input=VerifiedJobInput(
-            job_ref=f"job:g01-runtime-check-{request_id}",
-            input_fingerprint="sha256:" + sha256(raw).hexdigest(),
-            input_byte_length=len(raw),
-            specification_text=UserProvidedText(raw.decode("utf-8")),
+            identity=FeedInputFacts(
+                job_ref=f"job:g01-runtime-check-{request_id}",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(raw).hexdigest(),
+                input_byte_length=len(raw),
+            ),
+            specification_bytes=raw,
         ),
     )
     outcome = await processor.process(request, progress=_NoPublicationProgress())

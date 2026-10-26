@@ -24,6 +24,7 @@ from magnet_provider.run_outcome import (
     StaleSelection,
     StartConflict,
     StartNotDelivered,
+    InputReadUnavailable,
 )
 
 from selected_job_fixtures import (
@@ -34,6 +35,26 @@ from selected_job_fixtures import (
 
 
 class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_input_retry_after_reaches_existing_lane_pacing(self):
+        for floor, expected_interval in ((0, 5), (120, 150)):
+            with self.subTest(floor=floor):
+                waits = []
+                lane_status = ObservedLaneStatus()
+
+                async def pace(stop, interval):
+                    self.assertIs(stop, lane_status.stop_event)
+                    waits.append(interval)
+                    return False
+
+                decision = await run_selected_job_with_lifecycle_outcome(
+                    InputReadUnavailable(floor), status_board=lane_status, pace=pace,
+                )
+                self.assertEqual(waits, [expected_interval])
+                self.assertIs(
+                    decision,
+                    SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING,
+                )
+
     async def test_unresolved_start_continues_without_a_hold(
         self,
     ) -> None:

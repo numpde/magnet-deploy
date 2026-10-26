@@ -82,9 +82,8 @@ async def verify(source_root: Path) -> None:
             clock=lambda: _CREATED,
             nonce_source=lambda: b"0123456789abcdef",
         )
-        read_outcome = await client.read_job_input(
-            job_ref="job:alpha",
-            analysis_kind_ref="mol_from_1h_peaks",
+        read_outcome = await client.read_execution_attempt(
+            "execution_attempt:sha256:" + "1" * 64,
         )
         start_command = prepare_attempt_start(
             job_ref="job:alpha",

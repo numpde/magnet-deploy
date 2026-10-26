@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 from magnet_provider.result_verbosity import ResultVerbosity
 
 from collections.abc import Awaitable, Callable
@@ -32,7 +34,7 @@ from magnet_provider.interpreter import (
     InterpreterProtocolError,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
 )
@@ -822,10 +824,13 @@ def _request(text: str = "molecular formula and both spectra") -> AnalysisReques
     return AnalysisRequest(
         provider_attempt_key="e02-test-attempt",
         job_input=VerifiedJobInput(
-            job_ref="job:e02-test",
-            input_fingerprint="sha256:" + sha256(raw).hexdigest(),
-            input_byte_length=len(raw),
-            specification_text=text,
+            identity=FeedInputFacts(
+                job_ref="job:e02-test",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(raw).hexdigest(),
+                input_byte_length=len(raw),
+            ),
+            specification_bytes=text.encode("utf-8"),
         ),
     )
 

@@ -10,11 +10,7 @@ from types import SimpleNamespace
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.job_feed import (
-    JobFeedPage,
-    parse_job_feed_page,
-    render_job_feed_query,
-)
+from provider_core.job_feed import JobPage, jobs_query, read_jobs_page
 
 _FIXTURE_PATH = Path(
     "/reviewed-root/products/default/provider/proof/"
@@ -70,10 +66,10 @@ class ProviderProcessFixtureContractTests(unittest.TestCase):
         )
         for analysis_kind_ref in non_scenario_analysis_kind_refs:
             with self.subTest(analysis_kind_ref=analysis_kind_ref):
-                query = render_job_feed_query(
+                query = jobs_query(
                     analysis_kind_ref=analysis_kind_ref,
                     has_provider_execution_attempt=False,
-                    limit=10,
+                    limit=10, cursor=None,
                 ).decode("ascii")
                 response = self.fixture["_ServerAHandler"]._feed(
                     SimpleNamespace(),
@@ -81,13 +77,14 @@ class ProviderProcessFixtureContractTests(unittest.TestCase):
                 )
 
                 self.assertEqual(
-                    parse_job_feed_page(
+                    read_jobs_page(
                         canonical_json_bytes(response),
                         analysis_kind_ref=analysis_kind_ref,
                         has_provider_execution_attempt=False,
                         limit=10,
                     ),
-                    JobFeedPage(
+                    JobPage(
+                        analysis_kind_ref=analysis_kind_ref,
                         has_provider_execution_attempt=False,
                         jobs=(),
                         next_cursor=None,

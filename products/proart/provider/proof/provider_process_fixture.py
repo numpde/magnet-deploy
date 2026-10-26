@@ -50,11 +50,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.processor import InterpretationCapa
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import encode_model_input as encode_e01
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import encode_model_input as encode_e02
 from magnet_runner_contracts.runner_g_01_nmr_forward import session as g01_session
-from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
-from magnet_provider.job_input import (
-    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    JOB_INPUT_SCHEMA_ID,
-)
+from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider_products.proart import PRODUCT
 
@@ -478,8 +474,8 @@ class _Handler(_BaseHandler):
                     job = self._job(job_ref=path[len("/provider/v1/jobs/"):-len("/input")])
                     self._send({"canonical_input_base64": b64encode(job.input).decode("ascii"),
                                 "input_byte_length": len(job.input), "input_fingerprint": job.input_fingerprint,
-                                "input_schema_id": JOB_INPUT_SCHEMA_ID, "job_ref": job.job_ref,
-                                "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID})
+                                "input_schema_id": INPUT_SCHEMA, "job_ref": job.job_ref,
+                                "schema_id": RESPONSE_SCHEMA})
                 elif path.startswith("/provider/v1/execution-attempts/"):
                     job = self._job(attempt_ref=path[len("/provider/v1/execution-attempts/"):])
                     if job.provider_attempt_key is None:
@@ -518,10 +514,10 @@ class _Handler(_BaseHandler):
         kind = job.implementation.identity.analysis_kind_ref
         return {
             "analysis_kind_ref": kind, "has_provider_execution_attempt": attempted,
-            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID, "next_cursor": None,
+            "schema_id": "nmr.provider.jobs.list.response.v1", "next_cursor": None,
             "jobs": [{"analysis_kind_ref": kind, "created_at": "2026-07-17T01:00:00Z",
                       "input_byte_length": len(job.input), "input_fingerprint": job.input_fingerprint,
-                      "input_schema_id": JOB_INPUT_SCHEMA_ID, "job_ref": job.job_ref}] if visible else [],
+                      "input_schema_id": INPUT_SCHEMA, "job_ref": job.job_ref}] if visible else [],
         }
 
     def do_POST(self):

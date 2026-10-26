@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 from dataclasses import fields
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -29,7 +31,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressReporter,
     prepare_attempt_progress,
 )
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
@@ -375,8 +377,11 @@ def _failure_policy() -> AnalysisFailurePolicy:
 def _job_input() -> VerifiedJobInput:
     exact = b"fixture input"
     return VerifiedJobInput(
-        job_ref="job:fixture",
-        input_fingerprint="sha256:" + sha256(exact).hexdigest(),
-        input_byte_length=len(exact),
-        specification_text=exact.decode("utf-8"),
+        identity=FeedInputFacts(
+            job_ref="job:fixture",
+            input_schema_id=INPUT_SCHEMA,
+            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+            input_byte_length=len(exact),
+        ),
+        specification_bytes=exact,
     )

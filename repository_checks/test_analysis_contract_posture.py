@@ -21,7 +21,7 @@ _ALLOWED_CONTRACT_DEPENDENCIES = frozenset(
         "magnet_provider.attempt_identity",
         "magnet_provider.attempt_outcome",
         "magnet_provider.attempt_progress",
-        "magnet_provider.job_input",
+        "provider_core.job_input",
         "magnet_provider.run_generation",
         "magnet_provider.text_provenance",
     }
@@ -51,7 +51,7 @@ class AnalysisContractPostureTests(unittest.TestCase):
         imported = {
             module
             for module in _imported_modules(_parse(source))
-            if module.startswith("magnet_provider.")
+            if module.startswith(("magnet_provider.", "provider_core."))
         }
 
         self.assertEqual(imported, _ALLOWED_CONTRACT_DEPENDENCIES)

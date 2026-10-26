@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 import asyncio
 from hashlib import sha256
 from importlib.resources import files
@@ -65,7 +67,7 @@ from magnet_provider.interpreter import (
     interpret,
     require_interpreter_endpoint_identity,
 )
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.provider_events import InterpreterEndpointFailed
 from magnet_provider.text_provenance import ProviderDiagnosticText
 
@@ -1474,10 +1476,13 @@ def _request(specification_text: str | None = None) -> AnalysisRequest:
     return AnalysisRequest(
         provider_attempt_key="e01-test-attempt",
         job_input=VerifiedJobInput(
-            job_ref="job:interpreter-test",
-            input_fingerprint="sha256:" + sha256(exact_bytes).hexdigest(),
-            input_byte_length=len(exact_bytes),
-            specification_text=specification_text,
+            identity=FeedInputFacts(
+                job_ref="job:interpreter-test",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(exact_bytes).hexdigest(),
+                input_byte_length=len(exact_bytes),
+            ),
+            specification_bytes=specification_text.encode("utf-8"),
         ),
     )
 

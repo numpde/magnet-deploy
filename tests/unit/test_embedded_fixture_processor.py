@@ -1,5 +1,7 @@
 """Prove deterministic execution through the real generic processor port."""
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 from hashlib import sha256
 import unittest
 
@@ -9,7 +11,7 @@ from magnet_provider.analysis_contract import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider_bindings.embedded_fixture.analysis_failure_policy import (
     EmbeddedFixtureFailureKind,
 )
@@ -76,10 +78,13 @@ def _request(text: str) -> AnalysisRequest:
     return AnalysisRequest(
         provider_attempt_key="embedded-fixture-attempt",
         job_input=VerifiedJobInput(
-            job_ref="job:embedded-fixture",
-            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
-            input_byte_length=len(exact),
-            specification_text=text,
+            identity=FeedInputFacts(
+                job_ref="job:embedded-fixture",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+                input_byte_length=len(exact),
+            ),
+            specification_bytes=text.encode("utf-8"),
         ),
     )
 

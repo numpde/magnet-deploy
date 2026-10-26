@@ -396,7 +396,7 @@ _EVENT_CASES = (
             started_at=_AT,
         ),
         "provider_event='attempt_active_replay_skipped'; "
-        "selection.input_facts.job_ref='job:one'; "
+        "selection.input.job_ref='job:one'; "
         "receipt.provider_attempt_key='attempt-key'; "
         "receipt.execution_attempt_ref='execution:one'; "
         f"started_at='{_AT_TEXT}'",
@@ -410,7 +410,7 @@ _EVENT_CASES = (
             started_at=_AT,
         ),
         "provider_event='attempt_terminal_replayed'; "
-        "selection.input_facts.job_ref='job:one'; "
+        "selection.input.job_ref='job:one'; "
         "receipt.provider_attempt_key='attempt-key'; "
         "receipt.execution_attempt_ref='execution:one'; "
         "receipt.disposition.value='replayed_terminal'; "
@@ -424,8 +424,15 @@ _EVENT_CASES = (
         "provider_event='job_feed_invalid'; error.reason='page_shape'",
     ),
     (
-        events.UnexpectedInternalException(),
-        "provider_event='unexpected_internal_exception'",
+        events.ProviderIntakeReadFailed(
+            operation="job_input", implementation_ref="e01", detail="safe evidence",
+        ),
+        "provider_event='provider_intake_read_failed'; operation='job_input'; "
+        "implementation_ref='e01'; detail='safe evidence'",
+    ),
+    (
+        events.UnexpectedInternalException(detail="safe evidence"),
+        "provider_event='unexpected_internal_exception'; detail='safe evidence'",
     ),
     (
         events.AnalysisRetryRecovered(

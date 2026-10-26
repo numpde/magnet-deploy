@@ -4,6 +4,8 @@ These peers supply synthetic results, not chemistry or checkpoint inference.
 The maintained runtime checker uses the same processor with the real worker.
 """
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 import asyncio
 from hashlib import sha256
 from importlib import metadata
@@ -28,13 +30,13 @@ from magnet_provider.analysis_execution import (
 )
 from magnet_provider.attempt_progress import ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.interpreter import InterpreterEndpoint, InterpreterToolInvocation, InterpreterTurn, InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.runner_session import (
     RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
 )
-from magnet_provider.text_provenance import ProviderDiagnosticText, UserProvidedText
+from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward import processor
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor, UnixRunnerBackend, InterpretationCapability
 from magnet_runner_contracts.runner_g_01_nmr_forward import session
@@ -476,8 +478,13 @@ def _request(text):
     return AnalysisRequest(
         provider_attempt_key="g01-test-attempt",
         job_input=VerifiedJobInput(
-            job_ref="job:g01-test", input_fingerprint="sha256:" + sha256(raw).hexdigest(),
-            input_byte_length=len(raw), specification_text=UserProvidedText(text),
+            identity=FeedInputFacts(
+                job_ref="job:g01-test",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(raw).hexdigest(),
+                input_byte_length=len(raw),
+            ),
+            specification_bytes=text.encode("utf-8"),
         ),
     )
 

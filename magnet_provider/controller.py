@@ -1,7 +1,7 @@
 """Own the complete selected-Job lifecycle without model semantics.
 
 The analysis lane owns feed traversal and process-level fatal projection.  This
-module owns everything after a ``SelectedJob`` enters the lane: pre-start
+module owns everything after a ``DiscoveredJob`` enters the lane: pre-start
 admission, Attempt mutation ordering, analysis/cancellation coordination,
 terminal delivery, reconciliation/hold decisions, and post-terminal readiness.
 
@@ -23,7 +23,8 @@ import magnet_provider.analysis_lane_control as _lane_control
 import magnet_provider.analysis_lane_hold as _lane_hold
 import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.attempt_observation as _attempt_observation
-import magnet_provider.job_feed as _job_feed
+from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.job_feed import DiscoveredJob
 import magnet_provider.provider_events as _events
 import magnet_provider.attempt_ownership as _attempt_ownership
 import magnet_provider.provider_protocol as _provider_protocol
@@ -46,7 +47,7 @@ from magnet_provider.attempt_start import (
     parse_attempt_start_response,
     prepare_attempt_start,
 )
-from magnet_provider.job_input import JobInputError, parse_job_input_read_response
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_pacing import ProviderPace, call_provider_pace
 from magnet_provider.provider_status import AnalysisLaneStatusBoard
@@ -100,10 +101,11 @@ if set(_ANALYSIS_EXECUTION_FATAL_REASONS) != set(
 
 
 async def run_selected_job(
-    selection: _job_feed.SelectedJob,
+    selection: DiscoveredJob,
     *,
     lane: RunningAnalysisLane,
     provider_client: _provider_protocol.ProviderProtocolClient,
+    intake_api: ProviderAPI,
     terminal_handoff: TerminalHandoff,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
@@ -146,6 +148,7 @@ async def run_selected_job(
                     implementation_ref=identity.implementation_ref,
                     authority=lane.authority,
                     provider_client=provider_client,
+                    intake_api=intake_api,
                     terminal_handoff=terminal_handoff,
                     wait_before_admission=control.wait_before_admission,
                     analysis_processor=lane.processor,
@@ -304,7 +307,7 @@ async def run_selected_job(
                 case _run_outcome.ExistingTerminal(start_receipt=receipt):
                     event_logging.emit(
                         _events.AttemptTerminalReplayed(
-                            job_ref=selection.input_facts.job_ref,
+                            job_ref=selection.input.job_ref,
                             provider_attempt_key=receipt.provider_attempt_key,
                             execution_attempt_ref=receipt.execution_attempt_ref,
                             disposition=receipt.disposition,
@@ -336,7 +339,14 @@ async def run_selected_job(
                         identity.implementation_ref,
                         False,
                     )
-                    if await call_provider_pace(pace, stop_event, poll_interval):
+                    minimum_delay = (
+                        outcome.retry_after_seconds
+                        if type(outcome) is _run_outcome.InputReadUnavailable else None
+                    )
+                    if await call_provider_pace(
+                        pace, stop_event, poll_interval,
+                        minimum_delay_seconds=minimum_delay or None,
+                    ):
                         return SelectedJobDisposition.EXIT_SUCCESS
                     # Only a new feed response may restore readiness after this
                     # selected-Job path withdrew it and paced once.
@@ -347,7 +357,7 @@ async def run_selected_job(
                 case _run_outcome.ExistingInProgress(start_receipt=receipt):
                     event_logging.emit(
                         _events.AttemptActiveReplaySkipped(
-                            job_ref=selection.input_facts.job_ref,
+                            job_ref=selection.input.job_ref,
                             provider_attempt_key=receipt.provider_attempt_key,
                             execution_attempt_ref=receipt.execution_attempt_ref,
                             started_at=receipt.started_at,
@@ -375,25 +385,26 @@ async def run_selected_job(
 
 
 def _provider_attempt_key_for(
-    selection: _job_feed.SelectedJob,
+    selection: DiscoveredJob,
     authority: _analysis.RunAuthority,
 ) -> str:
     generation = authority.generation
     return derive_provider_attempt_key(
         provider_ref=generation.provider_ref,
         run_generation_fingerprint=run_generation_fingerprint(generation),
-        job_ref=selection.input_facts.job_ref,
-        input_fingerprint=selection.input_facts.input_fingerprint,
+        job_ref=selection.input.job_ref,
+        input_fingerprint=selection.input.input_fingerprint,
     )
 
 
 async def run_one(
-    selection: _job_feed.SelectedJob,
+    selection: DiscoveredJob,
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: _analysis.RunAuthority,
     provider_client: _provider_protocol.ProviderProtocolClient,
+    intake_api: ProviderAPI,
     terminal_handoff: TerminalHandoff,
     wait_before_admission: Callable[[], Awaitable[bool]],
     analysis_processor: _analysis.ProviderAnalysisProcessor,
@@ -421,6 +432,7 @@ async def run_one(
         implementation_ref=implementation_ref,
         authority=authority,
         provider_client=provider_client,
+        intake_api=intake_api,
         terminal_handoff=terminal_handoff,
         wait_before_admission=wait_before_admission,
         analysis_processor=analysis_processor,
@@ -440,7 +452,7 @@ async def run_one(
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and bounded evidence through this frame.
     del selection, event_logging, implementation_ref, authority
-    del provider_client, analysis_processor, terminal_handoff, wait_before_admission
+    del provider_client, intake_api, analysis_processor, terminal_handoff, wait_before_admission
     del report_attempt_observation_availability
     del wait_before_attempt_observation
     del report_analysis_availability, wait_before_analysis_retry
@@ -463,12 +475,13 @@ async def run_one(
 
 
 async def _run_one_lifecycle(
-    selection: _job_feed.SelectedJob,
+    selection: DiscoveredJob,
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: _analysis.RunAuthority,
     provider_client: _provider_protocol.ProviderProtocolClient,
+    intake_api: ProviderAPI,
     terminal_handoff: TerminalHandoff,
     wait_before_admission: Callable[[], Awaitable[bool]],
     analysis_processor: _analysis.ProviderAnalysisProcessor,
@@ -484,11 +497,11 @@ async def _run_one_lifecycle(
 ) -> _run_outcome.RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
-    if type(selection) is not _job_feed.SelectedJob:
+    if type(selection) is not DiscoveredJob:
         raise _run_outcome.FatalRunError("selection_type")
     if type(authority) is not _analysis.RunAuthority:
         raise _run_outcome.FatalRunError("authority_type")
-    feed = selection.input_facts
+    feed = selection.input
     selected_analysis_kind = selection.analysis_kind_ref
     generation = authority.generation
     provider_ref = generation.provider_ref
@@ -508,26 +521,33 @@ async def _run_one_lifecycle(
         raise _run_outcome.FatalRunError("processor_analysis_kind_mismatch")
     provider_attempt_key = _provider_attempt_key_for(selection, authority)
     try:
-        input_read_outcome = await provider_client.read_job_input(
-            job_ref=feed.job_ref,
-            analysis_kind_ref=analysis_kind_ref,
+        job_input = await intake_api.job_input(
+            feed, analysis_kind_ref=analysis_kind_ref, owner=intake_api,
         )
-    except Exception:
+    except ApiFailure as failure:
+        try:
+            await intake_api.retire(owner=intake_api)
+        except Exception as error:
+            event_logging.emit(_events.ProviderIntakeReadFailed(
+                operation="job_input", implementation_ref=implementation_ref,
+                detail=core_failure_diagnostic(error),
+            ))
+            raise _run_outcome.FatalRunError("provider_input_retirement_failed") from None
+        event_logging.emit(_events.ProviderIntakeReadFailed(
+            operation="job_input", implementation_ref=implementation_ref,
+            detail=core_failure_diagnostic(failure),
+        ))
+        if failure.status == 404 and failure.problem_code == "resource_not_found":
+            return _run_outcome.StaleSelection()
+        if intake_api.can_retry_read(failure):
+            return _run_outcome.InputReadUnavailable(failure.retry_after_seconds)
+        raise _run_outcome.FatalRunError("provider_input_read_failed") from None
+    except Exception as error:
+        event_logging.emit(_events.ProviderIntakeReadFailed(
+            operation="job_input", implementation_ref=implementation_ref,
+            detail=core_failure_diagnostic(error),
+        ))
         raise _run_outcome.FatalRunError("provider_input_delivery_exception") from None
-    if type(input_read_outcome) is _provider_protocol.ProviderProtocolFailure:
-        raise _run_outcome.FatalRunError(
-            f"provider_input_delivery:{input_read_outcome.reason.value}"
-        ) from None
-    if type(input_read_outcome) is _provider_protocol.JobInputReadUnavailable:
-        return _run_outcome.InputReadUnavailable()
-    if type(input_read_outcome) is _provider_protocol.ProviderJobNotFound:
-        return _run_outcome.StaleSelection()
-    try:
-        job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
-    except JobInputError as exc:
-        raise _run_outcome.FatalRunError(
-            f"invalid_job_input_response:{exc.reason}"
-        ) from None
 
     try:
         processor_ready = await analysis_processor.ensure_ready()

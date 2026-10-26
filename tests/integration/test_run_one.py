@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from provider_core.api import ProviderAPI
+from provider_core.signing import SigningIdentity
+from provider_core.transport import HttpResponse
+
 import ast
 import asyncio
 from base64 import b64encode
@@ -74,13 +79,8 @@ from magnet_provider.run_outcome import (
     StaleSelection,
     TerminalDeliveryEvidenceReason,
 )
-from magnet_provider.job_feed import SelectedJob
-from magnet_provider.job_input import (
-    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    JOB_INPUT_SCHEMA_ID,
-    AdmittedFeedInputFacts,
-    VerifiedJobInput,
-)
+from provider_core.job_feed import DiscoveredJob
+from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA, FeedInputFacts, VerifiedJobInput
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_event_logging as _event_logging
 import magnet_provider.provider_events as _events
@@ -90,7 +90,6 @@ from magnet_provider.provider_protocol import (
     ExecutionAttemptNotFound,
     ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
-    JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderProtocolClient,
     ProviderProtocolFailure,
@@ -134,9 +133,9 @@ def _input_response() -> bytes:
             "canonical_input_base64": b64encode(JOB_INPUT_BYTES).decode("ascii"),
             "input_byte_length": len(JOB_INPUT_BYTES),
             "input_fingerprint": INPUT_FINGERPRINT,
-            "input_schema_id": JOB_INPUT_SCHEMA_ID,
+            "input_schema_id": INPUT_SCHEMA,
             "job_ref": JOB_REF,
-            "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+            "schema_id": RESPONSE_SCHEMA,
         }
     )
 
@@ -264,11 +263,11 @@ def _selection(
     *,
     analysis_kind_ref: str = ANALYSIS_KIND_REF,
     created_at: datetime = CREATED_AT,
-) -> SelectedJob:
-    return SelectedJob(
-        input_facts=AdmittedFeedInputFacts(
+) -> DiscoveredJob:
+    return DiscoveredJob(
+        input=FeedInputFacts(
             job_ref=JOB_REF,
-            input_schema_id=JOB_INPUT_SCHEMA_ID,
+            input_schema_id=INPUT_SCHEMA,
             input_fingerprint=INPUT_FINGERPRINT,
             input_byte_length=len(JOB_INPUT_BYTES),
         ),
@@ -283,7 +282,7 @@ class _ProtocolScript:
         calls: list[str],
         *,
         input_read_outcomes: (
-            tuple[bytes | ProviderJobNotFound | JobInputReadUnavailable, ...] | None
+            tuple[bytes | HttpResponse, ...] | None
         ) = None,
         start_outcomes: (
             tuple[
@@ -362,12 +361,12 @@ class _ProtocolScript:
     def fail_command(self) -> PreparedAttemptFail | None:
         return self.fail_commands[-1] if self.fail_commands else None
 
-    async def read_job_input(
+    async def input_response(
         self,
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable:
+    ) -> bytes | HttpResponse:
         delivery_index = self._calls.count("input.read")
         if (
             delivery_index >= len(self._input_read_outcomes)
@@ -540,7 +539,7 @@ class _HandoffScript:
 
 
 async def _run_one(
-    selection: SelectedJob,
+    selection: DiscoveredJob,
     *,
     implementation_ref: str = "e01",
     authority: RunAuthority,
@@ -580,6 +579,7 @@ async def _run_one(
         implementation_ref=implementation_ref,
         authority=authority,
         provider_client=provider_client,
+        intake_api=_intake_api(provider_client),
         terminal_handoff=(_HandoffScript(provider_client) if terminal_handoff is None else terminal_handoff),
         wait_before_admission=wait_before_admission,
         analysis_processor=analysis_processor,
@@ -879,7 +879,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
-        client_outcome = ProviderJobNotFound()
+        client_outcome = _input_http_response(404)
         client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
@@ -899,7 +899,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_input_read_unavailability_returns_retryable_marker(self) -> None:
         calls: list[str] = []
-        client_outcome = JobInputReadUnavailable()
+        client_outcome = _input_http_response(503, retry_after=b"120")
         client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         result = await _run_one(
@@ -910,6 +910,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIs(type(result), InputReadUnavailable)
+        self.assertEqual(result.retry_after_seconds, 120)
         self.assertEqual(calls, ["input.read"])
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.start_command)
@@ -2051,6 +2052,40 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_input_retirement_failure_reports_both_causes_and_detaches_input(self):
+        calls = []
+        client = _ProtocolScript(calls, input_read_outcomes=(
+            _input_http_response(500, body=b"private-response-marker"),
+        ))
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
+        with patch.object(
+            _InputTransport, "retire",
+            AsyncMock(side_effect=PermissionError(13, "private-retirement-marker", "/private/input-path")),
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
+            with self.assertRaises(FatalRunError) as raised:
+                await _run_one(
+                    _selection(), authority=_authority(), provider_client=client,
+                    analysis_processor=processor,
+                )
+        self.assertEqual(raised.exception.reason, "provider_input_retirement_failed")
+        self.assertIsNone(raised.exception.__context__)
+        self.assertIsNone(raised.exception.__cause__)
+        message = "\n".join(record.getMessage() for record in logs.records)
+        self.assertIn('"status": 500', message)
+        self.assertIn("request:test", message)
+        self.assertIn('"errno": 13', message)
+        self.assertNotIn("private-response-marker", message)
+        self.assertNotIn("private-retirement-marker", message)
+        self.assertNotIn("/private/input-path", message)
+        self.assertEqual(calls, ["input.read"])
+        self.assertEqual(processor.requests, [])
+        trace = raised.exception.__traceback__
+        while trace is not None:
+            if trace.tb_frame.f_code.co_name == "run_one":
+                for name in ("intake_api", "provider_client", "analysis_processor", "selection"):
+                    self.assertNotIn(name, trace.tb_frame.f_locals)
+            trace = trace.tb_next
+
     """Prove the public controller boundary retains only reviewed evidence."""
 
     async def test_handled_earlier_cancellation_does_not_cancel_analysis_join(
@@ -2286,7 +2321,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
 
         class FailingInputReadClient(_ProtocolScript):
-            async def read_job_input(
+            async def input_response(
                 self,
                 *,
                 job_ref: str,
@@ -2340,9 +2375,9 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (
                 b"private malformed input response",
-                "invalid_job_input_response:invalid_response_json",
+                "provider_input_read_failed",
             ),
-            (object(), "invalid_job_input_response:response_type"),
+            (object(), "provider_input_read_failed"),
         )
         for input_read_outcome, reason in cases:
             with self.subTest(reason=reason):
@@ -2516,6 +2551,50 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
+
+
+
+class _InputTransport:
+    retirement_confirmed = True
+    pending_owner = None
+    last_failure = None
+
+    def __init__(self, script):
+        self.script = script
+        self.owner = None
+
+    async def exchange(self, request, *, maximum_bytes, owner):
+        self.owner = owner
+        if request.url.raw_path != b"/provider/v1/jobs/job:one/input?analysis_kind_ref=mol_from_1h_peaks":
+            raise AssertionError("Unexpected input request target")
+        result = await self.script.input_response(job_ref=JOB_REF, analysis_kind_ref=ANALYSIS_KIND_REF)
+        return result if type(result) is HttpResponse else _input_http_response(200, body=result)
+
+    async def retire(self, *, owner):
+        if owner is not self.owner:
+            raise AssertionError("Input retirement changed exchange owner")
+
+
+def _intake_api(script):
+    return ProviderAPI(
+        SigningIdentity("https://nmr.example", "credential:provider:one", Ed25519PrivateKey.generate()),
+        _InputTransport(script), expected_topology="dev-local",
+    )
+
+
+def _input_http_response(status, *, body=b"", retry_after=None):
+    headers = ((b"nmr-api-topology", b"dev-local"), (b"cache-control", b"no-store"),
+               (b"content-type", b"application/json"), (b"x-request-id", b"request:test"))
+    if status == 404:
+        headers = tuple((name, b"application/problem+json" if name == b"content-type" else value) for name, value in headers)
+        body = canonical_json_bytes({
+            "instance": "urn:nmr-api:request:request%3Atest", "request_id": "request:test",
+            "status": 404, "title": "Resource not found", "type": "urn:nmr-api:problem:not-found",
+            "code": "resource_not_found", "detail": "The signed request was rejected.",
+        })
+    if retry_after is not None:
+        headers += ((b"retry-after", retry_after),)
+    return HttpResponse(status, headers, body)
 
 
 if __name__ == "__main__":

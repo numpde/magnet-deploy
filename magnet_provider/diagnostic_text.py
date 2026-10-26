@@ -27,7 +27,10 @@ def core_failure_diagnostic(error: BaseException, *, maximum_chars: int = 8192) 
 
     def describe_owner(current, _text, _window):
         # Other core projections can contain scientific input or model replies.
-        return owned_details(current) if type(current) in admitted_details else {}
+        details = owned_details(current) if type(current) in admitted_details else {}
+        if type(current) is ApiFailure and current.retry_after_seconds is not None:
+            details["retry_after_seconds"] = current.retry_after_seconds
+        return details
 
     return diagnostic_text(
         json.dumps(failure_evidence(error, secrets=(), describe_owner=describe_owner), ensure_ascii=True),

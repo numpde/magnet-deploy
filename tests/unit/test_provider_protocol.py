@@ -12,17 +12,14 @@ from magnet_provider.provider_protocol import (
     ExecutionAttemptNotFound,
     ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
-    JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderProtocolContractError,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     ProviderProtocolClient,
-    ProviderJobInputClient,
     ProviderAttemptStartClient,
     ProviderAttemptReadClient,
     ProviderAttemptProgressClient,
-    require_provider_job_input_client,
     require_provider_attempt_start_client,
     require_provider_attempt_read_client,
     require_provider_attempt_progress_client,
@@ -57,7 +54,6 @@ class ProviderProtocolValueTests(unittest.TestCase):
         expected_fields = {
             ProviderProtocolFailure: ("reason", "commit_certainty", "problem"),
             ProviderJobNotFound: ("problem",),
-            JobInputReadUnavailable: (),
             ExecutionAttemptUnavailable: ("commit_certainty", "problem"),
             ExecutionAttemptNotFound: ("problem",),
             ExecutionAttemptReadUnavailable: (),
@@ -100,7 +96,6 @@ class ProviderProtocolValueTests(unittest.TestCase):
 
 class ProviderProtocolClientTests(unittest.TestCase):
     _PORTS = (
-        "read_job_input",
         "start_attempt",
         "read_execution_attempt",
         "report_attempt_progress",
@@ -127,7 +122,6 @@ class ProviderProtocolClientTests(unittest.TestCase):
 
     def test_narrow_validators_own_only_their_ports(self) -> None:
         cases = (
-            (ProviderJobInputClient, require_provider_job_input_client, ("read_job_input",)),
             (ProviderAttemptStartClient, require_provider_attempt_start_client, ("start_attempt",)),
             (ProviderAttemptReadClient, require_provider_attempt_read_client, ("read_execution_attempt",)),
             (ProviderAttemptProgressClient, require_provider_attempt_progress_client, ("report_attempt_progress",)),
@@ -149,8 +143,7 @@ class ProviderProtocolClientTests(unittest.TestCase):
             not set(self._PORTS).intersection(ProviderProtocolClient.__dict__)
         )
         for port in (
-            ProviderJobInputClient,
-            ProviderAttemptStartClient,
+                    ProviderAttemptStartClient,
             ProviderAttemptReadClient,
             ProviderAttemptProgressClient,
         ):

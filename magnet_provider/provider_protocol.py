@@ -54,9 +54,6 @@ class ProviderJobNotFound:
 
 
 
-@dataclass(frozen=True, slots=True)
-class JobInputReadUnavailable:
-    """No authoritative Job input-read outcome was available."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,18 +87,6 @@ class ExecutionAttemptConflict:
 
 
 
-class ProviderJobInputClient(Protocol):
-    async def read_job_input(
-        self,
-        *,
-        job_ref: str,
-        analysis_kind_ref: str,
-    ) -> (
-        bytes
-        | ProviderJobNotFound
-        | JobInputReadUnavailable
-        | ProviderProtocolFailure
-    ): ...
 
 class ProviderAttemptStartClient(Protocol):
     async def start_attempt(
@@ -145,7 +130,6 @@ class ProviderAttemptProgressClient(Protocol):
         ...
 
 class ProviderProtocolClient(
-    ProviderJobInputClient,
     ProviderAttemptStartClient,
     ProviderAttemptReadClient,
     ProviderAttemptProgressClient,
@@ -160,14 +144,6 @@ def _require_ports(value: object, ports: tuple[str, ...]) -> object:
     return value
 
 
-def require_provider_job_input_client(
-    value: object,
-    /,
-) -> ProviderJobInputClient:
-    return cast(
-        ProviderJobInputClient,
-        _require_ports(value, ("read_job_input",)),
-    )
 
 
 def require_provider_attempt_start_client(
@@ -204,7 +180,6 @@ def require_provider_protocol_client(
     value: object,
     /,
 ) -> ProviderProtocolClient:
-    require_provider_job_input_client(value)
     require_provider_attempt_start_client(value)
     require_provider_attempt_read_client(value)
     require_provider_attempt_progress_client(value)

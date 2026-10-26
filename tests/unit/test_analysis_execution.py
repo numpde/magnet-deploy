@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 import asyncio
 import ast
 import logging
@@ -13,7 +15,7 @@ from unittest.mock import AsyncMock
 
 import magnet_provider.analysis_execution as _analysis_execution
 import magnet_provider.analysis_contract as _analysis_contract
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.attempt_progress import (
     ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
     AttemptProgressPhase,
@@ -56,10 +58,13 @@ def _analysis_request() -> _analysis_contract.AnalysisRequest:
     return _analysis_contract.AnalysisRequest(
         provider_attempt_key=_PROVIDER_ATTEMPT_KEY,
         job_input=VerifiedJobInput(
-            job_ref="job:analysis-exec",
-            specification_text="public text",
-            input_byte_length=len(exact),
-            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+            identity=FeedInputFacts(
+                job_ref="job:analysis-exec",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+                input_byte_length=len(exact),
+            ),
+            specification_bytes="public text".encode("utf-8"),
         ),
     )
 

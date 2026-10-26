@@ -80,13 +80,13 @@ async def join_cleanup_task(task: asyncio.Task[object]) -> None:
 
 async def close_server_and_services(
     server_http: httpx.AsyncClient,
-    services: tuple[AnalysisLaneService, ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
     *,
     event_logging: ProviderEventLogging,
     failures: set[CleanupFailureKey],
     interrupt_runtime: bool = False,
     hello_api: ProviderAPI | None,
-) -> BaseException | None:
+) -> tuple[Exception, ...]:
     """Close delivery before interrupting or gracefully closing local analysis.
 
     The pinned HTTPX client enters its closed state before transport teardown,
@@ -96,22 +96,45 @@ async def close_server_and_services(
     evidence to report, but must not strand later owners.
     """
 
-    hello_failure = None
+    api_failures: list[Exception] = []
     if hello_api is not None:
         try:
             await hello_api.retire(owner=hello_api)
         except Exception as error:
-            hello_failure = error
+            failure = error
             key = (None, None, "hello_api_retire")
             if key not in failures:
                 failures.add(key)
                 try:
                     event_logging.emit(_events.ProviderHelloFailed(detail=core_failure_diagnostic(error)))
                 except Exception as reporting_error:
-                    hello_failure = ExceptionGroup(
+                    failure = ExceptionGroup(
                         "Provider Hello retirement and its diagnostic failed.",
                         (error, reporting_error),
                     )
+            api_failures.append(failure)
+    for service, intake_api in lane_resources:
+        try:
+            await intake_api.retire(owner=intake_api)
+        except Exception as error:
+            failure = error
+            identity = service.identity
+            key = (identity.implementation_ref, "intake_api", "intake_api_retire")
+            if key not in failures:
+                failures.add(key)
+                try:
+                    event_logging.emit(_events.CleanupFailed(
+                        operation="intake_api_retire", reason=core_failure_diagnostic(error),
+                        implementation_ref=identity.implementation_ref,
+                        analysis_kind_ref=identity.analysis_kind_ref,
+                        resource_name="intake_api",
+                    ))
+                except Exception as reporting_error:
+                    failure = ExceptionGroup(
+                        "Provider intake retirement and its diagnostic failed.",
+                        (error, reporting_error),
+                    )
+            api_failures.append(failure)
     await _attempt_cleanup(
         server_http.aclose(),
         event_logging=event_logging,
@@ -119,25 +142,25 @@ async def close_server_and_services(
         operation="server_http_close",
     )
     await _close_analysis_runtimes(
-        services,
+        tuple(service for service, _api in lane_resources),
         event_logging=event_logging,
         failures=failures,
         interrupt_runtime=interrupt_runtime,
     )
-    return hello_failure
+    return tuple(api_failures)
 
 
 async def finalize_provider(
     server_http: httpx.AsyncClient,
     provider_client: ProviderHttpClient | None,
-    services: tuple[AnalysisLaneService, ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
     loop: asyncio.AbstractEventLoop,
     installed_signal_handlers: tuple[signal.Signals, ...],
     failures: set[CleanupFailureKey],
     *,
     terminal_handoff: TerminalHandoff,
     hello_api: ProviderAPI | None,
-) -> BaseException | None:
+) -> tuple[Exception, ...]:
     """Close process-owned resources under one final-cleanup policy snapshot."""
 
     event_logging = ProviderEventLogging.load()
@@ -147,9 +170,9 @@ async def finalize_provider(
         failures=failures,
         operation="terminal_handoff_retire",
     )
-    hello_failure = await close_server_and_services(
+    api_failures = await close_server_and_services(
         server_http,
-        services,
+        lane_resources,
         event_logging=event_logging,
         failures=failures,
         hello_api=hello_api,
@@ -167,7 +190,7 @@ async def finalize_provider(
         event_logging=event_logging,
         failures=failures,
     )
-    return hello_failure
+    return api_failures
 
 
 async def _attempt_cleanup(

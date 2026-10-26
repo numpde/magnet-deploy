@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 from magnet_provider.result_verbosity import ResultVerbosity
 
 import asyncio
@@ -36,7 +38,7 @@ from magnet_provider.interpreter import (
     InterpreterToolInvocation,
     InterpreterTurn,
 )
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
@@ -187,10 +189,13 @@ def _analysis_request() -> AnalysisRequest:
     return AnalysisRequest(
         provider_attempt_key="serve-check-succeeded",
         job_input=VerifiedJobInput(
-            job_ref="job:serve-check",
-            input_fingerprint="sha256:" + sha256(exact_input).hexdigest(),
-            input_byte_length=len(exact_input),
-            specification_text=_SOURCE_TEXT,
+            identity=FeedInputFacts(
+                job_ref="job:serve-check",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(exact_input).hexdigest(),
+                input_byte_length=len(exact_input),
+            ),
+            specification_bytes=_SOURCE_TEXT.encode("utf-8"),
         ),
     )
 

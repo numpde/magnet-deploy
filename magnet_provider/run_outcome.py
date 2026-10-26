@@ -77,6 +77,8 @@ class StaleSelection:
 class InputReadUnavailable:
     """Server A could not provide the selected Job input."""
 
+    retry_after_seconds: float | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class AnalysisProcessorUnavailable:

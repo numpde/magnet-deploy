@@ -45,8 +45,7 @@ from magnet_provider.attempt_progress import (
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.attempt_start import ATTEMPT_START_RESPONSE_SCHEMA_ID, prepare_attempt_start
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
-from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
-from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID, JOB_INPUT_SCHEMA_ID
+from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider._nmr_api_failures import terminal_report_condition
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
@@ -456,10 +455,10 @@ class _Handler(BaseHTTPRequestHandler):
                                 attempt=not path.endswith("/input"))
                 if path == f"/provider/v1/jobs/{job.job_ref}/input":
                     self._send_json({
-                        "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID, "job_ref": job.job_ref,
+                        "schema_id": RESPONSE_SCHEMA, "job_ref": job.job_ref,
                         "canonical_input_base64": b64encode(job.raw_input).decode("ascii"),
                         "input_byte_length": len(job.raw_input), "input_fingerprint": job.fingerprint,
-                        "input_schema_id": JOB_INPUT_SCHEMA_ID,
+                        "input_schema_id": INPUT_SCHEMA,
                     })
                     return
                 if path == f"/provider/v1/execution-attempts/{job.attempt_ref}" and job.attempt is not None:
@@ -487,12 +486,12 @@ class _Handler(BaseHTTPRequestHandler):
             raise ValueError("initial_feed_view_order")
         self.server.feed_views.append(attempted)
         self._send_json({
-            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID, "analysis_kind_ref": ANALYSIS_KIND_REF,
+            "schema_id": "nmr.provider.jobs.list.response.v1", "analysis_kind_ref": ANALYSIS_KIND_REF,
             "has_provider_execution_attempt": attempted, "next_cursor": None,
             "jobs": [{
                 "analysis_kind_ref": ANALYSIS_KIND_REF, "job_ref": job.job_ref,
                 "created_at": job.created_at, "input_byte_length": len(job.raw_input),
-                "input_fingerprint": job.fingerprint, "input_schema_id": JOB_INPUT_SCHEMA_ID,
+                "input_fingerprint": job.fingerprint, "input_schema_id": INPUT_SCHEMA,
             } for job in self.server.jobs if self.server.visible(job) and (job.attempt is not None) == attempted
                      and (job.attempt is None or job.attempt.state == "in_progress")],
         })

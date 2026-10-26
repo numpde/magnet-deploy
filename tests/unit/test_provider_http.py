@@ -28,17 +28,9 @@ from magnet_provider.provider_protocol import (
     ExecutionAttemptNotFound,
     ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
-    JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
-)
-from magnet_provider.job_feed import (
-    JOBS_LIST_RESPONSE_SCHEMA_ID,
-    MAX_JOB_FEED_RESPONSE_BYTES,
-    JobFeedError,
-    JobFeedPage,
-    JobFeedUnavailable,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 
@@ -53,98 +45,7 @@ _NONCE = b"0123456789abcdef"
 
 class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
 
-    async def test_feed_get_emits_exact_first_and_continuation_targets(self) -> None:
-        captured: list[httpx.Request] = []
 
-        async def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return _feed_response(
-                request=request,
-                analysis_kind_ref="mol_from_1h_peaks",
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client)
-            first = await client.read_job_feed_page(
-                analysis_kind_ref="mol_from_1h_peaks",
-                has_provider_execution_attempt=False,
-                limit=17,
-                cursor=None,
-            )
-            continued = await client.read_job_feed_page(
-                analysis_kind_ref="mol_from_1h_peaks",
-                has_provider_execution_attempt=False,
-                limit=17,
-                cursor="opaque_-cursor",
-            )
-
-        self.assertIs(type(first), JobFeedPage)
-        self.assertIs(type(continued), JobFeedPage)
-        self.assertEqual(
-            [request.url.raw_path for request in captured],
-            [
-                (
-                    b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
-                    b"&has_provider_execution_attempt=false&limit=17"
-                ),
-                (
-                    b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
-                    b"&has_provider_execution_attempt=false&limit=17"
-                    b"&cursor=opaque_-cursor"
-                ),
-            ],
-        )
-        for request in captured:
-            self.assertEqual(request.method, "GET")
-            self.assertEqual(await request.aread(), b"")
-            self.assertNotIn("content-digest", request.headers)
-
-    async def test_get_signs_and_sends_one_exact_target(self) -> None:
-        captured: list[httpx.Request] = []
-
-        async def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return _success_response(request)
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client)
-            outcome = await client.read_job_input(
-                job_ref="job:alpha",
-                analysis_kind_ref="mol_from_1h_peaks",
-            )
-
-        self.assertEqual(outcome, b'{"ok":true}')
-        self.assertEqual(len(captured), 1)
-        request = captured[0]
-        self.assertEqual(request.method, "GET")
-        self.assertEqual(request.headers.get_list("host"), [_AUTHORITY])
-        self.assertEqual(
-            request.url.raw_path,
-            (
-                b"/provider/v1/jobs/job:alpha/input"
-                b"?analysis_kind_ref=mol_from_1h_peaks"
-            ),
-        )
-        self.assertEqual(await request.aread(), b"")
-        self.assertNotIn("content-type", request.headers)
-        self.assertNotIn("content-digest", request.headers)
-        _assert_signature(
-            self,
-            request,
-            components=("@method", "@authority", "@path", "@query"),
-            values={
-                "@method": "GET",
-                "@authority": _AUTHORITY,
-                "@path": "/provider/v1/jobs/job:alpha/input",
-                "@query": "?analysis_kind_ref=mol_from_1h_peaks",
-            },
-        )
 
     async def test_attempt_read_signs_the_verbatim_attempt_path(self) -> None:
         captured: list[httpx.Request] = []
@@ -391,120 +292,9 @@ class ProviderHttpProfileTests(unittest.TestCase):
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
 
 
-    async def test_feed_maps_authoritative_failures_and_unavailability(self) -> None:
-        cases = (
-            (
-                _problem_response(401),
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
-            ),
-            (
-                _problem_response(404),
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
-            ),
-            (_problem_response(408), JobFeedUnavailable()),
-            (
-                httpx.Response(401, stream=_BytesStream((b"{}",))),
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
-            ),
-            *(
-                (_unavailable_response(status), JobFeedUnavailable())
-                for status in (429, 500, 502, 503, 504)
-            ),
-        )
-        for response, expected in cases:
-            with self.subTest(status=response.status_code):
-                async with httpx.AsyncClient(
-                    transport=httpx.MockTransport(
-                        lambda _request, response=response: response
-                    ),
-                    trust_env=False,
-                ) as http_client:
-                    outcome = await _client(http_client).read_job_feed_page(
-                        analysis_kind_ref="mol_from_1h_peaks",
-                        has_provider_execution_attempt=False,
-                        limit=1,
-                        cursor=None,
-                    )
-                self.assertEqual(outcome, expected)
 
-    async def test_feed_preserves_supported_retry_after_without_changing_mutation_policy(self) -> None:
-        cases = (
-            ("120", 120.0),
-            (format_datetime(datetime.fromtimestamp(_CLOCK + 90, UTC), usegmt=True), 90.0),
-            ("0", None), ("-1", None), ("nan", None), ("9" * 400, None),
-            (format_datetime(datetime.fromtimestamp(_CLOCK - 10, UTC), usegmt=True), None),
-        )
-        for status in (429, 503):
-            for value, expected in cases:
-                with self.subTest(status=status, value=value):
-                    response = _unavailable_response(status)
-                    response.headers["retry-after"] = value
-                    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _request: response), trust_env=False) as http_client:
-                        result = await _client(http_client).read_job_feed_page(
-                            analysis_kind_ref="mol_from_1h_peaks", has_provider_execution_attempt=False, limit=1, cursor=None,
-                        )
-                    self.assertEqual(result, JobFeedUnavailable(retry_after_seconds=expected))
-        mutation = await _start_with_response(_unavailable_response(429))
-        self.assertIs(type(mutation), ProviderProtocolFailure)
-        self.assertIs(mutation.commit_certainty, ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE)
 
-    async def test_feed_invalid_success_envelope_is_protocol_failure(self) -> None:
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(
-                lambda _request: httpx.Response(
-                    200,
-                    headers={"content-type": "text/plain"},
-                    stream=_BytesStream((_feed_body(),)),
-                )
-            ),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(http_client).read_job_feed_page(
-                analysis_kind_ref="mol_from_1h_peaks",
-                has_provider_execution_attempt=False,
-                limit=1,
-                cursor=None,
-            )
-        self.assertEqual(
-            outcome,
-            ProviderProtocolFailure(
-                ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            ),
-        )
 
-    async def test_feed_success_body_is_bounded_before_parsing(self) -> None:
-        async def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(
-                200,
-                headers={"content-type": "application/json"},
-                stream=_BytesStream(
-                    (b"x" * MAX_JOB_FEED_RESPONSE_BYTES, b"overflow")
-                ),
-                request=request,
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            with self.assertRaises(JobFeedError) as caught:
-                await _client(http_client).read_job_feed_page(
-                    analysis_kind_ref="mol_from_1h_peaks",
-                    has_provider_execution_attempt=False,
-                    limit=1,
-                    cursor=None,
-                )
-        self.assertEqual(caught.exception.reason, "response_too_large")
 
     async def test_mutation_maps_problem_facts_and_unavailability(self) -> None:
         cases = (
@@ -799,35 +589,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("api_problem_diagnostic.rejection='invalid_diagnostic'", message)
         self.assertNotIn("api_problem_diagnostic.current_send_effect=", message)
 
-    async def test_read_maps_authoritative_and_unavailable_statuses(self) -> None:
-        cases = (
-            (
-                _problem_response(401),
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
-            ),
-            (_problem_response(404), ProviderJobNotFound()),
-            (_problem_response(408), JobInputReadUnavailable()),
-            *(
-                (_unavailable_response(status), JobInputReadUnavailable())
-                for status in (500, 502, 503, 504)
-            ),
-        )
-        for response, expected in cases:
-            with self.subTest(status=response.status_code):
-                async with httpx.AsyncClient(
-                    transport=httpx.MockTransport(
-                        lambda _request, response=response: response
-                    ),
-                    trust_env=False,
-                ) as http_client:
-                    outcome = await _client(http_client).read_job_input(
-                        job_ref="job:missing",
-                        analysis_kind_ref="mol_from_1h_peaks",
-                    )
-                self.assertEqual(outcome, expected)
 
     async def test_progress_not_found_uses_attempt_route_context(self) -> None:
         async with httpx.AsyncClient(
@@ -941,24 +702,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(outcome), bytes)
         self.assertEqual(len(outcome), maximum + 1)
 
-    async def test_rejects_untransportable_analysis_kind_locally(self) -> None:
-        async def reject_delivery(_request: httpx.Request) -> httpx.Response:
-            raise AssertionError("invalid query reached HTTP delivery")
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(reject_delivery),
-            trust_env=False,
-        ) as http_client:
-            for value in ("é" * 100, " private "):
-                with self.subTest(value_type=type(value).__name__):
-                    with self.assertRaisesRegex(
-                        ValueError,
-                        "bounded lower-snake key",
-                    ):
-                        await _client(http_client).read_job_input(
-                            job_ref="job:alpha",
-                            analysis_kind_ref=value,
-                        )
 
     async def test_http_io_timeout_bounds_request_send(self) -> None:
         async def handler(_request: httpx.Request) -> httpx.Response:
@@ -1081,19 +824,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(first_release=first_release):
                 await _prove_cleanup_pair_retained(self, first_release)
 
-    async def test_read_transport_failure_is_unavailable(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            raise httpx.ReadError("read failed", request=request)
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(http_client).read_job_input(
-                job_ref="job:alpha",
-                analysis_kind_ref="mol_from_1h_peaks",
-            )
-        self.assertIs(type(outcome), JobInputReadUnavailable)
 
     async def test_shared_http_close_interrupts_every_active_operation(
         self,
@@ -1105,10 +835,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             client = _client(http_client)
             async with asyncio.TaskGroup() as group:
                 read = group.create_task(
-                    client.read_job_input(
-                        job_ref="job:alpha",
-                        analysis_kind_ref="mol_from_1h_peaks",
-                    )
+                    client.read_execution_attempt("execution_attempt:sha256:" + "a" * 64)
                 )
                 mutation = group.create_task(
                     client.start_attempt(_start_command())
@@ -1116,7 +843,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 await transport.wait_until_full()
                 await http_client.aclose()
 
-            self.assertIs(type(read.result()), JobInputReadUnavailable)
+            self.assertIs(type(read.result()), ExecutionAttemptReadUnavailable)
             self.assertEqual(
                 mutation.result(),
                 ExecutionAttemptUnavailable(
@@ -1124,10 +851,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             with self.assertRaisesRegex(RuntimeError, "client has been closed"):
-                await client.read_job_input(
-                    job_ref="job:later",
-                    analysis_kind_ref="mol_from_1h_peaks",
-                )
+                await client.read_execution_attempt("execution_attempt:sha256:" + "b" * 64)
         self.assertEqual(transport.request_count, 2)
 
 class _BytesStream(httpx.AsyncByteStream):
@@ -1374,44 +1098,8 @@ def _success_response(request: httpx.Request | None = None) -> httpx.Response:
     )
 
 
-def _feed_body(
-    *,
-    analysis_kind_ref: str = "mol_from_1h_peaks",
-    jobs: list[dict[str, object]] | None = None,
-    next_cursor: str | None = None,
-) -> bytes:
-    return canonical_json_bytes(
-        {
-            "analysis_kind_ref": analysis_kind_ref,
-            "has_provider_execution_attempt": False,
-            "jobs": [] if jobs is None else jobs,
-            "next_cursor": next_cursor,
-            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
-        }
-    )
 
 
-def _feed_response(
-    *,
-    request: httpx.Request | None = None,
-    analysis_kind_ref: str = "mol_from_1h_peaks",
-    jobs: list[dict[str, object]] | None = None,
-    next_cursor: str | None = None,
-) -> httpx.Response:
-    return httpx.Response(
-        200,
-        headers={"content-type": "application/json"},
-        stream=_BytesStream(
-            (
-                _feed_body(
-                    analysis_kind_ref=analysis_kind_ref,
-                    jobs=jobs,
-                    next_cursor=next_cursor,
-                ),
-            )
-        ),
-        request=request,
-    )
 
 
 def _problem_response(

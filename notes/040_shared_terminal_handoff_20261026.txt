@@ -162,3 +162,42 @@ API reads, START and progress replacement follow this slice. Local/production
 direct routing still requires qualification before operational completion. The shared host
 publisher's interface binding is not a producer interface grant. No extra proxy
 or live shared-service restart is assumed.
+
+Shared API adoption -- discovery and input reads
+-----------------------------------------------
+Each lane now owns a distinct SDK intake API for serial discovery and input
+reads; Hello retains its separate API. One admitted signing/TLS/topology snapshot
+constructs those transports. Sends, retry retirement, forced shutdown and final
+cleanup use the same explicit API owner. Cleanup closes later owners even when
+an earlier API retirement fails, preserving cancellation and all retained errors.
+START, observation and progress remain on the existing adapter in this slice.
+
+The SDK owns query/response admission, feed input facts and exact input-byte
+verification. Magnet retains complete-page and cross-page ordering (timestamp
+descending, Job reference ascending for ties), generation windows and page
+budgets. Empty continuation pages advance without resetting ordering evidence
+and consume that budget. Displaced local discovery/input parsers, carriers,
+ports, HTTP methods and their wire-validation tests are removed. Scientific
+AnalysisRequest consumes the SDK's verified input directly. The three runner
+probes use their existing SDK-equipped test image; scientific worker imports
+and image dependencies gain no SDK requirement.
+
+Discovery and input consult their separate SDK recovery permissions only after
+retirement. Input keeps its existing stale-selection and unavailable outcomes;
+positive Retry-After floors reach the jitter-aware lane pacer, while zero leaves
+nominal polling intact. Correlated discovery access refusal may keep polling;
+input access refusal remains fatal. No new START retry permission is inferred.
+
+Restricted API evidence is emitted before the controller detaches private fatal
+frames. Input retirement failure retains original SDK and native evidence before
+that detachment. A failed diagnostic destination reaches the lane's actual
+restricted outer renderer, which preserves correlation, errno and Retry-After
+without publishing private response bytes, arbitrary messages or file paths.
+The focused witnesses use the real SDK with scripted transports; they qualify
+consumer ordering and rendering, not physical socket retirement or live routing.
+The START ambiguity decision and its capacity/recovery cost remain in note 041.
+The maintained offline aggregate passes 192 repository checks, 786 unit tests,
+20 contract tests and 177 integration tests. Displaced discovery/input wire
+tests were deleted; unrelated shared-scalar and response-shape checks remain.
+Native worker import isolation still passes. No deployment or live route is
+qualified by this source milestone.

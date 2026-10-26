@@ -27,7 +27,6 @@ from magnet_provider._nmr_api_failures import FailureInterpretation, interpret_p
 import magnet_provider.provider_events as _events
 from http_sf import ser as serialize_structured_field
 
-from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_read import MAX_ATTEMPT_READ_RESPONSE_BYTES
 from magnet_provider.attempt_progress import (
     MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
@@ -40,29 +39,17 @@ from magnet_provider.attempt_start import (
 )
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.http_response import best_effort_release_response
-from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
 
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http_contract import PROVIDER_HTTP_CONTRACT_ID
-from magnet_provider.job_feed import (
-    MAX_JOB_FEED_RESPONSE_BYTES,
-    JobFeedPage,
-    JobFeedUnavailable,
-    parse_job_feed_page,
-    render_job_feed_query,
-)
-from magnet_provider.resource_ref import is_job_ref
 from magnet_provider.signing_identity import is_credential_ref
 
 
-_JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
-_JOB_FEED_PATH = "/provider/v1/jobs"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
 _ATTEMPT_PROGRESS_PATH = (
     "/provider/v1/execution-attempts/{execution_attempt_ref}/progress"
 )
-_JOB_INPUT_QUERY_FIELD = "analysis_kind_ref"
 _MAX_PROBLEM_BYTES = 4_096
 _JSON_CONTENT_TYPE = "application/json"
 _PROBLEM_CONTENT_TYPE = "application/problem+json"
@@ -150,86 +137,7 @@ class ProviderHttpClient:
 
         return self._profile.origin
 
-    async def read_job_feed_page(
-        self,
-        *,
-        analysis_kind_ref: str,
-        has_provider_execution_attempt: bool,
-        limit: int,
-        cursor: str | None,
-    ) -> JobFeedPage | JobFeedUnavailable | _provider_protocol.ProviderProtocolFailure:
-        query = render_job_feed_query(
-            analysis_kind_ref=analysis_kind_ref,
-            has_provider_execution_attempt=has_provider_execution_attempt,
-            limit=limit,
-            cursor=cursor,
-        )
-        request = self._signed_request(
-            method="GET",
-            path=_JOB_FEED_PATH,
-            query=query,
-        )
-        try:
-            status, headers, body = await self._send(
-                request,
-                success_limit=MAX_JOB_FEED_RESPONSE_BYTES,
-            )
-        except (httpx.TransportError, TimeoutError):
-            return JobFeedUnavailable()
 
-        if status == 200:
-            if not _has_valid_success_envelope(headers):
-                return _provider_protocol.ProviderProtocolFailure(
-                    (
-                        _provider_protocol.ProviderProtocolFailureReason
-                        .INVALID_SUCCESS_ENVELOPE
-                    ),
-                    (
-                        _provider_protocol.ExecutionAttemptCommitCertainty
-                        .PROVEN_NOT_COMMITTED
-                    ),
-                )
-            return parse_job_feed_page(
-                body,
-                analysis_kind_ref=analysis_kind_ref,
-                has_provider_execution_attempt=has_provider_execution_attempt,
-                limit=limit,
-            )
-        problem = _observe_problem_response(
-            status, headers, body, operation="jobs_list"
-        )
-        if status == 429 or _is_unavailable_response(status, problem):
-            return JobFeedUnavailable(retry_after_seconds=_retry_after_seconds(headers, clock=self._clock))
-        return _protocol_failure(
-            problem,
-            unexpected_certainty=(
-                _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-            ),
-        )
-
-    async def read_job_input(
-        self,
-        *,
-        job_ref: str,
-        analysis_kind_ref: str,
-    ) -> (
-        bytes
-        | _provider_protocol.ProviderJobNotFound
-        | _provider_protocol.JobInputReadUnavailable
-        | _provider_protocol.ProviderProtocolFailure
-    ):
-        if not is_job_ref(job_ref):
-            raise ValueError("job_ref must be a bounded job reference")
-        query = _job_input_query(analysis_kind_ref)
-        path = _JOB_INPUT_PATH.format(job_ref=job_ref)
-        return await self._body_read(
-            operation="job_input_read",
-            path=path,
-            query=query,
-            success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
-            unavailable=_provider_protocol.JobInputReadUnavailable(),
-            not_found=_provider_protocol.ProviderJobNotFound(),
-        )
 
     async def start_attempt(
         self,
@@ -288,19 +196,11 @@ class ProviderHttpClient:
         path: str,
         query: bytes,
         success_limit: int,
-        unavailable: (
-            _provider_protocol.JobInputReadUnavailable
-            | _provider_protocol.ExecutionAttemptReadUnavailable
-        ),
-        not_found: (
-            _provider_protocol.ProviderJobNotFound
-            | _provider_protocol.ExecutionAttemptNotFound
-        ),
+        unavailable: _provider_protocol.ExecutionAttemptReadUnavailable,
+        not_found: _provider_protocol.ExecutionAttemptNotFound,
     ) -> (
         bytes
-        | _provider_protocol.JobInputReadUnavailable
         | _provider_protocol.ExecutionAttemptReadUnavailable
-        | _provider_protocol.ProviderJobNotFound
         | _provider_protocol.ExecutionAttemptNotFound
         | _provider_protocol.ProviderProtocolFailure
     ):
@@ -376,13 +276,9 @@ class ProviderHttpClient:
         path: str,
         body: bytes,
         success_limit: int,
-        not_found: (
-            _provider_protocol.ProviderJobNotFound
-            | _provider_protocol.ExecutionAttemptNotFound
-        ),
+        not_found: _provider_protocol.ExecutionAttemptNotFound,
     ) -> (
         bytes
-        | _provider_protocol.ProviderJobNotFound
         | _provider_protocol.ExecutionAttemptNotFound
         | _provider_protocol.ExecutionAttemptUnavailable
         | _provider_protocol.ExecutionAttemptConflict
@@ -781,11 +677,6 @@ def _api_request_instance(request_id: str) -> str:
     return f"urn:nmr-api:request:{quote(request_id, safe='')}"
 
 
-def _job_input_query(analysis_kind_ref: str) -> bytes:
-    if not is_analysis_kind_ref(analysis_kind_ref):
-        raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
-    encoded = analysis_kind_ref.encode("ascii")
-    return _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
 
 
 def _require_http_io_timeout(value: object) -> float:

@@ -18,7 +18,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressReporter,
     is_attempt_progress_condition_code,
 )
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.text_provenance import (
     ModelGeneratedText,

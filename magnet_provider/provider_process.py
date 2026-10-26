@@ -205,7 +205,7 @@ async def _run_provider_lifecycle(
     credential: ProviderCredential,
     provider_client: ProviderHttpClient,
     terminal_handoff: TerminalHandoff,
-    services: tuple[AnalysisLaneService, ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
     status_board: ProviderStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
@@ -221,13 +221,14 @@ async def _run_provider_lifecycle(
                     service.run,
                     credential=credential,
                     provider_client=provider_client,
+                    intake_api=intake_api,
                     terminal_handoff=terminal_handoff,
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
                     attempt_ownership=attempt_ownership,
                 ),
             )
-            for service in services
+            for service, intake_api in lane_resources
         ),
         stop_event=status_board.stop_event,
     )
@@ -252,7 +253,7 @@ async def _run_provider(
     provider_http_profile = _prepare_provider_http_profile(
         configured.shared, credential
     )
-    hello_settings = _prepare_hello_api_settings(configured.shared, credential, server_https)
+    api_settings = _prepare_api_settings(configured.shared, credential, server_https)
     delivery = configured.shared.delivery
     terminal_handoff = TerminalHandoff(DeliveryClient(
         delivery.endpoint,
@@ -262,7 +263,7 @@ async def _run_provider(
     server_http = _open_server_http_client(server_https.trust)
     provider_client: ProviderHttpClient | None = None
     hello_api: ProviderAPI | None = None
-    services: list[AnalysisLaneService] = []
+    lane_resources: list[tuple[AnalysisLaneService, ProviderAPI]] = []
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
         STATUS_PATH,
@@ -277,7 +278,7 @@ async def _run_provider(
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup failure is recorded once and publication is attempted once.
     cleanup_failures: set[CleanupFailureKey] = set()
-    hello_cleanup_failure: BaseException | None = None
+    api_cleanup_failures: list[Exception] = []
     cancellation: asyncio.CancelledError | None = None
     forced_shutdown = asyncio.Event()
 
@@ -286,8 +287,8 @@ async def _run_provider(
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
         hello_api = ProviderAPI(
-            hello_settings.identity, hello_settings.http.new_transport(),
-            expected_topology=hello_settings.expected_topology,
+            api_settings.identity, api_settings.http.new_transport(),
+            expected_topology=api_settings.expected_topology,
         )
         provider_client = ProviderHttpClient(
             http_client=server_http,
@@ -295,7 +296,12 @@ async def _run_provider(
             clock=lambda: int(time.time()),
         )
         for spec in configured.lanes:
-            services.append(AnalysisLaneService(spec))
+            service = AnalysisLaneService(spec)
+            intake_api = ProviderAPI(
+                api_settings.identity, api_settings.http.new_transport(),
+                expected_topology=api_settings.expected_topology,
+            )
+            lane_resources.append((service, intake_api))
         operations = (
             (
                 "provider-lifecycle",
@@ -304,7 +310,7 @@ async def _run_provider(
                     configured=configured,
                     credential=credential,
                     provider_client=provider_client,
-                    services=tuple(services),
+                    lane_resources=tuple(lane_resources),
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
                     terminal_handoff=terminal_handoff,
@@ -324,7 +330,6 @@ async def _run_provider(
         )
 
         async def force_close() -> None:
-            nonlocal hello_cleanup_failure
             forced_shutdown.set()
             # Forced interruption is its own cleanup campaign. A fresh snapshot
             # may differ from the later final-cleanup policy without splitting
@@ -333,7 +338,7 @@ async def _run_provider(
             cleanup = asyncio.create_task(
                 close_server_and_services(
                     server_http,
-                    tuple(services),
+                    tuple(lane_resources),
                     event_logging=event_logging,
                     failures=cleanup_failures,
                     interrupt_runtime=True,
@@ -345,7 +350,7 @@ async def _run_provider(
                 await join_cleanup_task(cleanup)
             finally:
                 if not cleanup.cancelled() and cleanup.exception() is None:
-                    hello_cleanup_failure = cleanup.result()
+                    api_cleanup_failures.extend(cleanup.result())
 
         try:
             exit_code = await run_with_shutdown_drain(
@@ -375,7 +380,7 @@ async def _run_provider(
             finalize_provider(
                 server_http,
                 provider_client,
-                tuple(services),
+                tuple(lane_resources),
                 loop,
                 tuple(installed_signal_handlers),
                 cleanup_failures,
@@ -389,18 +394,16 @@ async def _run_provider(
         except asyncio.CancelledError as error:
             if cancellation is None:
                 cancellation = error
-        final_hello_failure = finalizer.result()
-        if final_hello_failure is not None:
-            if hello_cleanup_failure is None or final_hello_failure is hello_cleanup_failure:
-                hello_cleanup_failure = final_hello_failure
-            else:
-                hello_cleanup_failure = ExceptionGroup(
-                    "Provider Hello retirement failed during forced and final cleanup.",
-                    (hello_cleanup_failure, final_hello_failure),
-                )
-        if hello_cleanup_failure is not None:
+        for failure in finalizer.result():
+            if all(failure is not previous for previous in api_cleanup_failures):
+                api_cleanup_failures.append(failure)
+        if api_cleanup_failures:
+            cleanup_failure = api_cleanup_failures[0] if len(api_cleanup_failures) == 1 else ExceptionGroup(
+                "Provider API retirement failed during forced or final cleanup.",
+                api_cleanup_failures,
+            )
             try:
-                raise hello_cleanup_failure
+                raise cleanup_failure
             except BaseException:
                 if cancellation is not None:
                     raise cancellation
@@ -431,7 +434,7 @@ async def _validate_startup(
     # deliberately leaves connection-pool ownership to runtime activation.
     trust = _load_server_https_settings(configured.shared)
     _prepare_provider_http_profile(configured.shared, credential)
-    _prepare_hello_api_settings(configured.shared, credential, trust)
+    _prepare_api_settings(configured.shared, credential, trust)
     offerings = _read_configured_hello_offerings(configured)
     try:
         hello_body(
@@ -491,7 +494,7 @@ def _read_configured_hello_offerings(configured: ConfiguredProvider) -> tuple[An
     return tuple(offerings)
 
 
-def _prepare_hello_api_settings(config, credential, https: HttpsSettings) -> ApiSettings:
+def _prepare_api_settings(config, credential, https: HttpsSettings) -> ApiSettings:
     return ApiSettings(
         identity=SigningIdentity(config.server_a_origin, credential.credential_ref, credential.private_key),
         http=https,

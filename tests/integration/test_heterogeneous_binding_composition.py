@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+
 from provider_core.delivery_client import DeliveryEndpoint
 
 import asyncio
@@ -36,7 +38,7 @@ from magnet_provider.analysis_runtime import (
     PreparedRuntimeActivation,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.job_input import VerifiedJobInput
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -429,10 +431,13 @@ def _analysis_request() -> AnalysisRequest:
     return AnalysisRequest(
         provider_attempt_key="heterogeneous-fixture-attempt",
         job_input=VerifiedJobInput(
-            job_ref="job:heterogeneous-fixture",
-            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
-            input_byte_length=len(exact),
-            specification_text=source,
+            identity=FeedInputFacts(
+                job_ref="job:heterogeneous-fixture",
+                input_schema_id=INPUT_SCHEMA,
+                input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+                input_byte_length=len(exact),
+            ),
+            specification_bytes=source.encode("utf-8"),
         ),
     )
 

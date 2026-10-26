@@ -120,7 +120,6 @@ from magnet_provider.analysis_lane_service import (
     _load_failure_policy,
     _prepare_analysis_implementation,
     _prepare_lane_activation,
-    require_analysis_lane_provider_client,
     validate_analysis_lane_startup,
 )
 
@@ -161,11 +160,12 @@ from magnet_provider.analysis_runtime import (
 )
 
 
-from magnet_provider.job_feed import (
-    JobFeedPage,
-    JobFeedUnavailable,
-    SelectedJob,
-)
+from provider_core.job_feed import DiscoveredJob
+from provider_core.job_feed import JobPage
+from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.signing import SigningIdentity
+from provider_core.transport import HttpResponse
+from provider_core.job_input import VerifiedJobInput
 from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
@@ -175,10 +175,7 @@ from magnet_provider.provider_protocol import (
 )
 
 
-from magnet_provider.job_input import (
-    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    AdmittedFeedInputFacts,
-)
+from provider_core.job_input import RESPONSE_SCHEMA, FeedInputFacts
 
 
 from magnet_provider.local_input import (
@@ -457,22 +454,6 @@ class AnalysisLaneStartupTests(unittest.TestCase):
 
 
 class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
-    def test_provider_client_validator_composes_the_owned_validators(self) -> None:
-        client = _CompleteLaneProviderClient()
-
-        with patch(
-            "magnet_provider.analysis_lane_service._provider_protocol."
-            "require_provider_protocol_client",
-            return_value=client,
-        ) as require_protocol, patch(
-            "magnet_provider.analysis_lane_service._job_feed."
-            "require_provider_job_feed_client",
-            return_value=client,
-        ) as require_feed:
-            self.assertIs(require_analysis_lane_provider_client(client), client)
-
-        require_protocol.assert_called_once_with(client)
-        require_feed.assert_called_once_with(client)
 
     def test_each_service_has_identity_ownership(self) -> None:
         configured = _configured_e01_lane()
@@ -601,7 +582,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -639,7 +620,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -671,7 +652,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _controller.run_selected_job(
                     selection,
                     lane=lane,
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
@@ -718,7 +699,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -737,7 +718,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             [_logged_event(record) for record in logs.records],
             [("INFO", {
                 "provider_event": "attempt_active_replay_skipped",
-                "selection.input_facts.job_ref": "job:first",
+                "selection.input.job_ref": "job:first",
                 "receipt.provider_attempt_key": provider_attempt_key,
                 "receipt.execution_attempt_ref": outcome.start_receipt.execution_attempt_ref,
                 "started_at": "2026-08-11T00:00:00Z",
@@ -759,7 +740,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -781,7 +762,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         second = _selection("job:second")
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(first, second),
                     next_cursor=None,
@@ -835,7 +816,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=forced_shutdown,
                 pace=AsyncMock(),
@@ -871,7 +852,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
@@ -889,7 +870,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         pace = AsyncMock(return_value=False)
         selection = _selection("job:first")
 
-        async def run_one(_selection: SelectedJob, **arguments: object) -> JobCancelled:
+        async def run_one(_selection: DiscoveredJob, **arguments: object) -> JobCancelled:
             self.assertIsInstance(arguments["event_logging"], ProviderEventLogging)
             self.assertIs(arguments["provider_client"], provider)
             self.assertEqual(arguments["implementation_ref"], lane.identity.implementation_ref)
@@ -916,7 +897,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=provider,
+                provider_client=provider, intake_api=provider,
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
                 pace=pace,
@@ -973,7 +954,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(return_value=False),
@@ -1025,7 +1006,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=pace,
@@ -1070,7 +1051,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(return_value=False),
@@ -1116,7 +1097,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             outcome = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1176,7 +1157,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 **_admission_arguments(
                     _FeedClient(
                         (
-                            JobFeedPage(
+                            JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                                 has_provider_execution_attempt=True,
                                 jobs=(),
                                 next_cursor=None,
@@ -1197,7 +1178,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_admission_forwards_the_exact_running_lane(self) -> None:
-        page = JobFeedPage(
+        page = JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
             has_provider_execution_attempt=True,
             jobs=(_selection("job:first"),),
             next_cursor=None,
@@ -1222,12 +1203,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         first, second = _selection("job:first"), _selection("job:second")
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(first, second),
                     next_cursor=None,
                 ),
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
                     jobs=(),
                     next_cursor=None,
@@ -1268,12 +1249,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         selection = _selection("job:first")
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(selection,),
                     next_cursor=None,
                 ),
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
                     jobs=(),
                     next_cursor=None,
@@ -1381,7 +1362,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             exit_code = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(StopDuringReadiness()),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1401,17 +1382,17 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         first, second = _selection("job:first"), _selection("job:second")
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(first, second),
                     next_cursor=None,
                 ),
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(),
                     next_cursor=None,
                 ),
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
                     jobs=(),
                     next_cursor=None,
@@ -1492,13 +1473,13 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_feed_recovery_is_observed_before_ready_is_restored(self) -> None:
         provider = _FeedClient(
             (
-                JobFeedUnavailable(),
-                JobFeedPage(
+                _feed_failure(),
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(),
                     next_cursor=None,
                 ),
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
                     jobs=(),
                     next_cursor=None,
@@ -1515,8 +1496,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(statuses, ["unready:server_a"])
                 self.assertEqual(
                     [_logged_event(record) for record in logs.records],
-                    [("INFO", {"provider_event": "job_feed_unavailable", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
-                        "reason": "unavailable", "retry_interval_seconds": "5.0"})],
+                    [("INFO", {"provider_event": "provider_intake_read_failed", "operation": "jobs", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref, "detail": ANY}),
+             ("INFO", {"provider_event": "job_feed_unavailable", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
+                        "reason": "api_read_failure", "retry_interval_seconds": "5.0"})],
                 )
             if pace_count == 2:
                 stop.set()
@@ -1542,8 +1524,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(statuses, ["unready:server_a", "ready"])
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "job_feed_unavailable", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
-                "reason": "unavailable", "retry_interval_seconds": "5.0"}),
+            [("INFO", {"provider_event": "provider_intake_read_failed", "operation": "jobs", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref, "detail": ANY}),
+             ("INFO", {"provider_event": "job_feed_unavailable", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
+                "reason": "api_read_failure", "retry_interval_seconds": "5.0"}),
              ("INFO", {"provider_event": "job_feed_recovered", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref})],
         )
 
@@ -1551,7 +1534,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         selection = _selection("job:first")
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(selection,),
                     next_cursor="page_two",
@@ -1615,7 +1598,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         selection = _selection("job:first")
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(selection,),
                     next_cursor="page_two",
@@ -1691,7 +1674,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -1710,7 +1693,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "attempt_terminal_replayed",
-                        "selection.input_facts.job_ref": "job:first",
+                        "selection.input.job_ref": "job:first",
                         "receipt.provider_attempt_key": "attempt",
                         "receipt.execution_attempt_ref": execution_attempt_ref,
                         "receipt.disposition.value": "replayed_succeeded",
@@ -1744,7 +1727,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=status_board,
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1782,7 +1765,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=client,
+                provider_client=client, intake_api=client,
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1823,7 +1806,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     selection,
                     lane=lane,
-                    provider_client=client,
+                    provider_client=client, intake_api=client,
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(side_effect=failure),
@@ -1848,7 +1831,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         pace = AsyncMock(return_value=False)
 
         async def run_one_during_stop(
-            _selection: SelectedJob,
+            _selection: DiscoveredJob,
             **arguments: object,
         ) -> CompleteDeliveryUncertainty:
             wait = arguments["wait_before_terminal_redelivery"]
@@ -1870,7 +1853,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1890,7 +1873,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         controller_released = False
 
         async def run_one_after_failed_status(
-            _selection: SelectedJob,
+            _selection: DiscoveredJob,
             **arguments: object,
         ) -> CompleteDeliveryUncertainty:
             nonlocal controller_released
@@ -1917,7 +1900,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
@@ -1936,7 +1919,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         report_hold = Mock()
 
         async def fail_after_redelivery_status(
-            _selection: SelectedJob,
+            _selection: DiscoveredJob,
             **arguments: object,
         ) -> None:
             wait = arguments["wait_before_terminal_redelivery"]
@@ -1971,7 +1954,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=forced_shutdown,
                     pace=AsyncMock(),
@@ -1986,7 +1969,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         failure = StatusPublishError()
 
         async def cutoff_after_control_failure(
-            _selection: SelectedJob,
+            _selection: DiscoveredJob,
             **arguments: object,
         ) -> None:
             report = arguments["report_analysis_availability"]
@@ -2006,7 +1989,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(),
+                    provider_client=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(return_value=True),
@@ -2018,11 +2001,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(raised.exception.__context__)
 
     async def test_feed_protocol_failure_is_fatal_before_ready(self) -> None:
-        failure = ProviderProtocolFailure(
-            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-        )
-        provider = _FeedClient((failure,))
+        failure = _feed_failure()
+        provider = _FeedClient((failure,), retryable=False)
         pace = AsyncMock()
         with tempfile.TemporaryDirectory() as directory:
             status = Path(directory) / "status"
@@ -2054,12 +2034,14 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
             [
+                ("INFO", {"provider_event": "provider_intake_read_failed", "operation": "jobs",
+                          "implementation_ref": _ADMISSION_IDENTITY.implementation_ref, "detail": ANY}),
                 (
                     "INFO",
                     {
                         "provider_event": "fatal_run",
                         "error.reason": (
-                            "provider_feed_protocol_failure:unexpected_response"
+                            "provider_feed_read_failed"
                         ),
                     },
                 )
@@ -2090,12 +2072,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_feed_outage_precedes_its_failed_status_projection(self) -> None:
         provider = _FeedClient(
             (
-                JobFeedPage(
+                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=True,
                     jobs=(),
                     next_cursor=None,
                 ),
-                JobFeedUnavailable(),
+                _feed_failure(),
             )
         )
         effects: list[object] = []
@@ -2126,7 +2108,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         outage = _events.JobFeedUnavailable(implementation_ref=_ADMISSION_IDENTITY.implementation_ref,
-            reason="unavailable", retry_interval_seconds="5.0")
+            reason="api_read_failure", retry_interval_seconds="5.0")
         failed_status = ("status", "unready:server_a")
         self.assertEqual(result, 1)
         failed_status_index = max(
@@ -2170,7 +2152,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(),
+                provider_client=object(), intake_api=object(),
                 status_board=status_board,
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -2245,7 +2227,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _events.JobFeedInvalid: second_invalid,
             }
         )
-        provider = _FeedClient((JobFeedUnavailable(), object()))
+        provider = _FeedClient((_feed_failure(), JobPage(_ADMISSION_IDENTITY.analysis_kind_ref, True, (_selection("job:z"), _selection("job:a")), None)))
 
         with patch(
             "magnet_provider.analysis_lane_service.ProviderEventLogging.load",
@@ -2269,15 +2251,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _event_message_facts(second_invalid.call_args.args[0]),
             {
                 "provider_event": "job_feed_invalid",
-                "error.reason": "invalid_page_outcome",
+                "error.reason": "invalid_job_order",
             },
         )
 
     async def test_fatal_status_failure_preserves_classification(self) -> None:
-        failure = ProviderProtocolFailure(
-            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-        )
+        failure = _feed_failure()
         statuses: list[str] = []
 
         def publish(_path: Path, status: str) -> None:
@@ -2291,7 +2270,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             exit_code = await _admit_serially(
                 **_admission_arguments(
-                    _FeedClient((failure,)),
+                    _FeedClient((failure,), retryable=False),
                     asyncio.Event(),
                     Path("/unused"),
                     AsyncMock(),
@@ -2304,12 +2283,14 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
             [
+                ("INFO", {"provider_event": "provider_intake_read_failed", "operation": "jobs",
+                          "implementation_ref": _ADMISSION_IDENTITY.implementation_ref, "detail": ANY}),
                 (
                     "INFO",
                     {
                         "provider_event": "fatal_run",
                         "error.reason": (
-                            "provider_feed_protocol_failure:unexpected_response"
+                            "provider_feed_read_failed"
                         ),
                     },
                 ),
@@ -2319,7 +2300,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unexpected_admission_failure_hides_private_text(self) -> None:
         provider = Mock()
-        provider.read_job_feed_page = AsyncMock(
+        provider.jobs = AsyncMock(
             side_effect=RuntimeError("private input and remote response")
         )
 
@@ -2339,8 +2320,81 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(publish.call_args_list[-1].args[1], "unready:fatal")
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "unexpected_internal_exception"})],
+            [("INFO", {"provider_event": "unexpected_internal_exception", "detail": ANY})],
         )
+        self.assertNotIn("private input and remote response", logs.output[0])
+        self.assertIn("RuntimeError", logs.output[0])
+
+    async def test_input_diagnostic_failure_reaches_outer_renderer_without_private_content(self):
+        selection = _selection("job:first")
+        facts = selection.input
+        page = canonical_json_bytes({
+            "schema_id": "nmr.provider.jobs.list.response.v1",
+            "analysis_kind_ref": selection.analysis_kind_ref,
+            "has_provider_execution_attempt": True, "next_cursor": None,
+            "jobs": [{"job_ref": facts.job_ref, "analysis_kind_ref": selection.analysis_kind_ref,
+                      "created_at": "2026-07-17T01:00:00Z", "input_schema_id": facts.input_schema_id,
+                      "input_fingerprint": facts.input_fingerprint, "input_byte_length": facts.input_byte_length}],
+        })
+
+        class Transport:
+            retirement_confirmed = True
+            pending_owner = None
+            last_failure = None
+            retired = False
+
+            async def exchange(self, request, *, maximum_bytes, owner):
+                self.assert_owner(owner)
+                return HttpResponse(200 if request.url.path == "/provider/v1/jobs" else 500, (
+                    (b"content-type", b"application/json"), (b"cache-control", b"no-store"),
+                    (b"nmr-api-topology", b"dev-local"), (b"x-request-id", b"request:input-failure"),
+                    (b"retry-after", b"120"),
+                ), page if request.url.path == "/provider/v1/jobs" else b"private-response-marker")
+
+            async def retire(self, *, owner):
+                self.assert_owner(owner)
+                self.retired = True
+
+            def assert_owner(self, owner):
+                if owner is not intake:
+                    raise AssertionError("Intake owner changed")
+
+        transport = Transport()
+        credential = _signing_credential()
+        intake = ProviderAPI(SigningIdentity(
+            "https://nmr.example", credential.credential_ref, credential.private_key,
+        ), transport, expected_topology="dev-local")
+        client = Mock(start_attempt=AsyncMock())
+        processor = _ReadyProcessor()
+        processor.process = AsyncMock()
+        loaded = ProviderEventLogging.load()
+
+        def fail_report(_event):
+            self.assertTrue(transport.retired)
+            raise PermissionError(13, "private-sink-marker", "/private/sink-path")
+
+        event_logging = ProviderEventLogging(_destinations={
+            **loaded._destinations, _events.ProviderIntakeReadFailed: fail_report,
+        })
+        with patch.object(ProviderEventLogging, "load", return_value=event_logging), patch(
+            "magnet_provider.provider_status._replace_status",
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
+            result = await _admit_serially(
+                lane=_running_lane_for_processor(processor), provider_client=client, intake_api=intake,
+                status_board=_ready_status_board(), forced_shutdown=asyncio.Event(), pace=AsyncMock(),
+                attempt_ownership=ProviderAttemptOwnership(), terminal_handoff=SimpleNamespace(admission_paused=False),
+            )
+        self.assertEqual(result, 1)
+        message = "\n".join(record.getMessage() for record in logs.records)
+        self.assertIn("unexpected_internal_exception", message)
+        self.assertIn('"status": 500', message)
+        self.assertIn("request:input-failure", message)
+        self.assertIn('"errno": 13', message)
+        self.assertIn('"retry_after_seconds": 120.0', message)
+        for private in ("private-response-marker", "private-sink-marker", "/private/sink-path"):
+            self.assertNotIn(private, message)
+        client.start_attempt.assert_not_awaited()
+        processor.process.assert_not_awaited()
 
 
 class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -2424,7 +2478,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         async def complete_selected_job(
-            selected: SelectedJob, **arguments: object
+            selected: DiscoveredJob, **arguments: object
         ) -> TerminalHandoffAccepted:
             self.assertIs(selected, selection)
             self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
@@ -2497,7 +2551,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         async def run_selected_job(
-            selected: SelectedJob, **arguments: object
+            selected: DiscoveredJob, **arguments: object
         ) -> object:
             if arguments["implementation_ref"] == first.identity.implementation_ref:
                 self.assertIs(selected, first_selection)
@@ -2569,8 +2623,8 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         second_processor = _TrackingProcessor(
             second.identity.analysis_kind_ref, ready=True
         )
-        first_feed = _FeedClient((JobFeedUnavailable(),))
-        second_feed = Mock()
+        first_feed = _FeedClient((_feed_failure(),))
+        second_feed = _FeedClient(())
 
         async def pace(
             interrupt: asyncio.Event | None, _interval: float
@@ -2580,7 +2634,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             await stop.wait()
             return True
 
-        async def read_second_feed(**arguments: object) -> JobFeedPage:
+        async def read_second_feed(**arguments: object) -> JobPage:
             await feed_waiting.wait()
             self.assertEqual(
                 arguments,
@@ -2589,17 +2643,18 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     "has_provider_execution_attempt": True,
                     "limit": 50,
                     "cursor": None,
+                    "owner": second_feed,
                 },
             )
             second_polled.set()
             await stop.wait()
-            return JobFeedPage(
+            return JobPage(analysis_kind_ref=second.identity.analysis_kind_ref,
                 has_provider_execution_attempt=True,
                 jobs=(),
                 next_cursor=None,
             )
 
-        second_feed.read_job_feed_page = AsyncMock(side_effect=read_second_feed)
+        second_feed.jobs = AsyncMock(side_effect=read_second_feed)
         with tempfile.TemporaryDirectory() as directory:
             status_board = ProviderStatusBoard(
                 Path(directory) / "status",
@@ -2635,7 +2690,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(first_feed.reads, 1)
-        second_feed.read_job_feed_page.assert_awaited_once()
+        second_feed.jobs.assert_awaited_once()
 
     async def test_reconciliation_hold_does_not_block_another_lane(self) -> None:
         product = _multi_implementation_product()
@@ -2652,10 +2707,10 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             second.identity.analysis_kind_ref, ready=True
         )
         first_selection = _selection_for_implementation(first, "job:first")
-        second_feed = Mock()
+        second_feed = _FeedClient(())
 
         async def reconcile(
-            selected: SelectedJob, **arguments: object
+            selected: DiscoveredJob, **arguments: object
         ) -> AttemptStateContradiction:
             self.assertIs(selected, first_selection)
             self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
@@ -2665,7 +2720,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
             )
 
-        async def poll_after_hold(**arguments: object) -> JobFeedPage:
+        async def poll_after_hold(**arguments: object) -> JobPage:
             await hold_published.wait()
             self.assertEqual(
                 arguments,
@@ -2674,17 +2729,18 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     "has_provider_execution_attempt": True,
                     "limit": 50,
                     "cursor": None,
+                    "owner": second_feed,
                 },
             )
             second_polled.set()
             await stop.wait()
-            return JobFeedPage(
+            return JobPage(analysis_kind_ref=second.identity.analysis_kind_ref,
                 has_provider_execution_attempt=True,
                 jobs=(),
                 next_cursor=None,
             )
 
-        second_feed.read_job_feed_page = AsyncMock(side_effect=poll_after_hold)
+        second_feed.jobs = AsyncMock(side_effect=poll_after_hold)
         with tempfile.TemporaryDirectory() as directory:
             status_path = Path(directory) / "status"
             status_board = ProviderStatusBoard(
@@ -2737,7 +2793,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 1)
         run_one_call.assert_awaited_once()
         pace.assert_not_awaited()
-        second_feed.read_job_feed_page.assert_awaited_once()
+        second_feed.jobs.assert_awaited_once()
 
 def _v1_2_preparation_failure(
     reader: Mock,
@@ -2760,25 +2816,41 @@ def _v1_2_preparation_failure(
 
 
 class _FeedClient:
-    def __init__(self, pages: tuple[object, ...]) -> None:
+    def __init__(self, pages, *, retryable=True):
         self._pages = iter(pages)
         self.reads = 0
-        self.views: list[bool] = []
+        self.views = []
+        self.retryable = retryable
+        self.last_failure = None
+        self.retired = False
 
-    async def read_job_feed_page(self, **kwargs: object) -> object:
+    async def jobs(self, *, analysis_kind_ref, has_provider_execution_attempt, limit, cursor, owner):
+        if owner is not self:
+            raise AssertionError("Discovery changed its intake owner")
         self.reads += 1
-        view = kwargs["has_provider_execution_attempt"]
-        assert type(view) is bool
-        self.views.append(view)
+        self.views.append(has_provider_execution_attempt)
         page = next(self._pages)
-        if type(page) is JobFeedPage:
-            self.assert_view(page, view)
+        if type(page) is ApiFailure:
+            self.last_failure = page
+            self.retired = False
+            raise page
+        if page.analysis_kind_ref != analysis_kind_ref or page.has_provider_execution_attempt is not has_provider_execution_attempt:
+            raise AssertionError("Scripted discovery page differs from requested kind/view")
         return page
 
-    @staticmethod
-    def assert_view(page: JobFeedPage, requested: bool) -> None:
-        if page.has_provider_execution_attempt is not requested:
-            raise AssertionError("fake feed page does not match requested view")
+    async def retire(self, *, owner):
+        if owner is not self:
+            raise AssertionError("Discovery retirement changed its intake owner")
+        self.retired = True
+
+    def can_retry_job_discovery(self, failure):
+        if failure is not self.last_failure or not self.retired:
+            raise AssertionError("Discovery recovery was consulted before retirement")
+        return self.retryable
+
+
+def _feed_failure():
+    return ApiFailure("list Jobs", "Scripted unavailable response", response=HttpResponse(503, (), b""))
 
 
 class _ExecutionForbiddenProcessor:
@@ -2878,7 +2950,7 @@ def _admission_operation(
     async def run(pace: _TestPace) -> int:
         return await _admit_serially(
             lane=lane,
-            provider_client=provider_client,
+            provider_client=provider_client, intake_api=provider_client,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
@@ -3055,9 +3127,9 @@ def _authority() -> RunAuthority:
     )
 
 
-def _selection(job_ref: str) -> SelectedJob:
-    return SelectedJob(
-        input_facts=AdmittedFeedInputFacts(
+def _selection(job_ref: str) -> DiscoveredJob:
+    return DiscoveredJob(
+        input=FeedInputFacts(
             job_ref=job_ref,
             input_schema_id="nmr.job.specification.text.v1",
             input_fingerprint="sha256:" + "a" * 64,
@@ -3071,10 +3143,10 @@ def _selection(job_ref: str) -> SelectedJob:
 def _start_replay_scenario(
     lane: RunningAnalysisLane,
     start_outcomes: tuple[object, ...],
-) -> tuple[SelectedJob, "_StartReplayClient"]:
+) -> tuple[DiscoveredJob, "_StartReplayClient"]:
     canonical_input = b"fixture input"
-    selection = SelectedJob(
-        input_facts=AdmittedFeedInputFacts(
+    selection = DiscoveredJob(
+        input=FeedInputFacts(
             job_ref="job:start-replay",
             input_schema_id="nmr.job.specification.text.v1",
             input_fingerprint="sha256:" + sha256(canonical_input).hexdigest(),
@@ -3096,7 +3168,7 @@ def _start_replay_scenario(
 def _selection_for_implementation(
     implementation: AnalysisImplementation,
     job_ref: str,
-) -> SelectedJob:
+) -> DiscoveredJob:
     return replace(
         _selection(job_ref),
         analysis_kind_ref=implementation.identity.analysis_kind_ref,
@@ -3119,15 +3191,15 @@ def _job_cancelled() -> JobCancelled:
     )
 
 
-def _completion_feed(selection: SelectedJob) -> _FeedClient:
+def _completion_feed(selection: DiscoveredJob) -> _FeedClient:
     return _FeedClient(
         (
-            JobFeedPage(
+            JobPage(analysis_kind_ref=selection.analysis_kind_ref,
                 has_provider_execution_attempt=True,
                 jobs=(selection,),
                 next_cursor=None,
             ),
-            JobFeedPage(
+            JobPage(analysis_kind_ref=selection.analysis_kind_ref,
                 has_provider_execution_attempt=False,
                 jobs=(),
                 next_cursor=None,
@@ -3137,11 +3209,7 @@ def _completion_feed(selection: SelectedJob) -> _FeedClient:
 
 
 class _CompleteLaneProviderClient:
-    async def read_job_feed_page(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider client port was not expected")
 
-    async def read_job_input(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider client port was not expected")
 
     async def start_attempt(self, *_args: object, **_kwargs: object) -> object:
         raise AssertionError("provider client port was not expected")
@@ -3156,17 +3224,13 @@ class _CompleteLaneProviderClient:
     ) -> object:
         raise AssertionError("provider client port was not expected")
 
-    async def complete_attempt(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider client port was not expected")
 
-    async def fail_attempt(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider client port was not expected")
 
 
 class _StartReplayClient(_CompleteLaneProviderClient):
     def __init__(
         self,
-        selection: SelectedJob,
+        selection: DiscoveredJob,
         canonical_input: bytes,
         *,
         start_outcomes: tuple[object, ...],
@@ -3176,30 +3240,10 @@ class _StartReplayClient(_CompleteLaneProviderClient):
         self._start_outcomes = iter(start_outcomes)
         self.start_commands: list[object] = []
 
-    async def read_job_input(
-        self,
-        *,
-        job_ref: str,
-        analysis_kind_ref: str,
-    ) -> bytes:
-        facts = self._selection.input_facts
-        if (
-            job_ref != facts.job_ref
-            or analysis_kind_ref != self._selection.analysis_kind_ref
-        ):
-            raise AssertionError("unexpected Job input read")
-        return canonical_json_bytes(
-            {
-                "canonical_input_base64": b64encode(
-                    self._canonical_input
-                ).decode("ascii"),
-                "input_byte_length": facts.input_byte_length,
-                "input_fingerprint": facts.input_fingerprint,
-                "input_schema_id": facts.input_schema_id,
-                "job_ref": facts.job_ref,
-                "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-            }
-        )
+    async def job_input(self, feed, *, analysis_kind_ref, owner):
+        if owner is not self or feed is not self._selection.input or analysis_kind_ref != self._selection.analysis_kind_ref:
+            raise AssertionError("Unexpected input owner or identity")
+        return VerifiedJobInput(feed, self._canonical_input)
 
     async def start_attempt(self, command: object, /) -> object:
         self.start_commands.append(command)
@@ -3218,6 +3262,7 @@ def _lane_executor_arguments(
         "resources": resources,
         "credential": _signing_credential(),
         "provider_client": _CompleteLaneProviderClient(),
+        "intake_api": _FeedClient(()),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
         "forced_shutdown": asyncio.Event(),
@@ -3265,7 +3310,8 @@ def _admission_arguments(
 ) -> dict[str, object]:
     return {
         "lane": _running_lane_for_processor(analysis_processor, policy),
-        "provider_client": provider,
+        "provider_client": _CompleteLaneProviderClient(),
+        "intake_api": provider,
         "status_board": _status_board(status, stop),
         "forced_shutdown": asyncio.Event(),
         "pace": pace,

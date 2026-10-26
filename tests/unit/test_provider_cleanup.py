@@ -127,7 +127,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
         closing = asyncio.create_task(
             close_server_and_services(
                 server,
-                (first, second),
+                ((first, _IntakeAPI()), (second, _IntakeAPI()),),
                 event_logging=event_logging,
                 failures=set(),
                 interrupt_runtime=True,
@@ -181,7 +181,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
 
         await close_server_and_services(
             _Server(events),
-            (first, second),
+            ((first, _IntakeAPI()), (second, _IntakeAPI()),),
             event_logging=_event_logging(),
             failures=set(),
             hello_api=None,
@@ -203,7 +203,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
 
         await close_server_and_services(
             _Server([]),
-            (service,),
+            ((service, _IntakeAPI()),),
             event_logging=event_logging,
             failures=set(),
             hello_api=None,
@@ -253,7 +253,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             await finalize_provider(
                 _Server(events),
                 provider_client,
-                (first, second),
+                ((first, _IntakeAPI()), (second, _IntakeAPI()),),
                 loop,
                 (signal.SIGINT, signal.SIGTERM),
                 set(),
@@ -294,7 +294,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             await finalize_provider(
                 _Server(events, fail=True),
                 provider_client,
-                (first, second),
+                ((first, _IntakeAPI()), (second, _IntakeAPI()),),
                 loop,
                 (signal.SIGINT,),
                 set(),
@@ -340,7 +340,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             await finalize_provider(
                 _Server(events, fail=True),
                 provider_client,
-                (first, second),
+                ((first, _IntakeAPI()), (second, _IntakeAPI()),),
                 loop,
                 (signal.SIGINT,),
                 failures,
@@ -549,3 +549,13 @@ class _CloseFailingTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         raise RuntimeError("private transport close failure")
+
+
+class _IntakeAPI:
+    async def retire(self, *, owner):
+        if owner is not self:
+            raise AssertionError("Cleanup changed the intake API owner")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -30,8 +30,8 @@ from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysi
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_progress import AttemptProgressReporter
 from magnet_provider.controller import SelectedJobDisposition, run_selected_job
-from magnet_provider.job_feed import SelectedJob
-from magnet_provider.job_input import AdmittedFeedInputFacts
+from provider_core.job_feed import DiscoveredJob
+from provider_core.job_input import FeedInputFacts
 from magnet_provider.attempt_ownership import ProviderAttemptOwnership
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import ProviderHoldStatus
@@ -138,11 +138,11 @@ class _ReadyProcessor:
         raise AssertionError("processor execution was not expected")
 
 
-def selected_job() -> SelectedJob:
+def selected_job() -> DiscoveredJob:
     """Return the same valid selected Job for every decision scenario."""
 
-    return SelectedJob(
-        input_facts=AdmittedFeedInputFacts(
+    return DiscoveredJob(
+        input=FeedInputFacts(
             job_ref=JOB_REF,
             input_schema_id="nmr.job.specification.text.v1",
             input_fingerprint=INPUT_FINGERPRINT,
@@ -254,7 +254,7 @@ async def _run_selected_job_script(
         disposition = await run_selected_job(
             selected_job(),
             lane=running_lane(),
-            provider_client=object(),
+            provider_client=object(), intake_api=object(),
             terminal_handoff=object(),
             status_board=status_board,
             forced_shutdown=(

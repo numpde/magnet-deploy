@@ -53,11 +53,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     RESULT_SCHEMA_ID,
 )
-from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
-from magnet_provider.job_input import (
-    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    JOB_INPUT_SCHEMA_ID,
-)
+from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider_products.default import PRODUCT
 
@@ -522,7 +518,7 @@ class _ServerAHandler(_BaseHandler):
                 "has_provider_execution_attempt": has_provider_execution_attempt,
                 "jobs": [],
                 "next_cursor": None,
-                "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+                "schema_id": "nmr.provider.jobs.list.response.v1",
             }
 
         state = self.server.state
@@ -544,12 +540,12 @@ class _ServerAHandler(_BaseHandler):
                     "created_at": "2026-07-17T01:00:00Z",
                     "input_byte_length": len(state.input),
                     "input_fingerprint": state.input_fingerprint,
-                    "input_schema_id": JOB_INPUT_SCHEMA_ID,
+                    "input_schema_id": INPUT_SCHEMA,
                     "job_ref": _JOB_REF,
                 }
             ] if job_is_visible else [],
             "next_cursor": None,
-            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+            "schema_id": "nmr.provider.jobs.list.response.v1",
         }
 
     def _input(self) -> dict[str, object]:
@@ -558,9 +554,9 @@ class _ServerAHandler(_BaseHandler):
             "canonical_input_base64": b64encode(state.input).decode("ascii"),
             "input_byte_length": len(state.input),
             "input_fingerprint": state.input_fingerprint,
-            "input_schema_id": JOB_INPUT_SCHEMA_ID,
+            "input_schema_id": INPUT_SCHEMA,
             "job_ref": _JOB_REF,
-            "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+            "schema_id": RESPONSE_SCHEMA,
         }
 
     def _attempt(self) -> dict[str, object]:

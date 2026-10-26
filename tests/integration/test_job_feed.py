@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 import unittest
 
@@ -8,14 +7,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.job_feed import (
-    JOBS_LIST_RESPONSE_SCHEMA_ID,
-    JobFeedExhausted,
-    SelectedJob,
-    traverse_job_feed,
-)
-from magnet_provider.job_input import AdmittedFeedInputFacts
-from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
+from provider_core.job_feed import DiscoveredJob
+from magnet_provider.job_feed import JobFeedExhausted, traverse_job_feed
+from provider_core.job_input import FeedInputFacts
+from provider_core.api import ProviderAPI
+from provider_core.signing import SigningIdentity
+from provider_core.transport import HttpResponse
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
@@ -40,46 +37,24 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        async def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(
-                200,
-                headers={"content-type": "application/json"},
-                stream=_BytesStream((next(responses),)),
-                request=request,
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            provider = ProviderHttpClient(
-                http_client=http_client,
-                profile=ProviderHttpProfile(
-                    origin="https://nmr.example",
-                    credential_ref="credential:provider:nmr-core",
-                    private_key=Ed25519PrivateKey.generate(),
-                    http_io_timeout_seconds=1,
-                ),
-                clock=lambda: 1_700_000_000,
-                nonce_source=lambda: b"0123456789abcdef",
-            )
-            outcomes = [
-                outcome
-                async for outcome in traverse_job_feed(
-                    _generation(),
-                    has_provider_execution_attempt=False,
-                    page_limit=2,
-                    maximum_pages=2,
-                    provider_client=provider,
-                )
-            ]
+        transport = _FeedTransport(responses, requests)
+        provider = ProviderAPI(
+            SigningIdentity("https://nmr.example", "credential:provider:nmr-core", Ed25519PrivateKey.generate()),
+            transport, expected_topology="dev-local",
+        )
+        try:
+            outcomes = [outcome async for outcome in traverse_job_feed(
+                _generation(), has_provider_execution_attempt=False,
+                page_limit=2, maximum_pages=2, intake_api=provider,
+            )]
+        finally:
+            await provider.retire(owner=provider)
 
         self.assertEqual(
             outcomes[:-1],
             [
-                SelectedJob(
-                    input_facts=AdmittedFeedInputFacts(
+                DiscoveredJob(
+                    input=FeedInputFacts(
                         job_ref=job_ref,
                         input_schema_id="nmr.job.specification.text.v1",
                         input_fingerprint="sha256:" + "a" * 64,
@@ -118,15 +93,29 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-class _BytesStream(httpx.AsyncByteStream):
-    """Yield unread response bytes through the adapter's streaming boundary."""
+class _FeedTransport:
+    retirement_confirmed = True
+    pending_owner = None
+    last_failure = None
 
-    def __init__(self, chunks: tuple[bytes, ...]) -> None:
-        self._chunks = chunks
+    def __init__(self, responses, requests):
+        self.responses = responses
+        self.requests = requests
+        self.owner = None
 
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        for chunk in self._chunks:
-            yield chunk
+    async def exchange(self, request, *, maximum_bytes, owner):
+        if self.owner is not None and self.owner is not owner:
+            raise AssertionError("Discovery changed transport owner")
+        self.owner = owner
+        self.requests.append(request)
+        return HttpResponse(200, (
+            (b"content-type", b"application/json"), (b"cache-control", b"no-store"),
+            (b"nmr-api-topology", b"dev-local"), (b"x-request-id", b"request:test"),
+        ), next(self.responses))
+
+    async def retire(self, *, owner):
+        if owner is not self.owner:
+            raise AssertionError("Discovery retirement changed transport owner")
 
 
 def _job(job_ref: str, created_at: str) -> dict[str, object]:
@@ -151,7 +140,7 @@ def _page(
             "has_provider_execution_attempt": False,
             "jobs": jobs,
             "next_cursor": next_cursor,
-            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+            "schema_id": "nmr.provider.jobs.list.response.v1",
         }
     )
 

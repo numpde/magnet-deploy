@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import cast, Protocol
+from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.job_feed import DiscoveredJob
 
 import magnet_provider.analysis_lane_hold as _lane_hold
 import magnet_provider.analysis_processor_readiness as _processor_readiness
@@ -54,23 +55,6 @@ from provider_core.credential import ProviderCredential
 
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
 _FEED_RETRY_MAX_SECONDS = 60.0
-
-
-class AnalysisLaneProviderClient(
-    _provider_protocol.ProviderProtocolClient,
-    _job_feed.ProviderJobFeedClient,
-    Protocol,
-):
-    """Complete Server A port required by one analysis lane."""
-
-
-def require_analysis_lane_provider_client(
-    value: object,
-    /,
-) -> AnalysisLaneProviderClient:
-    _provider_protocol.require_provider_protocol_client(value)
-    _job_feed.require_provider_job_feed_client(value)
-    return cast(AnalysisLaneProviderClient, value)
 
 
 class AnalysisImplementationPreparationStartupError(RuntimeError):
@@ -182,7 +166,8 @@ class AnalysisLaneService:
         pace: ProviderPace,
         *,
         credential: ProviderCredential,
-        provider_client: AnalysisLaneProviderClient,
+        provider_client: _provider_protocol.ProviderProtocolClient,
+        intake_api: ProviderAPI,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
         attempt_ownership: _attempt_ownership.ProviderAttemptOwnership,
@@ -193,7 +178,7 @@ class AnalysisLaneService:
         pace = require_provider_pace(pace)
         if not isinstance(forced_shutdown, asyncio.Event):
             raise TypeError("forced shutdown event is invalid")
-        provider_client = require_analysis_lane_provider_client(provider_client)
+        provider_client = _provider_protocol.require_provider_protocol_client(provider_client)
         status_board = require_analysis_lane_status_board(status_board)
         stop_event = status_board.stop_event
         if stop_event.is_set():
@@ -201,6 +186,7 @@ class AnalysisLaneService:
         return await _admit_serially(
             lane=self.activate(credential),
             provider_client=provider_client,
+            intake_api=intake_api,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
@@ -332,7 +318,8 @@ def _report_implementation_activation_failure(
 async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
-    provider_client: AnalysisLaneProviderClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
+    intake_api: ProviderAPI,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
@@ -372,18 +359,44 @@ async def _admit_serially(
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 page_limit=policy.feed_page_size,
                 maximum_pages=policy.feed_maximum_pages,
-                provider_client=provider_client,
+                intake_api=intake_api,
             )
             is_first_feed_outcome = True
 
-            async for feed_outcome in traversal:
+            while True:
+                try:
+                    feed_outcome = await anext(traversal)
+                except StopAsyncIteration:
+                    raise _run_outcome.FatalRunError("job_feed_missing_terminal_fact") from None
+                except ApiFailure as failure:
+                    await intake_api.retire(owner=intake_api)
+                    traversal_event_logging.emit(_events.ProviderIntakeReadFailed(
+                        operation="jobs", implementation_ref=lane.identity.implementation_ref,
+                        detail=core_failure_diagnostic(failure),
+                    ))
+                    if not intake_api.can_retry_job_discovery(failure):
+                        raise _run_outcome.FatalRunError("provider_feed_read_failed") from None
+                    retry_interval = poll_interval if next_feed_retry_interval is None else next_feed_retry_interval
+                    next_feed_retry_interval = min(retry_interval * 2, max(poll_interval, _FEED_RETRY_MAX_SECONDS))
+                    minimum_delay = failure.retry_after_seconds or None
+                    traversal_event_logging.emit(_events.JobFeedUnavailable(
+                        implementation_ref=lane.identity.implementation_ref,
+                        reason="api_read_failure", retry_interval_seconds=str(retry_interval),
+                        minimum_delay_seconds=None if minimum_delay is None else str(minimum_delay),
+                    ))
+                    if not awaiting_feed_recovery:
+                        status_board.set_feed_available(lane.identity.implementation_ref, False)
+                    awaiting_feed_recovery = True
+                    if await call_provider_pace(pace, stop_event, retry_interval, minimum_delay_seconds=minimum_delay):
+                        return 0
+                    break
                 if stop_event.is_set():
                     return 0
                 if (
                     is_first_feed_outcome
                     and awaiting_feed_recovery
                     and type(feed_outcome)
-                    in {_job_feed.JobFeedExhausted, _job_feed.SelectedJob}
+                    in {_job_feed.JobFeedExhausted, DiscoveredJob}
                 ):
                     # Only a newly observed traversal response restores the feed
                     # availability fact after a feed/read/start outage.
@@ -421,45 +434,12 @@ async def _admit_serially(
                             event_logging=traversal_event_logging,
                         )
 
-                    case _job_feed.JobFeedUnavailable() | _provider_protocol.ProviderProtocolFailure(
-                        reason=_provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED
-                        | _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED
-                    ):
-                        retry_interval = poll_interval if next_feed_retry_interval is None else next_feed_retry_interval
-                        next_feed_retry_interval = min(retry_interval * 2, max(poll_interval, _FEED_RETRY_MAX_SECONDS))
-                        if type(feed_outcome) is _job_feed.JobFeedUnavailable:
-                            reason = "unavailable"
-                            minimum_delay = feed_outcome.retry_after_seconds
-                        else:
-                            reason = feed_outcome.reason.value
-                            minimum_delay = None
-                        traversal_event_logging.emit(
-                            _events.JobFeedUnavailable(
-                                implementation_ref=lane.identity.implementation_ref,
-                                reason=reason,
-                                retry_interval_seconds=str(retry_interval),
-                                minimum_delay_seconds=None if minimum_delay is None else str(minimum_delay),
-                            )
-                        )
-                        if not awaiting_feed_recovery:
-                            status_board.set_feed_available(
-                                lane.identity.implementation_ref, False
-                            )
-                        awaiting_feed_recovery = True
-                        if await call_provider_pace(pace, stop_event, retry_interval, minimum_delay_seconds=minimum_delay):
-                            return 0
-                        break
-
-                    case _provider_protocol.ProviderProtocolFailure(reason=reason):
-                        raise _run_outcome.FatalRunError(
-                            f"provider_feed_protocol_failure:{reason.value}"
-                        )
-
-                    case _job_feed.SelectedJob():
+                    case DiscoveredJob():
                         disposition = await _controller.run_selected_job(
                             feed_outcome,
                             lane=lane,
                             provider_client=provider_client,
+                            intake_api=intake_api,
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
                             pace=pace,
@@ -492,8 +472,6 @@ async def _admit_serially(
                         raise _run_outcome.FatalRunError(
                             "unexpected_job_feed_outcome"
                         )
-            else:
-                raise _run_outcome.FatalRunError("job_feed_missing_terminal_fact")
 
         except StatusPublishError as error:
             # A second write would not repair the failed transition and could
@@ -504,10 +482,10 @@ async def _admit_serially(
             traversal_event_logging.emit(_events.FatalRun(error_reason=error.reason))
         except _job_feed.JobFeedError as error:
             traversal_event_logging.emit(_events.JobFeedInvalid(reason=error.reason))
-        except Exception:
-            # Exception text and tracebacks may retain inputs or remote content.
-            # Publish only the stable operator event and closed lifecycle state.
-            traversal_event_logging.emit(_events.UnexpectedInternalException())
+        except Exception as error:
+            traversal_event_logging.emit(_events.UnexpectedInternalException(
+                detail=core_failure_diagnostic(error),
+            ))
         else:
             continue
 

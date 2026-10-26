@@ -805,7 +805,7 @@ class AttemptExpired(ProviderEvent):
 class AttemptActiveReplaySkipped(ProviderEvent):
     EVENT_CODE = "attempt_active_replay_skipped"
 
-    job_ref: str = _event_field(label="selection.input_facts.job_ref")
+    job_ref: str = _event_field(label="selection.input.job_ref")
     provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
     execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
     started_at: datetime
@@ -815,7 +815,7 @@ class AttemptActiveReplaySkipped(ProviderEvent):
 class AttemptTerminalReplayed(ProviderEvent):
     EVENT_CODE = "attempt_terminal_replayed"
 
-    job_ref: str = _event_field(label="selection.input_facts.job_ref")
+    job_ref: str = _event_field(label="selection.input.job_ref")
     provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
     execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
     disposition: Enum = _event_field(label="receipt.disposition.value")
@@ -852,8 +852,19 @@ class JobFeedInvalid(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderIntakeReadFailed(ProviderEvent):
+    EVENT_CODE = "provider_intake_read_failed"
+
+    operation: str
+    implementation_ref: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class UnexpectedInternalException(ProviderEvent):
     EVENT_CODE = "unexpected_internal_exception"
+
+    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -977,6 +988,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     JobFeedUnavailable,
     JobFeedRecovered,
     JobFeedInvalid,
+    ProviderIntakeReadFailed,
     UnexpectedInternalException,
     AnalysisRetryRecovered,
     AnalysisRetryCancelled,

@@ -26,16 +26,6 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
-from magnet_provider.job_feed import (
-    JOBS_LIST_RESPONSE_SCHEMA_ID,
-    MAX_JOB_FEED_RESPONSE_BYTES,
-)
-from magnet_provider.job_input import (
-    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    JOB_INPUT_SCHEMA_ID,
-    MAX_JOB_SPECIFICATION_BYTES,
-    MAX_JOB_INPUT_READ_RESPONSE_BYTES,
-)
 from magnet_provider import provider_http
 from magnet_provider import _nmr_api_failure_contract as failure_contract
 from magnet_provider import protocol_values
@@ -46,8 +36,6 @@ from magnet_provider import attempt_outcome as attempt_outcome_contract
 from magnet_provider import attempt_progress as attempt_progress_contract
 from magnet_provider import attempt_read as attempt_read_contract
 from magnet_provider import attempt_start as attempt_start_contract
-from magnet_provider import job_feed as job_feed_contract
-from magnet_provider import job_input as job_input_contract
 from magnet_provider import resource_ref as resource_ref_contract
 from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
@@ -233,11 +221,9 @@ class ProtocolProjectionTests(unittest.TestCase):
                     document["raw_path"],
                 )
                 for name, document in documents.items()
-                if name not in {"provider_hello", "execution_attempts_list", "execution_attempt_complete", "execution_attempt_fail"}
+                if name in {"execution_attempt_start", "execution_attempt_read", "execution_attempt_progress"}
             },
             {
-                "jobs_list": ("GET", provider_http._JOB_FEED_PATH),
-                "job_input_read": ("GET", provider_http._JOB_INPUT_PATH),
                 "execution_attempt_start": (
                     "POST", provider_http._ATTEMPT_START_PATH
                 ),
@@ -251,11 +237,9 @@ class ProtocolProjectionTests(unittest.TestCase):
             {
                 name: document["max_response_body_bytes"]
                 for name, document in documents.items()
-                if name not in {"provider_hello", "execution_attempts_list", "execution_attempt_complete", "execution_attempt_fail"}
+                if name in {"execution_attempt_start", "execution_attempt_read", "execution_attempt_progress"}
             },
             {
-                "jobs_list": MAX_JOB_FEED_RESPONSE_BYTES,
-                "job_input_read": MAX_JOB_INPUT_READ_RESPONSE_BYTES,
                 "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
                 "execution_attempt_read": MAX_ATTEMPT_READ_RESPONSE_BYTES,
                 "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
@@ -272,24 +256,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             server_statuses = {status for status in current if status >= 500}
             self.assertTrue(server_statuses.issubset(provider_http._UNAVAILABLE_RESPONSE_STATUSES))
 
-    def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
-        raw = (
-            PROJECTION_ROOT / "schemas/job_input_read_response.v1.schema.json"
-        ).read_bytes()
-        schema = parse_canonical_json_bytes(raw[:-1])
-        self.assertEqual(schema["$id"], JOB_INPUT_READ_RESPONSE_SCHEMA_ID)
-        self.assertEqual(
-            schema["properties"]["input_schema_id"]["const"],
-            JOB_INPUT_SCHEMA_ID,
-        )
-        self.assertEqual(
-            schema["properties"]["input_byte_length"]["maximum"],
-            MAX_JOB_SPECIFICATION_BYTES,
-        )
-        self.assertEqual(
-            schema["properties"]["canonical_input_base64"]["maxLength"],
-            4 * ((MAX_JOB_SPECIFICATION_BYTES + 2) // 3),
-        )
 
     def test_attempt_payload_limits_match_projected_schemas(self) -> None:
         start = _projected_schema(
@@ -484,18 +450,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             fail["properties"]["failure_message"]["maxLength"],
             MAX_FAILURE_MESSAGE_CHARS,
         )
-        jobs = _projected_schema("jobs_list_response.v1.schema.json")
-        self.assertEqual(
-            jobs["properties"]["analysis_kind_ref"]["maxLength"],
-            MAX_ANALYSIS_KIND_REF_CHARS,
-        )
-        self.assertEqual(
-            jobs["properties"]["analysis_kind_ref"]["pattern"],
-            (
-                f"^{analysis_kind_contract._ANALYSIS_KIND_REF.pattern}"
-                r"(?![\s\S])"
-            ),
-        )
 
     def test_shared_wire_scalars_match_projected_schemas(self) -> None:
         timestamp_pattern = (
@@ -516,26 +470,18 @@ class ProtocolProjectionTests(unittest.TestCase):
         fail = _projected_schema(
             "execution_attempt_fail_response.v1.schema.json"
         )
-        jobs = _projected_schema("jobs_list_response.v1.schema.json")
-        job_properties = jobs["properties"]["jobs"]["items"]["properties"]
-        input_read = _projected_schema(
-            "job_input_read_response.v1.schema.json"
-        )
         self.assertEqual(
             {
                 start["properties"]["started_at"]["pattern"],
                 progress["properties"]["updated_at"]["pattern"],
                 complete["properties"]["committed_at"]["pattern"],
                 fail["properties"]["committed_at"]["pattern"],
-                job_properties["created_at"]["pattern"],
             },
             {timestamp_pattern},
         )
         self.assertEqual(
             {
                 complete["properties"]["result_fingerprint"]["pattern"],
-                input_read["properties"]["input_fingerprint"]["pattern"],
-                job_properties["input_fingerprint"]["pattern"],
             },
             {fingerprint_pattern},
         )
@@ -590,10 +536,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             "execution_attempt_fail_response.v1.schema.json": (
                 attempt_outcome_contract._FAIL_RESPONSE_FIELDS
             ),
-            "job_input_read_response.v1.schema.json": (
-                job_input_contract._RESPONSE_FIELDS
-            ),
-            "jobs_list_response.v1.schema.json": job_feed_contract._PAGE_FIELDS,
         }
         for filename, expected_fields in response_fields.items():
             with self.subTest(schema=filename):
@@ -602,11 +544,6 @@ class ProtocolProjectionTests(unittest.TestCase):
                 self.assertEqual(set(schema["required"]), expected_fields)
                 self.assertEqual(set(schema["properties"]), expected_fields)
 
-        jobs = _projected_schema("jobs_list_response.v1.schema.json")
-        item = jobs["properties"]["jobs"]["items"]
-        self.assertIs(item["additionalProperties"], False)
-        self.assertEqual(set(item["required"]), job_feed_contract._ITEM_FIELDS)
-        self.assertEqual(set(item["properties"]), job_feed_contract._ITEM_FIELDS)
 
 
 
@@ -635,20 +572,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             f"^{signing_identity._CREDENTIAL_REF.pattern}(?![\\s\\S])",
         )
 
-    def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:
-        raw = (
-            PROJECTION_ROOT / "schemas/jobs_list_response.v1.schema.json"
-        ).read_bytes()
-        schema = parse_canonical_json_bytes(raw[:-1])
-        self.assertEqual(schema["$id"], JOBS_LIST_RESPONSE_SCHEMA_ID)
-        self.assertEqual(
-            schema["properties"]["has_provider_execution_attempt"],
-            {"type": "boolean"},
-        )
-        self.assertEqual(
-            schema["properties"]["jobs"]["maxItems"],
-            protocol_values.MAX_JOB_FEED_PAGE_ITEMS,
-        )
 
 def _projected_schema(filename: str) -> dict[str, object]:
     raw = (PROJECTION_ROOT / "schemas" / filename).read_bytes()
