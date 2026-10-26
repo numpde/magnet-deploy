@@ -260,3 +260,66 @@ publication is claimed here.
 The maintained upstream-contracts/check lane also passes: SDK-signed GET and
 progress PUT requests are accepted by the pinned API signature parser, and
 no-write projection comparison reports no artifact drift.
+
+Scoped deployment and publication proof -- 26 October 2026
+---------------------------------------------------------
+Code commit 00978d0 and policy commit 9e87836 are published. Both deployments
+consume the original canonical nmr-provider-tools binding definitions and API-
+issued credentials. Mutable policies matched the actual running frozen policies
+before conversion; product, shutdown, Hello and every implementation setting,
+including generation IDs/windows, are unchanged. API/signing settings now come
+only from the shared binding; obsolete local reconciliation settings were
+removed. IPC budgets are explicitly 30/5s.
+
+Localhost replacement passed offline startup admission and the signed candidate
+API read before stopping the incumbent. It serves E01/E02 from frozen generation
+u1StO0B05b with provider image
+sha256:03b8cfb75087e18cc19e3772d61759f04876684d927d288b71a8730c183a312a.
+The product status is ready; a fresh Hello was accepted at
+2026-10-26T19:18:36.143726Z. An inventory read from the actual provider container
+confirmed its shared publisher running with zero pending items.
+
+ProArt replacement passed the same pre-stop boundary and serves E01/E02/G01
+on CPU from frozen generation ElENAOUlfH with provider image
+sha256:29faacd97add78bab0e0883016200bdf59c782abb16974de944925aa111af238.
+The product status is ready; a fresh Hello was accepted at
+2026-10-26T19:36:29.877737Z. Required exact runner images were built and verified
+before replacement. The missing locked setuptools84.1.0 wheel was admitted by
+the maintained acquisition lane using the authorized wired/modem connection;
+the provider build remained offline. No network profile or route was changed.
+
+A contained authored-result smoke used real Magnet TerminalHandoff, Unix IPC,
+SDK DeliveryService/SQLite and signed loopback HTTPS. It verified exact command
+bytes, the matching SDK receipt, queue removal and owner retirement. Its TLS
+receiver checked signature presence; the separate pinned-parser lane owns
+signature compatibility. Temporary service state does not prove daemon-loss
+durability, and this smoke did not invoke a model or a live API.
+
+The deployed proof reused the authentic confirmed demo command from note 037,
+read in place from the original read-only ProArt terminal volume. It verified
+the original binding, Job/Attempt, stored digest, 885-byte result fingerprint
+and original result reference before handing off the unchanged command. New
+shared-daemon evidence after 2026-10-26T19:39:25.735511Z reports
+ delivery_published, operation complete, replayed true,
+ provider:magnet-pa-a,
+ execution_attempt:sha256:0953a16e35b10a742b2d143bb68552f6b58e7713f4c6a2013d635919c0966a0b,
+ body SHA256 637a40883622ca7f9a4e8ace96f4bf26c3e4046ea8f02c297e88802c5f5ee5db.
+This event follows the SDK-verified API receipt and queue removal. Magnet's
+handoff acknowledgement matched that command digest; its queue row was absent.
+This proves deployed exact replay, not new scientific inference or result
+creation. Only safe receipt metadata is retained in proof artifacts; the original
+terminal volume remains preserved.
+
+Remaining shared-package integration
+------------------------------------
+The delivery/API milestone does not complete shared-package adoption. Active
+Magnet consumers still own chat transport/conversation, worker lifecycle,
+verbosity vocabulary and process-status publication that overlap SDK exports.
+Their replacement remains active integration work, not an accepted deferral.
+Scientific tool admission, per-endpoint repair/fallback policy, field selections,
+multilane readiness precedence and scientific framing retain real product facts.
+The SDK lifecycle/control, condition-acknowledgement and status-heartbeat
+contracts require explicit integration rather than replacing these facts with
+aliases or changing their behavior silently. Native runtime SDK packaging is
+part of that integration. No new scientific execution is required to map or
+qualify these ownership substitutions.

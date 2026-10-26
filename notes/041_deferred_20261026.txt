@@ -63,11 +63,12 @@ Deferred source follow-ups
   restorers in attempt_outcome.py. Their remaining consumers are tests/static
   projection, not production. The producer's body builders and scientific
   result/failure policy validators still have real callers and stay in place.
-- Consider further SDK chat/conversation, runner/lifecycle, and result/status
-  reuse only against concrete consumers. Preserve distinct scientific/product
-  semantics; do not introduce another controller/checkpoint or protocol simply
-  to consume additional exports. This assessment is not a delivery gate.
 - Measure generation peak memory at admitted steps, batch sizes and beam widths.
   The restricted-container OOM witness qualifies recovery, not scientific-model
   peak memory or every serving limit. This integration does not change those
   model limits or establish that missing measurement.
+
+- Retire the legacy terminal-adoption reader, deployment hook and schema tests
+  when the supported upgrade/rollback window no longer needs to protect old
+  unresolved reports. The current cutover still needs this guard; original
+  legacy terminal volumes remain preserved.
