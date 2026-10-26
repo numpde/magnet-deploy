@@ -4,6 +4,7 @@ import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from email.utils import format_datetime
 from hashlib import sha256
 import unittest
 
@@ -552,7 +553,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
             *(
                 (_unavailable_response(status), JobFeedUnavailable())
-                for status in (500, 502, 503, 504)
+                for status in (429, 500, 502, 503, 504)
             ),
         )
         for response, expected in cases:
@@ -570,6 +571,27 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                         cursor=None,
                     )
                 self.assertEqual(outcome, expected)
+
+    async def test_feed_preserves_supported_retry_after_without_changing_mutation_policy(self) -> None:
+        cases = (
+            ("120", 120.0),
+            (format_datetime(datetime.fromtimestamp(_CLOCK + 90, UTC), usegmt=True), 90.0),
+            ("0", None), ("-1", None), ("nan", None), ("9" * 400, None),
+            (format_datetime(datetime.fromtimestamp(_CLOCK - 10, UTC), usegmt=True), None),
+        )
+        for status in (429, 503):
+            for value, expected in cases:
+                with self.subTest(status=status, value=value):
+                    response = _unavailable_response(status)
+                    response.headers["retry-after"] = value
+                    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _request: response), trust_env=False) as http_client:
+                        result = await _client(http_client).read_job_feed_page(
+                            analysis_kind_ref="mol_from_1h_peaks", has_provider_execution_attempt=False, limit=1, cursor=None,
+                        )
+                    self.assertEqual(result, JobFeedUnavailable(retry_after_seconds=expected))
+        mutation = await _start_with_response(_unavailable_response(429))
+        self.assertIs(type(mutation), ProviderProtocolFailure)
+        self.assertIs(mutation.commit_certainty, ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE)
 
     async def test_feed_invalid_success_envelope_is_protocol_failure(self) -> None:
         async with httpx.AsyncClient(

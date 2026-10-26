@@ -1,0 +1,76 @@
+Feed-read recovery milestone
+===========================
+
+2026-10-26
+
+The user requested resilient operation with minimal babysitting, then explicitly
+asked to finish this feed-only change in a commit before discussing the broader
+solution with the peer. This milestone does not claim to finish resilience for
+every upstream operation. No production lifecycle change is authorized by this
+commit itself; coordinate rollout after the broader discussion.
+
+Behavior and ownership
+----------------------
+AnalysisLaneService keeps its existing runtime owner attached when feed reads
+are unavailable or return the reviewed authentication_failed/authorization_denied
+facts. New admission stays unavailable until a fresh, ordinarily validated feed
+page is observed. Failed traversal state is abandoned; the next traversal starts
+with a new signed GET, time and nonce on the unchanged credential and endpoint.
+The first valid page resets the feed backoff and emits job_feed_recovered.
+Startup alone does not produce a recovery notice.
+
+Retry starts at the lane's operational_poll_interval_seconds and doubles to
+max(that interval, 60 seconds), before the existing 0.8–1.2 pacing jitter.
+Thus the 60-second nominal ceiling permits up to 72 seconds of default jitter.
+Each failed read emits bounded lane/reason/nominal-wait facts; there is no hot
+retry loop. Persistent refusal remains observable as unready:server_a and waits
+for recovery or stop rather than exiting the lane and tearing down its owners.
+
+HTTP 429 becomes unavailable only for jobs_list, not for mutation operations.
+Existing feed transport/408/500/502/503/504 availability handling is retained.
+For these HTTP availability responses, a single valid Retry-After delta or HTTP
+date carries through JobFeedUnavailable. Invalid, duplicate, expired and
+unrepresentable hints are ignored. A supported server minimum can exceed the
+local backoff cap. The pacing owner adjusts the nominal interval using its
+jitter floor so default paced_wait cannot retry earlier than that minimum.
+The wait remains stop-responsive. Authentication facts are not accepted data.
+
+Bad requests, malformed or mismatched success pages, unexpected protocol
+responses, local configuration defects and failed status publication keep their
+existing explicit failure paths. No endpoint/credential substitution, selected
+Job lifecycle change, science retry, terminal mutation replay or outbox change
+is introduced. Hello cadence and reconciliation retain their existing owners.
+
+Qualification and remaining discussion
+-------------------------------------
+Focused installed checks cover HTTP classification/Retry-After, event rendering,
+pacing, admission and actual provider-root composition. The new process test
+uses controlled HTTP responses and a real connected Unix socket standing in for
+the runner ownership channel. It observes one provider operation/runtime owner
+through network/429/503/401/403 failures, valid reads and another refusal, plus
+a persistent-authentication-refusal case. No admission or scientific computation
+occurs during failure. The proof checks fresh signature times/nonces, unchanged
+credential, backoff reset/cap, independent Hello publication, retained channel,
+recovery notices and normal stop. It is not a Docker restart, native model,
+kernel/network outage or live API Job qualification.
+
+The optional minimum-delay projection relies on the existing owned jitter
+semantics used by production paced_wait; it cannot enforce a timing floor on an
+arbitrary nonconforming replacement callback. Settle that seam in the broader
+discussion. Also audit Hello, reconciliation, selected-Job reads and terminal
+delivery: feed-only recovery must not be mistaken for a complete cure for all
+upstream-triggered process exits. In particular, current Hello rejection and
+reconciliation protocol-failure paths remain outside this milestone.
+
+All 186 focused installed checks passed: 49 HTTP, 9 pacing, 24 events, 61 lane
+and 43 provider-process checks. Final log: /tmp/magnet-feed-recovery-final.log.
+make check/image-build-inputs and git diff --check also passed. Independent
+source-aware review found no blocking issue for this bounded milestone and
+retained the pacing-contract caveat for discussion. No broad suite was run.
+
+Release plan: first agree the broader recovery/delivery ownership with the peer.
+Then build the appropriate provider product from the committed source and
+coordinate a normal graceful deployment, verifying process/session continuity
+and a newly accepted hello. The changed modules are provider inputs rather than
+native runner/scientific source inputs; this milestone does not require a model
+or checkpoint change. Nothing has been deployed or restarted for this change.

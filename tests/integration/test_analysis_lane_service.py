@@ -1504,7 +1504,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(statuses, ["unready:server_a"])
                 self.assertEqual(
                     [_logged_event(record) for record in logs.records],
-                    [("INFO", {"provider_event": "job_feed_unavailable"})],
+                    [("INFO", {"provider_event": "job_feed_unavailable", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
+                        "reason": "unavailable", "retry_interval_seconds": "5.0"})],
                 )
             if pace_count == 2:
                 stop.set()
@@ -1530,7 +1531,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(statuses, ["unready:server_a", "ready"])
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "job_feed_unavailable"})],
+            [("INFO", {"provider_event": "job_feed_unavailable", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
+                "reason": "unavailable", "retry_interval_seconds": "5.0"}),
+             ("INFO", {"provider_event": "job_feed_recovered", "implementation_ref": _ADMISSION_IDENTITY.implementation_ref})],
         )
 
     async def test_page_budget_holds_capacity_without_restarting(self) -> None:
@@ -2110,7 +2113,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-        outage = _events.JobFeedUnavailable()
+        outage = _events.JobFeedUnavailable(implementation_ref=_ADMISSION_IDENTITY.implementation_ref,
+            reason="unavailable", retry_interval_seconds="5.0")
         failed_status = ("status", "unready:server_a")
         self.assertEqual(result, 1)
         failed_status_index = max(

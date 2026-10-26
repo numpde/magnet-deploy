@@ -12,16 +12,20 @@ from datetime import UTC, datetime
 import io
 import json
 import logging
+from itertools import count
 import os
 from pathlib import Path
 import runpy
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import tokenize
 from types import SimpleNamespace
 import unittest
+import httpx
+from http_sf import parse as parse_structured_field
 from typing import cast
 from unittest.mock import AsyncMock, call, Mock, patch, sentinel
 
@@ -90,11 +94,16 @@ from magnet_provider.provider_process import (
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_hello import (
+    PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
     PreparedProviderHello,
+    ProviderHelloAnalysisOffering,
     ProviderHelloError,
     ProviderHelloRejected,
     ProviderHelloUnavailable,
+    prepare_provider_hello,
 )
+from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
+from magnet_provider.provider_http import ProviderHttpClient as RealProviderHttpClient
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -1073,6 +1082,132 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_feed_refusals_preserve_provider_runner_and_independent_hello_until_recovery_or_stop(self) -> None:
+        scenarios = (
+            ("recover", ("network", 429, 503, 401, 403, "success", 401, "success"), [5, 150, 20, 40, 60, 5, 5]),
+            ("persistent", (401,) * 8, [5, 10, 20, 40, 60, 60, 60, 60]),
+        )
+        for name, script, expected_waits in scenarios:
+            with self.subTest(name=name):
+                owner_socket, runner_socket = socket.socketpair()
+                runner_socket.setblocking(False)
+                runtime = _ready_runtime()
+                runtime.aclose.side_effect = owner_socket.close
+                effects = []
+                spec = _configured_lane_with_runtime_events(runtime, effects)
+                configured = _process_plan(drain_timeout=330, spec=spec)
+                configured = replace(configured, shared=replace(configured.shared, hello_publication_interval_seconds=1000))
+                credential = _signing_credential()
+                hello = prepare_provider_hello(
+                    provider_ref=credential.identity.provider_ref, display_name="Fixture", description="Fixture",
+                    analysis_offerings=(ProviderHelloAnalysisOffering("fixture_analysis", "Fixture prediction"),),
+                )
+                steps = iter(script)
+                captured = []
+                waits = []
+                statuses = []
+                first_pause = asyncio.Event()
+                second_hello = asyncio.Event()
+                settled = asyncio.Event()
+                hellos = 0
+                last_step = None
+
+                async def handle(request):
+                    nonlocal hellos, last_step
+                    if request.url.path == "/provider/v1/hello":
+                        hellos += 1
+                        if hellos == 2:
+                            second_hello.set()
+                        return _feed_recovery_response(200, {"schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+                            "provider_ref": credential.identity.provider_ref, "accepted_at": "2026-07-29T00:00:00Z"})
+                    self.assertEqual(request.method, "GET")
+                    self.assertEqual(request.url.path, "/provider/v1/jobs")
+                    captured.append(request)
+                    last_step = next(steps)
+                    if last_step == "network":
+                        raise httpx.ConnectError("fixture network outage", request=request)
+                    if last_step == "success":
+                        return _feed_recovery_response(200, {"schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+                            "analysis_kind_ref": "fixture_analysis", "has_provider_execution_attempt": request.url.params["has_provider_execution_attempt"] == "true",
+                            "jobs": [], "next_cursor": None})
+                    if last_step in (401, 403):
+                        code = "authentication_failed" if last_step == 401 else "authorization_denied"
+                        kind = "authentication-failed" if last_step == 401 else "authorization-denied"
+                        return _feed_recovery_response(last_step, {"type": "urn:nmr-api:problem:" + kind,
+                            "title": "Request authentication failed" if last_step == 401 else "Authorization denied",
+                            "status": last_step, "code": code, "detail": "The signed read was refused.",
+                            "request_id": "request:test", "instance": "urn:nmr-api:request:request%3Atest"},
+                            {"content-type": "application/problem+json", "x-request-id": "request:test"})
+                    return _feed_recovery_response(last_step, {}, {"retry-after": "120"} if last_step == 429 else {})
+
+                async def pace(stop, interval):
+                    if stop.is_set():
+                        return True
+                    if interval == 1000:
+                        if hellos == 1:
+                            await first_pause.wait()
+                            return False
+                        await stop.wait()
+                        return True
+                    waits.append(interval)
+                    self.assertEqual(statuses[-1], "ready" if last_step == "success" else "unready:server_a")
+                    self.assertFalse(operation.done())
+                    runtime.aclose.assert_not_awaited()
+                    with self.assertRaises(BlockingIOError):
+                        runner_socket.recv(1)
+                    first_pause.set()
+                    await second_hello.wait()
+                    if len(waits) == len(expected_waits):
+                        settled.set()
+                        await stop.wait()
+                        return True
+                    await asyncio.sleep(0)
+                    return False
+
+                ticks = count(1_800_000_000)
+                def construct_client(**arguments):
+                    return RealProviderHttpClient(**{**arguments, "clock": lambda: next(ticks)})
+
+                signals = []
+                loop = asyncio.get_running_loop()
+                server = httpx.AsyncClient(transport=httpx.MockTransport(handle), trust_env=False)
+                with tempfile.TemporaryDirectory() as temporary, _process_patches_with_status(
+                    _load_startup_inputs=Mock(return_value=(configured, credential)),
+                    _open_server_http_client=Mock(return_value=server), ProviderHttpClient=Mock(side_effect=construct_client),
+                    _prepare_configured_provider_hello=Mock(return_value=hello),
+                    _load_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
+                    _construct_run_authority=Mock(return_value=_fixture_authority(spec.implementation)),
+                    paced_wait=pace,
+                ), patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, value: statuses.append(value)), patch.object(
+                    loop, "add_signal_handler", side_effect=lambda _signal, callback: signals.append(callback)
+                ), patch.object(loop, "remove_signal_handler"), self.assertLogs("magnet_provider", logging.INFO) as logs:
+                    operation = asyncio.create_task(_run_provider(_product(spec.implementation), Path("/unused"),
+                        maximum_shutdown_drain_seconds=330, terminal_outbox_directory=Path(temporary) / "terminal"))
+                    try:
+                        await asyncio.wait_for(settled.wait(), 2)
+                        self.assertEqual(waits, expected_waits)
+                        self.assertEqual(len(captured), len(script))
+                        await asyncio.sleep(0.01)
+                        self.assertEqual(len(captured), len(script))
+                        self.assertEqual(effects.count("construct"), 1)
+                        self.assertEqual(effects.count("activate"), 1)
+                        runtime.aclose.assert_not_awaited()
+                    finally:
+                        if signals:
+                            signals[0]()
+                        await asyncio.wait_for(operation, 2)
+                        runner_socket.close()
+                    self.assertEqual(operation.result(), 0)
+                    runtime.aclose.assert_awaited_once_with()
+                    self.assertEqual(owner_socket.fileno(), -1)
+                    recovered = [r for r in logs.records if "provider_event='job_feed_recovered'" in r.getMessage()]
+                    self.assertEqual(len(recovered), 2 if name == "recover" else 0)
+                    self.assertFalse(any("fatal_run" in r.getMessage() for r in logs.records))
+                    parameters = [parse_structured_field(r.headers["signature-input"].encode("ascii"), tltype="dictionary")["sig-operation"][1] for r in captured]
+                    self.assertEqual(len({p["nonce"] for p in parameters}), len(captured))
+                    self.assertEqual(len({p["created"] for p in parameters}), len(captured))
+                    self.assertTrue(all(p["keyid"] == credential.identity.credential_ref for p in parameters))
+
     async def test_hello_rejection_preserves_a_faster_configured_cadence(self) -> None:
         configured = _multi_implementation_plan(_multi_implementation_product())
         configured = replace(configured, shared=replace(
@@ -1532,6 +1667,19 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
             list(_RUNTIME_ORDER_EVENTS),
         )
         runtime.aclose.assert_awaited_once_with()
+
+
+class _FeedRecoveryResponseStream(httpx.AsyncByteStream):
+    def __init__(self, body):
+        self.body = body
+
+    async def __aiter__(self):
+        yield self.body
+
+
+def _feed_recovery_response(status, document, headers=None):
+    return httpx.Response(status, headers={"content-type": "application/json", **(headers or {})},
+        stream=_FeedRecoveryResponseStream(canonical_json_bytes(document)))
 
 
 class _TrackedCloseOwner:

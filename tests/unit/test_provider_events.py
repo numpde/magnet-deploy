@@ -404,6 +404,7 @@ _EVENT_CASES = (
         "operation='attempt_read'",
     ),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
+    (events.JobFeedRecovered(implementation_ref="e01"), "provider_event='job_feed_recovered'; implementation_ref='e01'"),
     (
         events.JobFeedInvalid(reason="page_shape"),
         "provider_event='job_feed_invalid'; error.reason='page_shape'",

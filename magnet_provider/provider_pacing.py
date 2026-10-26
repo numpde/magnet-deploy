@@ -12,6 +12,8 @@ from typing import TypeAlias
 ProviderPace: TypeAlias = Callable[
     [asyncio.Event | None, float], Awaitable[bool]
 ]
+_JITTER_MINIMUM = 0.8
+_JITTER_MAXIMUM = 1.2
 _VALID_REASONS = frozenset(
     {"invalid_interrupt", "invalid_interval", "invalid_result"}
 )
@@ -52,10 +54,17 @@ async def call_provider_pace(
     interrupt: asyncio.Event | None,
     interval: float,
     /,
+    *,
+    minimum_delay_seconds: float | None = None,
 ) -> bool:
+    """Pass the nominal interval, accounting for the owned jitter's lower bound."""
+
     require_provider_pace(pace)
     interrupt = _require_interrupt(interrupt)
     interval = _require_interval(interval)
+    if minimum_delay_seconds is not None:
+        minimum = _require_interval(minimum_delay_seconds)
+        interval = max(interval, minimum / _JITTER_MINIMUM)
     result = await pace(interrupt, interval)
     if type(result) is not bool:
         raise ProviderPacingError("invalid_result")
@@ -70,7 +79,7 @@ async def paced_wait(
 
     stop_event = _require_interrupt(stop_event)
     interval = _require_interval(interval)
-    delay = random.uniform(interval * 0.8, interval * 1.2)
+    delay = random.uniform(interval * _JITTER_MINIMUM, interval * _JITTER_MAXIMUM)
     if stop_event is None:
         await asyncio.sleep(delay)
         return False

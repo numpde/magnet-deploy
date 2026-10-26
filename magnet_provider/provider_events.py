@@ -817,6 +817,18 @@ class ProviderAttemptReconciliationRecovered(ProviderEvent):
 class JobFeedUnavailable(ProviderEvent):
     EVENT_CODE = "job_feed_unavailable"
 
+    implementation_ref: str | None = _event_field(omit_if_none=True, default=None)
+    reason: str | None = _event_field(omit_if_none=True, default=None)
+    retry_interval_seconds: str | None = _event_field(omit_if_none=True, default=None)
+    minimum_delay_seconds: str | None = _event_field(omit_if_none=True, default=None)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class JobFeedRecovered(ProviderEvent):
+    EVENT_CODE = "job_feed_recovered"
+
+    implementation_ref: str
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JobFeedInvalid(ProviderEvent):
@@ -947,6 +959,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     ProviderAttemptReconciliationUnavailable,
     ProviderAttemptReconciliationRecovered,
     JobFeedUnavailable,
+    JobFeedRecovered,
     JobFeedInvalid,
     UnexpectedInternalException,
     AnalysisRetryRecovered,

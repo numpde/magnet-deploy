@@ -51,6 +51,7 @@ from magnet_provider.startup_documents import ProviderSigningCredential
 
 
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
+_FEED_RETRY_MAX_SECONDS = 60.0
 
 
 class AnalysisLaneProviderClient(
@@ -345,6 +346,7 @@ async def _admit_serially(
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
     awaiting_feed_recovery = True
+    next_feed_retry_interval: float | None = None
 
     # Prior-attempt Jobs get one complete traversal before the lane switches to
     # the never-attempted view.  This is feed policy only; selected-Job lifecycle
@@ -390,6 +392,11 @@ async def _admit_serially(
                         lane.identity.implementation_ref, True
                     )
                     awaiting_feed_recovery = False
+                    if next_feed_retry_interval is not None:
+                        traversal_event_logging.emit(_events.JobFeedRecovered(
+                            implementation_ref=lane.identity.implementation_ref,
+                        ))
+                        next_feed_retry_interval = None
                 is_first_feed_outcome = False
 
                 match feed_outcome:
@@ -415,16 +422,32 @@ async def _admit_serially(
                             event_logging=traversal_event_logging,
                         )
 
-                    case _job_feed.JobFeedUnavailable():
+                    case _job_feed.JobFeedUnavailable() | _provider_protocol.ProviderProtocolFailure(
+                        reason=_provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED
+                        | _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED
+                    ):
+                        retry_interval = poll_interval if next_feed_retry_interval is None else next_feed_retry_interval
+                        next_feed_retry_interval = min(retry_interval * 2, max(poll_interval, _FEED_RETRY_MAX_SECONDS))
+                        if type(feed_outcome) is _job_feed.JobFeedUnavailable:
+                            reason = "unavailable"
+                            minimum_delay = feed_outcome.retry_after_seconds
+                        else:
+                            reason = feed_outcome.reason.value
+                            minimum_delay = None
                         traversal_event_logging.emit(
-                            _events.JobFeedUnavailable()
+                            _events.JobFeedUnavailable(
+                                implementation_ref=lane.identity.implementation_ref,
+                                reason=reason,
+                                retry_interval_seconds=str(retry_interval),
+                                minimum_delay_seconds=None if minimum_delay is None else str(minimum_delay),
+                            )
                         )
                         if not awaiting_feed_recovery:
                             status_board.set_feed_available(
                                 lane.identity.implementation_ref, False
                             )
                         awaiting_feed_recovery = True
-                        if await call_provider_pace(pace, stop_event, poll_interval):
+                        if await call_provider_pace(pace, stop_event, retry_interval, minimum_delay_seconds=minimum_delay):
                             return 0
                         break
 

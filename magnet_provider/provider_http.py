@@ -12,6 +12,7 @@ from base64 import urlsafe_b64encode
 from collections.abc import Callable
 from dataclasses import dataclass, replace, field
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
 import math
@@ -266,8 +267,8 @@ class ProviderHttpClient:
         problem = _observe_problem_response(
             status, headers, body, operation="jobs_list"
         )
-        if _is_unavailable_response(status, problem):
-            return JobFeedUnavailable()
+        if status == 429 or _is_unavailable_response(status, problem):
+            return JobFeedUnavailable(retry_after_seconds=_retry_after_seconds(headers, clock=self._clock))
         return _protocol_failure(
             problem,
             unexpected_certainty=(
@@ -855,6 +856,24 @@ def _is_unavailable_response(
     return status in _UNAVAILABLE_RESPONSE_STATUSES or (
         status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None and problem.verified
     )
+
+
+def _retry_after_seconds(headers: httpx.Headers, *, clock: Callable[[], int]) -> float | None:
+    value = _single_header(headers, "retry-after")
+    if value is None:
+        return None
+    value = value.strip()
+    try:
+        if re.fullmatch(r"[0-9]+", value):
+            seconds = float(value)
+        else:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None:
+                return None
+            seconds = date.timestamp() - clock()
+    except (ValueError, OverflowError, TypeError):
+        return None
+    return seconds if seconds > 0 and math.isfinite(seconds * 2) else None
 
 
 def _single_header(headers: httpx.Headers, name: str) -> str | None:

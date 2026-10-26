@@ -106,6 +106,8 @@ class JobFeedPageBudgetReached:
 class JobFeedUnavailable:
     """The read-only feed could not produce an authoritative page."""
 
+    retry_after_seconds: float | None = None
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JobFeedPage:

@@ -71,6 +71,16 @@ class ProviderPacingTests(unittest.IsolatedAsyncioTestCase):
         uniform.assert_called_once_with(0.8, 1.2)
         sleep.assert_awaited_once_with(1.2)
 
+    async def test_server_minimum_survives_the_lowest_jitter_and_is_stop_responsive(self) -> None:
+        stop = asyncio.Event()
+        with patch("magnet_provider.provider_pacing.random.uniform", side_effect=lambda low, _high: low) as uniform:
+            wait = asyncio.create_task(call_provider_pace(paced_wait, stop, 60, minimum_delay_seconds=120))
+            await asyncio.sleep(0)
+            self.assertFalse(wait.done())
+            stop.set()
+            self.assertTrue(await asyncio.wait_for(wait, 0.5))
+        self.assertGreaterEqual(uniform.call_args.args[0], 120)
+
     async def test_paced_wait_preserves_interrupt_and_cancellation(self) -> None:
         interrupt = asyncio.Event()
         interrupt.set()
