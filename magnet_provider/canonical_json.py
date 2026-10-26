@@ -94,18 +94,20 @@ def parse_canonical_json_bytes(value: bytes) -> JsonValue:
         parsed = None
         raise CanonicalJsonDecodeError(parse_reason)
 
-    validation_failed = False
+    validation_reason: str | None = None
     try:
         _validate(parsed, path="$", active_container_ids=set())
         rendered = canonical_json_bytes(parsed)
+    except RecursionError:
+        validation_reason = "excessive_nesting"
     except (CanonicalJsonTypeError, CanonicalJsonValueError):
-        validation_failed = True
+        validation_reason = "unsupported_value"
+    if validation_reason is not None:
         rendered = b""
-    if validation_failed:
         value = b""
         text = ""
         parsed = None
-        raise CanonicalJsonDecodeError("unsupported_value")
+        raise CanonicalJsonDecodeError(validation_reason)
     if rendered != value:
         value = b""
         text = ""

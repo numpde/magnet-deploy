@@ -201,6 +201,8 @@ class ParseCanonicalJsonBytesTests(unittest.TestCase):
                 with self.assertRaises(CanonicalJsonDecodeError) as caught:
                     parse_canonical_json_bytes(value)
                 self.assertEqual(caught.exception.reason, reason)
+                self.assertIsNone(caught.exception.__cause__)
+                self.assertIsNone(caught.exception.__context__)
                 self.assertNotIn("999999", str(caught.exception))
 
 
