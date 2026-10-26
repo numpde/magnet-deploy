@@ -43,7 +43,7 @@ from magnet_provider.attempt_progress import (
     ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase, prepare_attempt_progress,
 )
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
-from magnet_provider.attempt_start import ATTEMPT_START_RESPONSE_SCHEMA_ID, prepare_attempt_start
+from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
@@ -562,9 +562,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _start(self, raw, document):
         """Admit one Attempt; the start scenario can replay only its original request."""
         job = self._job(document.get("job_ref"))
-        prepared = prepare_attempt_start(job_ref=job.job_ref, provider_ref=_PROVIDER_REF,
-                                         provider_attempt_key=document.get("provider_attempt_key"))
-        if prepared.canonical_body != raw or not self.server.visible(job):
+        prepared = start_body(job_ref=job.job_ref, provider_attempt_key=document.get("provider_attempt_key"))
+        if prepared != raw or not self.server.visible(job):
             raise ValueError("nonfresh_start")
         if (self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]
                 and self.server.start_replay is not None):
@@ -589,9 +588,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if job.attempt is not None:
             raise ValueError("nonfresh_start")
-        job.attempt = _Attempt(prepared.provider_attempt_key)
+        job.attempt = _Attempt(document.get("provider_attempt_key"))
         receipt = {
-            "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID, "analysis_kind_ref": ANALYSIS_KIND_REF,
+            "schema_id": "nmr.provider.execution_attempt_start_response.v1", "analysis_kind_ref": ANALYSIS_KIND_REF,
             "execution_attempt_ref": job.attempt_ref, "job_ref": job.job_ref,
             "provider_ref": _PROVIDER_REF, "replayed": False, "started_at": _STARTED_AT, "state": "in_progress",
         }

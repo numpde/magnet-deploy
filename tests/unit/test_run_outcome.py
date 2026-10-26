@@ -6,7 +6,6 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 import unittest
 
-from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.run_outcome import (
     AttemptExpired,
     AttemptStateContradiction,
@@ -77,32 +76,6 @@ class RunOutcomeTests(unittest.TestCase):
         )
         self.assertFalse(is_terminal_delivery_uncertainty(object()))
 
-    def test_replayed_start_dispositions_are_exact(self) -> None:
-        receipt = self._receipt(StartDisposition.REPLAYED_IN_PROGRESS)
-        outcome = ExistingInProgress(receipt)
-        self.assertIs(outcome.start_receipt, receipt)
-        with self.assertRaises(FrozenInstanceError):
-            outcome.start_receipt = receipt
-
-        ExistingTerminal(self._receipt(StartDisposition.REPLAYED_SUCCEEDED))
-        ExistingTerminal(self._receipt(StartDisposition.REPLAYED_FAILED))
-        ExistingTerminal(self._receipt(StartDisposition.REPLAYED_EXPIRED))
-        for carrier, disposition, reason in (
-            (
-                ExistingInProgress,
-                StartDisposition.FRESH_IN_PROGRESS,
-                "existing_in_progress_receipt",
-            ),
-            (
-                ExistingTerminal,
-                StartDisposition.REPLAYED_IN_PROGRESS,
-                "existing_terminal_receipt",
-            ),
-        ):
-            with self.subTest(carrier=carrier.__name__):
-                with self.assertRaises(RunOutcomeError) as caught:
-                    carrier(self._receipt(disposition))
-                self.assertEqual(caught.exception.reason, reason)
 
     def test_terminal_evidence_rejects_mixed_states(self) -> None:
         for result_type in (CompleteDeliveryUncertainty, FailDeliveryUncertainty):
@@ -228,14 +201,6 @@ class RunOutcomeTests(unittest.TestCase):
                     construct()
                 self.assertEqual(caught.exception.reason, reason)
 
-    @staticmethod
-    def _receipt(disposition: StartDisposition) -> AttemptStartReceipt:
-        return AttemptStartReceipt(
-            provider_attempt_key=_ATTEMPT_KEY,
-            execution_attempt_ref=_ATTEMPT_REF,
-            started_at=datetime(2026, 1, 1, tzinfo=UTC),
-            disposition=disposition,
-        )
 
 
 if __name__ == "__main__":

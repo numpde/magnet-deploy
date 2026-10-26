@@ -9,11 +9,7 @@ from typing import TypeAlias, TypeGuard, get_args
 
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
-from magnet_provider.attempt_start import (
-    AttemptStartReceipt,
-    StartDisposition,
-    is_execution_attempt_ref,
-)
+from provider_core.attempt_response import AttemptAdmission, require_attempt_ref
 from magnet_provider.protocol_values import is_sha256_fingerprint
 
 
@@ -36,36 +32,19 @@ class ExistingInProgress:
     the Attempt. ``started_at`` remains API evidence rather than freshness policy.
     """
 
-    start_receipt: AttemptStartReceipt
+    start_receipt: AttemptAdmission
 
-    def __post_init__(self) -> None:
-        if type(self.start_receipt) is not AttemptStartReceipt:
-            raise RunOutcomeError("start_receipt_type")
-        if (
-            self.start_receipt.disposition
-            is not StartDisposition.REPLAYED_IN_PROGRESS
-        ):
-            raise RunOutcomeError("existing_in_progress_receipt")
 
 
 @dataclass(frozen=True, slots=True)
 class ExistingTerminal:
-    start_receipt: AttemptStartReceipt
+    start_receipt: AttemptAdmission
 
-    def __post_init__(self) -> None:
-        if type(self.start_receipt) is not AttemptStartReceipt:
-            raise RunOutcomeError("start_receipt_type")
-        if self.start_receipt.disposition not in {
-            StartDisposition.REPLAYED_SUCCEEDED,
-            StartDisposition.REPLAYED_FAILED,
-            StartDisposition.REPLAYED_EXPIRED,
-        }:
-            raise RunOutcomeError("existing_terminal_receipt")
 
 
 @dataclass(frozen=True, slots=True)
 class SelectionNotAdmitted:
-    """The selected Job falls outside this implementation's authority."""
+    """The selected Job is outside the run's scope or has exhausted its quota."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,10 +105,14 @@ class StartConflict:
 class StartNotDelivered:
     """Attempt start was proven not committed and may be retried."""
 
+    retry_after_seconds: float | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class StartCommitUnresolved:
     """Start may have committed, but no usable Attempt receipt was established."""
+
+    retry_after_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,5 +301,7 @@ def _require_attempt_key(value: object) -> None:
 
 
 def _require_execution_attempt_ref(value: object) -> None:
-    if not is_execution_attempt_ref(value):
-        raise RunOutcomeError("execution_attempt_ref")
+    try:
+        require_attempt_ref(value)
+    except ValueError:
+        raise RunOutcomeError("execution_attempt_ref") from None

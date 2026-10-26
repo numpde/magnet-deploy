@@ -15,7 +15,7 @@ import asyncio
 from datetime import UTC, datetime
 import unittest
 
-from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
+from provider_core.attempt_response import AttemptAdmission
 from magnet_provider.controller import SelectedJobDisposition
 from magnet_provider.provider_status import ProviderHoldStatus
 from magnet_provider.run_outcome import (
@@ -35,6 +35,7 @@ from selected_job_fixtures import (
 
 
 class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
+
     async def test_input_retry_after_reaches_existing_lane_pacing(self):
         for floor, expected_interval in ((0, 5), (120, 150)):
             with self.subTest(floor=floor):
@@ -61,19 +62,28 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         """Continue without a hold when Attempt start remains uncertain.
 
         Supplied scenario: The start command may have committed, but the
-        selected-Job campaign established no usable Attempt receipt.
+        selected-Job campaign established no usable Attempt receipt. The
+        latest refusal advises waiting at least 120 seconds before retrying.
 
         Behavior under test: The selected-Job decision publishes no hold and
-        allows the current feed traversal to consider another Job. Ownership
+        honors the server delay before allowing the current traversal to
+        consider another Job. Ownership
         release is proved at its own boundary. This does not establish that
         the uncertain Attempt will execute or be recovered automatically.
         """
 
         lane_status = ObservedLaneStatus()
+        waits = []
+
+        async def pace(stop, interval):
+            self.assertIs(stop, lane_status.stop_event)
+            waits.append(interval)
+            return False
+
 
         decision = await run_selected_job_with_lifecycle_outcome(
-            StartCommitUnresolved(),
-            status_board=lane_status,
+            StartCommitUnresolved(120),
+            status_board=lane_status, pace=pace,
         )
 
         self.assertIs(
@@ -81,6 +91,7 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
             SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
         )
         self.assertIsNone(lane_status.hold_status)
+        self.assertEqual(waits, [150])
 
     async def test_start_conflict_holds_lane_for_attempt_conflict(self) -> None:
         """Stop when the API reports a conflicting Attempt start.
@@ -112,7 +123,7 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         request. There is no uncertain Attempt to reconcile, but the failed
         request shows that API access is currently unavailable. Attempt start
         and Job-feed reads use the same API client, so feed availability must
-        also be withdrawn.
+        also be withdrawn. The refusal advises a 120-second retry floor.
 
         Expected behavior: The provider marks feed access unavailable, waits
         once using the lane's stop signal and configured polling interval, and
@@ -129,7 +140,7 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         lane_status = ObservedLaneStatus()
 
         decision = await run_selected_job_with_lifecycle_outcome(
-            StartNotDelivered(),
+            StartNotDelivered(120),
             status_board=lane_status,
             pace=pace,
         )
@@ -140,7 +151,7 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(lane_status.feed_available, False)
         self.assertIsNone(lane_status.hold_status)
-        self.assertEqual(pacing_calls, [(lane_status.stop_event, 5.0)])
+        self.assertEqual(pacing_calls, [(lane_status.stop_event, 150.0)])
 
     async def test_stale_selection_leaves_lane_free_to_continue(self) -> None:
         """Continue when the selected Job disappeared before Attempt start.
@@ -183,11 +194,10 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
         """
 
         outcome = ExistingInProgress(
-            AttemptStartReceipt(
-                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            AttemptAdmission(
                 execution_attempt_ref="execution_attempt:sha256:" + "5" * 64,
-                started_at=datetime(2026, 8, 21, tzinfo=UTC),
-                disposition=StartDisposition.REPLAYED_IN_PROGRESS,
+                job_ref="job:fixture", analysis_kind_ref="fixture_analysis", provider_ref="provider:fixture",
+                state="in_progress", replayed=True, started_at=datetime(2026, 8, 21, tzinfo=UTC),
             )
         )
         lane_status = ObservedLaneStatus()

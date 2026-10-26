@@ -12,15 +12,12 @@ from magnet_provider.provider_protocol import (
     ExecutionAttemptNotFound,
     ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
-    ProviderJobNotFound,
     ProviderProtocolContractError,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     ProviderProtocolClient,
-    ProviderAttemptStartClient,
     ProviderAttemptReadClient,
     ProviderAttemptProgressClient,
-    require_provider_attempt_start_client,
     require_provider_attempt_read_client,
     require_provider_attempt_progress_client,
     require_provider_protocol_client,
@@ -53,7 +50,6 @@ class ProviderProtocolValueTests(unittest.TestCase):
     def test_carriers_retain_exact_frozen_slotted_shapes(self) -> None:
         expected_fields = {
             ProviderProtocolFailure: ("reason", "commit_certainty", "problem"),
-            ProviderJobNotFound: ("problem",),
             ExecutionAttemptUnavailable: ("commit_certainty", "problem"),
             ExecutionAttemptNotFound: ("problem",),
             ExecutionAttemptReadUnavailable: (),
@@ -96,7 +92,6 @@ class ProviderProtocolValueTests(unittest.TestCase):
 
 class ProviderProtocolClientTests(unittest.TestCase):
     _PORTS = (
-        "start_attempt",
         "read_execution_attempt",
         "report_attempt_progress",
     )
@@ -122,7 +117,6 @@ class ProviderProtocolClientTests(unittest.TestCase):
 
     def test_narrow_validators_own_only_their_ports(self) -> None:
         cases = (
-            (ProviderAttemptStartClient, require_provider_attempt_start_client, ("start_attempt",)),
             (ProviderAttemptReadClient, require_provider_attempt_read_client, ("read_execution_attempt",)),
             (ProviderAttemptProgressClient, require_provider_attempt_progress_client, ("report_attempt_progress",)),
         )
@@ -143,8 +137,7 @@ class ProviderProtocolClientTests(unittest.TestCase):
             not set(self._PORTS).intersection(ProviderProtocolClient.__dict__)
         )
         for port in (
-                    ProviderAttemptStartClient,
-            ProviderAttemptReadClient,
+                            ProviderAttemptReadClient,
             ProviderAttemptProgressClient,
         ):
             self.assertIn(port, ProviderProtocolClient.__mro__)

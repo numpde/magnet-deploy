@@ -164,12 +164,13 @@ class SelectedJobControl:
             self.policy.operational_poll_interval_seconds,
         )
 
-    async def wait_before_start_redelivery(self) -> bool:
+    async def wait_before_start_redelivery(self, minimum_delay_seconds: float | None) -> bool:
         try:
             return not await call_provider_pace(
                 self.pace,
                 None,
                 self.policy.operational_poll_interval_seconds,
+                minimum_delay_seconds=minimum_delay_seconds,
             )
         except Exception as error:
             self._retain_operation_control_error(error)

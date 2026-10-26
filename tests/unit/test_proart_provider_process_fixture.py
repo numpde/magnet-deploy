@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 
 from magnet_provider.attempt_outcome import prepare_attempt_complete
 from magnet_provider.attempt_progress import AttemptProgressPhase, prepare_attempt_progress
-from magnet_provider.attempt_start import prepare_attempt_start
+from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.provider_process import _read_configured_hello_offerings
 from provider_core.hello import hello_body
@@ -73,9 +73,8 @@ class ProArtProviderPeerTests(unittest.TestCase):
     def start(self, job):
         self.assertEqual(self.feed(job, True)["jobs"], [])
         self.assertEqual(self.feed(job, False)["jobs"][0]["job_ref"], job.job_ref)
-        command = prepare_attempt_start(job_ref=job.job_ref, provider_ref=peer._PROVIDER_REF,
-                                        provider_attempt_key="attempt-" + job.job_ref)
-        response = self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body)
+        command = start_body(job_ref=job.job_ref, provider_attempt_key="attempt-" + job.job_ref)
+        response = self.exchange("POST", "/provider/v1/execution-attempts/start", command)
         self.assertEqual(response["execution_attempt_ref"], job.attempt_ref)
         for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
             progress = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
@@ -213,9 +212,8 @@ class ProArtProviderPeerTests(unittest.TestCase):
     def test_duplicate_start_is_rejected(self):
         job = self.server.jobs[0]
         self.start(job)
-        command = prepare_attempt_start(job_ref=job.job_ref, provider_ref=peer._PROVIDER_REF,
-                                        provider_attempt_key=job.provider_attempt_key)
-        self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body)
+        command = start_body(job_ref=job.job_ref, provider_attempt_key=job.provider_attempt_key)
+        self.exchange("POST", "/provider/v1/execution-attempts/start", command)
         self.assertEqual(self.statuses[-1], 500)
         self.assertEqual(self.server.failure, "invalid_server_a_post")
 

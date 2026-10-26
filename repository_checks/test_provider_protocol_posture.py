@@ -14,7 +14,6 @@ _ALLOWED_PROTOCOL_DEPENDENCIES = frozenset(
     {
         "magnet_provider._nmr_api_failures",
         "magnet_provider.attempt_progress",
-        "magnet_provider.attempt_start",
     }
 )
 

@@ -219,18 +219,18 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         control = self.control()
-        self.assertTrue(await control.wait_before_start_redelivery())
+        self.assertTrue(await control.wait_before_start_redelivery(None))
         self.pace.assert_awaited_once_with(None, 5.0)
 
         failure = self.control(pace=AsyncMock(side_effect=RuntimeError("pace")))
-        self.assertFalse(await failure.wait_before_start_redelivery())
+        self.assertFalse(await failure.wait_before_start_redelivery(None))
         self.assertIsInstance(failure.operation_control_error, RuntimeError)
 
         cancelled = self.control(
             pace=AsyncMock(side_effect=asyncio.CancelledError())
         )
         with self.assertRaises(asyncio.CancelledError):
-            await cancelled.wait_before_start_redelivery()
+            await cancelled.wait_before_start_redelivery(None)
         self.assertIsNone(cancelled.operation_control_error)
 
     async def test_terminal_redelivery_deduplicates_and_preserves_cutoff(self) -> None:

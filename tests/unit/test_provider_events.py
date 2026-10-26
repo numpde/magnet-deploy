@@ -397,24 +397,33 @@ _EVENT_CASES = (
         ),
         "provider_event='attempt_active_replay_skipped'; "
         "selection.input.job_ref='job:one'; "
-        "receipt.provider_attempt_key='attempt-key'; "
+        "provider_attempt_key='attempt-key'; "
         "receipt.execution_attempt_ref='execution:one'; "
         f"started_at='{_AT_TEXT}'",
     ),
     (
-        events.AttemptTerminalReplayed(
+        events.AttemptTerminalSkipped(
             job_ref="job:one",
             provider_attempt_key="attempt-key",
             execution_attempt_ref="execution:one",
-            disposition=_Phase.REPLAYED,
+            state="succeeded", replayed=True,
             started_at=_AT,
         ),
-        "provider_event='attempt_terminal_replayed'; "
+        "provider_event='attempt_terminal_skipped'; "
         "selection.input.job_ref='job:one'; "
-        "receipt.provider_attempt_key='attempt-key'; "
+        "provider_attempt_key='attempt-key'; "
         "receipt.execution_attempt_ref='execution:one'; "
-        "receipt.disposition.value='replayed_terminal'; "
+        "receipt.state='succeeded'; receipt.replayed=True; "
         f"started_at='{_AT_TEXT}'",
+    ),
+    (
+        events.ProviderAttemptStartFailed(
+            implementation_ref="e01", job_ref="job:one", provider_attempt_key="attempt-key",
+            campaign_may_have_committed=True, detail="safe evidence",
+        ),
+        "provider_event='provider_attempt_start_failed'; implementation_ref='e01'; "
+        "job_ref='job:one'; provider_attempt_key='attempt-key'; "
+        "campaign_may_have_committed=True; detail='safe evidence'",
     ),
     (events.ServerAUnavailable(), "provider_event='server_a_unavailable'"),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
@@ -948,11 +957,11 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 execution_attempt_ref="execution:one",
                 started_at=_AT,
             ),
-            events.AttemptTerminalReplayed(
+            events.AttemptTerminalSkipped(
                 job_ref="job:one",
                 provider_attempt_key="attempt-key",
                 execution_attempt_ref="execution:one",
-                disposition=_Phase.REPLAYED,
+                state="succeeded", replayed=True,
                 started_at=_AT,
             ),
             events.ProviderEndpointProblemDiagnostic(

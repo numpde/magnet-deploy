@@ -6,10 +6,6 @@ from pathlib import Path, PurePosixPath
 import stat
 import unittest
 
-from magnet_provider.attempt_start import (
-    ATTEMPT_START_REQUEST_SCHEMA_ID,
-    MAX_ATTEMPT_START_RESPONSE_BYTES,
-)
 from magnet_provider.attempt_read import (
     MAX_ATTEMPT_READ_RESPONSE_BYTES,
 )
@@ -35,7 +31,6 @@ from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
 from magnet_provider import attempt_progress as attempt_progress_contract
 from magnet_provider import attempt_read as attempt_read_contract
-from magnet_provider import attempt_start as attempt_start_contract
 from magnet_provider import resource_ref as resource_ref_contract
 from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
@@ -221,12 +216,9 @@ class ProtocolProjectionTests(unittest.TestCase):
                     document["raw_path"],
                 )
                 for name, document in documents.items()
-                if name in {"execution_attempt_start", "execution_attempt_read", "execution_attempt_progress"}
+                if name in {"execution_attempt_read", "execution_attempt_progress"}
             },
             {
-                "execution_attempt_start": (
-                    "POST", provider_http._ATTEMPT_START_PATH
-                ),
                 "execution_attempt_read": ("GET", provider_http._ATTEMPT_READ_PATH),
                 "execution_attempt_progress": (
                     "PUT", provider_http._ATTEMPT_PROGRESS_PATH
@@ -237,10 +229,9 @@ class ProtocolProjectionTests(unittest.TestCase):
             {
                 name: document["max_response_body_bytes"]
                 for name, document in documents.items()
-                if name in {"execution_attempt_start", "execution_attempt_read", "execution_attempt_progress"}
+                if name in {"execution_attempt_read", "execution_attempt_progress"}
             },
             {
-                "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
                 "execution_attempt_read": MAX_ATTEMPT_READ_RESPONSE_BYTES,
                 "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
             },
@@ -258,112 +249,6 @@ class ProtocolProjectionTests(unittest.TestCase):
 
 
     def test_attempt_payload_limits_match_projected_schemas(self) -> None:
-        start = _projected_schema(
-            "execution_attempt_start_request.v1.schema.json"
-        )
-        minimum_job_ref = "job:a"
-        command = attempt_start_contract.prepare_attempt_start(
-            job_ref=minimum_job_ref,
-            provider_ref="provider:a",
-            provider_attempt_key="magnet-provider.v1:a",
-        )
-        emitted_start = parse_canonical_json_bytes(command.canonical_body)
-        self.assertEqual(
-            set(start),
-            {
-                "$id",
-                "$schema",
-                "additionalProperties",
-                "description",
-                "properties",
-                "required",
-                "type",
-            },
-        )
-        self.assertEqual(start["type"], "object")
-        start_fields = {
-            "schema_id",
-            "job_ref",
-            "provider_attempt_key",
-        }
-        self.assertEqual(set(start["properties"]), start_fields)
-        self.assertEqual(set(start["required"]), start_fields)
-        self.assertEqual(set(emitted_start), set(start["properties"]))
-        self.assertEqual(set(emitted_start), set(start["required"]))
-        self.assertIs(start["additionalProperties"], False)
-        self.assertEqual(set(start["properties"]["schema_id"]), {"const"})
-        self.assertEqual(
-            set(start["properties"]["job_ref"]),
-            {"maxLength", "minLength", "pattern", "type"},
-        )
-        self.assertEqual(
-            set(start["properties"]["provider_attempt_key"]),
-            {"description", "maxLength", "pattern", "type"},
-        )
-        self.assertEqual(
-            start["properties"]["schema_id"]["const"],
-            ATTEMPT_START_REQUEST_SCHEMA_ID,
-        )
-        self.assertEqual(
-            emitted_start["schema_id"],
-            start["properties"]["schema_id"]["const"],
-        )
-        self.assertIs(type(emitted_start["schema_id"]), str)
-        self.assertIs(type(start["properties"]["schema_id"]["const"]), str)
-        self.assertNotIn("provider_ref", start["properties"])
-        self.assertEqual(start["properties"]["job_ref"]["type"], "string")
-        self.assertIs(type(emitted_start["job_ref"]), str)
-        self.assertEqual(
-            start["properties"]["provider_attempt_key"]["type"],
-            "string",
-        )
-        self.assertIs(type(emitted_start["provider_attempt_key"]), str)
-        self.assertEqual(
-            start["properties"]["job_ref"]["minLength"],
-            len(minimum_job_ref),
-        )
-        self.assertTrue(resource_ref_contract.is_job_ref(minimum_job_ref))
-        self.assertFalse(resource_ref_contract.is_job_ref("job:"))
-        self.assertEqual(
-            start["properties"]["job_ref"]["maxLength"],
-            MAX_JOB_REF_CHARS,
-        )
-        self.assertEqual(
-            start["properties"]["job_ref"]["pattern"],
-            f"^{resource_ref_contract._JOB_REF.pattern}(?![\\s\\S])",
-        )
-        self.assertEqual(
-            start["properties"]["provider_attempt_key"]["pattern"],
-            (
-                f"^{attempt_identity_contract._PROVIDER_ATTEMPT_KEY.pattern}"
-                r"(?![\s\S])"
-            ),
-        )
-        provider_attempt_key_max_length = start["properties"][
-            "provider_attempt_key"
-        ]["maxLength"]
-        self.assertIs(type(provider_attempt_key_max_length), int)
-        provider_attempt_key_min_length = start["properties"][
-            "provider_attempt_key"
-        ].get("minLength", 1)
-        self.assertIs(type(provider_attempt_key_min_length), int)
-        self.assertEqual(provider_attempt_key_min_length, 1)
-        self.assertTrue(
-            attempt_identity_contract.is_bounded_provider_attempt_key(
-                "a" * provider_attempt_key_max_length
-            )
-        )
-        self.assertFalse(
-            attempt_identity_contract.is_bounded_provider_attempt_key(
-                "a" * (provider_attempt_key_max_length + 1)
-            )
-        )
-        self.assertTrue(
-            attempt_identity_contract.is_bounded_provider_attempt_key("a")
-        )
-        self.assertFalse(
-            attempt_identity_contract.is_bounded_provider_attempt_key("")
-        )
         progress_request = _projected_schema(
             "execution_attempt_progress_request.v1.schema.json"
         )
@@ -458,9 +343,6 @@ class ProtocolProjectionTests(unittest.TestCase):
         fingerprint_pattern = (
             f"^{protocol_values._SHA256_FINGERPRINT.pattern}(?![\\s\\S])"
         )
-        start = _projected_schema(
-            "execution_attempt_start_response.v1.schema.json"
-        )
         progress = _projected_schema(
             "execution_attempt_progress_response.v1.schema.json"
         )
@@ -472,7 +354,6 @@ class ProtocolProjectionTests(unittest.TestCase):
         )
         self.assertEqual(
             {
-                start["properties"]["started_at"]["pattern"],
                 progress["properties"]["updated_at"]["pattern"],
                 complete["properties"]["committed_at"]["pattern"],
                 fail["properties"]["committed_at"]["pattern"],
@@ -507,10 +388,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertFalse(protocol_values.is_sha256_fingerprint(invalid))
 
         expected_attempt_states = protocol_values._EXECUTION_ATTEMPT_STATES
-        self.assertEqual(
-            set(start["properties"]["state"]["enum"]),
-            expected_attempt_states,
-        )
         attempt_read = _projected_schema(
             "execution_attempt_read_response.v1.schema.json"
         )
@@ -521,9 +398,6 @@ class ProtocolProjectionTests(unittest.TestCase):
 
     def test_response_shapes_match_projected_schemas(self) -> None:
         response_fields = {
-            "execution_attempt_start_response.v1.schema.json": (
-                attempt_start_contract._RESPONSE_FIELDS
-            ),
             "execution_attempt_read_response.v1.schema.json": (
                 attempt_read_contract._RESPONSE_FIELDS
             ),

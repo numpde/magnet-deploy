@@ -806,20 +806,32 @@ class AttemptActiveReplaySkipped(ProviderEvent):
     EVENT_CODE = "attempt_active_replay_skipped"
 
     job_ref: str = _event_field(label="selection.input.job_ref")
-    provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
+    provider_attempt_key: str
     execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
     started_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptTerminalReplayed(ProviderEvent):
-    EVENT_CODE = "attempt_terminal_replayed"
+class AttemptTerminalSkipped(ProviderEvent):
+    EVENT_CODE = "attempt_terminal_skipped"
 
     job_ref: str = _event_field(label="selection.input.job_ref")
-    provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
+    provider_attempt_key: str
     execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
-    disposition: Enum = _event_field(label="receipt.disposition.value")
+    state: str = _event_field(label="receipt.state")
+    replayed: bool = _event_field(label="receipt.replayed")
     started_at: datetime
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderAttemptStartFailed(ProviderEvent):
+    EVENT_CODE = "provider_attempt_start_failed"
+
+    implementation_ref: str
+    job_ref: str
+    provider_attempt_key: str
+    campaign_may_have_committed: bool
+    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -983,7 +995,8 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     JobCancelled,
     AttemptExpired,
     AttemptActiveReplaySkipped,
-    AttemptTerminalReplayed,
+    AttemptTerminalSkipped,
+    ProviderAttemptStartFailed,
     ServerAUnavailable,
     JobFeedUnavailable,
     JobFeedRecovered,

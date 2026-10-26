@@ -1,5 +1,11 @@
-Ambiguous START recovery -- 26 October 2026
-==========================================
+Deferred follow-ups and accepted limits -- 26 October 2026
+=========================================================
+
+These items do not add delivery gates to the current integration. Do not
+implement follow-ups during this completion push.
+
+Ambiguous START recovery
+------------------------
 
 Decision
 --------
@@ -50,3 +56,18 @@ native g01-start-replay scenario now requires zero predictions for that Attempt
 and one prediction for the next Job. That updated native campaign must be run
 before claiming new native end-to-end qualification; the earlier run does not
 qualify the changed policy.
+
+Deferred source follow-ups
+-------------------------
+- Delete unused COMPLETE/FAIL receipt parsers/carriers and persisted-request
+  restorers in attempt_outcome.py. Their remaining consumers are tests/static
+  projection, not production. The producer's body builders and scientific
+  result/failure policy validators still have real callers and stay in place.
+- Consider further SDK chat/conversation, runner/lifecycle, and result/status
+  reuse only against concrete consumers. Preserve distinct scientific/product
+  semantics; do not introduce another controller/checkpoint or protocol simply
+  to consume additional exports. This assessment is not a delivery gate.
+- Measure generation peak memory at admitted steps, batch sizes and beam widths.
+  The restricted-container OOM witness qualifies recovery, not scientific-model
+  peak memory or every serving limit. This integration does not change those
+  model limits or establish that missing measurement.

@@ -38,10 +38,7 @@ from magnet_provider.attempt_progress import (
     prepare_attempt_progress,
 )
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
-from magnet_provider.attempt_start import (
-    ATTEMPT_START_RESPONSE_SCHEMA_ID,
-    prepare_attempt_start,
-)
+from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import (
     canonical_json_bytes,
 )
@@ -556,15 +553,14 @@ class _Handler(_BaseHandler):
     def _start(self, raw, document):
         """Commit exactly one fresh Attempt under the caller-held peer lock."""
         job = self._job(job_ref=document.get("job_ref"))
-        command = prepare_attempt_start(job_ref=job.job_ref, provider_ref=_PROVIDER_REF,
-                                        provider_attempt_key=document.get("provider_attempt_key"))
-        if job.provider_attempt_key is not None or raw != command.canonical_body:
+        command = start_body(job_ref=job.job_ref, provider_attempt_key=document.get("provider_attempt_key"))
+        if job.provider_attempt_key is not None or raw != command:
             raise ValueError("fresh_start")
-        job.provider_attempt_key = command.provider_attempt_key
+        job.provider_attempt_key = document.get("provider_attempt_key")
         self._send({"analysis_kind_ref": job.implementation.identity.analysis_kind_ref,
                     "execution_attempt_ref": job.attempt_ref, "job_ref": job.job_ref,
                     "provider_ref": _PROVIDER_REF, "replayed": False, "state": "in_progress",
-                    "started_at": "2026-07-17T01:00:01Z", "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID})
+                    "started_at": "2026-07-17T01:00:01Z", "schema_id": "nmr.provider.execution_attempt_start_response.v1"})
 
     def do_PUT(self):
         """Correlate ordered progress by its URL; the body carries no Attempt ref."""

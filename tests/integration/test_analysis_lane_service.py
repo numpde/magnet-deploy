@@ -95,7 +95,7 @@ from magnet_provider.attempt_outcome import (
 )
 
 
-from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
+from provider_core.attempt_response import AttemptAdmission
 
 
 from magnet_provider.analysis_implementation import (
@@ -679,13 +679,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             selection, lane.authority
         )
         outcome = ExistingInProgress(
-            AttemptStartReceipt(
-                provider_attempt_key=provider_attempt_key,
-                execution_attempt_ref=(
-                    "execution_attempt:sha256:" + "3" * 64
-                ),
-                started_at=datetime(2026, 8, 11, tzinfo=UTC),
-                disposition=StartDisposition.REPLAYED_IN_PROGRESS,
+            AttemptAdmission(
+                execution_attempt_ref="execution_attempt:sha256:" + "3" * 64,
+                job_ref="job:first", analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref, provider_ref="provider:nmr-core",
+                state="in_progress", replayed=True, started_at=datetime(2026, 8, 11, tzinfo=UTC),
             )
         )
 
@@ -719,7 +716,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             [("INFO", {
                 "provider_event": "attempt_active_replay_skipped",
                 "selection.input.job_ref": "job:first",
-                "receipt.provider_attempt_key": provider_attempt_key,
+                "provider_attempt_key": provider_attempt_key,
                 "receipt.execution_attempt_ref": outcome.start_receipt.execution_attempt_ref,
                 "started_at": "2026-08-11T00:00:00Z",
             })],
@@ -1654,11 +1651,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_replay_reports_safe_evidence_and_continues(self) -> None:
         execution_attempt_ref = "execution_attempt:sha256:" + "0" * 64
         outcome = ExistingTerminal(
-            AttemptStartReceipt(
-                provider_attempt_key="attempt",
+            AttemptAdmission(
                 execution_attempt_ref=execution_attempt_ref,
-                started_at=datetime(2026, 7, 17, tzinfo=UTC),
-                disposition=StartDisposition.REPLAYED_SUCCEEDED,
+                job_ref="job:first", analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref, provider_ref="provider:nmr-core",
+                state="succeeded", replayed=True, started_at=datetime(2026, 7, 17, tzinfo=UTC),
             )
         )
         with (
@@ -1692,11 +1688,13 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 (
                     "INFO",
                     {
-                        "provider_event": "attempt_terminal_replayed",
+                        "provider_event": "attempt_terminal_skipped",
                         "selection.input.job_ref": "job:first",
-                        "receipt.provider_attempt_key": "attempt",
+                        "provider_attempt_key": _controller._provider_attempt_key_for(
+                            _selection("job:first"), _running_lane_for_processor().authority,
+                        ),
                         "receipt.execution_attempt_ref": execution_attempt_ref,
-                        "receipt.disposition.value": "replayed_succeeded",
+                        "receipt.state": "succeeded", "receipt.replayed": True,
                         "started_at": "2026-07-17T00:00:00Z",
                     },
                 )
@@ -1749,10 +1747,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         selection, client = _start_replay_scenario(
             lane,
             (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                ExecutionAttemptConflict(),
+                _start_failure(503, may_have_committed=True),
+                _start_failure(409, problem_code="provider_attempt_key_conflict"),
             ),
         )
         pace = AsyncMock(return_value=False)
@@ -1785,9 +1781,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         selection, client = _start_replay_scenario(
             lane,
             (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
+                _start_failure(503, may_have_committed=True),
             ),
         )
         failure = RuntimeError("start pacing failed")
@@ -3211,8 +3205,6 @@ def _completion_feed(selection: DiscoveredJob) -> _FeedClient:
 class _CompleteLaneProviderClient:
 
 
-    async def start_attempt(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider client port was not expected")
 
     async def read_execution_attempt(
         self, *_args: object, **_kwargs: object
@@ -3245,9 +3237,33 @@ class _StartReplayClient(_CompleteLaneProviderClient):
             raise AssertionError("Unexpected input owner or identity")
         return VerifiedJobInput(feed, self._canonical_input)
 
-    async def start_attempt(self, command: object, /) -> object:
-        self.start_commands.append(command)
-        return next(self._start_outcomes)
+    async def start_attempt(self, body, *, job_ref, analysis_kind_ref, provider_ref, owner):
+        if owner is not self or job_ref != self._selection.input.job_ref or analysis_kind_ref != self._selection.analysis_kind_ref:
+            raise AssertionError("START changed its intake owner or Job identity")
+        self.start_commands.append(body)
+        result = next(self._start_outcomes)
+        if type(result) is ApiFailure:
+            self.last_failure = result
+            self.retired = False
+            raise result
+        return result
+
+    async def retire(self, *, owner):
+        if owner is not self:
+            raise AssertionError("START retirement changed its owner")
+        self.retired = True
+
+    def can_replay_start(self, failure):
+        if failure is not self.last_failure or not self.retired:
+            raise AssertionError("START permission was consulted before retirement")
+        return True
+
+
+def _start_failure(status, *, problem_code=None, may_have_committed=False):
+    failure = ApiFailure("start Execution Attempt", "Scripted refusal", response=HttpResponse(status, (), b""))
+    failure.problem_code = problem_code
+    failure.attempt_mutation_may_have_committed = may_have_committed
+    return failure
 
 
 def _lane_executor_arguments(

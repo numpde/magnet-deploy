@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from magnet_provider.attempt_start import is_execution_attempt_ref
+from provider_core.attempt_response import require_attempt_ref
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
@@ -54,8 +54,10 @@ class AttemptSnapshot:
     job_state: str
 
     def __post_init__(self) -> None:
-        if not is_execution_attempt_ref(self.execution_attempt_ref):
-            raise InvalidAttemptReadResponse("invalid_execution_attempt_ref")
+        try:
+            require_attempt_ref(self.execution_attempt_ref)
+        except ValueError:
+            raise InvalidAttemptReadResponse("invalid_execution_attempt_ref") from None
         if not is_job_ref(self.job_ref):
             raise InvalidAttemptReadResponse("invalid_job_ref")
         if not is_execution_attempt_state(self.attempt_state):
@@ -72,8 +74,10 @@ def parse_attempt_read_response(
 ) -> AttemptSnapshot:
     """Return bounded lifecycle facts only after identity binding succeeds."""
 
-    if not is_execution_attempt_ref(expected_execution_attempt_ref):
-        raise AttemptReadError("invalid_expected_execution_attempt_ref")
+    try:
+        require_attempt_ref(expected_execution_attempt_ref)
+    except ValueError:
+        raise AttemptReadError("invalid_expected_execution_attempt_ref") from None
     if not is_job_ref(expected_job_ref):
         raise AttemptReadError("invalid_expected_job_ref")
     if type(response_bytes) is not bytes:

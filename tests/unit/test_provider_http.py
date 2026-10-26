@@ -12,10 +12,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 from http_sf import parse as parse_structured_field
 
-from magnet_provider.attempt_start import (
-    MAX_ATTEMPT_START_RESPONSE_BYTES,
-    prepare_attempt_start,
-)
 from magnet_provider.attempt_outcome import prepare_attempt_fail
 from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
@@ -28,7 +24,6 @@ from magnet_provider.provider_protocol import (
     ExecutionAttemptNotFound,
     ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
-    ProviderJobNotFound,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
 )
@@ -105,42 +100,6 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertEqual(outcome, expected)
 
-    async def test_post_reuses_command_bytes_but_refreshes_signature(self) -> None:
-        captured: list[httpx.Request] = []
-        nonces = iter((b"0123456789abcdef", b"fedcba9876543210"))
-
-        async def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return _success_response(request)
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client, nonce_source=lambda: next(nonces))
-            command = prepare_attempt_start(
-                job_ref="job:alpha",
-                provider_ref="provider:nmr-core",
-                provider_attempt_key="attempt-alpha",
-            )
-            first = await client.start_attempt(command)
-            second = await client.start_attempt(command)
-
-        self.assertEqual(first, b'{"ok":true}')
-        self.assertEqual(second, first)
-        self.assertEqual([await request.aread() for request in captured], [
-            command.canonical_body,
-            command.canonical_body,
-        ])
-        self.assertNotEqual(
-            captured[0].headers["signature-input"],
-            captured[1].headers["signature-input"],
-        )
-        request = captured[0]
-        self.assertEqual(request.method, "POST")
-        self.assertEqual(request.url.raw_path, b"/provider/v1/execution-attempts/start")
-        self.assertEqual(request.headers["content-type"], "application/json")
-        _assert_json_body_signature(self, request)
 
     async def test_progress_put_signs_the_path_identity_and_exact_body(self) -> None:
         captured: list[httpx.Request] = []
@@ -229,40 +188,18 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                 self, request, nonce=nonce_by_text[_signature_nonce(request)]
             )
 
-    async def test_post_routes_bind_exact_command_before_signing(self) -> None:
-        def reject_signing() -> bytes:
-            raise AssertionError("wrong-route command reached signing")
+    async def test_progress_rejects_terminal_command_before_signing(self):
+        async def reject_delivery(_request):
+            raise AssertionError("Wrong-route command reached HTTP delivery")
 
-        async def reject_delivery(_request: httpx.Request) -> httpx.Response:
-            raise AssertionError("wrong-route command reached HTTP delivery")
-
-        start_command = _start_command()
-        fail_command = prepare_attempt_fail(
+        command = prepare_attempt_fail(
             execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-            failure_code="model_unavailable",
-            failure_message="model unavailable",
+            failure_code="model_unavailable", failure_message="Model unavailable",
         )
-        cases = (
-            (
-                "start_attempt",
-                fail_command,
-                "command must be an exact PreparedAttemptStart",
-            ),
-            (
-                "report_attempt_progress",
-                start_command,
-                "command must be an exact PreparedAttemptProgress",
-            ),
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(reject_delivery),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client, nonce_source=reject_signing)
-            for method_name, command, message in cases:
-                with self.subTest(method=method_name):
-                    with self.assertRaisesRegex(TypeError, f"^{message}$"):
-                        await getattr(client, method_name)(command)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reject_delivery), trust_env=False) as http_client:
+            client = _client(http_client)
+            with self.assertRaises(TypeError):
+                await client.report_attempt_progress(command)
 
 
 class ProviderHttpProfileTests(unittest.TestCase):
@@ -298,7 +235,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mutation_maps_problem_facts_and_unavailability(self) -> None:
         cases = (
-            (_problem_response(404), ProviderJobNotFound()),
+            (_problem_response(404), ExecutionAttemptNotFound()),
             (_problem_response(409), ExecutionAttemptConflict()),
             (
                 _problem_response(408),
@@ -342,7 +279,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 status=response.status_code,
                 expected=type(expected).__name__,
             ):
-                outcome = await _start_with_response(response)
+                outcome = await _progress_with_response(response)
                 self.assertEqual(outcome, expected)
 
     async def test_non_success_response_retains_safe_request_correlation(
@@ -391,7 +328,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs(
                     "magnet_provider.provider_event_logging", level="INFO"
                 ) as logs:
-                    outcome = await _start_with_response(response)
+                    outcome = await _progress_with_response(response)
 
                 self.assertEqual(
                     outcome,
@@ -410,7 +347,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(
             "magnet_provider.provider_event_logging", level="DEBUG"
         ) as logs:
-            await _start_with_response(_problem_response(400))
+            await _progress_with_response(_problem_response(400))
 
         self.assertEqual(
             [record.levelname for record in logs.records],
@@ -448,7 +385,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs(
                     "magnet_provider.provider_event_logging", level="DEBUG"
                 ) as logs:
-                    outcome = await _start_with_response(_problem_response(
+                    outcome = await _progress_with_response(_problem_response(
                         403, request_id_header=header, document_updates=updates,
                     ))
                 self.assertEqual(outcome, ProviderProtocolFailure(
@@ -458,7 +395,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ))
                 message = "\n".join(record.getMessage() for record in logs.records)
                 self.assertIn("Check the provider account permissions.", message)
-                self.assertIn("operation='execution_attempt_start'", message)
+                self.assertIn("operation='execution_attempt_progress'", message)
                 self.assertIn("request:test", message)
                 self.assertIn("api_problem_diagnostic.verified=" + str(verified), message)
                 if not verified:
@@ -479,14 +416,14 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs(
                     "magnet_provider.provider_event_logging", level="DEBUG"
                 ) as logs:
-                    await _start_with_response(_problem_response(503, document_updates=updates))
+                    await _progress_with_response(_problem_response(503, document_updates=updates))
                 message = "\n".join(record.getMessage() for record in logs.records)
-                self.assertIn("operation='execution_attempt_start'", message)
+                self.assertIn("operation='execution_attempt_progress'", message)
                 self.assertIn("api_problem_diagnostic.verified=True", message)
                 self.assertIn(updates["code"], message)
                 self.assertIn(updates["detail"], message)
                 self.assertIn(updates.get("type", "urn:nmr-api:problem:service-unavailable"), message)
-                self.assertIn("api_problem_diagnostic.recovery_mode='same_start'", message)
+                self.assertIn("api_problem_diagnostic.recovery_mode='latest_progress'", message)
                 self.assertIn("api_problem_diagnostic.recovery_description=", message)
                 effect = {"provider_execution_attempt_capacity_exhausted": "no_domain_change",
                           "service_unavailable": "unconfirmed",
@@ -507,12 +444,12 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
              ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
         ):
             with self.subTest(code=updates["code"], kind=updates.get("type")):
-                outcome = await _start_with_response(_problem_response(503, document_updates=updates))
+                outcome = await _progress_with_response(_problem_response(503, document_updates=updates))
                 self.assertEqual(outcome, ExecutionAttemptUnavailable(certainty))
 
     async def test_uncorrelated_capacity_refusal_cannot_prove_no_change(self) -> None:
         with self.assertLogs("magnet_provider.provider_event_logging", level="DEBUG") as logs:
-            outcome = await _start_with_response(_problem_response(
+            outcome = await _progress_with_response(_problem_response(
                 503, request_id_header="request:other", document_updates={
                     "code": "provider_execution_attempt_capacity_exhausted",
                     "detail": "The provider has reached its active Attempt limit.",
@@ -537,7 +474,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
              ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
         ):
             with self.subTest(status=status):
-                outcome = await _start_with_response(_problem_response(status, document_updates=updates))
+                outcome = await _progress_with_response(_problem_response(status, document_updates=updates))
                 self.assertEqual(outcome, ProviderProtocolFailure(reason, certainty))
 
     async def test_current_malformed_domain_problem_cannot_classify_attempt(self) -> None:
@@ -545,14 +482,14 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             for malformed in ({"code": None}, {"detail": None}, {"unexpected_extension": "untrusted"}):
                 with self.subTest(status=status, malformed=malformed):
                     updates = {"code": code, "detail": "The requested operation was rejected.", **malformed}
-                    outcome = await _start_with_response(_problem_response(status, document_updates=updates))
+                    outcome = await _progress_with_response(_problem_response(status, document_updates=updates))
                     self.assertEqual(outcome, ProviderProtocolFailure(
                         ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
                         ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                     ))
 
     async def test_legacy_authorization_without_current_diagnostics_is_unverified(self) -> None:
-        outcome = await _start_with_response(_problem_response(
+        outcome = await _progress_with_response(_problem_response(
             403, document_updates={"code": None, "detail": None},
         ))
         self.assertEqual(outcome, ProviderProtocolFailure(
@@ -569,7 +506,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
-        self.assertEqual(await _start_with_response(response), ProviderProtocolFailure(
+        self.assertEqual(await _progress_with_response(response), ProviderProtocolFailure(
             ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
         ))
@@ -579,7 +516,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(
             "magnet_provider.provider_event_logging", level="DEBUG"
         ) as logs:
-            outcome = await _start_with_response(response)
+            outcome = await _progress_with_response(response)
         self.assertEqual(outcome, ProviderProtocolFailure(
             ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
@@ -610,7 +547,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             headers={"content-type": "text/plain"},
             stream=_BytesStream((b'{}',)),
         )
-        outcome = await _start_with_response(response)
+        outcome = await _progress_with_response(response)
         self.assertEqual(
             outcome,
             ProviderProtocolFailure(
@@ -631,7 +568,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             (431, ProviderProtocolFailureReason.BAD_REQUEST),
         ):
             with self.subTest(status=status):
-                outcome = await _start_with_response(_problem_response(status))
+                outcome = await _progress_with_response(_problem_response(status))
                 self.assertEqual(
                     outcome,
                     ProviderProtocolFailure(
@@ -641,181 +578,14 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
 
-    async def test_transport_certainty_distinguishes_connect_from_read_failure(
-        self,
-    ) -> None:
-        for error_type, expected in (
-            (httpx.ConnectError, ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED),
-            (httpx.ReadError, ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
-            (httpx.LocalProtocolError, ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
-        ):
-            with self.subTest(error=error_type.__name__):
-                async def handler(request: httpx.Request) -> httpx.Response:
-                    raise error_type("transport failed", request=request)
-
-                async with httpx.AsyncClient(
-                    transport=httpx.MockTransport(handler),
-                    trust_env=False,
-                ) as http_client:
-                    outcome = await _client(http_client).start_attempt(_start_command())
-                self.assertEqual(
-                    outcome,
-                    ExecutionAttemptUnavailable(expected),
-                )
-
-    async def test_unsupported_transport_is_local_composition_failure(
-        self,
-    ) -> None:
-        async def handler(request: httpx.Request) -> httpx.Response:
-            raise httpx.UnsupportedProtocol(
-                "transport does not support signed HTTPS",
-                request=request,
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            with self.assertRaisesRegex(
-                RuntimeError,
-                "HTTP client does not support the signed HTTPS request",
-            ):
-                await _client(http_client).start_attempt(_start_command())
-
-    async def test_success_body_is_bounded_for_the_existing_parser(self) -> None:
-        maximum = MAX_ATTEMPT_START_RESPONSE_BYTES
-
-        async def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(
-                200,
-                headers={"content-type": "application/json"},
-                stream=_BytesStream((b"x" * maximum, b"overflow")),
-                request=request,
-            )
-
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(http_client).start_attempt(_start_command())
-
-        self.assertIs(type(outcome), bytes)
-        self.assertEqual(len(outcome), maximum + 1)
 
 
-    async def test_http_io_timeout_bounds_request_send(self) -> None:
-        async def handler(_request: httpx.Request) -> httpx.Response:
-            await asyncio.Future()
-            raise AssertionError("unreachable")
 
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(handler),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(
-                http_client,
-                http_io_timeout_seconds=0.01,
-            ).start_attempt(_start_command())
 
-        self.assertEqual(
-            outcome,
-            ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ),
-        )
 
-    async def test_http_io_timeout_bounds_response_close(self) -> None:
-        response = httpx.Response(
-            200,
-            headers={"content-type": "application/json"},
-            stream=_HangingCloseStream((b'{}',)),
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: response),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(
-                http_client,
-                http_io_timeout_seconds=0.01,
-            ).start_attempt(_start_command())
 
-        self.assertEqual(
-            outcome,
-            ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ),
-        )
 
-    async def test_oversized_response_cleanup_retries_the_raw_stream(self) -> None:
-        stream = _HangingCloseStream((b"x" * 1_000_000,))
-        response = httpx.Response(
-            200,
-            headers={"content-type": "application/json"},
-            stream=stream,
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: response),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client, http_io_timeout_seconds=0.01)
-            outcome = await asyncio.wait_for(
-                client.start_attempt(_start_command()),
-                timeout=0.2,
-            )
-            await asyncio.wait_for(client.join_response_cleanup(), timeout=0.2)
 
-        self.assertEqual(
-            outcome,
-            ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ),
-        )
-        self.assertEqual(stream.close_calls, 2)
-        self.assertTrue(stream.second_close_finished.is_set())
-
-    async def test_read_timeout_cannot_hang_in_response_close(self) -> None:
-        response = httpx.Response(
-            200,
-            headers={"content-type": "application/json"},
-            stream=_HangingReadAndCloseStream(),
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: response),
-            trust_env=False,
-        ) as http_client:
-            outcome = await asyncio.wait_for(
-                _client(
-                    http_client,
-                    http_io_timeout_seconds=0.01,
-                ).start_attempt(_start_command()),
-                timeout=0.2,
-            )
-
-        self.assertEqual(
-            outcome,
-            ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ),
-        )
-
-    async def test_close_error_cannot_replace_primary_read_failure(self) -> None:
-        response = httpx.Response(
-            200,
-            headers={"content-type": "application/json"},
-            stream=_FailingReadAndCloseStream(),
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: response),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(http_client).start_attempt(_start_command())
-
-        self.assertEqual(
-            outcome,
-            ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ),
-        )
 
     async def test_concurrent_cancellations_join_every_response_cleanup(
         self,
@@ -838,7 +608,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     client.read_execution_attempt("execution_attempt:sha256:" + "a" * 64)
                 )
                 mutation = group.create_task(
-                    client.start_attempt(_start_command())
+                    client.report_attempt_progress(_progress_command())
                 )
                 await transport.wait_until_full()
                 await http_client.aclose()
@@ -993,7 +763,7 @@ async def _prove_cleanup_pair_retained(
     ) as http_client:
         client = _client(http_client, http_io_timeout_seconds=1)
         deliveries = tuple(
-            asyncio.create_task(client.start_attempt(_start_command()))
+            asyncio.create_task(client.report_attempt_progress(_progress_command()))
             for _ in streams
         )
         try:
@@ -1067,20 +837,19 @@ def _profile(
     )
 
 
-def _start_command():
-    return prepare_attempt_start(
-        job_ref="job:alpha",
-        provider_ref="provider:nmr-core",
-        provider_attempt_key="attempt-alpha",
+def _progress_command():
+    return prepare_attempt_progress(
+        execution_attempt_ref="execution_attempt:sha256:" + "1" * 64,
+        phase=AttemptProgressPhase.RUNNING, condition_code=None,
     )
 
 
-async def _start_with_response(response: httpx.Response):
+async def _progress_with_response(response: httpx.Response):
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _request: response),
         trust_env=False,
     ) as http_client:
-        return await _client(http_client).start_attempt(_start_command())
+        return await _client(http_client).report_attempt_progress(_progress_command())
 
 
 

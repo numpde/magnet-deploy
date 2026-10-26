@@ -8,7 +8,6 @@ from magnet_provider._nmr_api_failures import FailureInterpretation
 from typing import cast, Protocol
 
 from magnet_provider.attempt_progress import PreparedAttemptProgress
-from magnet_provider.attempt_start import PreparedAttemptStart
 
 
 class ProviderProtocolContractError(ValueError):
@@ -47,10 +46,6 @@ class ProviderProtocolFailure:
             )
 
 
-@dataclass(frozen=True, slots=True)
-class ProviderJobNotFound:
-    """Server A authoritatively reports no provider-visible matching Job."""
-    problem: FailureInterpretation | None = field(default=None, repr=False, compare=False)
 
 
 
@@ -88,18 +83,6 @@ class ExecutionAttemptConflict:
 
 
 
-class ProviderAttemptStartClient(Protocol):
-    async def start_attempt(
-        self,
-        command: PreparedAttemptStart,
-        /,
-    ) -> (
-        bytes
-        | ProviderJobNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ): ...
 
 class ProviderAttemptReadClient(Protocol):
     async def read_execution_attempt(
@@ -130,7 +113,6 @@ class ProviderAttemptProgressClient(Protocol):
         ...
 
 class ProviderProtocolClient(
-    ProviderAttemptStartClient,
     ProviderAttemptReadClient,
     ProviderAttemptProgressClient,
     Protocol,
@@ -146,14 +128,6 @@ def _require_ports(value: object, ports: tuple[str, ...]) -> object:
 
 
 
-def require_provider_attempt_start_client(
-    value: object,
-    /,
-) -> ProviderAttemptStartClient:
-    return cast(
-        ProviderAttemptStartClient,
-        _require_ports(value, ("start_attempt",)),
-    )
 
 
 def require_provider_attempt_read_client(
@@ -180,7 +154,6 @@ def require_provider_protocol_client(
     value: object,
     /,
 ) -> ProviderProtocolClient:
-    require_provider_attempt_start_client(value)
     require_provider_attempt_read_client(value)
     require_provider_attempt_progress_client(value)
     return cast(ProviderProtocolClient, value)

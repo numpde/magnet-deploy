@@ -39,10 +39,7 @@ from magnet_provider.attempt_read import (
     ATTEMPT_READ_RESPONSE_SCHEMA_ID,
     parse_attempt_read_response,
 )
-from magnet_provider.attempt_start import (
-    ATTEMPT_START_RESPONSE_SCHEMA_ID,
-    prepare_attempt_start,
-)
+from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import (
     JsonValue,
     canonical_json_bytes,
@@ -574,14 +571,10 @@ class _ServerAHandler(_BaseHandler):
         # lane from proving recovery inside the one admitted Attempt.
         if self.server.state.provider_attempt_key is not None:
             raise ValueError("attempt_already_started")
-        prepared = prepare_attempt_start(
-            job_ref=document.get("job_ref"),
-            provider_ref=_PROVIDER_REF,
-            provider_attempt_key=document.get("provider_attempt_key"),
-        )
-        if prepared.canonical_body != body or prepared.job_ref != _JOB_REF:
+        prepared = start_body(job_ref=document.get("job_ref"), provider_attempt_key=document.get("provider_attempt_key"))
+        if prepared != body or document.get("job_ref") != _JOB_REF:
             raise ValueError
-        self.server.state.provider_attempt_key = prepared.provider_attempt_key
+        self.server.state.provider_attempt_key = document.get("provider_attempt_key")
         self._send_json(
             {
                 "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
@@ -589,7 +582,7 @@ class _ServerAHandler(_BaseHandler):
                 "job_ref": _JOB_REF,
                 "provider_ref": _PROVIDER_REF,
                 "replayed": False,
-                "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
+                "schema_id": "nmr.provider.execution_attempt_start_response.v1",
                 "started_at": "2026-07-17T01:00:01Z",
                 "state": "in_progress",
             }

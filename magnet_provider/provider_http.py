@@ -32,11 +32,6 @@ from magnet_provider.attempt_progress import (
     MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
     PreparedAttemptProgress,
 )
-from magnet_provider.attempt_start import (
-    MAX_ATTEMPT_START_RESPONSE_BYTES,
-    PreparedAttemptStart,
-    is_execution_attempt_ref,
-)
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.http_response import best_effort_release_response
 
@@ -45,7 +40,6 @@ from magnet_provider.provider_http_contract import PROVIDER_HTTP_CONTRACT_ID
 from magnet_provider.signing_identity import is_credential_ref
 
 
-_ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
 _ATTEMPT_PROGRESS_PATH = (
     "/provider/v1/execution-attempts/{execution_attempt_ref}/progress"
@@ -139,27 +133,6 @@ class ProviderHttpClient:
 
 
 
-    async def start_attempt(
-        self,
-        command: PreparedAttemptStart,
-        /,
-    ) -> (
-        bytes
-        | _provider_protocol.ProviderJobNotFound
-        | _provider_protocol.ExecutionAttemptUnavailable
-        | _provider_protocol.ExecutionAttemptConflict
-        | _provider_protocol.ProviderProtocolFailure
-    ):
-        if type(command) is not PreparedAttemptStart:
-            raise TypeError("command must be an exact PreparedAttemptStart")
-        return await self._attempt_mutation(
-            operation="execution_attempt_start",
-            method="POST",
-            path=_ATTEMPT_START_PATH,
-            body=command.canonical_body,
-            success_limit=MAX_ATTEMPT_START_RESPONSE_BYTES,
-            not_found=_provider_protocol.ProviderJobNotFound(),
-        )
 
     async def read_execution_attempt(
         self,
@@ -173,10 +146,6 @@ class ProviderHttpClient:
     ):
         """Read one owned lifecycle snapshot without mutation ambiguity."""
 
-        if not is_execution_attempt_ref(execution_attempt_ref):
-            raise ValueError(
-                "execution_attempt_ref must be a canonical execution-attempt reference"
-            )
         path = _ATTEMPT_READ_PATH.format(
             execution_attempt_ref=execution_attempt_ref,
         )

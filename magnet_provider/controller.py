@@ -39,14 +39,7 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_complete,
     prepare_attempt_fail,
 )
-from magnet_provider.attempt_start import (
-    InvalidStartResponse,
-    PreparedAttemptStart,
-    StartDisposition,
-    StartResponseDrift,
-    parse_attempt_start_response,
-    prepare_attempt_start,
-)
+from provider_core.attempt_request import start_body
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_pacing import ProviderPace, call_provider_pace
@@ -306,11 +299,11 @@ async def run_selected_job(
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.ExistingTerminal(start_receipt=receipt):
                     event_logging.emit(
-                        _events.AttemptTerminalReplayed(
+                        _events.AttemptTerminalSkipped(
                             job_ref=selection.input.job_ref,
-                            provider_attempt_key=receipt.provider_attempt_key,
+                            provider_attempt_key=provider_attempt_key,
                             execution_attempt_ref=receipt.execution_attempt_ref,
-                            disposition=receipt.disposition,
+                            state=receipt.state, replayed=receipt.replayed,
                             started_at=receipt.started_at,
                         )
                     )
@@ -331,17 +324,13 @@ async def run_selected_job(
                     ):
                         return SelectedJobDisposition.EXIT_SUCCESS
                 case (
-                    _run_outcome.InputReadUnavailable()
-                    | _run_outcome.StartNotDelivered()
+                    _run_outcome.InputReadUnavailable(retry_after_seconds=minimum_delay)
+                    | _run_outcome.StartNotDelivered(retry_after_seconds=minimum_delay)
                 ):
                     event_logging.emit(_events.ServerAUnavailable())
                     status_board.set_feed_available(
                         identity.implementation_ref,
                         False,
-                    )
-                    minimum_delay = (
-                        outcome.retry_after_seconds
-                        if type(outcome) is _run_outcome.InputReadUnavailable else None
                     )
                     if await call_provider_pace(
                         pace, stop_event, poll_interval,
@@ -358,13 +347,17 @@ async def run_selected_job(
                     event_logging.emit(
                         _events.AttemptActiveReplaySkipped(
                             job_ref=selection.input.job_ref,
-                            provider_attempt_key=receipt.provider_attempt_key,
+                            provider_attempt_key=provider_attempt_key,
                             execution_attempt_ref=receipt.execution_attempt_ref,
                             started_at=receipt.started_at,
                         )
                     )
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
-                case _run_outcome.StartCommitUnresolved():
+                case _run_outcome.StartCommitUnresolved(retry_after_seconds=minimum_delay):
+                    if minimum_delay and await call_provider_pace(
+                        pace, stop_event, poll_interval, minimum_delay_seconds=minimum_delay,
+                    ):
+                        return SelectedJobDisposition.EXIT_SUCCESS
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.AttemptRecoveryPending():
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
@@ -414,7 +407,7 @@ async def run_one(
     wait_before_attempt_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
-    wait_before_start_retry: Callable[[], Awaitable[bool]],
+    wait_before_start_retry: Callable[[float | None], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_redelivery: Callable[[], Awaitable[bool]],
 ) -> _run_outcome.RunOneOutcome:
@@ -491,7 +484,7 @@ async def _run_one_lifecycle(
     wait_before_attempt_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
-    wait_before_start_retry: Callable[[], Awaitable[bool]],
+    wait_before_start_retry: Callable[[float | None], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_redelivery: Callable[[], Awaitable[bool]],
 ) -> _run_outcome.RunOneOutcome:
@@ -563,11 +556,7 @@ async def _run_one_lifecycle(
     if not processor_ready:
         return _run_outcome.AnalysisProcessorUnavailable()
 
-    start_command = prepare_attempt_start(
-        job_ref=feed.job_ref,
-        provider_ref=provider_ref,
-        provider_attempt_key=provider_attempt_key,
-    )
+    retained_start_body = start_body(feed.job_ref, provider_attempt_key)
     # Another lane can block intake during input reading or readiness. Make
     # this the final reversible admission gate, before the first START send.
     # Once START may have committed, its exact replay campaign owns progress.
@@ -575,59 +564,66 @@ async def _run_one_lifecycle(
         if not await wait_before_admission():
             return _run_outcome.StartNotDelivered()
     start_replay_performed = False
+    start_may_have_committed = False
+
+    def report_start_failure(error):
+        event_logging.emit(_events.ProviderAttemptStartFailed(
+            implementation_ref=implementation_ref, job_ref=feed.job_ref,
+            provider_attempt_key=provider_attempt_key,
+            campaign_may_have_committed=start_may_have_committed,
+            detail=core_failure_diagnostic(error),
+        ))
+
     while True:
         try:
-            start_outcome = await provider_client.start_attempt(start_command)
-        except Exception:
-            raise _run_outcome.FatalRunError(
-                "provider_start_delivery_exception"
-            ) from None
-        if type(start_outcome) is _provider_protocol.ProviderProtocolFailure:
-            raise _run_outcome.FatalRunError(
-                f"provider_start_delivery:{start_outcome.reason.value}"
-            ) from None
-        if type(start_outcome) is not _provider_protocol.ExecutionAttemptUnavailable:
+            start_receipt = await intake_api.start_attempt(
+                retained_start_body, job_ref=feed.job_ref,
+                analysis_kind_ref=analysis_kind_ref, provider_ref=provider_ref,
+                owner=intake_api,
+            )
+        except ApiFailure as failure:
+            start_may_have_committed |= failure.attempt_mutation_may_have_committed
+            try:
+                await intake_api.retire(owner=intake_api)
+            except Exception as error:
+                report_start_failure(error)
+                raise _run_outcome.FatalRunError("provider_start_retirement_failed") from None
+            report_start_failure(failure)
+            if failure.status == 404 and failure.problem_code == "resource_not_found":
+                return (_run_outcome.StartCommitUnresolved(failure.retry_after_seconds) if start_may_have_committed
+                        else _run_outcome.StaleSelection())
+            if failure.status == 409 and failure.problem_code in {
+                "job_provider_attempt_limit_reached", "job_attempt_limit_reached",
+            }:
+                return (_run_outcome.StartCommitUnresolved(failure.retry_after_seconds) if start_may_have_committed
+                        else _run_outcome.SelectionNotAdmitted())
+            if failure.status == 409 and failure.problem_code == "provider_attempt_key_conflict":
+                return _run_outcome.StartConflict(provider_attempt_key)
+            if not intake_api.can_replay_start(failure):
+                raise _run_outcome.FatalRunError("provider_start_failed") from None
+            if not start_may_have_committed:
+                return _run_outcome.StartNotDelivered(failure.retry_after_seconds)
+            if start_replay_performed:
+                return _run_outcome.StartCommitUnresolved(failure.retry_after_seconds)
+            try:
+                retry = await wait_before_start_retry(failure.retry_after_seconds or None)
+            except Exception:
+                raise _run_outcome.FatalRunError("start_retry_callback_exception") from None
+            if type(retry) is not bool:
+                raise _run_outcome.FatalRunError("start_retry_callback_result")
+            if not retry:
+                return _run_outcome.StartCommitUnresolved()
+            start_replay_performed = True
+        except Exception as error:
+            start_may_have_committed = True
+            report_start_failure(error)
+            raise _run_outcome.FatalRunError("provider_start_delivery_exception") from None
+        else:
             break
-        if start_replay_performed:
-            return _run_outcome.StartCommitUnresolved()
-        if (
-            start_outcome.commit_certainty
-            is _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-        ):
-            return _run_outcome.StartNotDelivered()
-        try:
-            retry = await wait_before_start_retry()
-        except Exception:
-            raise _run_outcome.FatalRunError("start_retry_callback_exception") from None
-        if type(retry) is not bool:
-            raise _run_outcome.FatalRunError("start_retry_callback_result")
-        if not retry:
-            return _run_outcome.StartCommitUnresolved()
-        start_replay_performed = True
-    if type(start_outcome) is _provider_protocol.ProviderJobNotFound:
-        if start_replay_performed:
-            return _run_outcome.StartCommitUnresolved()
-        return _run_outcome.StaleSelection()
-    if type(start_outcome) is _provider_protocol.ExecutionAttemptConflict:
-        return _run_outcome.StartConflict(provider_attempt_key)
-    try:
-        start_receipt = parse_attempt_start_response(
-            start_outcome,
-            command=start_command,
-            expected_analysis_kind_ref=analysis_kind_ref,
-        )
-    except InvalidStartResponse as exc:
-        raise _run_outcome.FatalRunError(
-            f"invalid_start_response:{exc.reason}"
-        ) from None
-    except StartResponseDrift as exc:
-        raise _run_outcome.FatalRunError(
-            f"drifting_start_response:{exc.reason}"
-        ) from None
-    if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
-        return _run_outcome.ExistingInProgress(start_receipt)
-    elif start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
+    if start_receipt.state != "in_progress":
         return _run_outcome.ExistingTerminal(start_receipt)
+    if start_receipt.replayed:
+        return _run_outcome.ExistingInProgress(start_receipt)
 
     execution_attempt_ref = start_receipt.execution_attempt_ref
     event_logging.emit(

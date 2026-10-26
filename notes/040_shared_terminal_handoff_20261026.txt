@@ -21,7 +21,7 @@ selection ownership, START identity, live cancellation/expiry observation and
 scientific execution/replacement semantics. Replayed in-progress START skips that
 Attempt without repeating science or stopping unrelated Jobs.
 The recovery cost and START ownership limit are recorded in
-notes/041_ambiguous_start_recovery_20261026.txt. This includes active replay
+notes/041_deferred_20261026.txt. This includes active replay
 after this campaign lost a START reply; using the retry does not prove ownership.
 
 Uncertainty
@@ -201,3 +201,24 @@ The maintained offline aggregate passes 192 repository checks, 786 unit tests,
 tests were deleted; unrelated shared-scalar and response-shape checks remain.
 Native worker import isolation still passes. No deployment or live route is
 qualified by this source milestone.
+
+Shared API adoption -- START
+----------------------------
+START now uses the lane intake API and one retained SDK-built request body.
+Retirement precedes the SDK's replay permission; the existing campaign permits
+at most one exact replay. Prior possible commitment survives later no-change
+refusals. Proven no-change returns to ordinary admission; unresolved commitment
+remains unresolved. Both paths retain any server delay not already waited.
+Terminal admission skips science regardless of the replay flag; active replay
+also skips science under the decision in note 041. Job-specific Attempt limits
+skip only that selection; provider-key identity conflict retains the existing
+hold. Safe failure events carry the retained key and campaign uncertainty before
+private fatal frames are detached. The SDK admission does not echo that key.
+
+The local START body/parser/receipt/disposition module, HTTP method, protocol
+port and displaced wire tests are deleted. Native authored fixtures construct
+START bytes through the SDK. Remaining legacy read/progress boundaries use the
+SDK's Attempt-reference validator until their combined replacement. Focused
+installed checks pass 214 cases, including exact replay, terminal-first skip,
+Job-limit refusal, cumulative uncertainty, retry floors and fixture mechanics.
+This is source qualification; it does not claim the native campaign ran.

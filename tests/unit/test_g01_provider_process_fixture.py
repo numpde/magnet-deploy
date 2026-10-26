@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
 from magnet_provider.attempt_outcome import prepare_attempt_complete, prepare_attempt_fail
 from magnet_provider.attempt_progress import AttemptProgressPhase, prepare_attempt_progress
-from magnet_provider.attempt_start import prepare_attempt_start
+from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.text_provenance import ProviderDiagnosticText
 
@@ -119,9 +119,8 @@ class G01ProviderPeerTests(unittest.TestCase):
         }))
 
     def start(self, job):
-        prepared = prepare_attempt_start(job_ref=job.job_ref, provider_ref=peer._PROVIDER_REF,
-                                         provider_attempt_key="attempt-" + job.job_ref)
-        response = self.exchange("POST", "/provider/v1/execution-attempts/start", prepared.canonical_body)
+        prepared = start_body(job_ref=job.job_ref, provider_attempt_key="attempt-" + job.job_ref)
+        response = self.exchange("POST", "/provider/v1/execution-attempts/start", prepared)
         self.assertEqual(response["execution_attempt_ref"], job.attempt_ref)
         for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
             progress = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref, phase=phase, condition_code=None)
@@ -284,7 +283,7 @@ class G01ProviderPeerTests(unittest.TestCase):
     def test_repeat_start_and_wrong_terminal_job_are_rejected(self):
         job = self.server.jobs[0]
         prepared = self.start(job)
-        self.exchange("POST", "/provider/v1/execution-attempts/start", prepared.canonical_body)
+        self.exchange("POST", "/provider/v1/execution-attempts/start", prepared)
         self.assertEqual(self.statuses[-1], 500)
         self.exchange("POST", "/provider/v1/execution-attempts/fail", self.failure_body(job))
         self.assertEqual(self.statuses[-1], 500)
@@ -336,9 +335,8 @@ class G01ProviderPeerTests(unittest.TestCase):
         failed.attempt.state = "failed"
         hold.unlink()
         self.assertFalse(self.server.visible(prediction))
-        prepared = prepare_attempt_start(job_ref=prediction.job_ref, provider_ref=peer._PROVIDER_REF,
-                                         provider_attempt_key="premature")
-        self.exchange("POST", "/provider/v1/execution-attempts/start", prepared.canonical_body)
+        prepared = start_body(job_ref=prediction.job_ref, provider_attempt_key="premature")
+        self.exchange("POST", "/provider/v1/execution-attempts/start", prepared)
         self.assertEqual(self.statuses[-1], 500)
         self.assertIsNone(prediction.attempt)
 
@@ -408,7 +406,7 @@ class G01ProviderPeerTests(unittest.TestCase):
                 root.joinpath("terminal-replay.hold").unlink()
                 headers = self.signed_headers("b")
                 if changed_body:
-                    changed = parse_canonical_json_bytes(body)
+                    changed = json.loads(body)
                     changed["result_schema_id"] = "fixture.changed.v1"
                     body = canonical_json_bytes(changed)
                 else:
@@ -445,10 +443,9 @@ class G01ProviderPeerTests(unittest.TestCase):
         self.handler.server = self.server
         self.server.hello_observed = True
         first = self.server.jobs[0]
-        command = prepare_attempt_start(job_ref=first.job_ref, provider_ref=peer._PROVIDER_REF,
-                                         provider_attempt_key="attempt-" + first.job_ref)
+        command = start_body(job_ref=first.job_ref, provider_attempt_key="attempt-" + first.job_ref)
         with redirect_stdout(io.StringIO()):
-            self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+            self.exchange("POST", "/provider/v1/execution-attempts/start", command,
                           headers=self.signed_headers("a"))
         self.assertEqual(self.statuses[-1], 502)
         self.assertEqual(first.attempt.state, "in_progress")
@@ -465,7 +462,7 @@ class G01ProviderPeerTests(unittest.TestCase):
             return original_wait(timeout)
         def replay():
             try:
-                self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+                self.exchange("POST", "/provider/v1/execution-attempts/start", command,
                               headers=self.signed_headers("b"))
             except BaseException as error:
                 errors.append(error)
@@ -495,9 +492,8 @@ class G01ProviderPeerTests(unittest.TestCase):
         root.joinpath("next-job.hold").unlink()
         self.assertTrue(self.server.visible(self.server.jobs[1]))
         second = self.server.jobs[1]
-        start = prepare_attempt_start(job_ref=second.job_ref, provider_ref=peer._PROVIDER_REF,
-                                      provider_attempt_key="attempt-" + second.job_ref)
-        self.exchange("POST", "/provider/v1/execution-attempts/start", start.canonical_body)
+        start = start_body(job_ref=second.job_ref, provider_attempt_key="attempt-" + second.job_ref)
+        self.exchange("POST", "/provider/v1/execution-attempts/start", start)
         for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
             progress = prepare_attempt_progress(execution_attempt_ref=second.attempt_ref, phase=phase, condition_code=None)
             self.exchange("PUT", f"/provider/v1/execution-attempts/{second.attempt_ref}/progress", progress.canonical_body)
@@ -512,11 +508,11 @@ class G01ProviderPeerTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 root, first, command = self.start_replay()
                 root.joinpath("start-replay.hold").unlink()
-                body, headers = command.canonical_body, self.signed_headers("b")
+                body, headers = command, self.signed_headers("b")
                 if fault == "key":
-                    changed = parse_canonical_json_bytes(body)
+                    changed = json.loads(body)
                     changed["provider_attempt_key"] = "different-key"
-                    body = canonical_json_bytes(changed)
+                    body = start_body(changed["job_ref"], changed["provider_attempt_key"])
                 else:
                     headers = self.signed_headers("a")
                     headers["Signature-Input"] += ";created=2"
@@ -536,7 +532,7 @@ class G01ProviderPeerTests(unittest.TestCase):
             return original_wait(timeout)
         def replay():
             try:
-                self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+                self.exchange("POST", "/provider/v1/execution-attempts/start", command,
                               headers=self.signed_headers("b"))
             except BaseException as error:
                 errors.append(error)
@@ -545,9 +541,9 @@ class G01ProviderPeerTests(unittest.TestCase):
         third.path = "/provider/v1/execution-attempts/start"
         third.headers = {
             **self.signed_headers("c"), "Host": "fixture", "Content-Type": "application/json",
-            "Content-Length": str(len(command.canonical_body)), "Content-Digest": "fixture",
+            "Content-Length": str(len(command)), "Content-Digest": "fixture",
         }
-        third.rfile = io.BytesIO(command.canonical_body)
+        third.rfile = io.BytesIO(command)
         third.wfile = io.BytesIO()
         statuses = []
         third.send_response = statuses.append
@@ -596,7 +592,7 @@ class G01ProviderPeerTests(unittest.TestCase):
     def test_start_replay_timeout_and_progress_before_receipt_fail_safely(self):
         root, first, command = self.start_replay()
         with patch.object(peer.time, "monotonic", side_effect=(0, 21)), redirect_stdout(io.StringIO()):
-            self.exchange("POST", "/provider/v1/execution-attempts/start", command.canonical_body,
+            self.exchange("POST", "/provider/v1/execution-attempts/start", command,
                           headers=self.signed_headers("b"))
         self.assertEqual(self.statuses[-1], 500)
         progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref,

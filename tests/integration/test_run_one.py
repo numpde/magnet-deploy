@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 import logging
+import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -51,12 +52,6 @@ from magnet_provider.attempt_progress import (
     PreparedAttemptProgress,
 )
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
-from magnet_provider.attempt_start import (
-    ATTEMPT_START_REQUEST_SCHEMA_ID,
-    ATTEMPT_START_RESPONSE_SCHEMA_ID,
-    PreparedAttemptStart,
-    StartDisposition,
-)
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import run_one
 from magnet_provider.run_outcome import (
@@ -90,7 +85,6 @@ from magnet_provider.provider_protocol import (
     ExecutionAttemptNotFound,
     ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
-    ProviderJobNotFound,
     ProviderProtocolClient,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
@@ -153,7 +147,7 @@ def _start_response(
             "job_ref": job_ref,
             "provider_ref": PROVIDER_REF,
             "replayed": replayed,
-            "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
+            "schema_id": "nmr.provider.execution_attempt_start_response.v1",
             "started_at": "2026-07-13T12:34:56.123456Z",
             "state": state,
         }
@@ -287,7 +281,6 @@ class _ProtocolScript:
         start_outcomes: (
             tuple[
                 bytes
-                | ProviderJobNotFound
                 | ExecutionAttemptUnavailable
                 | ExecutionAttemptConflict
                 | ProviderProtocolFailure,
@@ -343,14 +336,14 @@ class _ProtocolScript:
             if attempt_read_outcomes is None
             else attempt_read_outcomes
         )
-        self.start_commands: list[PreparedAttemptStart] = []
+        self.start_commands: list[bytes] = []
         self.progress_commands: list[PreparedAttemptProgress] = []
         self.complete_commands: list[PreparedAttemptComplete] = []
         self.fail_commands: list[PreparedAttemptFail] = []
         self.attempt_reads: list[str] = []
 
     @property
-    def start_command(self) -> PreparedAttemptStart | None:
+    def start_command(self) -> bytes | None:
         return self.start_commands[-1] if self.start_commands else None
 
     @property
@@ -377,26 +370,13 @@ class _ProtocolScript:
         self._calls.append("input.read")
         return self._input_read_outcomes[delivery_index]
 
-    async def start_attempt(
-        self,
-        command: PreparedAttemptStart,
-        /,
-    ) -> (
-        bytes
-        | ProviderJobNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ):
-        delivery_index = len(self.start_commands)
-        if (
-            delivery_index >= len(self._start_outcomes)
-            or type(command) is not PreparedAttemptStart
-        ):
-            raise AssertionError("unexpected attempt start")
+    async def start_response(self, body):
+        index = len(self.start_commands)
+        if index >= len(self._start_outcomes) or type(body) is not bytes:
+            raise AssertionError("Unexpected START request")
         self._calls.append("attempt.start")
-        self.start_commands.append(command)
-        return self._start_outcomes[delivery_index]
+        self.start_commands.append(body)
+        return self._start_outcomes[index]
 
     async def read_execution_attempt(
         self,
@@ -510,7 +490,7 @@ async def _reject_unexpected_analysis_retry() -> bool:
     raise AssertionError("analysis retry was not expected")
 
 
-async def _reject_unexpected_start_retry() -> bool:
+async def _reject_unexpected_start_retry(_minimum_delay_seconds=None) -> bool:
     raise AssertionError("Attempt start retry was not expected")
 
 
@@ -672,9 +652,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(
             calls,
             start_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                ),
+                _api_http_response(401, retry_after=b"120"),
             ),
         )
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
@@ -687,6 +665,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIs(type(result), StartNotDelivered)
+        self.assertEqual(result.retry_after_seconds, 120)
         self.assertEqual(calls, ["input.read", "attempt.start"])
         self.assertEqual(processor.requests, [])
 
@@ -697,9 +676,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(
             calls,
             start_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
+                _api_http_response(503, retry_after=b"120"),
                 _start_response(replayed=True),
             ),
         )
@@ -709,7 +686,9 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         handoff = _HandoffScript(client)
 
-        async def wait_before_start_retry():
+        async def wait_before_start_retry(_minimum_delay_seconds):
+            self.assertEqual(_minimum_delay_seconds, 120)
+            self.assertTrue(client.intake_retired)
             handoff.admission_paused = True
             return True
 
@@ -731,18 +710,16 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         for state, disposition in (
-            ("succeeded", StartDisposition.REPLAYED_SUCCEEDED),
-            ("failed", StartDisposition.REPLAYED_FAILED),
-            ("expired", StartDisposition.REPLAYED_EXPIRED),
+            ("succeeded", "succeeded"),
+            ("failed", "failed"),
+            ("expired", "expired"),
         ):
             with self.subTest(state=state):
                 calls: list[str] = []
                 client = _ProtocolScript(
                     calls,
                     start_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        ),
+                        _api_http_response(503),
                         _start_response(state=state, replayed=True),
                     ),
                 )
@@ -757,9 +734,41 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 self.assertIs(type(result), ExistingTerminal)
-                self.assertIs(result.start_receipt.disposition, disposition)
+                self.assertEqual(result.start_receipt.state, disposition)
                 self.assertIs(client.start_commands[0], client.start_commands[1])
                 self.assertEqual(calls, ["input.read", "attempt.start", "attempt.start"])
+                self.assertEqual(processor.requests, [])
+
+    async def test_terminal_start_never_runs_science_without_a_replay_flag(self):
+        for state in ("succeeded", "failed", "expired"):
+            with self.subTest(state=state):
+                calls = []
+                client = _ProtocolScript(calls, start_outcomes=(
+                    _start_response(state=state, replayed=False),
+                ))
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
+                result = await _run_one(
+                    _selection(), authority=_authority(), provider_client=client,
+                    analysis_processor=processor,
+                )
+                self.assertIs(type(result), ExistingTerminal)
+                self.assertEqual(processor.requests, [])
+                self.assertEqual(calls, ["input.read", "attempt.start"])
+
+    async def test_job_attempt_limit_skips_only_this_job_and_preserves_prior_uncertainty(self):
+        for earlier_unanswered_send in (False, True):
+            with self.subTest(earlier_unanswered_send=earlier_unanswered_send):
+                calls = []
+                limit = _api_http_response(409, problem_code="job_provider_attempt_limit_reached")
+                script = (_api_http_response(503), limit) if earlier_unanswered_send else (limit,)
+                client = _ProtocolScript(calls, start_outcomes=script)
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
+                result = await _run_one(
+                    _selection(), authority=_authority(), provider_client=client,
+                    analysis_processor=processor, wait_before_start_retry=AsyncMock(return_value=True),
+                )
+                self.assertIs(type(result), StartCommitUnresolved if earlier_unanswered_send else SelectionNotAdmitted)
+                self.assertEqual(calls, ["input.read"] + ["attempt.start"] * len(script))
                 self.assertEqual(processor.requests, [])
 
     async def test_uncertain_start_conflict_is_not_replay_success(self) -> None:
@@ -767,10 +776,8 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(
             calls,
             start_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                ExecutionAttemptConflict(),
+                _api_http_response(503),
+                _api_http_response(409),
             ),
         )
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
@@ -792,10 +799,8 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(
             calls,
             start_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                ProviderJobNotFound(),
+                _api_http_response(503),
+                _api_http_response(404),
             ),
         )
 
@@ -813,19 +818,14 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_uncertain_start_stops_after_one_exact_replay(
         self,
     ) -> None:
-        for second_certainty in (
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
-        ):
-            with self.subTest(second_certainty=second_certainty):
+        for second_response in (_api_http_response(401), _api_http_response(503, retry_after=b"120")):
+            with self.subTest(second_status=second_response.status):
                 calls: list[str] = []
                 client = _ProtocolScript(
                     calls,
                     start_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        ),
-                        ExecutionAttemptUnavailable(second_certainty),
+                        _api_http_response(503, retry_after=b"0"),
+                        second_response,
                     ),
                 )
                 wait_before_start_retry = AsyncMock(return_value=True)
@@ -842,14 +842,15 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 self.assertIs(type(result), StartCommitUnresolved)
+                self.assertEqual(result.retry_after_seconds, 120 if second_response.status == 503 else None)
                 self.assertEqual(len(client.start_commands), 2)
                 self.assertIs(client.start_commands[0], client.start_commands[1])
-                wait_before_start_retry.assert_awaited_once_with()
+                wait_before_start_retry.assert_awaited_once_with(None)
 
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
-            ProviderJobNotFound(),
-            ExecutionAttemptConflict(),
+            _api_http_response(404),
+            _api_http_response(409),
         )
         for start_outcome in cases:
             with self.subTest(outcome_type=type(start_outcome).__name__):
@@ -864,14 +865,14 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     analysis_processor=processor,
                 )
 
-                if type(start_outcome) is ExecutionAttemptConflict:
+                if start_outcome.status == 409:
                     self.assertIs(type(result), StartConflict)
                     self.assertEqual(
                         result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,
+                        json.loads(client.start_command)["provider_attempt_key"],
                     )
                 else:
-                    self.assertEqual(result, StaleSelection())
+                    self.assertEqual(result, StartCommitUnresolved())
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
@@ -879,7 +880,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
-        client_outcome = _input_http_response(404)
+        client_outcome = _api_http_response(404)
         client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
@@ -899,7 +900,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_input_read_unavailability_returns_retryable_marker(self) -> None:
         calls: list[str] = []
-        client_outcome = _input_http_response(503, retry_after=b"120")
+        client_outcome = _api_http_response(503, retry_after=b"120")
         client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         result = await _run_one(
@@ -963,10 +964,10 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fresh_campaign_replay_never_opens_analysis(self) -> None:
         cases = (
-            ("in_progress", ExistingInProgress, StartDisposition.REPLAYED_IN_PROGRESS),
-            ("succeeded", ExistingTerminal, StartDisposition.REPLAYED_SUCCEEDED),
-            ("failed", ExistingTerminal, StartDisposition.REPLAYED_FAILED),
-            ("expired", ExistingTerminal, StartDisposition.REPLAYED_EXPIRED),
+            ("in_progress", ExistingInProgress, "in_progress"),
+            ("succeeded", ExistingTerminal, "succeeded"),
+            ("failed", ExistingTerminal, "failed"),
+            ("expired", ExistingTerminal, "expired"),
         )
         for state, result_type, disposition in cases:
             with self.subTest(state=state):
@@ -992,11 +993,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     )
 
                 self.assertIs(type(result), result_type)
-                self.assertEqual(result.start_receipt.disposition, disposition)
-                self.assertEqual(
-                    result.start_receipt.provider_attempt_key,
-                    client.start_command.provider_attempt_key,
-                )
+                self.assertEqual(result.start_receipt.state, disposition)
                 self.assertEqual(
                     result.start_receipt.execution_attempt_ref,
                     EXECUTION_ATTEMPT_REF,
@@ -1009,19 +1006,11 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (
                 b"private malformed response",
-                "invalid_start_response:invalid_response_json",
+                "provider_start_failed",
             ),
             (
                 _start_response(job_ref="job:other"),
-                "drifting_start_response:job_ref_mismatch",
-            ),
-            (
-                _start_response(state="succeeded"),
-                "drifting_start_response:fresh_terminal_state",
-            ),
-            (
-                _start_response(state="failed"),
-                "drifting_start_response:fresh_terminal_state",
+                "provider_start_failed",
             ),
         )
         for start_response, reason in cases:
@@ -1123,7 +1112,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             outcome,
             JobCancelled(
-                provider_attempt_key=client.start_command.provider_attempt_key,
+                provider_attempt_key=json.loads(client.start_command)["provider_attempt_key"],
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             ),
         )
@@ -1243,7 +1232,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             outcome,
             AttemptExpired(
-                provider_attempt_key=client.start_command.provider_attempt_key,
+                provider_attempt_key=json.loads(client.start_command)["provider_attempt_key"],
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             ),
         )
@@ -1283,7 +1272,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             raised.exception.evidence,
             AttemptStateContradiction(
-                provider_attempt_key=client.start_commands[0].provider_attempt_key,
+                provider_attempt_key=json.loads(client.start_commands[0])["provider_attempt_key"],
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
                 attempt_state="succeeded",
                 job_state="open",
@@ -1294,9 +1283,9 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[0].getMessage()),
             {
                 "provider_event": "attempt_observation_failed",
-                "provider_attempt_key": client.start_commands[
+                "provider_attempt_key": json.loads(client.start_commands[
                     0
-                ].provider_attempt_key,
+                ])["provider_attempt_key"],
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "exc.reason": "attempt_succeeded_job_open",
             },
@@ -1327,7 +1316,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             raised.exception.evidence,
             AttemptStateContradiction(
-                provider_attempt_key=client.start_commands[0].provider_attempt_key,
+                provider_attempt_key=json.loads(client.start_commands[0])["provider_attempt_key"],
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             ),
         )
@@ -1364,7 +1353,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             )
 
         contradiction = AttemptStateContradiction(
-            provider_attempt_key=client.start_commands[0].provider_attempt_key,
+            provider_attempt_key=json.loads(client.start_commands[0])["provider_attempt_key"],
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,
         )
         self.assertEqual(
@@ -1429,9 +1418,9 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[0].getMessage()),
             {
                 "provider_event": "attempt_observation_failed",
-                "provider_attempt_key": client.start_commands[
+                "provider_attempt_key": json.loads(client.start_commands[
                     0
-                ].provider_attempt_key,
+                ])["provider_attempt_key"],
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "exc.reason": "unavailable_too_long",
             },
@@ -1624,9 +1613,9 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[-1].getMessage()),
             {
                 "provider_event": "analysis_retry_boundary_violation",
-                "provider_attempt_key": client.start_commands[
+                "provider_attempt_key": json.loads(client.start_commands[
                     0
-                ].provider_attempt_key,
+                ])["provider_attempt_key"],
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "outcome.kind": "interpreter_unavailable",
                 "implementation_ref": "e01",
@@ -1685,7 +1674,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             [None, None],
         )
         messages = [record.getMessage() for record in logs.records]
-        expected_attempt_key = client.start_commands[0].provider_attempt_key
+        expected_attempt_key = json.loads(client.start_commands[0])["provider_attempt_key"]
         event_facts = [_structured_event_facts(message) for message in messages]
         self.assertEqual(
             [facts["provider_event"] for facts in event_facts],
@@ -1774,18 +1763,12 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNotNone(client.start_command)
         self.assertEqual(
-            client.start_command.canonical_body,
-            canonical_json_bytes(
-                {
-                    "job_ref": JOB_REF,
-                    "provider_attempt_key": expected_attempt_key,
-                    "schema_id": ATTEMPT_START_REQUEST_SCHEMA_ID,
-                }
-            ),
-        )
-        self.assertEqual(
-            client.start_command.provider_ref,
-            PROVIDER_REF,
+            json.loads(client.start_command),
+            {
+                "job_ref": JOB_REF,
+                "provider_attempt_key": expected_attempt_key,
+                "schema_id": "nmr.provider.execution_attempt_start_request.v1",
+            },
         )
         self.assertEqual(len(processor.requests), 1)
         request = processor.requests[0]
@@ -1854,9 +1837,9 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[0].getMessage()),
             {
                 "provider_event": "analysis_failure_recovery_pending",
-                "provider_attempt_key": client.start_commands[
+                "provider_attempt_key": json.loads(client.start_commands[
                     0
-                ].provider_attempt_key,
+                ])["provider_attempt_key"],
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "failure_kind": FAILURE_KIND,
             },
@@ -1889,7 +1872,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(
-            client.start_command.provider_attempt_key,
+            json.loads(client.start_command)["provider_attempt_key"],
             provider_attempt_key(
                 provider_ref=PROVIDER_REF,
                 run_generation_fingerprint=generation_fingerprint,
@@ -1916,7 +1899,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
         self.assertEqual(result.operation, "complete")
-        self.assertEqual(result.provider_attempt_key, client.start_command.provider_attempt_key)
+        self.assertEqual(result.provider_attempt_key, json.loads(client.start_command)["provider_attempt_key"])
         self.assertEqual(result.terminal_command_sha256, "sha256:" + sha256(client.complete_command.canonical_body).hexdigest())
         for forbidden in (
             "analysis_result_ref",
@@ -2043,7 +2026,7 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[0].getMessage()),
             {
                 "provider_event": "analysis_failure_policy_drift",
-                "provider_attempt_key": client.start_command.provider_attempt_key,
+                "provider_attempt_key": json.loads(client.start_command)["provider_attempt_key"],
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "failure_kind": FAILURE_KIND,
                 "error.reason": "analysis_failure_message_missing",
@@ -2055,11 +2038,11 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def test_input_retirement_failure_reports_both_causes_and_detaches_input(self):
         calls = []
         client = _ProtocolScript(calls, input_read_outcomes=(
-            _input_http_response(500, body=b"private-response-marker"),
+            _api_http_response(500, body=b"private-response-marker"),
         ))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         with patch.object(
-            _InputTransport, "retire",
+            _IntakeTransport, "retire",
             AsyncMock(side_effect=PermissionError(13, "private-retirement-marker", "/private/input-path")),
         ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             with self.assertRaises(FatalRunError) as raised:
@@ -2162,9 +2145,9 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
 
         class FailingStartClient(_ProtocolScript):
-            async def start_attempt(
+            async def start_response(
                 self,
-                command: PreparedAttemptStart,
+                command: bytes,
                 /,
             ) -> bytes:
                 calls.append("attempt.start")
@@ -2236,9 +2219,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 client = _ProtocolScript(
                     calls,
                     start_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        ),
+                        _api_http_response(503),
                     ),
                 )
                 with self.assertRaises(FatalRunError) as raised:
@@ -2264,9 +2245,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 provider_client=_ProtocolScript(
                     [],
                     start_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        ),
+                        _api_http_response(503),
                     ),
                 ),
                 analysis_processor=_AnalysisScript([], AnalysisIndeterminate()),
@@ -2293,7 +2272,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 client = _ProtocolScript(
                     calls,
                     start_outcomes=(
-                        ProviderProtocolFailure(failure_reason, certainty),
+                        _api_http_response(403),
                     ),
                 )
                 with self.assertRaises(FatalRunError) as raised:
@@ -2310,7 +2289,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 caught = raised.exception
                 self.assertEqual(
                     caught.reason,
-                    f"provider_start_delivery:{failure_reason.value}",
+                    "provider_start_failed",
                 )
                 self.assertIsNone(caught.evidence)
                 self.assertIsNone(caught.__cause__)
@@ -2532,7 +2511,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
             {
                 "provider_event": "analysis_outcome_invalid",
                 "request.provider_attempt_key": (
-                    client.start_command.provider_attempt_key
+                    json.loads(client.start_command)["provider_attempt_key"]
                 ),
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "implementation_ref": "e01",
@@ -2554,7 +2533,7 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
 
 
-class _InputTransport:
+class _IntakeTransport:
     retirement_confirmed = True
     pending_owner = None
     last_failure = None
@@ -2564,33 +2543,46 @@ class _InputTransport:
         self.owner = None
 
     async def exchange(self, request, *, maximum_bytes, owner):
+        if self.owner is not None and self.owner is not owner:
+            raise AssertionError("Intake exchange changed owner")
         self.owner = owner
-        if request.url.raw_path != b"/provider/v1/jobs/job:one/input?analysis_kind_ref=mol_from_1h_peaks":
-            raise AssertionError("Unexpected input request target")
-        result = await self.script.input_response(job_ref=JOB_REF, analysis_kind_ref=ANALYSIS_KIND_REF)
-        return result if type(result) is HttpResponse else _input_http_response(200, body=result)
+        self.script.intake_retired = False
+        if request.url.raw_path == b"/provider/v1/jobs/job:one/input?analysis_kind_ref=mol_from_1h_peaks":
+            result = await self.script.input_response(job_ref=JOB_REF, analysis_kind_ref=ANALYSIS_KIND_REF)
+        elif request.method == "POST" and request.url.path == "/provider/v1/execution-attempts/start":
+            result = await self.script.start_response(request.content)
+        else:
+            raise AssertionError("Unexpected intake request target")
+        return result if type(result) is HttpResponse else _api_http_response(200, body=result)
 
     async def retire(self, *, owner):
         if owner is not self.owner:
-            raise AssertionError("Input retirement changed exchange owner")
+            raise AssertionError("Intake retirement changed exchange owner")
+        self.script.intake_retired = True
 
 
 def _intake_api(script):
     return ProviderAPI(
         SigningIdentity("https://nmr.example", "credential:provider:one", Ed25519PrivateKey.generate()),
-        _InputTransport(script), expected_topology="dev-local",
+        _IntakeTransport(script), expected_topology="dev-local",
     )
 
 
-def _input_http_response(status, *, body=b"", retry_after=None):
+def _api_http_response(status, *, body=b"", retry_after=None, problem_code=None):
     headers = ((b"nmr-api-topology", b"dev-local"), (b"cache-control", b"no-store"),
                (b"content-type", b"application/json"), (b"x-request-id", b"request:test"))
-    if status == 404:
+    if status in (401, 404, 409):
+        kind, title, default_code = {
+            401: ("authentication-failed", "Request authentication failed", "authentication_window_closed"),
+            404: ("not-found", "Resource not found", "resource_not_found"),
+            409: ("operation-conflict", "Operation conflict", "provider_attempt_key_conflict"),
+        }[status]
         headers = tuple((name, b"application/problem+json" if name == b"content-type" else value) for name, value in headers)
         body = canonical_json_bytes({
             "instance": "urn:nmr-api:request:request%3Atest", "request_id": "request:test",
-            "status": 404, "title": "Resource not found", "type": "urn:nmr-api:problem:not-found",
-            "code": "resource_not_found", "detail": "The signed request was rejected.",
+            "status": status, "title": title, "type": "urn:nmr-api:problem:" + kind,
+            "code": default_code if problem_code is None else problem_code,
+            "detail": "The signed request was rejected.",
         })
     if retry_after is not None:
         headers += ((b"retry-after", retry_after),)

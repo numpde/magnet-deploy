@@ -15,7 +15,7 @@ from types import ModuleType
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
-from magnet_provider.attempt_start import prepare_attempt_start
+from magnet_provider.attempt_progress import prepare_attempt_progress, AttemptProgressPhase
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 
 
@@ -85,19 +85,18 @@ async def verify(source_root: Path) -> None:
         read_outcome = await client.read_execution_attempt(
             "execution_attempt:sha256:" + "1" * 64,
         )
-        start_command = prepare_attempt_start(
-            job_ref="job:alpha",
-            provider_ref="provider:nmr-core",
-            provider_attempt_key="attempt-alpha",
+        progress_command = prepare_attempt_progress(
+            execution_attempt_ref="execution_attempt:sha256:" + "1" * 64,
+            phase=AttemptProgressPhase.RUNNING, condition_code=None,
         )
-        start_outcome = await client.start_attempt(start_command)
-        if read_outcome != b"{}" or start_outcome != b"{}":
-            raise AssertionError("public adapter methods did not accept HTTP success")
-        if [request.method for request in captured] != ["GET", "POST"]:
-            raise AssertionError("public adapter methods did not emit GET then POST")
+        progress_outcome = await client.report_attempt_progress(progress_command)
+        if read_outcome != b"{}" or progress_outcome != b"{}":
+            raise AssertionError("Public adapter methods did not accept HTTP success")
+        if [request.method for request in captured] != ["GET", "PUT"]:
+            raise AssertionError("Public adapter methods did not emit GET then PUT")
 
         for request in captured:
-            requires_digest = request.method == "POST"
+            requires_digest = request.method == "PUT"
             expected_digest = (
                 sha256(request.content).digest() if requires_digest else None
             )

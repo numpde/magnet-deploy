@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Protocol, TypeGuard
 
-from magnet_provider.attempt_start import is_execution_attempt_ref
+from provider_core.attempt_response import require_attempt_ref
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     canonical_json_bytes,
@@ -209,6 +209,8 @@ def _require_condition_code(value: object) -> str | None:
 
 
 def _require_execution_attempt_ref(value: object) -> str:
-    if not is_execution_attempt_ref(value):
-        raise AttemptProgressError("invalid_execution_attempt_ref")
+    try:
+        require_attempt_ref(value)
+    except ValueError:
+        raise AttemptProgressError("invalid_execution_attempt_ref") from None
     return value
