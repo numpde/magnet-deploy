@@ -78,12 +78,14 @@ Prepare the released shared wheel and its dependencies in an explicit common
 wheelhouse, following the shared service's acquisition instructions. The
 checked-in release pin and install lock identify the consumed release. Provider
 and test-base dependency installation run offline; missing or mismatched wheels
-fail locally.
+fail locally. Native runner images use the same wheelhouse for the full shared
+SDK closure. Their scientific dependencies retain the selected target lock and
+network interface; SDK installation refuses conflicting installed versions.
 
 ```sh
 make test-image/base/build WHEELHOUSE=/absolute/wheelhouse
 make provider/image/build WHEELHOUSE=/absolute/wheelhouse
-make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64 WHEELHOUSE=/absolute/wheelhouse
 ```
 
 Build capture requires a clean committed checkout. Provider and runner images

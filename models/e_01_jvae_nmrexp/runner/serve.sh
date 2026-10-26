@@ -10,7 +10,5 @@ case "${E01_DEVICE:-}" in
 esac
 
 exec python -P /opt/e01/runner/owner_session_supervisor.py \
-    "${E01_WORKER_TERMINATE_GRACE_SECONDS:?missing worker terminate grace}" \
-    "${E01_WORKER_KILL_WAIT_SECONDS:?missing worker kill wait}" \
     -- \
     python -P /opt/e01/runner/serving_worker.py --device "$E01_DEVICE"

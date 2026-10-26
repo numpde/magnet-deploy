@@ -21,7 +21,5 @@ case "${G01_DEVICE:-}" in
 esac
 
 exec python -P /opt/g01/runner/owner_session_supervisor.py \
-    "${G01_WORKER_TERMINATE_GRACE_SECONDS:?Cannot start G01 runner: G01_WORKER_TERMINATE_GRACE_SECONDS is required.}" \
-    "${G01_WORKER_KILL_WAIT_SECONDS:?Cannot start G01 runner: G01_WORKER_KILL_WAIT_SECONDS is required.}" \
     -- \
     python -P "$worker" --device "$G01_DEVICE"

@@ -10,8 +10,11 @@ from dataclasses import fields, make_dataclass, replace
 from decimal import Decimal
 import errno
 import math
+import os
+import fcntl
 import socket
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -61,6 +64,9 @@ def _frame(document):
 
 class CheckpointCheckTests(unittest.TestCase):
     def setUp(self):
+        self.lease = tempfile.TemporaryFile()
+        self.addCleanup(self.lease.close)
+        fcntl.flock(self.lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.inference = _inference()
         self.value = ForwardInput("CO", "CDCl3", "CDCl3")
         self.result = self.inference.predict(self.value)
@@ -295,7 +301,7 @@ class CheckpointCheckTests(unittest.TestCase):
             with patch.object(worker, "_load_inference", side_effect=load) as loader, \
                     patch.object(worker.torch, "load", return_value=None) as torch_load, \
                     patch.object(worker, "send_document", side_effect=send), \
-                    patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=fd, device="cpu")), \
+                    patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=fd, lease_fd=self.lease.fileno(), operation="a" * 32, device="cpu")), \
                     patch.object(worker.logging, "basicConfig"), \
                     self.assertLogs("magnet_runner", level="INFO") as logs:
                 status = check.main()

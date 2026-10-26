@@ -38,8 +38,8 @@ override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
 unexport WHEELHOUSE
 export WHEELHOUSE_INPUT WHEELHOUSE_INPUT_ORIGIN
 ifneq ($(WHEELHOUSE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/image/build test-image/base/build,$(MAKECMDGOALS)),)
-$(error Cannot use WHEELHOUSE: select provider/image/build, test-image/base/build or help)
+ifneq ($(filter-out help provider/image/build runner/image/build test-image/base/build,$(MAKECMDGOALS)),)
+$(error Cannot use WHEELHOUSE: select provider/image/build, runner/image/build, test-image/base/build or help)
 endif
 endif
 override DELIVERY_BINDINGS_INPUT := $(value DELIVERY_BINDINGS)
@@ -232,10 +232,10 @@ help:
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
 		'                                Config, up, status and runner logs read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
-		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
+		'  make runner/image/build RUNNER=<runner> TARGET=<target> WHEELHOUSE=/absolute/wheelhouse' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'  Provider and test-base builds install offline from the selected WHEELHOUSE.' \
+		'  Provider, test-base and native SDK dependencies install offline from WHEELHOUSE.' \
 		'  If IMAGE_BUILD_INTERFACE is omitted, runner builds prompt once: choose system or a host interface.' \
 		'  Unattended runner builds require IMAGE_BUILD_INTERFACE=system or IMAGE_BUILD_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative build HTTP/DNS through that device; it is not an egress firewall.' \

@@ -119,7 +119,7 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
+    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nprovider-core-install.lock\nprovider-core-release.json\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
     $'services:\n  runner: {}\n'
@@ -1360,7 +1360,9 @@ run_runner_runtime() {
     set -e
 }
 
-run_runner_runtime
+run_runner_runtime \
+    FAKE_DOCKER_LOGS_OUTPUT=$'INFO event=child_started operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pid=17\nINFO event=child_retired operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa returncode=0 reason=exited\n' \
+    FAKE_DOCKER_WAIT_OUTPUT=0
 mapfile -t runtime_commands < "$docker_log"
 [[ "$runner_runtime_status" == 0 && ! -s "$runner_runtime_stderr" && \
     "$(<"$runner_check_log")" == '--target cpu' && \
@@ -1370,9 +1372,16 @@ mapfile -t runtime_commands < "$docker_log"
         *'image inspect --format {{.Id}} magnet-deploy/python-unit-test:local'* && \
     "${runtime_commands[*]}" == *'up -d --no-build --pull never runner'* && \
     "${runtime_commands[*]}" == *'run --rm --no-deps --no-TTY provider-check'* && \
+    "${runtime_commands[*]}" == *'logs --tail 80 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* && \
+    "${runtime_commands[*]}" == *'stop runner'* && \
     "${runtime_commands[*]}" == *'wait aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* && \
     "${runtime_commands[-1]}" == *'down --volumes --remove-orphans'* ]] ||
     fail 'runner runtime proof did not exercise and remove its exact selected image'
+runtime_retirement_line=$(first_file_line "$docker_log" 'logs --tail 80 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+runtime_stop_line=$(first_file_line "$docker_log" 'stop runner')
+runtime_wait_line=$(first_file_line "$docker_log" 'wait aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+(( runtime_retirement_line < runtime_stop_line && runtime_stop_line < runtime_wait_line )) ||
+    fail 'runner runtime proof did not observe child retirement before explicitly stopping and waiting for its SDK supervisor'
 
 run_runner_runtime FAKE_DOCKER_COMPOSE_RUN_STATUS=7
 mapfile -t runtime_commands < "$docker_log"
@@ -1418,6 +1427,8 @@ printf '%s\n' \
     models/test_runner/runner/Dockerfile.runner \
     models/test_runner/runner/common.py \
     models/test_runner/runner/targets/cpu/requirements.lock \
+    provider-core-install.lock \
+    provider-core-release.json \
     shared/protocol.py > "$work/expected-paths"
 find "$work/context" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort \
     > "$work/actual-paths"

@@ -14,6 +14,7 @@ from dataclasses import fields
 from decimal import Decimal
 from itertools import chain
 import logging
+import os
 from pathlib import Path
 import socket
 import traceback
@@ -255,8 +256,12 @@ def main() -> int:
     logging.getLogger("magnet_runner").setLevel(logging.INFO)
     parser = argparse.ArgumentParser()
     parser.add_argument("--session-fd", type=int, required=True)
+    parser.add_argument("--lease-fd", type=int, required=True)
+    parser.add_argument("--operation", required=True)
     parser.add_argument("--device", choices=EXECUTION_DEVICES, required=True)
     arguments = parser.parse_args()
+    # Keep the inherited lease open through process exit, without passing it to later execs.
+    os.set_inheritable(arguments.lease_fd, False)
     try:
         with socket.socket(fileno=arguments.session_fd) as connection:
             return serve(connection, device=arguments.device)

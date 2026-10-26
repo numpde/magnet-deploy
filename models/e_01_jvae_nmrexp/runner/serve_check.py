@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from magnet_provider_bindings.e_01_jvae_nmrexp import processor as tool_owner
+from magnet_provider.openai_chat_interpreter import _interpreter_tools
+
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 import asyncio
 from hashlib import sha256
@@ -35,14 +38,32 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
 )
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
-    InterpreterToolInvocation,
-    InterpreterTurn,
 )
 from provider_core.job_input import VerifiedJobInput
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
 _SOURCE_TEXT = "composition check input"
+
+
+class _AuthoredContext:
+    """This scripted proof endpoint owns no sockets or background I/O."""
+
+    def __init__(self, configuration_id, model):
+        self.identity = json.dumps({"configuration_id": configuration_id, "model": model}).encode()
+        self.tools = _interpreter_tools(
+            submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
+            submit_interpretation_value_schema=tool_owner.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+            report_input_problem_description=tool_owner.REPORT_INPUT_PROBLEM_DESCRIPTION,
+        )
+        self.secrets = ()
+
+    @property
+    def retirement_confirmed(self):
+        return True
+
+    async def retire(self):
+        pass
 
 
 async def _check() -> None:
@@ -97,7 +118,8 @@ async def _check() -> None:
 
         async def interpreter_call(
             prompt: list[dict[str, object]],
-        ) -> InterpreterTurn:
+            _tools,
+        ) -> dict[str, object]:
             if (
                 [message.get("role") for message in prompt]
                 != ["system", "user", "user"]
@@ -119,14 +141,7 @@ async def _check() -> None:
                     }
                 ],
             }
-            return InterpreterTurn(
-                assistant_message=assistant_message,
-                invocation=InterpreterToolInvocation(
-                    "submit_interpretation",
-                    arguments,
-                ),
-                tool_call_ids=("serve-check-call",),
-            )
+            return assistant_message
 
         processor = E01AnalysisProcessor(
             interpreter_endpoints=(
@@ -134,6 +149,7 @@ async def _check() -> None:
                     "serve-check",
                     "scripted",
                     interpreter_call,
+                    conversation=_AuthoredContext("serve-check", "scripted"),
                 ),
             ),
             interpretation_timeout_seconds=30,

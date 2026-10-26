@@ -25,7 +25,7 @@ RUNNER_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 PIN_RE = re.compile(r"^([a-z0-9][a-z0-9.-]*)==([^\s\\]+) \\$")
 HASH_RE = re.compile(r"^    --hash=sha256:[0-9a-f]{64}( \\)?$")
-INDEX_DIRECTIVE_RE = re.compile(r"^(--(?:extra-)?index-url) ([^\s]+)$")
+SOURCE_DIRECTIVE_RE = re.compile(r"^(--(?:extra-)?index-url|--find-links) ([^\s]+)$")
 
 
 class RunnerDeclarationTests(unittest.TestCase):
@@ -460,23 +460,23 @@ def _assert_target_posture(
     case.assertIsInstance(renderer_arguments, list)
     case.assertTrue(all(type(argument) is str for argument in renderer_arguments))
     case.assertEqual(renderer_arguments.count("--index-url"), 1)
-    renderer_indexes = []
+    renderer_sources = []
     for index, argument in enumerate(renderer_arguments):
-        if argument not in ("--index-url", "--extra-index-url"):
+        if argument not in ("--index-url", "--extra-index-url", "--find-links"):
             continue
         case.assertLess(index + 1, len(renderer_arguments))
-        renderer_indexes.append(f"{argument} {renderer_arguments[index + 1]}")
-    lock_indexes = [
+        renderer_sources.append(f"{argument} {renderer_arguments[index + 1]}")
+    lock_sources = [
         line
         for line in lock_text.splitlines()
-        if INDEX_DIRECTIVE_RE.fullmatch(line)
+        if SOURCE_DIRECTIVE_RE.fullmatch(line)
     ]
-    case.assertEqual(lock_indexes, renderer_indexes)
+    case.assertEqual(lock_sources, renderer_sources)
     case.assertEqual(
-        lock_text.splitlines()[2 : 2 + len(renderer_indexes)],
-        renderer_indexes,
+        lock_text.splitlines()[2 : 2 + len(renderer_sources)],
+        renderer_sources,
     )
-    case.assertEqual(lock_text.splitlines()[2 + len(renderer_indexes)], "")
+    case.assertEqual(lock_text.splitlines()[2 + len(renderer_sources)], "")
     case.assertNotIn("--no-emit-index-url", dockerfile)
     case.assertEqual(
         lock_text.splitlines()[1],
@@ -539,6 +539,7 @@ def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
         REVIEWED_ROOT / "containers/runner-lock/seed-and-compile.sh",
         compiler,
     )
+    (root / "provider-core-install.lock").write_text("certifi==2026.10.23\n", encoding="ascii")
     (root / "compose").mkdir()
     (root / "compose/runner-lock.yml").write_text("services: {}\n", encoding="utf-8")
     runner_root = root / "models/runner_one/runner"
@@ -634,7 +635,7 @@ def _locked_requirements(path: Path) -> dict[str, str]:
     locked: dict[str, str] = {}
     index = 0
     while index < len(lines):
-        if INDEX_DIRECTIVE_RE.fullmatch(lines[index]):
+        if SOURCE_DIRECTIVE_RE.fullmatch(lines[index]):
             index += 1
             continue
         match = PIN_RE.fullmatch(lines[index])

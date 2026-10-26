@@ -1,12 +1,6 @@
 """Select public result fields without changing retained scientific values."""
 
-from enum import StrEnum
-
-
-class ResultVerbosity(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    MAX = "max"
+from provider_core.result_verbosity import ResultVerbosity
 
 
 def result_fields(document, verbosity: ResultVerbosity, *, low, medium=()):

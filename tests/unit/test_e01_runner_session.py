@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 import socket
 import threading

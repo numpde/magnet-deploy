@@ -11,7 +11,6 @@ import math
 import os
 import select
 import socket
-import stat
 import struct
 import time
 
@@ -23,7 +22,6 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider.owner_session_endpoint import open_owner_session_directory
 
 
 class RunnerTerminalOutcome(Enum):
@@ -68,7 +66,6 @@ class RunnerRequestIndeterminate(RuntimeError):
 
 
 _HEADER = struct.Struct(">I")
-_STARTUP_RETRY_SECONDS = 0.01
 
 
 class RunnerSession:
@@ -371,75 +368,26 @@ def send_runner_document(
     )
 
 
-def open_ready_runner_session(
-    socket_path: str,
-    *,
-    startup_deadline: float,
-    maximum_frame_bytes: int,
-    validate_ready: Callable[[JsonValue], None],
+def admit_ready_runner_stream(
+    connection: socket.socket, *, startup_deadline: float,
+    maximum_frame_bytes: int, validate_ready: Callable[[JsonValue], None],
     interrupt_fd: int | None = None,
 ) -> socket.socket:
-    """Attach to one private runner and require its complete readiness fact.
+    """Admit scientific readiness on an already-owned stream under one deadline.
 
-    The caller supplies the runner-specific readiness validator and frame cap;
-    this layer owns only endpoint trust, the aggregate deadline, and cleanup.
-    When supplied, ``interrupt_fd`` remains caller-owned and its readability
-    interrupts endpoint waiting or readiness receipt without shortening the
-    startup deadline.
+    The caller retains the stream and closes it if admission fails. A separate
+    lifecycle owner, when present, still owns child retirement confirmation.
     """
-
     _validate_deadline(startup_deadline)
     _require_maximum_frame_bytes(maximum_frame_bytes)
     _require_interrupt_fd(interrupt_fd)
+    validate_ready(_receive_runner_document(
+        connection, maximum_frame_bytes=maximum_frame_bytes,
+        deadline=startup_deadline, interrupt_fd=interrupt_fd,
+    ))
     _remaining_seconds(startup_deadline)
-    parent_fd, socket_name = open_owner_session_directory(socket_path)
-    try:
-        while True:
-            _remaining_seconds(startup_deadline)
-            try:
-                endpoint = os.stat(
-                    socket_name,
-                    dir_fd=parent_fd,
-                    follow_symlinks=False,
-                )
-            except FileNotFoundError:
-                _wait_for_startup_retry(startup_deadline, interrupt_fd)
-                continue
-            if not stat.S_ISSOCK(endpoint.st_mode):
-                raise RuntimeError("runner endpoint is not a Unix socket")
-            if (
-                endpoint.st_uid != os.geteuid()
-                or stat.S_IMODE(endpoint.st_mode) != 0o600
-            ):
-                raise PermissionError("runner endpoint is not owner-only")
-
-            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            try:
-                connection.settimeout(_remaining_seconds(startup_deadline))
-                try:
-                    connection.connect(socket_path)
-                except (FileNotFoundError, ConnectionRefusedError):
-                    # Only the bind/listen publication race is retryable. Once
-                    # connected, any readiness failure ends this attachment.
-                    abandon_runner_socket(connection)
-                    _wait_for_startup_retry(startup_deadline, interrupt_fd)
-                    continue
-                validate_ready(
-                    _receive_runner_document(
-                        connection,
-                        maximum_frame_bytes=maximum_frame_bytes,
-                        deadline=startup_deadline,
-                        interrupt_fd=interrupt_fd,
-                    )
-                )
-                _remaining_seconds(startup_deadline)
-                connection.settimeout(None)
-                return connection
-            except BaseException:
-                abandon_runner_socket(connection)
-                raise
-    finally:
-        os.close(parent_fd)
+    connection.settimeout(None)
+    return connection
 
 
 def _exchange_prepared_runner_request(
@@ -591,13 +539,3 @@ def _remaining_seconds(deadline: float) -> float:
     if remaining <= 0:
         raise TimeoutError("runner session deadline expired")
     return remaining
-
-
-def _wait_for_startup_retry(deadline: float, interrupt_fd: int | None) -> None:
-    delay = min(_STARTUP_RETRY_SECONDS, _remaining_seconds(deadline))
-    if interrupt_fd is None:
-        time.sleep(delay)
-        return
-    readable, _, _ = select.select([interrupt_fd], [], [], delay)
-    if readable:
-        raise InterruptedError("runner session opening interrupted")

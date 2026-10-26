@@ -20,7 +20,7 @@ from magnet_provider.runner_session import (
     RunnerSessionClosed,
     RunnerSessionError,
     RunnerTerminalOutcome,
-    open_ready_runner_session,
+    admit_ready_runner_stream,
     receive_runner_document,
     send_runner_document,
 )
@@ -33,46 +33,33 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
     def test_interrupts_startup_readiness_without_waiting_for_its_deadline(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            socket_path = os.path.join(directory, "runner.sock")
-            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            listener.bind(socket_path)
-            os.chmod(socket_path, 0o600)
-            listener.listen(1)
-            listener.settimeout(1)
-            interrupt_read, interrupt_write = os.pipe2(
-                os.O_CLOEXEC | os.O_NONBLOCK
-            )
-            failures: list[BaseException] = []
+        connection, peer = socket.socketpair()
+        interrupt_read, interrupt_write = os.pipe2(os.O_CLOEXEC | os.O_NONBLOCK)
+        failures: list[BaseException] = []
 
-            def open_session() -> None:
-                try:
-                    open_ready_runner_session(
-                        socket_path,
-                        startup_deadline=time.monotonic() + 10,
-                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-                        validate_ready=lambda document: None,
-                        interrupt_fd=interrupt_read,
-                    )
-                except BaseException as error:
-                    failures.append(error)
-
-            connector = threading.Thread(target=open_session, daemon=True)
-            connector.start()
-            connection, _ = listener.accept()
+        def admit_ready() -> None:
             try:
-                connection.settimeout(1)
-                os.write(interrupt_write, b"\0")
-                connector.join(timeout=1)
-                self.assertFalse(connector.is_alive())
-                self.assertEqual(connection.recv(1), b"")
-                self.assertEqual(len(failures), 1)
-                self.assertIs(type(failures[0]), InterruptedError)
-            finally:
-                connection.close()
-                listener.close()
-                os.close(interrupt_read)
-                os.close(interrupt_write)
+                admit_ready_runner_stream(
+                    connection, startup_deadline=time.monotonic() + 10,
+                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    validate_ready=lambda document: None, interrupt_fd=interrupt_read,
+                )
+            except BaseException as error:
+                failures.append(error)
+
+        connector = threading.Thread(target=admit_ready, daemon=True)
+        connector.start()
+        try:
+            os.write(interrupt_write, b"\0")
+            connector.join(timeout=1)
+            self.assertFalse(connector.is_alive())
+            self.assertEqual(len(failures), 1)
+            self.assertIs(type(failures[0]), InterruptedError)
+        finally:
+            connection.close()
+            peer.close()
+            os.close(interrupt_read)
+            os.close(interrupt_write)
 
     def test_round_trips_one_canonical_document(self) -> None:
         sender, receiver = socket.socketpair()

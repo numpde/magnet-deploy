@@ -5,6 +5,7 @@ The maintained runtime checker uses the same processor with the real worker.
 """
 
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from interpreter_endpoint_fixture import authored_endpoint
 
 import asyncio
 from datetime import UTC, datetime
@@ -17,10 +18,12 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
+from provider_core.runner import LOCK_NAME
 import tomllib
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from magnet_provider.analysis_contract import (
     AnalysisIndeterminate, AnalysisRequest, AnalysisSucceeded, AnalysisUnavailable, ClassifiedAnalysisFailure,
@@ -32,18 +35,26 @@ from magnet_provider.analysis_execution import (
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from provider_core.job_input import VerifiedJobInput
-from magnet_provider.interpreter import InterpreterEndpoint, InterpreterToolInvocation, InterpreterTurn, InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
+from magnet_provider.interpreter import InterpreterEndpoint, InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from provider_core.runner_session import Retirement
+
 from magnet_provider.runner_session import (
     RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward import processor
+from magnet_provider import native_runner_boot_owner as native_owner
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor, UnixRunnerBackend, InterpretationCapability
 from magnet_runner_contracts.runner_g_01_nmr_forward import session
 
 
 _PRIVATE = "private-input-or-diagnostic"
+_G01_TOOLS = SimpleNamespace(
+    SUBMIT_INTERPRETATION_DESCRIPTION=processor.SUBMIT_INTERPRETATION_DESCRIPTION,
+    SUBMIT_INTERPRETATION_VALUE_SCHEMA=processor.submit_interpretation_value_schema(),
+    REPORT_INPUT_PROBLEM_DESCRIPTION=processor.REPORT_INPUT_PROBLEM_DESCRIPTION,
+)
 _INPUT = {"smiles": "  CCO  ", "solvent": "CDCl3"}
 _MODEL_INPUT = {"smiles": "  CCO  ", "h_solvent": "CDCl3", "c_solvent": "CDCl3"}
 
@@ -58,6 +69,37 @@ class _Progress:
         self.phases.append(phase)
 
 
+class _Lifecycle:
+    """Script native confirmation; real supervision is qualified separately."""
+
+    control_connected = True
+    role = "g_01_nmr_forward"
+    operation = "a" * 32
+    retirement = None
+
+    def __init__(self, connection):
+        self.connection = self.science = connection
+        self.control_connected = False
+        self.retire_calls = self.close_calls = 0
+
+    def connect(self, *, deadline):
+        self.control_connected = True
+
+    def request_stop(self):
+        pass
+
+    def retire(self):
+        if self.connection.fileno() != -1:
+            raise AssertionError("Native retirement preceded scientific stream closure")
+        self.retire_calls += 1
+        self.retirement = Retirement(returncode=0, scratch_released=True)
+
+    def close(self):
+        if self.retire_calls != 1:
+            raise AssertionError("Native ownership was released without one confirmation")
+        self.close_calls += 1
+
+
 class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client, self.peer = socket.socketpair()
@@ -66,10 +108,14 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.peer_failures = []
         self.received = threading.Event()
         self.reply = _response
-        self.opened = patch.object(processor, "open_ready_runner_session", return_value=self.client)
+        self.lifecycle = _Lifecycle(self.client)
+        self.directory = tempfile.TemporaryDirectory(prefix="g01-script-")
+        self.addCleanup(self.directory.cleanup)
+        (Path(self.directory.name) / LOCK_NAME).touch(mode=0o600)
+        self.opened = patch.object(native_owner, "LifecycleSession", return_value=self.lifecycle)
         self.opened.start()
         self.backend = UnixRunnerBackend(
-            socket_path="/unused-fixture-socket",
+            socket_path=str(Path(self.directory.name) / "runner.sock"),
             startup_timeout=1, request_timeout=0.5,
         )
         self.interpreter_sources = []
@@ -78,7 +124,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.input_problem = None
         self.analysis = AnalysisProcessor(
             analysis_kind_ref="g01_local_fixture",
-            interpreter_endpoints=(InterpreterEndpoint("g01-test", "scripted", self._interpret),),
+            interpreter_endpoints=(authored_endpoint("g01-test", "scripted", self._interpret, tool_owner=_G01_TOOLS),),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
         self.thread = threading.Thread(target=self._peer, daemon=True)
@@ -87,6 +133,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.backend.aclose()
+        self.assertEqual(self.lifecycle.retire_calls, 1)
+        self.assertEqual(self.lifecycle.close_calls, 1)
         self.opened.stop()
         abandon_runner_socket(self.client)
         self.thread.join(4)
@@ -100,6 +148,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             with self.peer:
+                session.send_document(self.peer, {"schema_id": session.READY_SCHEMA_ID})
                 while True:
                     try:
                         request = session.receive_document(self.peer)
@@ -124,7 +173,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
         return result, progress.phases
 
-    async def _interpret(self, prompt):
+    async def _interpret(self, prompt, _tools):
         """Return authored tool output; this fake does not establish extraction accuracy."""
 
         self.interpreter_sources.append(prompt[2]["content"])
@@ -135,14 +184,10 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             if value is None:
                 value = json.loads(prompt[2]["content"])
             name, arguments = "submit_interpretation", {"value": value, "verbosity": self.verbosity}
-        return InterpreterTurn(
-            assistant_message={"role": "assistant", "content": None, "tool_calls": [{
-                "id": "g01-test-call", "type": "function",
+        return {"role": "assistant", "content": None, "tool_calls": [{
+                "id": f"g01-test-call-{len(self.interpreter_sources)}", "type": "function",
                 "function": {"name": name, "arguments": json.dumps(arguments)},
-            }]},
-            invocation=InterpreterToolInvocation(name, arguments),
-            tool_call_ids=("g01-test-call",),
-        )
+            }]}
 
     async def test_shared_solvent_requests_both_heads_and_preserves_exact_strings(self):
         solvents = processor.submit_interpretation_value_schema()["properties"]["solvent"]["enum"]
@@ -224,15 +269,15 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.interpretation_value = {**_INPUT, "solvent": _PRIVATE}
         prompts = []
 
-        async def reply(prompt):
-            prompts.append(prompt.copy())
+        async def reply(prompt, tools):
+            prompts.append(json.loads(json.dumps(prompt)))
             if self.interpreter_sources:
                 self.input_problem = "Cannot predict NMR properties: provide a supported solvent label."
-            return await self._interpret(prompt)
+            return await self._interpret(prompt, tools)
 
         self.analysis = AnalysisProcessor(
             analysis_kind_ref="g01_local_fixture",
-            interpreter_endpoints=(InterpreterEndpoint("g01-test", "scripted", reply),),
+            interpreter_endpoints=(authored_endpoint("g01-test", "scripted", reply, tool_owner=_G01_TOOLS),),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
         result, phases = await self._process(json.dumps(self.interpretation_value))
@@ -509,3 +554,229 @@ def _response(request):
             "c_atom_indices": [0] if c else [], "c_shifts_ppm": [decimal] if c else [],
         },
     }
+
+
+class G01RetirementEventTests(unittest.TestCase):
+    def test_confirmed_retirement_reaches_info_sink_after_owner_close(self):
+        from magnet_provider import native_runner_boot_owner as binding
+
+        order = []
+        owner = SimpleNamespace(
+            role="g_01_nmr_forward", operation="c" * 32, retirement=None,
+        )
+
+        def retire():
+            order.append("retire")
+            owner.retirement = Retirement(returncode=-15, scratch_released=True)
+
+        owner.retire = retire
+        owner.close = lambda: order.append(("close", len(captured.records)))
+        with self.assertLogs("magnet_provider.provider_event_logging", level="INFO") as captured:
+            binding._retire_lifecycle(owner)
+        self.assertEqual(order, ["retire", ("close", 0)])
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertEqual(record.levelname, "INFO")
+        self.assertEqual(record.getMessage(), (
+            "provider_event='runner_child_retirement_confirmed'; runner_role='g_01_nmr_forward'; "
+            "operation='" + "c" * 32 + "'; returncode=-15; scratch_released=True"
+        ))
+
+        failure = OSError(5, "private-retirement-cause")
+        owner.retire = Mock(side_effect=failure)
+        owner.close = Mock()
+        with patch.object(binding.ProviderEventLogging, "load") as logging_loader:
+            with self.assertRaises(OSError) as caught:
+                binding._retire_lifecycle(owner)
+        self.assertIs(caught.exception, failure)
+        owner.close.assert_not_called()
+        logging_loader.assert_not_called()
+
+    def test_event_sink_failure_still_releases_confirmed_native_owner(self):
+        from magnet_provider import native_runner_boot_owner as binding
+
+        failure = OSError(5, "private-log-sink-cause")
+        owner = SimpleNamespace(
+            role="g_01_nmr_forward", operation="c" * 32,
+            retirement=Retirement(returncode=0, scratch_released=True),
+            retire=Mock(), close=Mock(),
+        )
+        with patch.object(binding.ProviderEventLogging, "load", return_value=SimpleNamespace(
+            emit=Mock(side_effect=failure),
+        )):
+            with self.assertRaises(OSError) as caught:
+                binding._retire_lifecycle(owner)
+        self.assertIs(caught.exception, failure)
+        owner.close.assert_called_once_with()
+
+
+class G01SdkLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_control_deadline_remains_readiness_unavailable(self):
+        import os
+        import tempfile
+        from provider_core.runner import LOCK_NAME
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            descriptor = os.open(root / LOCK_NAME, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(descriptor)
+            backend = UnixRunnerBackend(
+                socket_path=str(root / "runner.sock"), startup_timeout=0.1, request_timeout=1,
+            )
+            try:
+                self.assertFalse(await backend.ensure_ready())
+                self.assertFalse(await backend.ensure_ready())
+            finally:
+                await backend.aclose()
+
+    async def test_ready_interruption_and_retirement_allow_next_native_operation(self):
+        import os
+        import signal
+        import tempfile
+        import time
+        from provider_core.runner import LOCK_NAME
+        from magnet_provider import runner_lifecycle as lifecycle
+
+        # This child supplies only the real scientific READY frame. Its exit
+        # gate separates prompt stream interruption from confirmed retirement.
+        child_source = """
+import argparse, json, os, select, signal, socket, time
+from pathlib import Path
+from magnet_runner_contracts.runner_g_01_nmr_forward.session import READY_SCHEMA_ID, send_document
+parser = argparse.ArgumentParser()
+parser.add_argument('--fixture-root', required=True)
+parser.add_argument('--device', choices=('cpu',), required=True)
+parser.add_argument('--session-fd', type=int, required=True)
+parser.add_argument('--lease-fd', type=int, required=True)
+parser.add_argument('--operation', required=True)
+args = parser.parse_args()
+root = Path(args.fixture_root)
+science = socket.socket(fileno=args.session_fd)
+lease = os.fstat(args.lease_fd)
+record = {'operation': args.operation, 'pid': os.getpid(), 'lease': [lease.st_dev, lease.st_ino]}
+def finish(*_signal):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if select.select([science], [], [], 1)[0] and science.recv(1) == b'':
+        (root / (args.operation + '.science-closed')).touch()
+    while not (root / 'allow-exit').exists():
+        time.sleep(0.01)
+    os._exit(0)
+signal.signal(signal.SIGTERM, finish)
+pending = root / (args.operation + '.pending')
+pending.write_text(json.dumps(record))
+pending.replace(root / (args.operation + '.json'))
+while not (root / 'allow-ready').exists():
+    time.sleep(0.01)
+send_document(science, {'schema_id': READY_SCHEMA_ID})
+while True:
+    if select.select([science], [], [], 0.02)[0]:
+        finish()
+"""
+        with tempfile.TemporaryDirectory(prefix="g01-sdk-") as temporary:
+            directory = Path(temporary)
+            scratch, status = directory / "scratch", directory / "status"
+            scratch.mkdir(mode=0o700)
+            status.mkdir(mode=0o700)
+            lock = directory / LOCK_NAME
+            lock.touch(mode=0o600)
+            identity = lock.stat().st_dev, lock.stat().st_ino
+            worker = directory / "ready_only.py"
+            worker.write_text(child_source)
+            log_path = directory / "supervisor.log"
+            backends, pidfds = [], []
+            opening = None
+
+            async def wait_for(predicate, *, seconds=5):
+                deadline = time.monotonic() + seconds
+                while not predicate():
+                    if time.monotonic() >= deadline:
+                        self.fail("G01 SDK fixture did not reach its bounded lifecycle fact")
+                    await asyncio.sleep(0.01)
+
+            def records():
+                return [json.loads(item.read_text()) for item in directory.glob("*.json")]
+
+            def retired(operation):
+                return f"event=child_retired operation={operation} " in log_path.read_text()
+
+            def backend():
+                instance = UnixRunnerBackend(
+                    socket_path=str(directory / "runner.sock"),
+                    startup_timeout=lifecycle.STARTUP_SECONDS, request_timeout=1,
+                )
+                backends.append(instance)
+                return instance
+
+            with log_path.open("wb") as output:
+                supervisor = subprocess.Popen([
+                    sys.executable, "-I", "-B", "-m", "provider_core.runner",
+                    "--role", "g_01_nmr_forward",
+                    "--socket", str(directory / "runner.sock"),
+                    "--scratch", str(scratch), "--status-directory", str(status),
+                    "--owner-session-lifetime",
+                    "--startup-seconds", str(lifecycle.STARTUP_SECONDS),
+                    "--terminate-seconds", str(lifecycle.TERMINATE_SECONDS),
+                    "--kill-seconds", str(lifecycle.KILL_SECONDS),
+                    "--cleanup-seconds", str(lifecycle.CLEANUP_SECONDS),
+                    "--", sys.executable, "-I", "-B", str(worker),
+                    "--fixture-root", str(directory), "--device", "cpu",
+                ], stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+                try:
+                    first = backend()
+                    opening = asyncio.create_task(first.ensure_ready())
+                    await wait_for(lambda: len(records()) == 1)
+                    first_record = records()[0]
+                    pidfds.append(os.pidfd_open(first_record["pid"]))
+                    self.assertEqual(tuple(first_record["lease"]), identity)
+                    interrupted_at = time.monotonic()
+                    opening.cancel()
+                    await wait_for(lambda: (directory / (first_record["operation"] + ".science-closed")).exists(), seconds=1)
+                    self.assertLess(time.monotonic() - interrupted_at, 1)
+                    self.assertFalse(opening.done(), "Native retirement was claimed before the child exit gate")
+                    self.assertFalse(retired(first_record["operation"]))
+                    (directory / "allow-exit").touch()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await opening
+                    await first.aclose()
+                    await wait_for(lambda: retired(first_record["operation"]))
+                    self.assertEqual(list(scratch.iterdir()), [])
+                    self.assertIsNone(supervisor.poll())
+
+                    (directory / "allow-ready").touch()
+                    second = backend()
+                    self.assertTrue(await second.ensure_ready())
+                    await wait_for(lambda: len(records()) == 2)
+                    second_record = next(item for item in records() if item["operation"] != first_record["operation"])
+                    pidfds.append(os.pidfd_open(second_record["pid"]))
+                    self.assertEqual(tuple(second_record["lease"]), identity)
+                    self.assertEqual((lock.stat().st_dev, lock.stat().st_ino), identity)
+                    self.assertIsNone(supervisor.poll())
+                    await second.aclose()
+                    await wait_for(lambda: retired(second_record["operation"]))
+                    self.assertEqual(list(scratch.iterdir()), [])
+                    self.assertIsNone(supervisor.poll())
+                finally:
+                    (directory / "allow-exit").touch()
+                    if opening is not None and not opening.done():
+                        opening.cancel()
+                        await asyncio.gather(opening, return_exceptions=True)
+                    cleanup = await asyncio.gather(*(item.aclose() for item in backends), return_exceptions=True)
+                    # pidfds target only these actual children if teardown fails;
+                    # a recycled numeric PID can never become a signal target.
+                    for descriptor in pidfds:
+                        try:
+                            signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    if supervisor.poll() is None:
+                        supervisor.terminate()
+                    try:
+                        await asyncio.to_thread(supervisor.wait, lifecycle.RETIREMENT_SECONDS + 5)
+                    except subprocess.TimeoutExpired:
+                        supervisor.kill()
+                        await asyncio.to_thread(supervisor.wait, 5)
+                    for descriptor in pidfds:
+                        os.close(descriptor)
+                    failures = [error for error in cleanup if isinstance(error, BaseException)]
+                    if failures:
+                        raise BaseExceptionGroup("G01 SDK fixture owners did not all retire.", failures)

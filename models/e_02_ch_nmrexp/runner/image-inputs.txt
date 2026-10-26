@@ -5,6 +5,7 @@ magnet_provider/generation_result.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/owner_session_supervisor.py
 magnet_provider/result_verbosity.py
+magnet_provider/runner_lifecycle.py
 magnet_provider/runner_session.py
 models/e_02_ch_nmrexp/magnet-closure.sha256
 models/e_02_ch_nmrexp/magnet/
@@ -17,3 +18,6 @@ models/e_02_ch_nmrexp/runner/runner-entrypoint.sh
 models/e_02_ch_nmrexp/runner/serve.sh
 models/e_02_ch_nmrexp/runner/serving_worker.py
 models/e_02_ch_nmrexp/runner/test_serving_worker.py
+provider-core-install.lock
+provider-core-release.json
+scripts/install-native-sdk.py

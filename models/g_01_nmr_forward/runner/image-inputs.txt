@@ -4,6 +4,7 @@ magnet_provider/diagnostic_text.py
 magnet_provider/failure_message.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/owner_session_supervisor.py
+magnet_provider/runner_lifecycle.py
 magnet_provider/runner_session.py
 models/g_01_nmr_forward/magnet-closure.sha256
 models/g_01_nmr_forward/magnet/
@@ -20,3 +21,6 @@ models/g_01_nmr_forward/runner/serving_worker.py
 models/g_01_nmr_forward/runner/test_checkpoint_check.py
 models/g_01_nmr_forward/runner/test_projection_failure_check.py
 models/g_01_nmr_forward/runner/test_serving_worker.py
+provider-core-install.lock
+provider-core-release.json
+scripts/install-native-sdk.py

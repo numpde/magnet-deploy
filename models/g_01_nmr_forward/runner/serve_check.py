@@ -13,6 +13,9 @@ the composed provider proof establishes the HTTP interpreter handoff.
 
 from __future__ import annotations
 
+from magnet_provider_bindings.g_01_nmr_forward import processor as tool_owner
+from magnet_provider.openai_chat_interpreter import _interpreter_tools
+
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 
 import asyncio
@@ -32,7 +35,7 @@ from magnet_provider.attempt_outcome import prepare_attempt_fail
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from provider_core.job_input import VerifiedJobInput
-from magnet_provider.interpreter import InterpreterEndpoint, InterpreterPrompt, InterpreterToolInvocation, InterpreterTurn
+from magnet_provider.interpreter import InterpreterEndpoint, InterpreterPrompt
 from magnet_provider.runner_session import RunnerTerminalOutcome
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
@@ -69,7 +72,8 @@ async def _main() -> None:
     try:
         processor = AnalysisProcessor(
             analysis_kind_ref=IMPLEMENTATION.identity.analysis_kind_ref,
-            interpreter_endpoints=(InterpreterEndpoint("g01-runner-proof", "scripted", _interpret_authored_job),),
+            interpreter_endpoints=(InterpreterEndpoint("g01-runner-proof", "scripted", _interpret_authored_job,
+                                                      conversation=_AuthoredContext("g01-runner-proof", "scripted")),),
             interpretation_timeout_seconds=config.interpretation_timeout_seconds,
             runner_backend=owner,
         )
@@ -85,7 +89,7 @@ async def _main() -> None:
     print("G01 repeated shared-solvent H/C prediction, rejection and reuse OK", flush=True)
 
 
-async def _interpret_authored_job(prompt: InterpreterPrompt) -> InterpreterTurn:
+async def _interpret_authored_job(prompt: InterpreterPrompt, _tools) -> dict[str, object]:
     """Submit authored fixture values; do not claim model extraction accuracy."""
 
     # Shared interpretation places the immutable source after system and
@@ -94,15 +98,31 @@ async def _interpret_authored_job(prompt: InterpreterPrompt) -> InterpreterTurn:
     value = json.loads(source)
     verbosity = value.pop("verbosity", "max")
     arguments = {"value": value, "verbosity": verbosity}
-    return InterpreterTurn(
-        assistant_message={"role": "assistant", "content": None, "tool_calls": [{
+    return {"role": "assistant", "content": None, "tool_calls": [{
             "id": "g01-runner-proof-call", "type": "function", "function": {
                 "name": "submit_interpretation", "arguments": json.dumps(arguments),
             },
-        }]},
-        invocation=InterpreterToolInvocation("submit_interpretation", arguments),
-        tool_call_ids=("g01-runner-proof-call",),
-    )
+        }]}
+
+
+class _AuthoredContext:
+    """This scripted proof endpoint owns no sockets or background I/O."""
+
+    def __init__(self, configuration_id, model):
+        self.identity = json.dumps({"configuration_id": configuration_id, "model": model}).encode()
+        self.tools = _interpreter_tools(
+            submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
+            submit_interpretation_value_schema=tool_owner.submit_interpretation_value_schema(),
+            report_input_problem_description=tool_owner.REPORT_INPUT_PROBLEM_DESCRIPTION,
+        )
+        self.secrets = ()
+
+    @property
+    def retirement_confirmed(self):
+        return True
+
+    async def retire(self):
+        pass
 
 
 async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy, *, backend: UnixRunnerBackend) -> None:

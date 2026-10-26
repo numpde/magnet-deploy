@@ -18,7 +18,7 @@ class WheelStagingRefused(ValueError):
     pass
 
 
-def verify_release(context: Path):
+def verify_release(context: Path, *, native: bool = False):
     release = json.loads((context / "provider-core-release.json").read_bytes())
     version = release["version"]
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
@@ -26,20 +26,23 @@ def verify_release(context: Path):
     core_lock = (context / "provider-core-install.lock").read_bytes()
     if hashlib.sha256(core_lock).hexdigest() != release["install_lock_sha256"]:
         raise WheelStagingRefused("the shared install lock does not match the release pin")
-    project = tomllib.loads((context / "pyproject.toml").read_text())
-    if f"provider-core=={version}" not in project["project"]["dependencies"]:
-        raise WheelStagingRefused("the package dependency does not select the pinned core release")
+    if not native:
+        project = tomllib.loads((context / "pyproject.toml").read_text())
+        if f"provider-core=={version}" not in project["project"]["dependencies"]:
+            raise WheelStagingRefused("the package dependency does not select the pinned core release")
     return release, core_lock
 
 
-def stage(context: Path, wheelhouse: Path) -> None:
-    release, core_lock = verify_release(context)
+def stage(context: Path, wheelhouse: Path, *, native: bool = False) -> None:
+    release, core_lock = verify_release(context, native=native)
     version = release["version"]
     if not wheelhouse.is_dir() or wheelhouse.is_symlink():
         raise WheelStagingRefused("the wheelhouse must be an explicitly selected regular directory")
     # Both inputs are reviewed generated locks. Read only their exact pin lines;
     # pip consumes their complete syntax and hashes during the offline build.
-    locks = core_lock + b"\n" + (context / "requirements.lock").read_bytes()
+    locks = core_lock
+    if not native:
+        locks += b"\n" + (context / "requirements.lock").read_bytes()
     selected = {
         (name.lower().replace("-", "_").replace(".", "_"), version)
         for name, version in re.findall(
@@ -69,6 +72,8 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "verify":
             print(verify_release(Path(sys.argv[2]))[0]["version"])
+        elif len(sys.argv) == 4 and sys.argv[1] == "native":
+            stage(Path(sys.argv[2]), Path(sys.argv[3]), native=True)
         elif len(sys.argv) == 3:
             stage(Path(sys.argv[1]), Path(sys.argv[2]))
         else:

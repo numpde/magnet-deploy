@@ -3,10 +3,28 @@
 import json
 import unittest
 
-from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
+from magnet_provider.diagnostic_text import core_failure_diagnostic, diagnostic_text, exception_diagnostic
 
 
 class DiagnosticTextTests(unittest.TestCase):
+    def test_core_request_metadata_redacts_known_endpoint_keys_before_graph_bounds(self):
+        from provider_core.transport import ExchangeFailed, HttpResponseHead
+
+        key = "fixture-unlabelled-chat-key-suffix"
+        failure = ExchangeFailed(
+            "Cannot finish HTTPS exchange.",
+            primary=PermissionError(13, "private-input", "/private/path"),
+            response_head=HttpResponseHead(503, ((b"x-request-id", key.encode("ascii")),)),
+        )
+        for maximum in (512, 4096):
+            with self.subTest(maximum=maximum):
+                rendered = core_failure_diagnostic(failure, secrets=(key,), maximum_chars=maximum)
+                self.assertNotIn("fixture-unlabelled", rendered)
+                self.assertNotIn("private-input", rendered)
+                self.assertNotIn("/private/path", rendered)
+                self.assertIn("[redacted]", rendered)
+                self.assertLessEqual(len(rendered), maximum)
+
     def test_message_free_mode_preserves_locations_and_causes_without_values(self):
         """Startup lacks a complete secret set, so even innocent-looking text is omitted."""
 

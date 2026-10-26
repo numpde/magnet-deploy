@@ -7,19 +7,16 @@ from typing import cast
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet_provider.canonical_json import (
     JsonValue,
 )
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
-    RunnerSessionClosed,
     RunnerTerminalOutcome,
-    abandon_runner_socket,
-    open_ready_runner_session as _open_ready_runner_session,
 )
-from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_events import RunnerGenerationRetryStarted
 from magnet_provider.text_provenance import ProviderDiagnosticText
@@ -35,6 +32,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GenerationUnavailable,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.runner import Runner
+from magnet_runner_contracts.runner_e_02_ch_nmrexp.identity import RUNNER_REF
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     MAX_FRAME_BYTES,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
@@ -54,14 +52,12 @@ class UnixRunnerBackend:
     ) -> None:
         if type(socket_path) is not str or not socket_path:
             raise TypeError("socket_path must be non-empty text")
-        self._owner = SingleRunnerBootOwner[Runner](
+        self._owner = NativeRunnerBootOwner[Runner](
             resource_key="1H/13C runner",
             startup_timeout=startup_timeout,
-            open_boot=partial(
-                _open_runner_boot,
-                socket_path,
-                request_timeout,
-            ),
+            socket_path=socket_path, role=RUNNER_REF,
+            maximum_frame_bytes=MAX_FRAME_BYTES, validate_ready=validate_ready_document,
+            build_runner=partial(Runner, request_timeout=request_timeout),
         )
 
     async def ensure_ready(self) -> None:
@@ -180,29 +176,3 @@ def _request_rejection(
     return GenerationRequestRejected(
         ProviderDiagnosticText(cast(str, response["diagnostic"]))
     )
-
-
-def _open_runner_boot(
-    socket_path: str,
-    request_timeout: float,
-    *,
-    startup_deadline: float,
-    interrupt_fd: int,
-) -> Runner:
-    while True:
-        try:
-            connection = _open_ready_runner_session(
-                socket_path,
-                startup_deadline=startup_deadline,
-                maximum_frame_bytes=MAX_FRAME_BYTES,
-                validate_ready=validate_ready_document,
-                interrupt_fd=interrupt_fd,
-            )
-            break
-        except RunnerSessionClosed:
-            continue
-    try:
-        return Runner(connection, request_timeout=request_timeout)
-    except BaseException:
-        abandon_runner_socket(connection)
-        raise

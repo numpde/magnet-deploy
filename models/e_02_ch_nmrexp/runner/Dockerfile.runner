@@ -47,6 +47,15 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
     && uv pip check --system \
     && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
 
+# The same interpreter owns science and SDK imports. Refuse conflicting pins
+# before installing the full released closure from its selected offline grant.
+ENV PROVIDER_CORE_IN_CONTAINER=1
+COPY provider-core-install.lock /tmp/provider-core-install.lock
+COPY scripts/install-native-sdk.py /tmp/install-native-sdk.py
+RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/sdk-wheels,ro \
+    python -B /tmp/install-native-sdk.py /tmp/provider-core-install.lock /tmp/sdk-wheels \
+    && rm /tmp/install-native-sdk.py /tmp/provider-core-install.lock
+
 WORKDIR /opt/e02
 COPY --chown=0:0 models/e_02_ch_nmrexp/magnet/ magnet/
 COPY --chown=0:0 models/e_02_ch_nmrexp/magnet_runner_contracts/ magnet_runner_contracts/

@@ -3,6 +3,16 @@ Bounded E01/E02 generation recovery
 
 2026-10-22
 
+27 October 2026 ownership update
+-------------------------------
+The retirement-authority section below describes the original 22 October
+implementation. It is superseded by the SDK ownership recorded in note 040:
+child reap and scratch release are acknowledged through the SDK control session
+before a replacement child is admitted; the supervisor/container persists.
+The same two-execution generation policy remains. The updated minimal OOM proof
+passed with the real SDK and one kernel OOM kill per stage. Abandoned API Attempt
+handling follows note 041, not the removed local reconciler described below.
+
 Contract
 --------
 E01UnixRunnerBackend.generate and E02 UnixRunnerBackend.generate allow two

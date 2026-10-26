@@ -36,6 +36,7 @@ readonly renderer_ignore="$target_root/Dockerfile.lock.dockerignore"
 readonly lock="$target_root/requirements.lock"
 readonly compiler="$repo_root/containers/runner-lock/seed-and-compile.sh"
 readonly compose_file="$repo_root/compose/runner-lock.yml"
+readonly sdk_constraints="$repo_root/provider-core-install.lock"
 readonly max_lock_bytes=$((16 * 1024 * 1024))
 readonly public_command="make runner/lock/write RUNNER=$runner TARGET=$target"
 
@@ -109,6 +110,7 @@ readonly renderer_snapshot="$tmp/Dockerfile.lock"
 readonly renderer_ignore_snapshot="$tmp/Dockerfile.lock.dockerignore"
 readonly compiler_snapshot="$tmp/seed-and-compile.sh"
 readonly compose_snapshot="$tmp/runner-lock.yml"
+readonly sdk_constraints_snapshot="$tmp/provider-core-install.lock"
 readonly lock_snapshot="$tmp/requirements.current"
 readonly seed="$tmp/requirements.seed"
 readonly rendered="$tmp/requirements.rendered"
@@ -157,6 +159,8 @@ cp -- "$renderer" "$renderer_snapshot"
 cp -- "$renderer_ignore" "$renderer_ignore_snapshot"
 cp -- "$compiler" "$compiler_snapshot"
 cp -- "$compose_file" "$compose_snapshot"
+require_repo_file "$sdk_constraints"
+cp -- "$sdk_constraints" "$sdk_constraints_snapshot"
 : > "$seed"
 if [[ "$lock_existed" == 1 ]]; then
     cp -- "$lock" "$lock_snapshot"
@@ -178,6 +182,7 @@ runner_compose() {
         RUNNER_LOCK_DOCKERFILE="$renderer_relative" \
         RUNNER_LOCK_INTENT="$intent_snapshot" \
         RUNNER_LOCK_SEED="$seed" \
+        RUNNER_LOCK_SDK_CONSTRAINTS="$sdk_constraints_snapshot" \
         RUNNER_LOCK_TARGET="$target" \
         RUNNER_LOCK_COMMAND="$public_command" \
         timeout --foreground --kill-after=30s "$deadline" \
@@ -231,6 +236,7 @@ revalidate_checkout() {
     require_owned_file "$renderer_ignore"
     require_repo_file "$compiler"
     require_repo_file "$compose_file"
+    require_repo_file "$sdk_constraints"
     cmp -s -- "$intent_snapshot" "$intent" || fail "runner intent changed during lock operation: $intent"
     cmp -s -- "$renderer_snapshot" "$renderer" || fail "lock Dockerfile changed during lock operation: $renderer"
     cmp -s -- "$renderer_ignore_snapshot" "$renderer_ignore" ||
@@ -239,6 +245,8 @@ revalidate_checkout() {
         fail "runner lock compiler changed during lock operation: $compiler"
     cmp -s -- "$compose_snapshot" "$compose_file" ||
         fail "runner lock Compose file changed during lock operation: $compose_file"
+    cmp -s -- "$sdk_constraints_snapshot" "$sdk_constraints" ||
+        fail "SDK constraints changed during lock operation: $sdk_constraints"
     if [[ "$lock_existed" == 1 ]]; then
         require_owned_file "$lock"
         cmp -s -- "$lock_snapshot" "$lock" || fail "runner lock changed during lock operation: $lock"

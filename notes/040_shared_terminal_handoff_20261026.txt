@@ -1,5 +1,5 @@
-Shared terminal handoff -- implementation in progress
-====================================================
+Shared terminal handoff and SDK ownership
+=========================================
 
 End state
 ---------
@@ -310,16 +310,44 @@ This proves deployed exact replay, not new scientific inference or result
 creation. Only safe receipt metadata is retained in proof artifacts; the original
 terminal volume remains preserved.
 
-Remaining shared-package integration
-------------------------------------
-The delivery/API milestone does not complete shared-package adoption. Active
-Magnet consumers still own chat transport/conversation, worker lifecycle,
-verbosity vocabulary and process-status publication that overlap SDK exports.
-Their replacement remains active integration work, not an accepted deferral.
-Scientific tool admission, per-endpoint repair/fallback policy, field selections,
-multilane readiness precedence and scientific framing retain real product facts.
-The SDK lifecycle/control, condition-acknowledgement and status-heartbeat
-contracts require explicit integration rather than replacing these facts with
-aliases or changing their behavior silently. Native runtime SDK packaging is
-part of that integration. No new scientific execution is required to map or
-qualify these ownership substitutions.
+Shared-package ownership -- 27 October 2026 (EAT)
+------------------------------------------------
+The runtime consumes the immutable provider-core 0.2.3 wheel and complete
+install lock. The SDK owns raw Chat Completions exchange and envelope admission,
+one ToolConversation per selected endpoint, the low/medium/max vocabulary,
+provider API calls and terminal delivery, and native control sessions, child
+leases, reap and scratch cleanup. Magnet's duplicate turn parser, repair loop,
+Linux worker supervisor and direct readiness connector have been removed.
+
+Magnet retains scientific dispatch/admission, three turns per endpoint, ordered
+fresh-history fallback, model-specific scientific frames, and field selections.
+E01/E02 retain their two-execution generation limit and unchanged input, seed and
+decode across the one permitted replay. The existing serial boot owner retains
+warm models. One common native attachment adapter joins the original SDK setup
+and cleanup operations; no Attempt controller or persistence journal is added.
+A failed child stop remains a regular failure at the controller, even when its
+operation was cancelled. Only SDK-owned pre-connect stop/deadline outcomes permit
+release without a retirement receipt; arbitrary transport errors do not.
+
+Native supervision now survives ordinary child retirement. Maintained proof
+callers correlate operation, return code and the provider-observed scratch-release
+receipt, then stop the listening supervisor explicitly when the scenario ends.
+The minimal 64 MiB OOM proof passed for E01 and E02: exactly one cgroup OOM kill,
+confirmed old-child retirement before one identical replay, successful result,
+zero supervisor/container restarts, and both children subsequently retired.
+This does not measure generation memory at all admitted serving limits.
+
+Native images install the full released SDK closure offline and reject an
+installed-version conflict before pip. All six CPU/CUDA target locks were
+regenerated through the maintained writer. Only SDK-overlapping operational pins
+changed; unchanged versions retain their exact hash sets. General dependencies
+come from PyPI; each target grants only its Torch wheel catalog through emitted
+find-links. No scientific version or artifact changed.
+
+Status and phase ownership remain explicit. The SDK publishes native process
+liveness. Magnet retains multi-lane readiness, holds and failure precedence;
+replacing it with the SDK heartbeat schema would discard product facts.
+Progress conditions remain advisory under the established product policy, so no
+mandatory-acknowledgement execution controller or compatibility facade is added.
+The original deployment/receipt evidence above qualifies the delivery/API cut;
+it is not evidence that these new native images have been deployed.

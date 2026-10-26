@@ -9,6 +9,7 @@ Real checkpoint and supervisor proofs belong to the assembled runner lane.
 from contextlib import contextmanager, suppress
 from dataclasses import fields, make_dataclass, replace
 import math
+import fcntl
 import os
 import socket
 import sys
@@ -84,6 +85,9 @@ def _capture_stderr(operation):
 
 class ServingWorkerTests(unittest.TestCase):
     def setUp(self):
+        self.lease = tempfile.TemporaryFile()
+        self.addCleanup(self.lease.close)
+        fcntl.flock(self.lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.inference = _inference()
         self.result = self.inference.predict(ForwardInput("CO", "CDCl3", "CDCl3"))
 
@@ -337,7 +341,7 @@ class ServingWorkerTests(unittest.TestCase):
             )
         client, server = socket.socketpair()
         with client, server, patch.object(worker.socket, "socket", return_value=server), \
-                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=server.fileno(), device="cpu")), \
+                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=server.fileno(), lease_fd=self.lease.fileno(), operation="a" * 32, device="cpu")), \
                 patch.object(worker.logging, "basicConfig"), \
                 patch.object(worker, "serve", side_effect=fail_session), \
                 self.assertLogs("magnet_runner.worker", level="ERROR") as logs:
@@ -368,7 +372,7 @@ class ServingWorkerTests(unittest.TestCase):
         port = PartialFailurePort()
         inference = SimpleNamespace(device=self.inference.device, model=self.inference.model, predict=fail_prediction)
         with patch.object(worker.socket, "socket", return_value=port), \
-                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=123, device="cpu")), \
+                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=123, lease_fd=self.lease.fileno(), operation="a" * 32, device="cpu")), \
                 patch.object(worker.logging, "basicConfig"), \
                 patch.object(worker, "_load_inference", return_value=inference), \
                 patch.object(worker, "receive_document", return_value=_request()), \
@@ -402,7 +406,7 @@ class ServingWorkerTests(unittest.TestCase):
 
         connection = PartialSocket()
         with patch.object(worker.socket, "socket", return_value=connection), \
-                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=123, device="cpu")), \
+                patch.object(worker.argparse.ArgumentParser, "parse_args", return_value=SimpleNamespace(session_fd=123, lease_fd=self.lease.fileno(), operation="a" * 32, device="cpu")), \
                 patch.object(worker.logging, "basicConfig"), \
                 patch.object(worker, "_load_inference", return_value=self.inference), \
                 patch.object(worker, "receive_document", return_value=_request()), \

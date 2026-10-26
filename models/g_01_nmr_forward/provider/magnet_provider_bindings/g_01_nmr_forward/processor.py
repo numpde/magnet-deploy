@@ -10,6 +10,8 @@ API support.
 from __future__ import annotations
 
 from functools import cache, partial
+
+from magnet_runner_contracts.runner_g_01_nmr_forward.identity import RUNNER_REF
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -24,10 +26,10 @@ from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import AttemptProgressPhase, AttemptProgressReporter
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.runner_session import (
-    RunnerRequestIndeterminate, RunnerSessionClosed,
-    RunnerTerminalOutcome, abandon_runner_socket, open_ready_runner_session,
+    RunnerRequestIndeterminate,
+    RunnerTerminalOutcome,
 )
-from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.interpreter import (
     InterpreterEndpoint, InterpreterProtocolError, InterpreterUnavailable,
@@ -85,35 +87,17 @@ def submit_interpretation_value_schema() -> dict[str, object]:
 
 
 class UnixRunnerBackend:
-    """Own G01's existing single runner boot, independent of interpretation."""
+    """Use one warm scientific boot inside its confirmed SDK child lifetime."""
 
-    def __init__(
-        self, *, socket_path: str,
-        startup_timeout: float, request_timeout: float,
-    ) -> None:
-        """Construct a closable runner backend without starting connector work.
-
-        The boot owner allocates executor state, but no thread, pipe or socket
-        here. Readiness may initiate acquisition; a reusable boot needs none.
-        """
-
-        if type(socket_path) is not str or not socket_path:
-            raise TypeError(
-                "Cannot configure G01 analysis: socket_path must be nonempty text."
-            )
-        # CPython starts executor workers on submit(), not construction, so
-        # the first connector acquisition remains in ensure_ready().
-        # https://github.com/python/cpython/blob/v3.11.15/Lib/concurrent/futures/thread.py#L114-L185
-        # https://github.com/python/cpython/blob/v3.12.12/Lib/concurrent/futures/thread.py#L117-L188
-        self._owner = SingleRunnerBootOwner[Runner](
-            resource_key="G01 prediction runner",
-            startup_timeout=startup_timeout,
-            open_boot=partial(_open_runner_boot, socket_path, request_timeout),
+    def __init__(self, *, socket_path: str, startup_timeout: float, request_timeout: float) -> None:
+        self._owner = NativeRunnerBootOwner[Runner](
+            resource_key="G01 prediction runner", socket_path=socket_path, role=RUNNER_REF,
+            startup_timeout=startup_timeout, maximum_frame_bytes=MAX_FRAME_BYTES,
+            validate_ready=validate_ready_document,
+            build_runner=partial(Runner, request_timeout=request_timeout),
         )
 
     async def ensure_ready(self) -> bool:
-        """Attach or replace a boot; return false when runner attachment times out."""
-
         try:
             await self._owner.ensure_ready()
         except TimeoutError:
@@ -121,8 +105,6 @@ class UnixRunnerBackend:
         return True
 
     async def aclose(self) -> None:
-        """Join attachment, prediction and socket retirement exactly as E02 does."""
-
         await self._owner.aclose()
 
     async def predict(self, value: ForwardInput) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
@@ -307,25 +289,3 @@ def _report_interpreter_route(
         configuration_id=configuration_id,
         attempted_configuration_ids=attempted_configuration_ids,
     ))
-
-
-def _open_runner_boot(
-    socket_path: str, request_timeout: float, *, startup_deadline: float, interrupt_fd: int,
-) -> Runner:
-    """Transfer one ready socket to Runner, retaining partial-acquisition cleanup."""
-
-    while True:
-        try:
-            connection = open_ready_runner_session(
-                socket_path, startup_deadline=startup_deadline,
-                maximum_frame_bytes=MAX_FRAME_BYTES,
-                validate_ready=validate_ready_document, interrupt_fd=interrupt_fd,
-            )
-            break
-        except RunnerSessionClosed:
-            continue
-    try:
-        return Runner(connection, request_timeout=request_timeout)
-    except BaseException:
-        abandon_runner_socket(connection)
-        raise

@@ -1414,18 +1414,18 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 
             def __init__(self):
                 self.owner = None
-                self.sends = self.retirements = 0
+                self.sends = 0
 
             async def exchange(self, _request, *, maximum_bytes, owner):
                 self_test.assertTrue(self.owner is None or owner is self.owner)
                 self.owner = owner
+                self_test.assertTrue(self.retirement_confirmed)
                 self.sends += 1
                 self.retirement_confirmed = False
                 if self.sends == 1:
                     calls.append("chat.503")
                     return HttpResponse(503, (), b'{"error":{"message":"private busy reply"}}')
                 self_test.assertEqual(calls.count("analysis.retry_wait"), 1)
-                self_test.assertEqual(self.retirements, 1)
                 calls.append("chat.success")
                 return HttpResponse(200, (), json.dumps({"choices": [{
                     "finish_reason": "tool_calls", "message": {
@@ -1439,7 +1439,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 
             async def retire(self, *, owner):
                 self_test.assertIs(owner, self.owner)
-                self.retirements += 1
                 self.retirement_confirmed = True
 
         transport = Transport()
@@ -1486,7 +1485,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 
         async def retry() -> bool:
             self.assertEqual(transport.sends, 1)
-            self.assertEqual(transport.retirements, 1)
+            self.assertTrue(transport.retirement_confirmed)
             self.assertEqual(calls.count("science.execute"), 0)
             calls.append("analysis.retry_wait")
             return True
@@ -2143,6 +2142,125 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
             owner.uncancel()
 
         self.assertIs(type(result), JobCancelled)
+
+    async def test_runner_retirement_failure_is_failed_stop_at_controller(self):
+        import socket
+        import threading
+        from provider_core.runner_protocol import LifecycleRejected
+        from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
+        import tempfile
+        from pathlib import Path
+        from provider_core.runner import LOCK_NAME
+        from magnet_provider import native_runner_boot_owner as native_owner
+        from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
+        from magnet_runner_contracts.runner_g_01_nmr_forward import session
+        from magnet_provider_bindings.g_01_nmr_forward.runner import Runner
+
+        for cancel_owner in (False, True):
+            with self.subTest(cancel_owner=cancel_owner):
+                calls = []
+
+                class NativeSession:
+                    control_connected = True
+
+                    def __init__(self):
+                        self.science = None
+                        self.control_connected = False
+                        self.entered, self.release = threading.Event(), threading.Event()
+                        self.retire_calls = self.close_calls = 0
+
+                    def connect(self, *, deadline):
+                        self.control_connected = True
+
+                    def request_stop(self):
+                        pass
+
+                    def retire(self):
+                        self.retire_calls += 1
+                        self.entered.set()
+                        if not self.release.wait(2):
+                            raise AssertionError("Fixture did not release native retirement")
+                        raise LifecycleRejected(
+                            "Native child stopped but scratch cleanup remains unconfirmed.",
+                            returncode=-9, scratch_released=False,
+                        ) from PermissionError(13, "private runner retirement marker", "/private/runner")
+
+                    def close(self):
+                        self.close_calls += 1
+                        raise AssertionError("Unconfirmed native ownership was discarded")
+
+                native = NativeSession()
+                connection, peer = socket.socketpair()
+                native.science = connection
+                session.send_document(peer, {"schema_id": session.READY_SCHEMA_ID})
+                peer.setblocking(False)
+                directory = tempfile.TemporaryDirectory(prefix="g01-receiver-")
+                self.addCleanup(directory.cleanup)
+                (Path(directory.name) / LOCK_NAME).touch(mode=0o600)
+                constructor = patch.object(native_owner, "LifecycleSession", return_value=native)
+                opened = constructor.start()
+                self.addCleanup(constructor.stop)
+                owner = NativeRunnerBootOwner(
+                    resource_key="fixture G01 runner", socket_path=str(Path(directory.name) / "runner.sock"),
+                    role="g_01_nmr_forward", startup_timeout=1,
+                    maximum_frame_bytes=session.MAX_FRAME_BYTES, validate_ready=session.validate_ready_document,
+                    build_runner=lambda stream: Runner(stream, request_timeout=5),
+                )
+                await owner.ensure_ready()
+
+                class Processor(_AnalysisScript):
+                    async def process(self, request, /, *, progress):
+                        self.requests.append(request)
+                        return await owner.use(lambda runner: runner.predict(
+                            ForwardInput("CCO", "CDCl3", "CDCl3"),
+                        ))
+
+                async def observe_after_scientific_send():
+                    self.assertTrue(await asyncio.get_running_loop().sock_recv(peer, 1))
+                    return True
+
+                client = _ProtocolScript(calls, attempt_read_outcomes=(
+                    _attempt_read_response(), _attempt_read_response(job_state="cancelled"),
+                ))
+                operation = asyncio.create_task(_run_one(
+                    _selection(), authority=_authority(), provider_client=client,
+                    analysis_processor=Processor(calls, AnalysisIndeterminate()),
+                    wait_before_attempt_observation=observe_after_scientific_send,
+                ))
+                try:
+                    self.assertTrue(await asyncio.to_thread(native.entered.wait, 1))
+                    if cancel_owner:
+                        operation.cancel()
+                        await asyncio.sleep(0)
+                    native.release.set()
+                    if cancel_owner:
+                        with self.assertRaises(asyncio.CancelledError):
+                            await operation
+                        self.assertTrue(operation.cancelled())
+                    else:
+                        with self.assertRaises(FatalRunError) as raised:
+                            await operation
+                        self.assertEqual(
+                            raised.exception.reason, "attempt_observation_failed:analysis_stop_failed",
+                        )
+                        self.assertNotIn("private", str(raised.exception))
+                    self.assertEqual(calls.count("attempt.start"), 1)
+                    self.assertEqual(client.complete_commands, [])
+                    self.assertEqual(client.fail_commands, [])
+                    self.assertEqual(native.close_calls, 0)
+                    with self.assertRaises(RuntimeError):
+                        await owner.ensure_ready()
+                    opened.assert_called_once()
+                finally:
+                    native.release.set()
+                    if not operation.done():
+                        operation.cancel()
+                        await asyncio.gather(operation, return_exceptions=True)
+                    with self.assertRaises(RuntimeError):
+                        await owner.aclose()
+                    peer.close()
+                    connection.close()
+                self.assertEqual(native.retire_calls, 1)
 
     async def test_cancellation_cleanup_failure_sends_no_terminal_mutation(self) -> None:
         from pathlib import Path

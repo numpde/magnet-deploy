@@ -44,7 +44,7 @@ for stage in e01 e02; do
         --tmpfs /tmp:size=8m,mode=1777,noexec,nosuid,nodev
         --label "io.magnet.oom-proof=$token" --mount "type=volume,src=$volume,dst=/run/oom-proof"
         --log-driver json-file --log-opt max-size=1m --log-opt max-file=1 --entrypoint python)
-    docker create "${common[@]}" --memory 64m --memory-swap 64m --restart unless-stopped \
+    docker create "${common[@]}" --memory 64m --memory-swap 64m --restart no \
         --cidfile "$scratch/runner.cid" "$image" -B -P /test-suites/unit/oom_recovery.py supervise "$stage" >/dev/null
     runner=$(cat "$scratch/runner.cid")
     docker create "${common[@]}" --memory 128m --memory-swap 128m \
@@ -54,9 +54,12 @@ for stage in e01 e02; do
     status=$(timeout 75s docker --context default wait "$client")
     docker logs --tail 40 "$client"
     [[ "$status" == 0 ]] || { docker logs --tail 40 "$runner"; printf '%s\n' "$stage OOM recovery client failed (exit $status)." >&2; exit 1; }
-    restarts=$(docker inspect --format '{{.RestartCount}}' "$runner")
-    [[ "$restarts" =~ ^[0-9]+$ && "$restarts" -ge 1 ]] || { printf '%s\n' "$stage OOM proof did not observe an automatic Docker restart." >&2; exit 1; }
-    printf '%s\n' "$stage: Docker restart confirmed (restart count $restarts)."
+    supervisor_state=$(docker inspect --format '{{.State.Running}} {{.RestartCount}}' "$runner")
+    [[ "$supervisor_state" == 'true 0' ]] || { printf '%s\n' "$stage OOM proof did not retain the original running SDK supervisor without a container restart." >&2; exit 1; }
+    docker stop --time 25 "$runner" >/dev/null
+    runner_status=$(docker wait "$runner")
+    [[ "$runner_status" == 0 ]] || { printf '%s\n' "$stage OOM proof supervisor did not exit cleanly after confirmed child retirement (exit $runner_status)." >&2; exit 1; }
+    printf '%s\n' "$stage: original SDK supervisor survived child OOM; both children retired and supervisor stopped."
     docker rm --force "$client" "$runner" >/dev/null
     rm -- "$scratch/client.cid" "$scratch/runner.cid"
     docker volume rm "$volume" >/dev/null

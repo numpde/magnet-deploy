@@ -7,9 +7,10 @@ from collections import deque
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 
 
-def core_failure_diagnostic(error: BaseException, *, maximum_chars: int = 8192) -> str:
+def core_failure_diagnostic(
+    error: BaseException, *, maximum_chars: int = 8192, secrets: tuple[str, ...] = (),
+) -> str:
     """Render core-owned failure facts without private response or cause text."""
-    # Native model workers also import this module without the provider SDK.
     from provider_core.api import ApiFailure
     from provider_core.api_config import ApiConfigurationRejected
     from provider_core.delivery_client import DeliveryRejected, DeliveryUnavailable
@@ -33,7 +34,7 @@ def core_failure_diagnostic(error: BaseException, *, maximum_chars: int = 8192) 
         return details
 
     return diagnostic_text(
-        json.dumps(failure_evidence(error, secrets=(), describe_owner=describe_owner), ensure_ascii=True),
+        json.dumps(failure_evidence(error, secrets=secrets, describe_owner=describe_owner), ensure_ascii=True),
         maximum_chars=maximum_chars,
     )
 

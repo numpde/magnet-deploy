@@ -7,4 +7,4 @@ COPY --chmod=0555 containers/runner-lock/seed-and-compile.sh /usr/local/bin/runn
 # The slug names this reviewed profile; CUDA/Python/index facts remain explicit.
 # OmegaConf 2.3.0's exact antlr runtime has no wheel. Name that sole pure-Python
 # source exception instead of weakening the binary-only posture globally.
-ENTRYPOINT ["runner-lock-compile", "--index-url", "https://pypi.org/simple", "--extra-index-url", "https://download.pytorch.org/whl/cu130", "--python-version", "3.12.12", "--python-platform", "x86_64-manylinux_2_28", "--only-binary", ":all:", "--no-binary", "antlr4-python3-runtime", "--no-cache", "--no-python-downloads", "--emit-index-url"]
+ENTRYPOINT ["runner-lock-compile", "--index-url", "https://pypi.org/simple", "--find-links", "https://download.pytorch.org/whl/cu130/torch/", "--python-version", "3.12.12", "--python-platform", "x86_64-manylinux_2_28", "--only-binary", ":all:", "--no-binary", "antlr4-python3-runtime", "--no-cache", "--no-python-downloads", "--emit-index-url", "--emit-find-links"]

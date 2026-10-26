@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -18,6 +18,8 @@ import unittest
 from unittest.mock import patch
 
 import magnet_provider.runner_session as runner_session
+from provider_core.runner import LOCK_NAME
+from native_runner_fixture import scripted_native_sessions
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
@@ -248,7 +250,7 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await asyncio.to_thread(server.stopped.wait, 2))
                     # Wait for the actual owner to enter bounded replacement startup.
                     async with asyncio.timeout(2):
-                        while not backend._owner._opening:
+                        while len(server.sdk_sessions) < 2 or not server.sdk_sessions[-1].connecting.is_set():
                             await asyncio.sleep(0)
                     generation.cancel()
                     with self.assertRaises(asyncio.CancelledError):
@@ -266,9 +268,11 @@ async def _generate(backend, stage, *, verbosity=ResultVerbosity.MAX):
 
 @asynccontextmanager
 async def _running(stage, boots, *, startup_timeout=0.4, request_timeout=0.2):
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory() as directory, scripted_native_sessions() as sessions:
+        (Path(directory) / LOCK_NAME).touch(mode=0o600)
         path = str(Path(directory) / "runner.sock")
         server = _Boots(path, stage, boots)
+        server.sdk_sessions = sessions
         server.thread.start()
         backend = stage.backend(
             socket_path=path,

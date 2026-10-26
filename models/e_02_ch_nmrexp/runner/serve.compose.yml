@@ -5,10 +5,9 @@ services:
   runner-e02:
     image: "${E02_RUNNER_IMAGE_REF:?set E02_RUNNER_IMAGE_REF through make}"
     pull_policy: never
-    # The supervisor deliberately exits after owner loss or a failed boot.
-    # Docker, rather than an inner restart loop, publishes the next listener.
+    # The SDK supervisor reaps each child before admitting another owner.
     restart: unless-stopped
-    stop_grace_period: 20s
+    stop_grace_period: 30s
     user: "65532:65532"
     init: true
     network_mode: none
@@ -22,8 +21,6 @@ services:
     mem_limit: 4g
     memswap_limit: 4g
     environment:
-      E02_WORKER_KILL_WAIT_SECONDS: "5"
-      E02_WORKER_TERMINATE_GRACE_SECONDS: "5"
       OMP_NUM_THREADS: "4"
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532

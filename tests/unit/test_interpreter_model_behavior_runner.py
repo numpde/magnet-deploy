@@ -14,7 +14,9 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from magnet_provider.interpreter import InterpreterToolInvocation
+from interpreter_endpoint_fixture import authored_endpoint
+from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01_tools
+from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02_tools
 
 
 RUNNER_PATH = Path("/test-suites/model_behavior/run_interpreter.py")
@@ -523,24 +525,15 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         rejected["nmr"]["1H"]["peaks"][0]["j_vals"] = [0.0]
 
         def turn(name, arguments, call_id):
-            return self.runner.InterpreterTurn(
-                assistant_message={
-                    "role": "assistant",
-                    "content": None,
-                    "tool_calls": [
-                        {
-                            "id": call_id,
-                            "type": "function",
-                            "function": {
-                                "name": name,
-                                "arguments": json.dumps(arguments),
-                            },
-                        }
-                    ],
-                },
-                invocation=InterpreterToolInvocation(name, arguments),
-                tool_call_ids=(call_id,),
-            )
+            return {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(arguments)},
+                }],
+            }
 
         report = turn(
             "report_input_problem",
@@ -551,13 +544,11 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         async def observe(turns):
             remaining = list(turns)
 
-            async def call(_prompt):
+            async def complete(_prompt, _tools):
                 return remaining.pop(0)
 
-            endpoint = self.runner.InterpreterEndpoint(
-                "fixture",
-                "fixture-model",
-                call,
+            endpoint = authored_endpoint(
+                "fixture", "fixture-model", complete, tool_owner=e02_tools,
             )
             with patch.object(
                 self.runner.ProviderEventLogging,
@@ -631,14 +622,10 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             ],
         }
 
-        async def call(_prompt):
-            return self.runner.InterpreterTurn(
-                assistant_message=assistant_message,
-                invocation=None,
-                tool_call_ids=("call-1",),
-            )
+        async def complete(_prompt, _tools):
+            return assistant_message
 
-        endpoint = self.runner.InterpreterEndpoint("fixture", "model", call)
+        endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
         hidden = self.runner._ObservedCall(
             endpoint,
             (),
@@ -650,8 +637,8 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             capture_model_output=True,
         )
 
-        asyncio.run(hidden([]))
-        asyncio.run(shown([]))
+        asyncio.run(hidden([], endpoint.conversation.tools))
+        asyncio.run(shown([], endpoint.conversation.tools))
 
         self.assertEqual(hidden.model_outputs, [])
         self.assertEqual(
@@ -664,12 +651,12 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         arguments = json.dumps({"value": {"echo": key}, "verbosity": "medium"})
         message = {"role": "assistant", "tool_calls": [{"id": "call-1", "type": "function",
             "function": {"name": "submit_interpretation", "arguments": arguments}}]}
-        async def call(_prompt):
-            return self.runner.InterpreterTurn(assistant_message=message, invocation=None, tool_call_ids=("call-1",))
-        endpoint = self.runner.InterpreterEndpoint("fixture", "model", call)
+        async def complete(_prompt, _tools):
+            return message
+        endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
         observed = self.runner._ObservedCall(endpoint, ("fixture-secret",), capture_model_output=True, secrets=(key,))
         prompt = [{"role": "tool", "tool_call_id": "call-0", "content": "value and verbosity belong at top-level; " + key}]
-        asyncio.run(observed(prompt))
+        asyncio.run(observed(prompt, endpoint.conversation.tools))
         rendered = observed.model_outputs[0]
         self.assertNotIn("fixture-secret", rendered)
         transcript = json.loads(rendered)
@@ -680,7 +667,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         prompt[0]["content"] = "mutated later"
         self.assertIn("top-level", observed.model_outputs[0])
         with patch.object(self.runner, "_MAX_TRANSCRIPT_CHARS", 80):
-            asyncio.run(observed([{"role": "user", "content": key + " safe text" * 100}]))
+            asyncio.run(observed([{"role": "user", "content": key + " safe text" * 100}], endpoint.conversation.tools))
         self.assertLessEqual(len(observed.model_outputs[-1]), 80)
         self.assertIn("[truncated]", observed.model_outputs[-1])
         self.assertNotIn("fixture-secret", observed.model_outputs[-1])
@@ -690,13 +677,11 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                            'Cookie: session=fixture-private-value',
                            '-----BEGIN PRIVATE KEY-----\nfixture-private-value\n-----END PRIVATE KEY-----'):
             with self.subTest(credential_type=credential.split(":", 1)[0][:12]):
-                async def call(_prompt):
-                    return self.runner.InterpreterTurn(
-                        assistant_message={"role": "assistant", "content": "safe reason; " + credential},
-                        invocation=None, tool_call_ids=())
-                observed = self.runner._ObservedCall(
-                    self.runner.InterpreterEndpoint("fixture", "model", call), (), capture_model_output=True)
-                asyncio.run(observed([{"role": "tool", "content": "repair; " + credential}]))
+                async def complete(_prompt, _tools):
+                    return {"role": "assistant", "content": "safe reason; " + credential}
+                endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
+                observed = self.runner._ObservedCall(endpoint, (), capture_model_output=True)
+                asyncio.run(observed([{"role": "tool", "content": "repair; " + credential}], endpoint.conversation.tools))
                 rendered = observed.model_outputs[0]
                 self.assertNotIn("fixture-private-value", rendered)
                 transcript = json.loads(rendered)
@@ -704,12 +689,12 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                 self.assertIn("repair", transcript["request_messages"][0]["content"])
 
     def test_diagnostic_transcript_retains_request_before_transport_failure(self):
-        async def call(_prompt):
+        async def complete(_prompt, _tools):
             raise self.runner.InterpreterTransportError("request_failed")
-        endpoint = self.runner.InterpreterEndpoint("fixture", "model", call)
+        endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
         observed = self.runner._ObservedCall(endpoint, (), capture_model_output=True, secrets=("fixture-secret",))
         with self.assertRaises(self.runner.InterpreterTransportError):
-            asyncio.run(observed([{"role": "tool", "content": "repair reason fixture-secret"}]))
+            asyncio.run(observed([{"role": "tool", "content": "repair reason fixture-secret"}], endpoint.conversation.tools))
         self.assertEqual(observed.transport_failure, "request_failed")
         self.assertEqual(len(observed.model_outputs), 1)
         self.assertIn("repair reason", observed.model_outputs[0])
@@ -767,7 +752,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
 
         selected = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key"))
         other = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="other", model="gemma-4-12b", api_key="other-fixture-key"))
-        endpoint = self.runner.InterpreterEndpoint("gemma", "gemma-4-12b", AsyncMock())
+        endpoint = authored_endpoint("gemma", "gemma-4-12b", AsyncMock(), tool_owner=e01_tools)
         release = AsyncMock()
         bound = SimpleNamespace(endpoints=(endpoint,), retire=release)
         check = AsyncMock(return_value=self.runner._EndpointCheck(duration_ms=1, transport_failure=None))
@@ -818,7 +803,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             expected.as_json_dict()
         )
         evaluation = self.runner._Evaluation(mode="normal", variant=variant)
-        endpoint = self.runner.InterpreterEndpoint("fixture", "model", AsyncMock())
+        endpoint = authored_endpoint("fixture", "model", AsyncMock(), tool_owner=e01_tools)
         events = []
 
         async def interpret_with_diagnostic(*, report_endpoint_failure, **_kwargs):
@@ -878,9 +863,9 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             ),
         )
         endpoints = (
-            self.runner.InterpreterEndpoint("first", "model-a", AsyncMock()),
-            self.runner.InterpreterEndpoint("second", "model-b", AsyncMock()),
-            self.runner.InterpreterEndpoint("third", "model-c", AsyncMock()),
+            authored_endpoint("first", "model-a", AsyncMock(), tool_owner=e01_tools),
+            authored_endpoint("second", "model-b", AsyncMock(), tool_owner=e01_tools),
+            authored_endpoint("third", "model-c", AsyncMock(), tool_owner=e01_tools),
         )
 
         joined = False

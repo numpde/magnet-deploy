@@ -19,12 +19,12 @@ from provider_core.api_config import HttpsSettings, https_settings
 from provider_core.chat import ChatEndpoint, ChatEndpointSpec, ChatFailed
 from provider_core.diagnostics import failure_evidence
 from provider_core.transport import ExchangeFailed, response_request_id
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
     MAX_INTERPRETER_ENDPOINTS, InterpreterEndpoint, InterpreterPrompt,
-    InterpreterTool, InterpreterToolInvocation, InterpreterTransportError,
-    InterpreterRetirementError, InterpreterTurn, require_interpreter_endpoint_identity,
+    InterpreterTool, InterpreterTransportError,
+    InterpreterRetirementError, require_interpreter_endpoint_identity,
 )
 from magnet_provider.local_input import (
     LocalInputFailureReason, LocalInputSnapshotError,
@@ -91,7 +91,7 @@ class OpenAIChatEndpoints:
     def __init__(self, calls):
         self._calls = tuple(calls)
         self.endpoints = tuple(InterpreterEndpoint(
-            call.endpoint.spec.configuration_id, call.endpoint.spec.model, call,
+            call.endpoint.spec.configuration_id, call.endpoint.spec.model, call.complete, conversation=call,
         ) for call in self._calls)
 
     async def retire(self):
@@ -108,6 +108,22 @@ class _OpenAIChatCall:
         self.endpoint, self._policy, self._tools, self._secrets = endpoint, policy, tools, secrets
         self._stopping = False
 
+    @property
+    def tools(self):
+        return self._tools
+
+    @property
+    def secrets(self):
+        return self._secrets
+
+    @property
+    def identity(self):
+        return self.endpoint.identity
+
+    @property
+    def retirement_confirmed(self):
+        return self.endpoint.retirement_confirmed
+
     def stop(self):
         self._stopping = True
 
@@ -119,13 +135,13 @@ class _OpenAIChatCall:
         except Exception as error:
             raise InterpreterRetirementError(_chat_diagnostic(error, secrets=self._secrets)) from error
 
-    async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
+    async def complete(self, prompt: InterpreterPrompt, tools) -> dict[str, object]:
         if self._stopping:
             raise asyncio.CancelledError("Interpreter runtime is closing; no new request was sent.")
         try:
             async with asyncio.timeout(self._policy.turn_timeout_seconds):
                 try:
-                    message = await self.endpoint.complete(prompt, self._tools)
+                    message = await self.endpoint.complete(prompt, tools)
                 except asyncio.CancelledError as interruption:
                     try:
                         await self.retire()
@@ -159,12 +175,7 @@ class _OpenAIChatCall:
             raise InterpreterTransportError("endpoint_unavailable", diagnostic=_chat_diagnostic(error, secrets=self._secrets)) from error
         if self._stopping:
             raise asyncio.CancelledError("Interpreter runtime closed before this turn could be accepted.")
-        try:
-            return _normalize_assistant(message)
-        except (UnicodeError, ValueError, TypeError, RecursionError) as error:
-            raise InterpreterTransportError(
-                "invalid_response_envelope", diagnostic=_chat_diagnostic(error, secrets=self._secrets),
-            ) from error
+        return message
 
 
 def load_openai_chat_endpoint_specs(
@@ -382,94 +393,3 @@ def _require_timeout(value: object, field_name: str) -> float:
     if not valid:
         raise ValueError(f"{field_name} must be positive and finite")
     return float(value)
-
-
-def _normalize_assistant(raw_message: dict[str, object]) -> InterpreterTurn:
-    content = raw_message.get("content")
-    if content is not None and type(content) is not str:
-        raise ValueError
-
-    assistant_message: dict[str, object] = {
-        "role": "assistant",
-        "content": content,
-    }
-    # Some reasoning-capable providers require prior thinking on tool-result
-    # turns. The generic repair loop replays this message, so keep the optional
-    # provider field rather than silently discarding it. The response-size cap
-    # already bounds it; do not reinterpret it as ordinary assistant content.
-    reasoning = raw_message.get("reasoning_content")
-    if reasoning is not None:
-        if type(reasoning) is not str:
-            raise ValueError("reasoning_content must be text or null")
-        assistant_message["reasoning_content"] = reasoning
-    raw_tool_calls = raw_message.get("tool_calls")
-    if raw_tool_calls is None:
-        return InterpreterTurn(assistant_message, None, ())
-    normalized = _normalize_tool_calls(raw_tool_calls)
-    if normalized is None:
-        return InterpreterTurn(assistant_message, None, None)
-    assistant_message["tool_calls"] = normalized
-    invocation = _parse_invocation(normalized)
-    return InterpreterTurn(
-        assistant_message,
-        invocation,
-        tuple(tool_call["id"] for tool_call in normalized),
-    )
-
-
-def _normalize_tool_calls(value: object) -> list[dict[str, object]] | None:
-    if type(value) is not list or not value:
-        return None
-    normalized: list[dict[str, object]] = []
-    for item in value:
-        if type(item) is not dict:
-            return None
-        call_id = item.get("id")
-        function = item.get("function")
-        if (
-            type(call_id) is not str
-            or not call_id
-            or item.get("type") != "function"
-            or type(function) is not dict
-            or type(function.get("name")) is not str
-            or type(function.get("arguments")) is not str
-        ):
-            return None
-        normalized.append(
-            {
-                "id": call_id,
-                "type": "function",
-                "function": {
-                    "name": function["name"],
-                    "arguments": function["arguments"],
-                },
-            }
-        )
-    return normalized
-
-
-def _parse_invocation(
-    tool_calls: list[dict[str, object]],
-) -> InterpreterToolInvocation | None:
-    if len(tool_calls) != 1:
-        return None
-    function = tool_calls[0]["function"]
-    if type(function) is not dict:
-        return None
-    try:
-        arguments = json.loads(
-            function["arguments"],
-            object_pairs_hook=_object_without_duplicates,
-        )
-    except (json.JSONDecodeError, TypeError, RecursionError, ValueError):
-        return None
-    return InterpreterToolInvocation(function["name"], arguments)
-
-
-def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    value: dict[str, object] = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("duplicate JSON member")
-        value[key] = item
-    return value

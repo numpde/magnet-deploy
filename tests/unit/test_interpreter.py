@@ -32,6 +32,9 @@ from magnet_provider.analysis_contract import (
     AnalysisUnavailable,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
+from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01_tools
+from interpreter_endpoint_fixture import authored_endpoint, authored_context
+from provider_core.conversation import ConversationFailed
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
     E01InterpretationCapability,
@@ -59,9 +62,7 @@ from magnet_provider.interpreter import (
     MAX_TURNS_PER_ENDPOINT,
     MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
     MAX_INTERPRETER_MODEL_BYTES,
-    InterpreterToolInvocation,
     InterpreterTransportError,
-    InterpreterTurn,
     InterpreterUnavailable,
     InterpreterUnavailableReason,
     interpret,
@@ -79,7 +80,7 @@ _INTERPRETATION_TIMEOUT_SECONDS = 1.0
 class _ScriptedEndpointCall:
     def __init__(
         self,
-        *responses: InterpreterTurn | InterpreterTransportError,
+        *responses: dict[str, object] | InterpreterTransportError,
     ) -> None:
         self.responses = list(responses)
         self.prompts: list[list[dict[str, object]]] = []
@@ -87,7 +88,8 @@ class _ScriptedEndpointCall:
     async def __call__(
         self,
         prompt: list[dict[str, object]],
-    ) -> InterpreterTurn:
+        _tools,
+    ) -> dict[str, object]:
         # Snapshot the nested message objects: later conversational repair must
         # not make an earlier recorded request appear to contain future turns.
         self.prompts.append(json.loads(json.dumps(prompt)))
@@ -101,9 +103,10 @@ class _MutatingEndpointCall(_ScriptedEndpointCall):
     async def __call__(
         self,
         prompt: list[dict[str, object]],
-    ) -> InterpreterTurn:
+        _tools,
+    ) -> dict[str, object]:
         prompt[2]["content"] = "mutated by failed endpoint"
-        return await super().__call__(prompt)
+        return await super().__call__(prompt, _tools)
 
 
 class _HangingEndpointCall:
@@ -113,7 +116,8 @@ class _HangingEndpointCall:
     async def __call__(
         self,
         _prompt: list[dict[str, object]],
-    ) -> InterpreterTurn:
+        _tools,
+    ) -> dict[str, object]:
         try:
             await asyncio.Future()
         finally:
@@ -212,8 +216,10 @@ class InterpreterEndpointTests(unittest.TestCase):
             "a" * MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
             "é" * (MAX_INTERPRETER_MODEL_BYTES // 2),
             call,
+            conversation=authored_context("a" * MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
+                                          "é" * (MAX_INTERPRETER_MODEL_BYTES // 2), tool_owner=e01_tools),
         )
-        self.assertIs(endpoint.call, call)
+        self.assertIs(endpoint.complete, call)
 
         for configuration_id, model in (
             ("A", "model"),
@@ -223,7 +229,7 @@ class InterpreterEndpointTests(unittest.TestCase):
         ):
             with self.subTest(configuration_id=configuration_id, model=model[:16]):
                 with self.assertRaises(TypeError):
-                    InterpreterEndpoint(configuration_id, model, call)
+                    authored_endpoint(configuration_id, model, call, tool_owner=e01_tools)
 
     def test_prepared_endpoint_identity_uses_the_live_endpoint_contract(self) -> None:
         require_interpreter_endpoint_identity(
@@ -391,7 +397,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_verbosity_is_separate_from_scientific_admission_and_generation(self):
-        from magnet_provider.result_verbosity import ResultVerbosity
+        from provider_core.result_verbosity import ResultVerbosity
         for level in ResultVerbosity:
             with self.subTest(level=level):
                 call = _ScriptedEndpointCall(_assistant_turn("submit_interpretation", {
@@ -412,7 +418,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(arguments=list(arguments)):
                 call = _ScriptedEndpointCall(
                     _assistant_turn("submit_interpretation", arguments),
-                    _assistant_turn("submit_interpretation", {"value": _semantic_input(), "verbosity": "medium"}),
+                    _assistant_turn("submit_interpretation", {"value": _semantic_input(), "verbosity": "medium"}, call_id="call-2"),
                 )
                 backend = _RecordingGenerationBackend()
                 result = await _processor(_endpoint("only", call), backend).process(
@@ -472,7 +478,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
-        self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(_semantic_assistant(call.prompts[1][3]), _semantic_assistant(first))
         self.assertEqual(
             call.prompts[1][4],
             {
@@ -481,7 +487,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 "content": "unexpected_tool_invocation",
             },
         )
-        self.assertEqual(call.prompts[2][6], second.assistant_message)
+        self.assertEqual(_semantic_assistant(call.prompts[2][6]), _semantic_assistant(second))
         self.assertEqual(logs.records[-1].levelname, "WARNING")
         message = logs.records[-1].getMessage()
         for fact in (
@@ -528,16 +534,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [message["role"] for message in repair_messages],
             ["assistant", "tool", "user"],
         )
-        self.assertEqual(repair_messages[0], first.assistant_message)
+        self.assertEqual(_semantic_assistant(repair_messages[0]), _semantic_assistant(first))
         self.assertEqual(repair_messages[1]["content"], diagnostic)
         self.assertEqual(repair_messages[2]["content"], "correction-v1\n")
 
     async def test_plain_assistant_turn_repairs_without_tool_results(self) -> None:
-        plain_turn = InterpreterTurn(
-            {"role": "assistant", "content": "I need to correct that response."},
-            None,
-            (),
-        )
+        plain_turn = {"role": "assistant", "content": "I need to correct that response."}
         call = _ScriptedEndpointCall(
             plain_turn,
             _submitted_turn(_semantic_input()),
@@ -555,7 +557,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             call.prompts[1][3:],
             [
-                plain_turn.assistant_message,
+                plain_turn,
                 {"role": "user", "content": "correction-v1\n"},
             ],
         )
@@ -635,21 +637,22 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
         assert isinstance(raised.exception.__cause__, ExceptionGroup)
         self.assertEqual(
-            [str(error) for error in raised.exception.__cause__.exceptions],
-            [
-                "Cannot prepare model input: rejection 3.",
-                "Cannot prepare model input: rejection 6.",
-            ],
+            [error.correction_failures[-1][1].__cause__.diagnostic
+             for error in raised.exception.__cause__.exceptions],
+            ["Cannot prepare model input: rejection 3.", "Cannot prepare model input: rejection 6."],
         )
 
-    async def test_unrepairable_admission_rejection_remains_unavailable(
+    async def test_malformed_final_carrier_keeps_prior_admission_rejection_unavailable(
         self,
     ) -> None:
         diagnostic = ProviderDiagnosticText(
             "Cannot prepare model input: deterministic rejection."
         )
+        admissions = 0
 
         async def reject(_value: Client1HNmrInput) -> None:
+            nonlocal admissions
+            admissions += 1
             raise InterpretationCandidateRejected(diagnostic)
 
         turns = [
@@ -657,11 +660,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             for index in range(1, MAX_TURNS_PER_ENDPOINT + 1)
         ]
         last = turns[-1]
-        turns[-1] = InterpreterTurn(
-            last.assistant_message,
-            last.invocation,
-            None,
-        )
+        turns[-1] = {**last, "tool_calls": []}
         events: list[InterpreterEndpointFailed] = []
 
         with self.assertRaises(InterpreterUnavailable) as raised:
@@ -683,24 +682,22 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             ("only",),
         )
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0].failure_kind, "admission")
-        self.assertEqual(events[0].failure_reason, diagnostic)
+        self.assertEqual(admissions, 2)
+        self.assertEqual(events[0].failure_kind, "protocol")
+        self.assertEqual(events[0].failure_reason, "invalid_tool_carrier")
         self.assertEqual(events[0].failure_state, "repair_unavailable")
         self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
         assert isinstance(raised.exception.__cause__, ExceptionGroup)
         self.assertEqual(
-            [str(error) for error in raised.exception.__cause__.exceptions],
+            [error.correction_failures[-1][1].__cause__.diagnostic
+             for error in raised.exception.__cause__.exceptions],
             [diagnostic],
         )
 
     async def test_final_protocol_turn_without_repair_context_is_unavailable(
         self,
     ) -> None:
-        unrepairable = InterpreterTurn(
-            {"role": "assistant", "content": None},
-            None,
-            None,
-        )
+        unrepairable = {"role": "assistant", "content": None, "tool_calls": []}
         call = _ScriptedEndpointCall(
             _unknown_turn("call-1"),
             _unknown_turn("call-2"),
@@ -723,13 +720,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].failure_kind, "protocol")
-        self.assertEqual(events[0].failure_reason, "missing_tool_invocation")
+        self.assertEqual(events[0].failure_reason, "invalid_tool_carrier")
         self.assertEqual(events[0].failure_state, "repair_unavailable")
         self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
         assert isinstance(raised.exception.__cause__, ExceptionGroup)
         self.assertEqual(
-            [str(error) for error in raised.exception.__cause__.exceptions],
-            ["missing_tool_invocation"],
+            [bool(error.endpoint_failures) for error in raised.exception.__cause__.exceptions],
+            [True],
         )
 
     async def test_fallback_can_accept_after_primary_exhausts_model_input_repair(
@@ -805,7 +802,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(raised.exception.__cause__, ExceptionGroup)
         assert isinstance(raised.exception.__cause__, ExceptionGroup)
         self.assertEqual(
-            [str(error) for error in raised.exception.__cause__.exceptions],
+            [error.correction_failures[-1][1].__cause__.diagnostic
+             if type(error) is ConversationFailed else str(error)
+             for error in raised.exception.__cause__.exceptions],
             [diagnostic, "connection"],
         )
 
@@ -900,8 +899,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 source_text=_source_text(),
                 capability=E01InterpretationCapability(),
                 endpoints=(
-                    InterpreterEndpoint("remote", "remote-model", primary),
-                    InterpreterEndpoint("local", "local-model", fallback),
+                    authored_endpoint("remote", "remote-model", primary, tool_owner=e01_tools),
+                    authored_endpoint("local", "local-model", fallback, tool_owner=e01_tools),
                 ),
                 interpretation_timeout_seconds=0.01,
                 report_endpoint_failure=_ignore_event,
@@ -941,7 +940,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         async def broken_adapter(
             _prompt: list[dict[str, object]],
-        ) -> InterpreterTurn:
+        _tools,
+        ) -> dict[str, object]:
             raise TimeoutError("adapter contract violation")
 
         with self.assertRaisesRegex(TimeoutError, "adapter contract violation"):
@@ -949,7 +949,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 source_text=_source_text(),
                 capability=E01InterpretationCapability(),
                 endpoints=(
-                    InterpreterEndpoint("only", "model", broken_adapter),
+                    authored_endpoint("only", "model", broken_adapter, tool_owner=e01_tools),
                 ),
                 interpretation_timeout_seconds=1,
                 report_endpoint_failure=_ignore_event,
@@ -990,7 +990,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(REPORTED_MESSAGE, message)
 
     async def test_invalid_reported_message_is_repaired_not_truncated(self) -> None:
-        first = _reported_problem_turn("x" * 5_000)
+        first = _reported_problem_turn("x" * 5_000, call_id="invalid-report")
         call = _ScriptedEndpointCall(
             first,
             _reported_problem_turn(REPORTED_MESSAGE),
@@ -1003,7 +1003,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(outcome.reported_message, REPORTED_MESSAGE)
         self.assertEqual(len(call.prompts), 2)
-        self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(_semantic_assistant(call.prompts[1][3]), _semantic_assistant(first))
 
     def test_capability_rejects_the_model_internal_unknown_solvent(self) -> None:
         unknown_solvent = _semantic_input()
@@ -1107,19 +1107,15 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(InterpreterProtocolError) as rejected:
             E01InterpretationCapability().construct_interpretation(malformed)
 
-        submitted = _submitted_turn(malformed)
-        unrepairable = InterpreterTurn(
-            submitted.assistant_message,
-            submitted.invocation,
-            None,
-        )
+        submitted = tuple(_submitted_turn(malformed, call_id=f"invalid-{index}")
+                          for index in range(MAX_TURNS_PER_ENDPOINT))
         events: list[InterpreterEndpointFailed] = []
 
         result = await interpret(
             source_text=_source_text(),
             capability=E01InterpretationCapability(),
             endpoints=(
-                _endpoint("primary", _ScriptedEndpointCall(unrepairable)),
+                _endpoint("primary", _ScriptedEndpointCall(*submitted)),
                 _endpoint(
                     "fallback",
                     _ScriptedEndpointCall(_submitted_turn(_semantic_input())),
@@ -1160,7 +1156,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                     ClassifiedAnalysisFailure("reported_input_problem", message),
                 )
                 self.assertEqual(len(call.prompts), 2)
-                self.assertEqual(call.prompts[1][3], first.assistant_message)
+                self.assertEqual(_semantic_assistant(call.prompts[1][3]), _semantic_assistant(first))
                 self.assertEqual(generation_backend.calls, [])
 
     async def test_assistant_smiles_is_repaired_before_execution(self) -> None:
@@ -1181,7 +1177,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(type(outcome), AnalysisSucceeded)
         self.assertEqual(len(call.prompts), 2)
-        self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(_semantic_assistant(call.prompts[1][3]), _semantic_assistant(first))
         self.assertEqual(
             call.prompts[1][4]["content"],
             "This interpretation accepts molecular formula and proton-NMR "
@@ -1411,7 +1407,7 @@ def _endpoint(
     *,
     model: str = "scripted-model",
 ) -> InterpreterEndpoint:
-    return InterpreterEndpoint(configuration_id, model, call)
+    return authored_endpoint(configuration_id, model, call, tool_owner=e01_tools)
 
 
 def _processor(
@@ -1426,12 +1422,22 @@ def _processor(
     )
 
 
+def _semantic_assistant(message):
+    compared = json.loads(json.dumps(message))
+    for call in compared.get("tool_calls", ()):
+        try:
+            call["function"]["arguments"] = json.loads(call["function"]["arguments"])
+        except (ValueError, TypeError):
+            pass
+    return compared
+
+
 def _assistant_turn(
     name: str,
     arguments: object,
     *,
     call_id: str = "call-1",
-) -> InterpreterTurn:
+) -> dict[str, object]:
     message: dict[str, object] = {
         "role": "assistant",
         "content": None,
@@ -1446,14 +1452,10 @@ def _assistant_turn(
             }
         ],
     }
-    return InterpreterTurn(
-        assistant_message=message,
-        invocation=InterpreterToolInvocation(name, arguments),
-        tool_call_ids=(call_id,),
-    )
+    return message
 
 
-def _submitted_turn(value: object, *, call_id: str = "call-1") -> InterpreterTurn:
+def _submitted_turn(value: object, *, call_id: str = "call-1") -> dict[str, object]:
     return _assistant_turn(
         "submit_interpretation",
         {"value": value, "verbosity": "max"},
@@ -1461,11 +1463,11 @@ def _submitted_turn(value: object, *, call_id: str = "call-1") -> InterpreterTur
     )
 
 
-def _reported_problem_turn(message: str) -> InterpreterTurn:
-    return _assistant_turn("report_input_problem", {"message": message})
+def _reported_problem_turn(message: str, *, call_id="reported-problem") -> dict[str, object]:
+    return _assistant_turn("report_input_problem", {"message": message}, call_id=call_id)
 
 
-def _unknown_turn(call_id: str) -> InterpreterTurn:
+def _unknown_turn(call_id: str) -> dict[str, object]:
     return _assistant_turn("unknown", {}, call_id=call_id)
 
 

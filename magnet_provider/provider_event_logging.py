@@ -40,6 +40,7 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.ProgressConfirmed: logging.INFO,
         _events.AttemptStarted: logging.INFO,
         _events.AttemptCompleted: logging.INFO,
+        _events.RunnerChildRetirementConfirmed: logging.INFO,
         _events.AttemptFailed: logging.INFO,
         _events.TerminalHandoffFailed: logging.ERROR,
         _events.TerminalHandoffAccepted: logging.INFO,

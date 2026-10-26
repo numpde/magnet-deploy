@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 import asyncio
 import os
@@ -9,11 +9,14 @@ import socket
 import tempfile
 import threading
 import unittest
-from unittest.mock import AsyncMock, call, patch, sentinel
+from unittest.mock import AsyncMock, patch
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
+from provider_core.runner import LOCK_NAME
+from native_runner_fixture import scripted_native_sessions
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationFailed,
     E01GenerationIndeterminate,
@@ -26,7 +29,6 @@ from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
     E01UnixRunnerBackend,
     _generation_result,
-    _open_e01_boot,
 )
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
@@ -48,6 +50,11 @@ from magnet_provider.runner_session import (
 
 
 class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        fixture = scripted_native_sessions()
+        self.sessions = fixture.__enter__()
+        self.addCleanup(fixture.__exit__, None, None, None)
+
     async def test_validation_rejection_retains_exact_diagnostic(self) -> None:
         backend = E01UnixRunnerBackend(
             socket_path="/tmp/runner.sock",
@@ -130,47 +137,32 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 await backend.ensure_ready()
         await backend.aclose()
 
-    def test_opener_retries_closed_session_with_one_startup_authority(self) -> None:
-        with (
-            patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend._open_ready_runner_session",
-                side_effect=(RunnerSessionClosed(), sentinel.connection),
-            ) as open_session,
-            patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend.E01Runner",
-                return_value=sentinel.runner,
-            ) as runner,
-        ):
-            result = _open_e01_boot(
-                "/run/runner.sock", 7, startup_deadline=11, interrupt_fd=13
+    async def test_native_owner_builder_failure_retires_acquired_lifetime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "runner.sock")
+            server = _ScriptedBootServer(path, ((),))
+            server.start()
+            self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
+            failure = ValueError("invalid scientific runner construction")
+            def build_runner(_connection):
+                raise failure
+            owner = NativeRunnerBootOwner(
+                socket_path=path, role="e_01_jvae_nmrexp", resource_key="fixture E01 runner",
+                startup_timeout=1, maximum_frame_bytes=MAX_FRAME_BYTES,
+                validate_ready=validate_ready_document, build_runner=build_runner,
             )
-
-        self.assertIs(result, sentinel.runner)
-        expected = call(
-            "/run/runner.sock",
-            startup_deadline=11,
-            maximum_frame_bytes=MAX_FRAME_BYTES,
-            validate_ready=validate_ready_document,
-            interrupt_fd=13,
-        )
-        self.assertEqual(open_session.call_args_list, [expected, expected])
-        runner.assert_called_once_with(sentinel.connection, request_timeout=7)
-
-    def test_opener_abandons_connection_if_runner_construction_fails(self) -> None:
-        target = (
-            "magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend."
-        )
-        with (
-            patch(target + "_open_ready_runner_session", return_value=sentinel.connection),
-            patch(target + "E01Runner", side_effect=ValueError("invalid boot")),
-            patch(target + "abandon_runner_socket") as abandon,
-            self.assertRaisesRegex(ValueError, "invalid boot"),
-        ):
-            _open_e01_boot(
-                "/run/runner.sock", 7, startup_deadline=11, interrupt_fd=13
-            )
-
-        abandon.assert_called_once_with(sentinel.connection)
+            try:
+                with self.assertRaises(ValueError) as raised:
+                    await owner.ensure_ready()
+                self.assertIs(raised.exception, failure)
+                self.assertEqual(len(self.sessions), 1)
+                acquired = self.sessions[0]
+                self.assertEqual(acquired.science.fileno(), -1)
+                self.assertEqual((acquired.retire_calls, acquired.close_calls), (1, 1))
+            finally:
+                await owner.aclose()
+                server.join()
+            self.assertEqual(server.failures, [])
 
     def test_rejects_invalid_composition_timeouts(self) -> None:
         for value in (True, 0, float("inf"), 10**1000):
@@ -561,6 +553,7 @@ def _client_input() -> Client1HNmrInput:
 
 
 def _private_listener(socket_path: str) -> socket.socket:
+    (Path(socket_path).parent / LOCK_NAME).touch(mode=0o600, exist_ok=True)
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     # Match the single-threaded production supervisor: the endpoint must be
     # born backend-only, because bind-then-chmod publishes a rejectable window.

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from interpreter_endpoint_fixture import authored_endpoint
+from magnet_provider_bindings.e_02_ch_nmrexp import processor as tool_owner
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -29,8 +32,6 @@ from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.interpreter import (
     InterpretationResult,
-    InterpreterToolInvocation,
-    InterpreterTurn,
     InterpreterProtocolError,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
@@ -497,20 +498,15 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         )
         prompts: list[list[dict[str, object]]] = []
 
-        async def endpoint(prompt: list[dict[str, object]]) -> InterpreterTurn:
-            prompts.append(prompt)
+        async def endpoint(prompt: list[dict[str, object]], _tools) -> dict[str, object]:
+            prompts.append(json.loads(json.dumps(prompt)))
             call_id = f"call-{len(prompts)}"
-            return InterpreterTurn(
-                assistant_message={
-                    "role": "assistant",
-                    "tool_calls": [{"id": call_id}],
+            return {"role": "assistant", "tool_calls": [{
+                "id": call_id, "type": "function", "function": {
+                    "name": "submit_interpretation",
+                    "arguments": json.dumps({"value": _semantic_input(), "verbosity": "max"}),
                 },
-                invocation=InterpreterToolInvocation(
-                    "submit_interpretation",
-                    {"value": _semantic_input(), "verbosity": "max"},
-                ),
-                tool_call_ids=(call_id,),
-            )
+            }]}
 
         progress = _Progress()
         outcome = await _processor(backend, endpoint=endpoint).process(
@@ -772,23 +768,23 @@ def _processor(
     *,
     endpoint: Callable[
         [list[dict[str, object]]],
-        Awaitable[InterpreterTurn],
+        Awaitable[dict[str, object]],
     ]
     | None = None,
 ) -> AnalysisProcessor:
     async def patched_endpoint(
         _prompt: list[dict[str, object]],
-    ) -> InterpreterTurn:
+        _tools,
+    ) -> dict[str, object]:
         raise AssertionError("patched interpretation should bypass endpoint")
 
     from magnet_provider.interpreter import InterpreterEndpoint
 
     return AnalysisProcessor(
         interpreter_endpoints=(
-            InterpreterEndpoint(
-                "primary",
-                "interpreter-model",
-                patched_endpoint if endpoint is None else endpoint,
+            authored_endpoint(
+                "primary", "interpreter-model", patched_endpoint if endpoint is None else endpoint,
+                tool_owner=tool_owner,
             ),
         ),
         interpretation_timeout_seconds=1,

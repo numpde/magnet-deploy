@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 import asyncio
 import socket
@@ -251,7 +251,7 @@ def _backend() -> tuple[UnixRunnerBackend, SimpleNamespace]:
 
     with patch(
         "magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend."
-        "SingleRunnerBootOwner",
+        "NativeRunnerBootOwner",
         OwnerFactory,
     ):
         backend = UnixRunnerBackend(

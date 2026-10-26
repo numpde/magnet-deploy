@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 from pathlib import Path
 import socket
 import time
@@ -28,7 +29,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     MoleculeInference,
 )
 from magnet.utils.files import resolve_path
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
 from magnet.generation import DecodeConfig
 from magnet_provider.generation_result import GenerationResultTooLarge, generation_result_json
@@ -468,8 +469,12 @@ def main() -> int:
     _configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--session-fd", type=int, required=True)
+    parser.add_argument("--lease-fd", type=int, required=True)
+    parser.add_argument("--operation", required=True)
     parser.add_argument("--device", choices=EXECUTION_DEVICES, required=True)
     arguments = parser.parse_args()
+    # Retain the SDK lifetime lease through exit without passing it to later execs.
+    os.set_inheritable(arguments.lease_fd, False)
     try:
         with socket.socket(fileno=arguments.session_fd) as connection:
             return serve(connection, device=arguments.device)

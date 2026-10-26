@@ -1,8 +1,9 @@
 """Run generic tool interpretation across an ordered set of model endpoints.
 
-This module owns prompt assembly, bounded protocol repair, ordered fallback,
-and dispatch of the two generic tools. An injected capability supplies the
-analysis-specific prompt and typed constructor; callers own outcome policy.
+This module owns prompts, ordered endpoint choice and scientific dispatch.
+The shared SDK owns each endpoint's bounded transcript and tool repair.
+An injected capability supplies the analysis-specific prompt and typed
+constructor; callers own outcome policy.
 """
 
 from __future__ import annotations
@@ -10,15 +11,18 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
-from itertools import count
 import math
 from pathlib import Path
 import re
 from typing import Generic, Protocol, TypeVar
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
+from provider_core.conversation import (
+    ConversationFailed, TextCorrection, ToolConversation, ToolFinished, ToolRejected,
+)
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 
 import magnet_provider.provider_events as _events
 from magnet_provider.failure_message import is_failure_message
@@ -71,7 +75,7 @@ class InterpreterRetirementError(RuntimeError):
 
     def __init__(self, diagnostic: str) -> None:
         self.diagnostic = diagnostic
-        super().__init__("Cannot continue interpretation: endpoint I/O retirement is unconfirmed; stop this runtime before replacement.")
+        super().__init__("Cannot continue interpretation: endpoint I/O cleanup is unconfirmed; replacement remains blocked.")
 
 
 class InterpreterUnavailableReason(StrEnum):
@@ -155,48 +159,28 @@ class InterpreterTool(StrEnum):
     REPORT_INPUT_PROBLEM = "report_input_problem"
 
 
-@dataclass(frozen=True, slots=True)
-class InterpreterToolInvocation:
-    """One transport-parsed tool invocation; generic dispatch validates it."""
-
-    name: object
-    arguments: object
-
-
-@dataclass(frozen=True, slots=True)
-class InterpreterTurn:
-    """One assistant message and its best-effort generic tool projection.
-
-    The normalized assistant message is retained only so a rejected invocation
-    can be followed by the OpenAI-required tool results and a correction. A
-    non-``None`` ``tool_call_ids`` tuple marks a message that can be continued
-    faithfully; malformed tool-call carriers set it to ``None``.
-    """
-
-    assistant_message: PromptMessage
-    invocation: InterpreterToolInvocation | None
-    tool_call_ids: tuple[str, ...] | None
-
-    def __post_init__(self) -> None:
-        if type(self.assistant_message) is not dict:
-            raise TypeError("assistant_message must be an object")
-        if (
-            self.invocation is not None
-            and type(self.invocation) is not InterpreterToolInvocation
-        ):
-            raise TypeError("invocation must be an InterpreterToolInvocation or None")
-        if self.tool_call_ids is not None and (
-            type(self.tool_call_ids) is not tuple
-            or any(
-                type(call_id) is not str or not call_id
-                for call_id in self.tool_call_ids
-            )
-        ):
-            raise TypeError("tool_call_ids must be a tuple of non-empty text")
-
-
-InterpreterCall = Callable[[InterpreterPrompt], Awaitable[InterpreterTurn]]
+InterpreterComplete = Callable[
+    [InterpreterPrompt, tuple[dict[str, object], ...]], Awaitable[PromptMessage],
+]
 InterpretationAdmission = Callable[[T], Awaitable[None]]
+
+
+class InterpreterConversation(Protocol):
+    """Actual tool/redaction grants and I/O owner for a shared conversation."""
+
+    @property
+    def tools(self) -> tuple[dict[str, object], ...]: ...
+
+    @property
+    def secrets(self) -> tuple[str, ...]: ...
+
+    @property
+    def identity(self) -> bytes: ...
+
+    @property
+    def retirement_confirmed(self) -> bool: ...
+
+    async def retire(self) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,15 +189,16 @@ class InterpreterEndpoint:
 
     configuration_id: str
     model: str
-    call: InterpreterCall
+    complete: InterpreterComplete
+    conversation: InterpreterConversation = field(repr=False)
 
     def __post_init__(self) -> None:
         require_interpreter_endpoint_identity(
             configuration_id=self.configuration_id,
             model=self.model,
         )
-        if not callable(self.call):
-            raise TypeError("call must be callable")
+        if not callable(self.complete):
+            raise TypeError("complete must be callable")
 
 
 def require_interpreter_endpoint_identity(
@@ -265,6 +250,51 @@ class _ReportedInputProblem(ValueError):
     def __init__(self, message: ModelGeneratedText) -> None:
         self.message = message
         super().__init__(message)
+
+
+class _ConversationEndpoint:
+    """Keep maintained call observers while delegating I/O ownership unchanged."""
+
+    def __init__(self, endpoint: InterpreterEndpoint) -> None:
+        self.endpoint = endpoint
+
+    @property
+    def identity(self):
+        return self.endpoint.conversation.identity
+
+    @property
+    def retirement_confirmed(self):
+        return self.endpoint.conversation.retirement_confirmed
+
+    async def complete(self, messages, tools):
+        return await self.endpoint.complete(deepcopy(messages), tools)
+
+    async def retire(self):
+        await self.endpoint.conversation.retire()
+
+
+async def _run_endpoint_conversation(endpoint, prompt, correction, dispatch):
+    context = endpoint.conversation
+    conversation = ToolConversation(
+        (_ConversationEndpoint(endpoint),), max_turns=MAX_TURNS_PER_ENDPOINT,
+        secrets=context.secrets, text_correction=TextCorrection(user_content=correction),
+    )
+    operation = None
+    try:
+        return await conversation.run(prompt, context.tools, dispatch)
+    except BaseException as error:
+        operation = error
+        raise
+    finally:
+        try:
+            await conversation.retire()
+        except BaseException as cleanup:
+            if context.retirement_confirmed:
+                if isinstance(operation, asyncio.CancelledError):
+                    raise operation from cleanup
+                if isinstance(cleanup, asyncio.CancelledError):
+                    raise
+            raise InterpreterRetirementError(core_failure_diagnostic(cleanup, maximum_chars=4096, secrets=context.secrets)) from cleanup
 
 
 async def interpret(
@@ -322,121 +352,87 @@ async def interpret(
         async with deadline:
             for endpoint in endpoints:
                 attempted.append(endpoint.configuration_id)
-                prompt = list(base_prompt)
 
-                for turn in count(1):
+                async def dispatch(name, arguments):
                     try:
-                        # Endpoint adapters do not own generic prompt history.
-                        # Isolate the bounded JSON-like message tree so a failed
-                        # adapter cannot contaminate repair or fallback.
-                        assistant = await endpoint.call(deepcopy(prompt))
-                    except InterpreterRetirementError as error:
-                        _report_endpoint_failure(
-                            report_endpoint_failure, endpoint.configuration_id,
-                            failure_kind="transport", provider_attempt_key=provider_attempt_key,
-                            failure_reason="retirement_unconfirmed", diagnostic=error.diagnostic,
-                        )
-                        raise
-                    except InterpreterTransportError as error:
-                        all_endpoints_exhausted_admission_repair = False
-                        endpoint_failures.append(error)
-                        _report_endpoint_failure(
-                            report_endpoint_failure,
-                            endpoint.configuration_id,
-                            failure_kind="transport",
-                            provider_attempt_key=provider_attempt_key,
-                            failure_reason=error.reason,
-                            diagnostic=error.diagnostic,
-                        )
-                        break
-                    if type(assistant) is not InterpreterTurn:
-                        all_endpoints_exhausted_admission_repair = False
-                        error = InterpreterProtocolError("invalid_turn_type")
-                        endpoint_failures.append(error)
-                        _report_endpoint_failure(
-                            report_endpoint_failure,
-                            endpoint.configuration_id,
-                            failure_kind="protocol",
-                            provider_attempt_key=provider_attempt_key,
-                            failure_reason=error.reason,
-                        )
-                        break
-
-                    has_repair_context = assistant.tool_call_ids is not None
-                    repair_exhausted = (
-                        turn >= MAX_TURNS_PER_ENDPOINT and has_repair_context
-                    )
-                    try:
-                        value, verbosity = _dispatch_turn(assistant, capability=capability)
+                        value, verbosity = _dispatch(name, arguments, capability=capability)
                         if admit_interpretation is not None:
                             await admit_interpretation(value)
                     except _ReportedInputProblem as problem:
                         raise ReportedInputProblem(
-                            problem.message,
-                            configuration_id=endpoint.configuration_id,
+                            problem.message, configuration_id=endpoint.configuration_id,
                             attempted_configuration_ids=tuple(attempted),
                         ) from problem
                     except InterpretationCandidateRejected as rejection:
-                        last_rejection = rejection.diagnostic
-                        if repair_exhausted or not has_repair_context:
-                            endpoint_failures.append(rejection)
-                            if not repair_exhausted:
-                                all_endpoints_exhausted_admission_repair = False
-                            _report_endpoint_failure(
-                                report_endpoint_failure,
-                                endpoint.configuration_id,
-                                failure_kind="admission",
-                                provider_attempt_key=provider_attempt_key,
-                                failure_reason=rejection.diagnostic,
-                                failure_state=(
-                                    "repair_exhausted"
-                                    if repair_exhausted
-                                    else "repair_unavailable"
-                                ),
-                            )
-                            break
-                        _append_repair(
-                            prompt,
-                            assistant=assistant,
-                            tool_result=rejection.diagnostic,
-                            correction=correction,
-                        )
-                        continue
+                        raise ToolRejected(rejection.diagnostic) from rejection
                     except InterpreterProtocolError as error:
-                        if repair_exhausted or not has_repair_context:
-                            all_endpoints_exhausted_admission_repair = False
-                            endpoint_failures.append(error)
-                            _report_endpoint_failure(
-                                report_endpoint_failure,
-                                endpoint.configuration_id,
-                                failure_kind="protocol",
-                                provider_attempt_key=provider_attempt_key,
-                                failure_reason=error.reason,
-                                failure_state=(
-                                    "repair_exhausted"
-                                    if repair_exhausted
-                                    else "repair_unavailable"
-                                ),
-                            )
-                            break
-                        # Keep the rejected assistant response in the same
-                        # bounded conversation. OpenAI tool calls must each
-                        # receive a matching result before the correction.
-                        _append_repair(
-                            prompt,
-                            assistant=assistant,
-                            tool_result=error.reason,
-                            correction=correction,
-                        )
-                        continue
+                        raise ToolRejected(error.reason) from error
+                    return ToolFinished((value, verbosity))
 
-                    return InterpretationResult(
-                        value=value,
-                        verbosity=verbosity,
-                        configuration_id=endpoint.configuration_id,
-                        model=endpoint.model,
-                        attempted_configuration_ids=tuple(attempted),
+                try:
+                    result = await _run_endpoint_conversation(endpoint, base_prompt, correction, dispatch)
+                except InterpreterRetirementError as error:
+                    _report_endpoint_failure(
+                        report_endpoint_failure, endpoint.configuration_id,
+                        failure_kind="transport", provider_attempt_key=provider_attempt_key,
+                        failure_reason="retirement_unconfirmed", diagnostic=error.diagnostic,
                     )
+                    raise
+                except InterpreterTransportError as error:
+                    all_endpoints_exhausted_admission_repair = False
+                    endpoint_failures.append(error)
+                    _report_endpoint_failure(
+                        report_endpoint_failure, endpoint.configuration_id,
+                        failure_kind="transport", provider_attempt_key=provider_attempt_key,
+                        failure_reason=error.reason, diagnostic=error.diagnostic,
+                    )
+                    continue
+                except InterpreterProtocolError as error:
+                    all_endpoints_exhausted_admission_repair = False
+                    endpoint_failures.append(error)
+                    _report_endpoint_failure(
+                        report_endpoint_failure, endpoint.configuration_id,
+                        failure_kind="protocol", provider_attempt_key=provider_attempt_key,
+                        failure_reason=error.reason,
+                    )
+                    continue
+                except ConversationFailed as error:
+                    endpoint_failures.append(error)
+                    corrections = error.correction_failures
+                    last = corrections[-1][1] if corrections else None
+                    rejection = None if last is None else last.__cause__
+                    exhausted = not error.endpoint_failures and len(corrections) == MAX_TURNS_PER_ENDPOINT
+                    # Earlier repaired protocol turns do not invalidate a final
+                    # scientific rejection at the endpoint's exhausted budget.
+                    if exhausted and type(rejection) is InterpretationCandidateRejected:
+                        last_rejection = rejection.diagnostic
+                        _report_endpoint_failure(
+                            report_endpoint_failure, endpoint.configuration_id,
+                            failure_kind="admission", provider_attempt_key=provider_attempt_key,
+                            failure_reason=rejection.diagnostic, failure_state="repair_exhausted",
+                        )
+                    else:
+                        all_endpoints_exhausted_admission_repair = False
+                        if error.endpoint_failures:
+                            reason = "invalid_tool_carrier"
+                        elif type(rejection) is InterpreterProtocolError:
+                            reason = rejection.reason
+                        else:
+                            reason = str(last) if type(last) is ToolRejected else "invalid_tool_carrier"
+                        _report_endpoint_failure(
+                            report_endpoint_failure, endpoint.configuration_id,
+                            failure_kind="protocol", provider_attempt_key=provider_attempt_key,
+                            failure_reason=reason,
+                            failure_state="repair_exhausted" if exhausted else "repair_unavailable",
+                            diagnostic=core_failure_diagnostic(error, maximum_chars=4096, secrets=endpoint.conversation.secrets),
+                        )
+                    continue
+                value, verbosity = result.value
+                return InterpretationResult(
+                    value=value, verbosity=verbosity,
+                    configuration_id=endpoint.configuration_id, model=endpoint.model,
+                    attempted_configuration_ids=tuple(attempted),
+                )
     except TimeoutError as error:
         if not deadline.expired():
             # Endpoint adapters must translate their own operational timeouts
@@ -510,33 +506,6 @@ def _report_endpoint_failure(
     )
 
 
-def _append_repair(
-    prompt: InterpreterPrompt,
-    *,
-    assistant: InterpreterTurn,
-    tool_result: str,
-    correction: str,
-) -> None:
-    """Continue one rejected assistant turn in its original conversation.
-
-    An empty retained ID tuple is a normal turn with no tool results to append.
-    Only ``None`` means the adapter could not retain a faithful continuation.
-    """
-
-    if assistant.tool_call_ids is None:
-        raise AssertionError("repair requires retained assistant context")
-    prompt.append(assistant.assistant_message)
-    prompt.extend(
-        {
-            "role": "tool",
-            "tool_call_id": call_id,
-            "content": tool_result,
-        }
-        for call_id in assistant.tool_call_ids
-    )
-    prompt.append({"role": "user", "content": correction})
-
-
 def _require_publishable_diagnostic(value: object, /) -> str:
     """Apply the existing Attempt-message contract to provider evidence."""
 
@@ -597,23 +566,6 @@ def _read_prompt(path: Path) -> str:
     if not prompt.strip():
         raise ValueError("prompt must contain non-whitespace text")
     return prompt
-
-
-def _dispatch_turn(
-    turn: InterpreterTurn,
-    *,
-    capability: InterpretationCapability[T],
-) -> tuple[T, ResultVerbosity]:
-    invocation = turn.invocation
-    if type(invocation) is not InterpreterToolInvocation:
-        raise InterpreterProtocolError("missing_tool_invocation")
-    if type(invocation.name) is not str or type(invocation.arguments) is not dict:
-        raise InterpreterProtocolError("invalid_tool_invocation_fields")
-    return _dispatch(
-        invocation.name,
-        invocation.arguments,
-        capability=capability,
-    )
 
 
 def _dispatch(

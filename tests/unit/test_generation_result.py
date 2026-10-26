@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import json
 import unittest
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 
 from magnet_provider.generation_result import GenerationResultTooLarge, generation_result_json
 

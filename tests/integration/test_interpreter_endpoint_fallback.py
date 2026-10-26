@@ -41,12 +41,12 @@ _BINDINGS = (
 )
 
 
-def _completion(value, *, invalid=False, problem=False):
+def _completion(value, *, invalid=False, problem=False, call_id):
     arguments = {'message': 'Provide the missing molecular formula.'} if problem else {'value': value, 'verbosity': 'medium'}
     return {'choices': [{'finish_reason': 'tool_calls', 'message': {
         'role': 'assistant', 'content': None,
         'reasoning_content': 'Private fixture reasoning.',
-        'tool_calls': [{'id': 'fixture-call', 'type': 'function', 'function': {
+        'tool_calls': [{'id': call_id, 'type': 'function', 'function': {
             'name': 'report_input_problem' if problem else 'submit_interpretation',
             'arguments': 'not JSON' if invalid else json.dumps(arguments),
         }}],
@@ -88,6 +88,7 @@ class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
                 response = HttpResponse(200, (), json.dumps(_completion(
                     submitted, invalid=primary and behavior == 'protocol',
                     problem=primary and behavior == 'reported_problem',
+                    call_id=f"fixture-call-{len(requests)}",
                 )).encode())
             return response
 

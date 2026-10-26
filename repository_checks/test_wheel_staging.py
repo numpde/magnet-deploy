@@ -2,13 +2,16 @@
 
 from hashlib import sha256
 import json
+from importlib import metadata
 from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 _HELPER = runpy.run_path("/reviewed-root/scripts/stage-wheels.py")
+_INSTALLER = runpy.run_path("/reviewed-root/scripts/install-native-sdk.py")
 
 
 class WheelStagingTests(unittest.TestCase):
@@ -56,3 +59,43 @@ class WheelStagingTests(unittest.TestCase):
         with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "install lock"):
             _HELPER["verify_release"](self.context)
         self.assertFalse((self.context / ".wheelhouse").exists())
+
+    def test_native_stages_only_sdk_closure_without_provider_project_inputs(self):
+        (self.context / "pyproject.toml").unlink()
+        (self.context / "requirements.lock").unlink()
+        (self.cache / "unrelated_model-9.0-py3-none-any.whl").write_bytes(b"unrelated")
+        _HELPER["stage"](self.context, self.cache, native=True)
+        self.assertEqual(
+            {path.name for path in (self.context / ".wheelhouse").iterdir()},
+            {self.core.name},
+        )
+
+
+class NativeSdkInstallationTests(unittest.TestCase):
+    def test_conflicting_scientific_dependency_stops_before_pip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "install.lock"
+            lock.write_text("scientific-dependency==2.0\n")
+            with patch.object(metadata, "version", return_value="1.0"), patch(
+                "subprocess.run",
+            ) as install, self.assertRaises(SystemExit) as raised:
+                _INSTALLER["install"](lock, Path("/wheels"))
+        install.assert_not_called()
+        self.assertIn("scientific-dependency", str(raised.exception))
+        self.assertIn("1.0", str(raised.exception))
+        self.assertIn("2.0", str(raised.exception))
+
+    def test_matching_and_missing_dependencies_still_use_offline_hash_admission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory) / "install.lock"
+            lock.write_text("scientific-dependency==2.0\nprovider-core==0.2.1\n")
+            with patch.object(metadata, "version", side_effect=(
+                "2.0", metadata.PackageNotFoundError("provider-core"),
+            )), patch("subprocess.run") as install:
+                _INSTALLER["install"](lock, Path("/wheels"))
+        self.assertEqual(install.call_count, 2)
+        arguments = install.call_args_list[0].args[0]
+        for option in ("--ignore-installed", "--no-index", "--require-hashes", "--no-deps", "--find-links=/wheels"):
+            self.assertIn(option, arguments)
+        self.assertEqual(install.call_args_list[1].args[0][-2:], ["pip", "check"])
+        self.assertTrue(all(call.kwargs["check"] for call in install.call_args_list))

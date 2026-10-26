@@ -8,7 +8,7 @@ from typing import cast
 
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.runner_session import RunnerSession, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (

@@ -17,8 +17,9 @@ tool repair; it is not silently defaulted by Python. InterpretationResult
 carries the typed level; constructors and admission still receive only the
 scientific input.
 
-result_verbosity.py owns the three levels, cumulative low/medium selection and
-max bypass. Analysis exporters supply their own field lists and nesting.
+The SDK ResultVerbosity owns the three levels. Magnet result_verbosity.py retains
+cumulative low/medium field selection and max bypass. Analysis exporters supply
+their own field lists and nesting.
 Missing owned fields fail at the exporter; unknown fields survive max.
 There is no recursive path language, field registry, or separate input parser.
 

@@ -583,6 +583,18 @@ class AttemptStarted(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RunnerChildRetirementConfirmed(ProviderEvent):
+    """Native child cleanup acknowledged by its owner, not scientific success."""
+
+    EVENT_CODE = "runner_child_retirement_confirmed"
+
+    runner_role: str
+    operation: str
+    returncode: int
+    scratch_released: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AttemptCompleted(ProviderEvent):
     EVENT_CODE = "attempt_completed"
 
@@ -965,6 +977,7 @@ class StartupValidated(ProviderEvent):
 
 
 PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
+    RunnerChildRetirementConfirmed,
     ProviderEndpointProblemDiagnostic,
     InterpreterEndpointFailed,
     ProgressUnconfirmed,

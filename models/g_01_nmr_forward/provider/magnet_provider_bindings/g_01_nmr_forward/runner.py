@@ -8,6 +8,7 @@ identity and retires the boot after a reported execution failure.
 from __future__ import annotations
 
 import socket
+
 from typing import cast
 
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput

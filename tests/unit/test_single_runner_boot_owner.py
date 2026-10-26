@@ -126,21 +126,29 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             await owner.use(_success)
         await owner.aclose()
 
-    async def test_operation_failure_precedes_retained_close_failure(self) -> None:
+    async def test_operation_and_retirement_failure_are_both_retained(self) -> None:
         boot = _FakeBoot()
         close_failure = _CloseFailure("close failed")
         boot.close_error = close_failure
         owner = _owner(boot)
         await owner.ensure_ready()
+        operation_failure = RuntimeError("fixture failure")
 
-        with self.assertRaisesRegex(RuntimeError, "fixture failure"):
-            await owner.use(_failure)
+        async def fail(_boot):
+            raise operation_failure
+
+        with self.assertRaises(RuntimeError) as stopped:
+            await owner.use(fail)
+        self.assertIs(type(stopped.exception), RuntimeError)
+        causes = stopped.exception.__cause__
+        self.assertIsInstance(causes, BaseExceptionGroup)
+        self.assertEqual(causes.exceptions, (operation_failure, close_failure))
         with self.assertRaises(_CloseFailure) as raised:
             await owner.aclose()
 
         self.assertIs(raised.exception, close_failure)
 
-    async def test_operation_cancellation_precedes_retained_close_failure(
+    async def test_cancelled_operation_with_failed_retirement_is_failed_stop(
         self,
     ) -> None:
         boot = _FakeBoot()
@@ -156,28 +164,44 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
         await started.wait()
 
         operation.cancel()
-        with self.assertRaises(asyncio.CancelledError):
+        with self.assertRaises(RuntimeError) as stopped:
             await operation
+        self.assertIs(type(stopped.exception), RuntimeError)
+        self.assertFalse(operation.cancelled())
+        causes = stopped.exception.__cause__
+        self.assertIsInstance(causes, BaseExceptionGroup)
+        self.assertIsInstance(causes.exceptions[0], asyncio.CancelledError)
+        self.assertIs(causes.exceptions[1], close_failure)
         with self.assertRaises(RuntimeError) as raised:
             await owner.aclose()
 
         self.assertIs(raised.exception, close_failure)
 
-    async def test_cancellation_during_detach_precedes_both_failures(self) -> None:
+    async def test_cancellation_during_detach_does_not_hide_either_failure(self) -> None:
         boot = _FakeBoot()
         boot.close_release = asyncio.Event()
         close_failure = RuntimeError("close failed")
         boot.close_error = close_failure
         owner = _owner(boot)
         await owner.ensure_ready()
-        operation = asyncio.create_task(owner.use(_failure))
+        operation_failure = RuntimeError("fixture failure")
+
+        async def fail(_boot):
+            raise operation_failure
+
+        operation = asyncio.create_task(owner.use(fail))
         await boot.closed.wait()
 
         operation.cancel()
         await asyncio.sleep(0)
         boot.close_release.set()
-        with self.assertRaises(asyncio.CancelledError):
+        with self.assertRaises(RuntimeError) as stopped:
             await operation
+        self.assertIs(type(stopped.exception), RuntimeError)
+        self.assertFalse(operation.cancelled())
+        causes = stopped.exception.__cause__
+        self.assertIsInstance(causes, BaseExceptionGroup)
+        self.assertEqual(causes.exceptions, (operation_failure, close_failure))
         with self.assertRaises(RuntimeError) as raised:
             await owner.aclose()
 

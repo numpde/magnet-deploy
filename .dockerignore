@@ -60,6 +60,7 @@ containers/provider/*
 scripts/*
 !scripts/dependency-lock.sh
 !scripts/stage-wheels.py
+!scripts/install-native-sdk.py
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
 !scripts/operator-git.sh

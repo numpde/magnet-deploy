@@ -3,7 +3,8 @@
 from dataclasses import asdict
 import json
 
-from magnet_provider.result_verbosity import ResultVerbosity, result_fields
+from provider_core.result_verbosity import ResultVerbosity
+from magnet_provider.result_verbosity import result_fields
 
 
 class GenerationResultTooLarge(Exception):

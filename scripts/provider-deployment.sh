@@ -928,13 +928,14 @@ build_captured_image() {
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] ||
         fail 'captured image build received a malformed Git revision'
     local build_interface=system wheelhouse=''
-    if [[ "$component" == provider ]]; then
+    if [[ "$component" == runner ]]; then
+        resolve_image_build_interface build_interface || exit $?
+    fi
+    if [[ "$component" == provider || "$component" == runner ]]; then
         resolve_operator_input wheelhouse WHEELHOUSE \
             "${WHEELHOUSE_INPUT_ORIGIN:-undefined}" "${WHEELHOUSE_INPUT:-}" || exit $?
         [[ "$wheelhouse" == /* ]] || fail \
-            'Cannot build the provider image: WHEELHOUSE must be an absolute directory. No image build was started.'
-    else
-        resolve_image_build_interface build_interface || exit $?
+            "Cannot build the $component image: WHEELHOUSE must be an absolute directory. No image build was started."
     fi
 
     local deadline dockerfile rerun runner='' target=''
@@ -966,7 +967,7 @@ build_captured_image() {
             target=$2
             deadline=6h
             dockerfile="models/$runner/runner/Dockerfile.runner"
-            rerun="Rerun: make runner/image/build RUNNER=$runner TARGET=$target IMAGE_BUILD_INTERFACE=$build_interface"
+            rerun="Rerun: make runner/image/build RUNNER=$runner TARGET=$target IMAGE_BUILD_INTERFACE=$build_interface WHEELHOUSE=$wheelhouse"
             materialize_arguments+=("$runner" "$target")
             ;;
         *) fail "unknown captured image component: $component" ;;
@@ -996,6 +997,8 @@ build_captured_image() {
             "$image_build_context" "$wheelhouse" || return
     fi
     if [[ "$component" == runner ]]; then
+        python3 -B -P "$repo_root/scripts/stage-wheels.py" native \
+            "$image_build_context" "$wheelhouse" || return
         read_runner_identity runner_ref runner_contract \
             "$image_build_context" "$runner"
         [[ "$runner_ref" == "$runner" ]] ||
@@ -1415,6 +1418,25 @@ run_runner_check() {
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot complete runner proof: the provider-side composition probe did not complete successfully.'
     local runner_exit_status
+    local retirement_deadline=$((SECONDS + 30)) retirement_observed=0 runner_logs operation
+    while (( SECONDS < retirement_deadline )); do
+        status=0
+        runner_logs="$(run_bounded 5s docker logs --tail 80 "$runner_container" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete runner proof: bounded child-retirement logs could not be read.'
+        operation="$(runner_child_operation "$runner_logs")" || operation=''
+        if [[ -n "$operation" ]] && runner_child_retirement_returncode "$operation" "$runner_logs" >/dev/null; then
+            retirement_observed=1
+            break
+        fi
+        sleep 1
+    done
+    (( retirement_observed )) || fail \
+        'Cannot complete runner proof: the successful provider probe was not followed by the latest native child retirement within 30 seconds.'
+    status=0
+    run_runner_check_compose 45s stop "$runner_check_service" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete runner proof: the retired child supervisor could not be stopped.'
     status=0
     runner_exit_status="$(run_bounded 30s docker wait "$runner_container")" || status=$?
     if (( status == 130 || status == 143 )); then
@@ -1422,8 +1444,8 @@ run_runner_check() {
     fi
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot complete runner proof: the provider probe closed, but the runner terminal status was not observed within 30 seconds.'
-    [[ "$runner_exit_status" == 72 ]] || fail \
-        "Cannot complete runner proof: the runner returned $runner_exit_status after provider owner close; expected owner-loss status 72."
+    [[ "$runner_exit_status" == 0 ]] || fail \
+        "Cannot complete runner proof: the supervisor returned $runner_exit_status after acknowledged child retirement and explicit stop; expected status 0."
     runner_check_assertions_passed=1
     run_runner_check_compose 2m down --volumes --remove-orphans
     runner_check_cleanup_required=0
@@ -1523,37 +1545,90 @@ append_provider_proof_binding() {
     files+=(-f "$contribution")
 }
 
-verify_g01_recovery_retirement() {
-    local exit_status=$1 first_logs=$2
-    local authored_failure=false line
-    # The source-frame excerpt can repeat the reason; require the owning log
-    # line to contain the correlated phase, error type and admitted diagnostic.
+runner_child_operation() {
+    local logs=$1 operation='' line
+    local started='event=child_started operation=([0-9a-f]{32}) pid=[0-9]+$'
     while IFS= read -r line; do
-        if [[ "$line" == *phase=projection*error_type=ServingExecutionError*'a predicted value is not a number (NaN) or is infinite'* ]]; then
-            authored_failure=true
-            break
+        if [[ "$line" =~ $started ]]; then
+            operation=${BASH_REMATCH[1]}
         fi
-    done <<< "$first_logs"
-    [[ "$first_logs" == *event=native_prediction_returned* && \
-        "$authored_failure" == true && \
-        "$first_logs" != *private-g01-projection-fault* ]] || fail \
-        'Cannot complete G01 recovery proof: runner logs did not confirm native prediction followed by the injected, worker-authored finite-value projection failure.'
-    # Runner.predict retires the socket on the failed frame. If that hangup
-    # reaches the supervisor before its worker pidfd is ready, owner-loss 72
-    # wins over the worker returning 70 (owner_session_supervisor.py:93-120).
-    # Neither terminal status alone proves that the intended fault occurred.
-    case "$exit_status" in
-        70)
-            [[ "$first_logs" == *'event=worker_exited returncode=70'* ]] || fail \
-                'Cannot complete G01 recovery proof: exit 70 lacks the matching supervisor worker-exit event.'
-            ;;
-        72)
-            [[ "$first_logs" == *event=owner_session_lost* ]] || fail \
-                'Cannot complete G01 recovery proof: exit 72 lacks the matching supervisor owner-loss event.'
-            ;;
-        *) fail 'Cannot complete G01 recovery proof: the fault runner returned an unsupported terminal status; expected execution failure 70 or owner-loss 72.' ;;
-    esac
-    printf 'G01 output-failure retirement observed: container_exit=%s.\n' "$exit_status"
+    done <<< "$logs"
+    [[ -n "$operation" ]] || return 1
+    printf '%s\n' "$operation"
+}
+
+g01_fault_child_operation() {
+    local logs=$1 operation='' native_operation='' line
+    local started='event=child_started operation=([0-9a-f]{32}) pid=[0-9]+$'
+    [[ "$logs" != *private-g01-projection-fault* ]] || return 1
+    while IFS= read -r line; do
+        if [[ "$line" =~ $started ]]; then
+            operation=${BASH_REMATCH[1]}
+        elif [[ "$line" == *event=native_prediction_returned* ]]; then
+            native_operation=$operation
+        elif [[ -n "$operation" && "$native_operation" == "$operation" && \
+            "$line" == *phase=projection*error_type=ServingExecutionError*'a predicted value is not a number (NaN) or is infinite'* ]]; then
+            printf '%s\n' "$operation"
+            return 0
+        fi
+    done <<< "$logs"
+    return 1
+}
+
+runner_child_retirement_returncode() {
+    local operation=$1 logs=$2 line
+    local retired='event=child_retired operation=([0-9a-f]{32}) returncode=(-?[0-9]+) reason=(exited|owner_lost|shutdown|deadline)$'
+    while IFS= read -r line; do
+        if [[ "$line" =~ $retired && "${BASH_REMATCH[1]}" == "$operation" ]]; then
+            printf '%s\n' "${BASH_REMATCH[2]}"
+            return 0
+        fi
+    done <<< "$logs"
+    return 1
+}
+
+verify_runner_provider_retirement() {
+    local role=$1 operation=$2 runner_logs=$3 provider_logs=$4 returncode line
+    local receipt="provider_event='runner_child_retirement_confirmed'; runner_role='([a-z0-9][a-z0-9_]{0,127})'; operation='([0-9a-f]{32})'; returncode=(-?[0-9]+); scratch_released=True$"
+    [[ "$runner_logs" != *private-g01-projection-fault* && \
+        "$provider_logs" != *private-g01-projection-fault* ]] || return 1
+    returncode="$(runner_child_retirement_returncode "$operation" "$runner_logs")" || return 1
+    while IFS= read -r line; do
+        if [[ "$line" =~ $receipt && "${BASH_REMATCH[1]}" == "$role" && \
+            "${BASH_REMATCH[2]}" == "$operation" && "${BASH_REMATCH[3]}" == "$returncode" ]]; then
+            return 0
+        fi
+    done <<< "$provider_logs"
+    return 1
+}
+
+wait_runner_provider_retirement() {
+    local runner_container=$1 provider_container=$2 role=$3 selector=$4 seconds=$5
+    local deadline=$((SECONDS + seconds)) runner_logs provider_logs operation status
+    while (( SECONDS < deadline )); do
+        status=0
+        runner_logs="$(run_bounded 5s docker logs --tail 80 "$runner_container" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot observe runner child retirement: bounded logs from the exact runner container could not be read.'
+        status=0
+        provider_logs="$(run_bounded 5s docker logs --tail 80 "$provider_container" 2>&1)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot observe runner child retirement: bounded logs from the exact provider container could not be read.'
+        [[ "$runner_logs" != *private-g01-projection-fault* && \
+            "$provider_logs" != *private-g01-projection-fault* ]] || fail \
+            'Cannot complete provider proof: a participant log disclosed the private fault sentinel.'
+        if [[ "$selector" == fault ]]; then
+            operation="$(g01_fault_child_operation "$runner_logs")" || operation=''
+        else
+            operation="$(runner_child_operation "$runner_logs")" || operation=''
+        fi
+        if [[ -n "$operation" ]] && verify_runner_provider_retirement "$role" "$operation" "$runner_logs" "$provider_logs"; then
+            printf 'Runner child retirement acknowledged: role=%s operation=%s.\n' "$role" "$operation"
+            return 0
+        fi
+        sleep 1
+    done
+    fail 'Cannot continue provider proof: correlated native child retirement and provider scratch-release acknowledgment were not observed within the bounded wait; captured logs were not published.'
 }
 
 verify_g01_prediction_count() {
@@ -2036,10 +2111,13 @@ run_provider_check() (
     done
 
     local observed_images expected_images
+    local -A runner_roles_by_service=()
     local -a expected_image_records=("$fixture_image_id" "$fixture_image_id" "$provider_image_id")
     for key in "${product_implementation_refs[@]}"; do
-        [[ -z "${product_runner_ref_by_implementation[$key]}" ]] ||
-            expected_image_records+=("${runner_images[$key]}")
+        [[ -n "${product_runner_ref_by_implementation[$key]}" ]] || continue
+        expected_image_records+=("${runner_images[$key]}")
+        implementation_runner_service service "$key"
+        runner_roles_by_service[$service]=${product_runner_ref_by_implementation[$key]}
     done
     printf -v expected_images '%s\n' "${expected_image_records[@]}"
     expected_images=${expected_images%$'\n'}
@@ -2176,16 +2254,9 @@ run_provider_check() (
             'Cannot continue G01 start replay: the ambiguous Attempt was skipped, but the next-Job hold could not be removed.'
     fi
     if [[ "$scenario" == g01-recovery ]]; then
-        local first_runner=${runner_containers[0]} first_logs peer_logs replacement_image_state
-        status=0
-        runner_status="$(run_bounded 5m docker wait "$first_runner")" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot complete G01 recovery proof: the first runner terminal status was not observed within five minutes.'
-        status=0
-        first_logs="$(run_bounded 30s docker logs --tail 80 "$first_runner" 2>&1)" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot complete G01 recovery proof: bounded logs from the exited runner could not be collected.'
-        verify_g01_recovery_retirement "$runner_status" "$first_logs"
+        local first_runner=${runner_containers[0]} peer_logs replacement_image_state
+        wait_runner_provider_retirement "$first_runner" "$provider_container" \
+            "${runner_roles_by_service[${runner_services[0]}]}" fault 300
 
         local receipt_deadline=$((SECONDS + 120)) receipt_observed=0
         while (( SECONDS < receipt_deadline )); do
@@ -2262,6 +2333,13 @@ run_provider_check() (
     [[ "$provider_status" == 0 ]] || fail \
         "Cannot complete provider proof: the provider exited with status $provider_status after completing the Job."
     for index in "${!runner_containers[@]}"; do
+        service=${runner_services[$index]}
+        wait_runner_provider_retirement "${runner_containers[$index]}" "$provider_container" \
+            "${runner_roles_by_service[$service]}" latest 45
+        status=0
+        run_provider_check_compose 45s stop "$service" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot complete provider proof: $service child retirement was acknowledged, but its listening supervisor could not be stopped."
         status=0
         runner_status="$(
             run_bounded 45s docker wait "${runner_containers[$index]}"
@@ -2270,9 +2348,9 @@ run_provider_check() (
             exit "$status"
         fi
         (( status == 0 )) || exit_external_failure "$status" \
-            "Cannot complete provider proof: the provider exited cleanly, but ${runner_services[$index]} owner-loss status was not observed within 45 seconds."
-        [[ "$runner_status" == 72 ]] || fail \
-            "Cannot complete provider proof: ${runner_services[$index]} returned $runner_status after provider owner close; expected owner-loss status 72."
+            "Cannot complete provider proof: the provider exited cleanly, but ${runner_services[$index]} supervisor terminal status was not observed within 45 seconds."
+        [[ "$runner_status" == 0 ]] || fail \
+            "Cannot complete provider proof: ${runner_services[$index]} returned $runner_status after acknowledged child retirement and explicit supervisor stop; expected status 0."
     done
     if [[ "$scenario" == g01-start-replay ]]; then
         local final_start_logs

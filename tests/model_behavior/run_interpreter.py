@@ -5,7 +5,7 @@ import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import AsyncExitStack
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path, PurePosixPath
 import sys
@@ -16,14 +16,13 @@ from typing import cast
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
     InterpretationCapability,
     InterpreterEndpoint,
     InterpreterProtocolError,
     InterpreterTransportError,
-    InterpreterTurn,
     InterpreterUnavailable,
     MAX_TURNS_PER_ENDPOINT,
     ReportedInputProblem,
@@ -145,7 +144,7 @@ class _ObservedCall:
         capture_model_output: bool,
         secrets: tuple[str, ...] = (),
     ) -> None:
-        self._call = endpoint.call
+        self._complete = endpoint.complete
         self._capture_model_output = capture_model_output
         self._secrets = secrets
         self._forbidden = forbidden
@@ -155,26 +154,26 @@ class _ObservedCall:
         self.transport_failure: str | None = None
         self.turns = 0
 
-    async def __call__(self, prompt: list[dict[str, object]]) -> InterpreterTurn:
+    async def __call__(self, prompt: list[dict[str, object]], tools) -> dict[str, object]:
         self.turns += 1
         if self._capture_model_output:
             transcript = {"request_messages": deepcopy(prompt)}
             self.model_outputs.append(self._render_transcript(transcript))
         try:
-            turn = await self._call(prompt)
+            message = await self._complete(prompt, tools)
         except InterpreterTransportError as error:
             self.transport_failure = error.reason
             raise
-        content = turn.assistant_message.get("content")
+        content = message.get("content")
         if content not in (None, ""):
             self.ordinary_content_seen = True
-        rendered = json.dumps(turn.assistant_message, ensure_ascii=False)
+        rendered = json.dumps(message, ensure_ascii=False)
         if any(marker in rendered for marker in self._forbidden):
             self.forbidden_seen = True
         if self._capture_model_output:
-            transcript["assistant_message"] = turn.assistant_message
+            transcript["assistant_message"] = message
             self.model_outputs[-1] = self._render_transcript(transcript)
-        return turn
+        return message
 
     def _render_transcript(self, transcript) -> str:
         # These are the existing JSON message carriers, not arbitrary objects.
@@ -612,11 +611,7 @@ async def _observe(
         capture_model_output=show_model_output,
         secrets=secrets,
     )
-    observed_endpoint = InterpreterEndpoint(
-        endpoint.configuration_id,
-        endpoint.model,
-        observed_call,
-    )
+    observed_endpoint = replace(endpoint, complete=observed_call)
     observed_capability = _ObservedCapability(
         binding.capability_factory(),
         inject_rejection=evaluation.mode == "forced_repair",
@@ -691,14 +686,14 @@ async def _observe(
 async def _check_endpoint(endpoint: InterpreterEndpoint) -> _EndpointCheck:
     started = monotonic()
     try:
-        await endpoint.call(
+        await endpoint.complete(
             [
                 {"role": "system", "content": "Use exactly one available tool."},
                 {
                     "role": "user",
                     "content": "Report that no interpretation input was provided.",
                 },
-            ]
+            ], endpoint.conversation.tools,
         )
     except InterpreterTransportError as error:
         return _EndpointCheck(
@@ -797,10 +792,10 @@ async def _run(
         )
         stack.push_async_callback(endpoints.retire)
         for endpoint in endpoints.endpoints:
-            async def paced_call(prompt, _call=endpoint.call):
+            async def paced_complete(prompt, tools, _complete=endpoint.complete):
                 await pace_request()
-                return await _call(prompt)
-            endpoint = InterpreterEndpoint(endpoint.configuration_id, endpoint.model, paced_call)
+                return await _complete(prompt, tools)
+            endpoint = replace(endpoint, complete=paced_complete)
             check = await _check_endpoint(endpoint)
             endpoint_checks += 1
             check_passed = check.transport_failure is None

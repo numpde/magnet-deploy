@@ -509,6 +509,18 @@ _EVENT_CASES = (
         f"provider_event='provider_hello_published'; accepted_at='{_AT_TEXT}'",
     ),
     (
+        events.RunnerChildRetirementConfirmed(
+            runner_role="e_01_jvae_nmrexp",
+            operation="0123456789abcdef0123456789abcdef",
+            returncode=-9,
+            scratch_released=True,
+        ),
+        "provider_event='runner_child_retirement_confirmed'; "
+        "runner_role='e_01_jvae_nmrexp'; "
+        "operation='0123456789abcdef0123456789abcdef'; "
+        "returncode=-9; scratch_released=True",
+    ),
+    (
         events.StartupValidated(
             product_id="default",
             config_schema_id="magnet.provider.process.v1_2",

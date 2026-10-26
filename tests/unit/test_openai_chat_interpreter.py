@@ -1,4 +1,4 @@
-"""Prove product configuration and normalization over the shared chat carrier."""
+"""Prove product grants and owned raw completions over the shared chat carrier."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, contextmanager
 from copy import deepcopy
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 import json
 import ssl
 from pathlib import Path
@@ -125,7 +125,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         schema = deepcopy(_SUBMIT_VALUE_SCHEMA)
         async with _loaded_endpoints(handle, value_schema=schema) as (endpoints, transport):
             schema["properties"]["answer"]["type"] = "string"
-            await endpoints.endpoints[0].call([])
+            await _complete(endpoints.endpoints[0], [])
 
         body = json.loads(requests[0].content)
         self.assertEqual(
@@ -213,94 +213,11 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
 
         async with _loaded_endpoints(handle) as (endpoints, transport):
             endpoint = endpoints.endpoints[0]
-            first = await endpoint.call([{"role": "user", "content": "fixture"}])
-            self.assertIsNone(first.invocation)
-            await endpoint.call([first.assistant_message,
+            first = await _complete(endpoint, [{"role": "user", "content": "fixture"}])
+            await _complete(endpoint, [first,
                                  {"role": "tool", "tool_call_id": "repair", "content": "Rejected"}])
-        self.assertEqual(first.assistant_message, message)
+        self.assertEqual(first, message)
         self.assertEqual(requests[1]["messages"][0]["reasoning_content"], message["reasoning_content"])
-
-
-    async def test_optional_reasoning_rejects_non_text_values(self) -> None:
-        for value in (False, 1, [], {}):
-            with self.subTest(value=value):
-                response = _completion("submit_interpretation", {"value": {"answer": 1}})
-                response["choices"][0]["message"]["reasoning_content"] = value
-
-                async def handle(_request):
-                    return _response(200, document=response)
-
-                async with _loaded_endpoints(handle) as (endpoints, transport):
-                    with self.assertRaises(InterpreterTransportError) as caught:
-                        await endpoints.endpoints[0].call([])
-                self.assertEqual(caught.exception.reason, "invalid_response_envelope")
-
-
-    async def test_null_reasoning_does_not_change_the_message_contract(self) -> None:
-        response = _completion("submit_interpretation", {"value": {"answer": 1}})
-        response["choices"][0]["message"]["reasoning_content"] = None
-
-        async def handle(_request):
-            return _response(200, document=response)
-
-        async with _loaded_endpoints(handle) as (endpoints, transport):
-            turn = await endpoints.endpoints[0].call([])
-        self.assertNotIn("reasoning_content", turn.assistant_message)
-
-
-    async def test_invalid_arguments_keep_repairable_assistant_turn(self) -> None:
-        message = _completion_message(
-            "submit_interpretation",
-            "not JSON",
-            call_id="broken-call",
-        )
-
-        async def handle(_request: httpx.Request) -> httpx.Response:
-            return _response(200, document={"choices": [{"message": message}]})
-
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            directory = Path(temporary_directory)
-            _write_config(directory / "10-only.toml")
-            with _transport_factory(handle):
-                endpoint = _load_and_bind_endpoints(
-                    directory,
-                    request_timeout_seconds=4,
-                    turn_timeout_seconds=10,
-                ).endpoints[0]
-                turn = await endpoint.call(
-                    [{"role": "system", "content": "generic"}]
-                )
-
-        self.assertIsNone(turn.invocation)
-        self.assertEqual(turn.tool_call_ids, ("broken-call",))
-        self.assertEqual(turn.assistant_message, message)
-
-
-    async def test_plain_assistant_turn_requires_no_tool_results(self) -> None:
-        message = {
-            "role": "assistant",
-            "content": "I need to correct that response.",
-        }
-
-        async def handle(_request: httpx.Request) -> httpx.Response:
-            return _response(200, document={"choices": [{"message": message}]})
-
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            directory = Path(temporary_directory)
-            _write_config(directory / "10-only.toml")
-            with _transport_factory(handle):
-                endpoint = _load_and_bind_endpoints(
-                    directory,
-                    request_timeout_seconds=4,
-                    turn_timeout_seconds=10,
-                ).endpoints[0]
-                turn = await endpoint.call(
-                    [{"role": "system", "content": "generic"}]
-                )
-
-        self.assertIsNone(turn.invocation)
-        self.assertEqual(turn.tool_call_ids, ())
-        self.assertEqual(turn.assistant_message, message)
 
 
     async def test_rejects_unknown_reasoning_effort(self) -> None:
@@ -445,7 +362,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             with _transport_factory(handle) as transports:
                 owner = _load_and_bind_endpoints(directory, request_timeout_seconds=4, turn_timeout_seconds=10)
                 try:
-                    turns = [await endpoint.call([]) for endpoint in owner.endpoints]
+                    turns = [await _complete(endpoint, []) for endpoint in owner.endpoints]
                 finally:
                     await owner.retire()
         self.assertEqual([endpoint.configuration_id for endpoint in owner.endpoints], ["remote", "local"])
@@ -458,10 +375,46 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parameters["properties"]["verbosity"]["enum"], ["low", "medium", "max"])
         self.assertEqual(parameters["required"], ["value", "verbosity"])
         self.assertFalse(parameters["additionalProperties"])
-        self.assertTrue(all(turn.invocation.arguments == {"value": {"answer": 1}} for turn in turns))
+        self.assertTrue(all(json.loads(turn["tool_calls"][0]["function"]["arguments"]) == {"value": {"answer": 1}} for turn in turns))
         self.assertTrue(all(transport.maximum_bytes == [256 * 1024] for transport in transports))
         self.assertTrue(all(transport.settings.exchange_seconds == 4 for transport in transports))
         self.assertTrue(all(transport.settings.retirement_seconds == 5 for transport in transports))
+
+    async def test_shared_conversation_frozen_tools_reach_the_real_wire(self):
+        requests = []
+
+        async def handle(request):
+            requests.append(json.loads(request.content))
+            return _response(200, document=_completion(
+                "submit_interpretation", {"value": {"answer": 1}, "verbosity": "medium"},
+            ))
+
+        async with _loaded_endpoints(handle) as (owner, _transport):
+            endpoint = owner.endpoints[0]
+            captured = json.loads(json.dumps(endpoint.conversation.tools))
+            complete = endpoint.complete
+
+            async def observe(messages, tools):
+                endpoint.conversation.tools[0]["function"]["description"] = "Changed after SDK capture."
+                return await complete(messages, tools)
+
+            with tempfile.TemporaryDirectory() as temporary:
+                prompt = Path(temporary) / "prompt"
+                prompt.write_text("Construct the fixture value.")
+                capability = SimpleNamespace(
+                    interpreter_prompt_path=prompt,
+                    construct_interpretation=lambda value: value,
+                )
+                result = await interpret(
+                    source_text="Authored fixture input.", capability=capability,
+                    endpoints=(replace(endpoint, complete=observe),),
+                    interpretation_timeout_seconds=10,
+                    report_endpoint_failure=lambda _event: self.fail("Unexpected endpoint failure."),
+                )
+            self.assertEqual(result.value, {"answer": 1})
+            self.assertEqual(len(requests), 1)
+            self.assertEqual(requests[0]["tools"], captured)
+            self.assertNotEqual(requests[0]["tools"], json.loads(json.dumps(endpoint.conversation.tools)))
 
     async def test_optional_ca_is_captured_with_the_resource_free_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -487,7 +440,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                              document={"error": {"message": marker + key, "param": marker}})
         async with _loaded_endpoints(handle, api_key=key) as (owner, transport):
             with self.assertRaises(InterpreterTransportError) as caught:
-                await owner.endpoints[0].call([])
+                await _complete(owner.endpoints[0], [])
         event = InterpreterEndpointFailed(
             configuration_id="fixture", failure_kind="transport", failure_reason=caught.exception.reason,
             diagnostic=caught.exception.diagnostic, provider_attempt_key="fixture-attempt",
@@ -505,7 +458,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             raise ExchangeFailed("Fixture reply lost", primary=TimeoutError("private timeout marker"))
         async with _loaded_endpoints(handle) as (owner, transport):
             with self.assertRaises(InterpreterTransportError) as caught:
-                await owner.endpoints[0].call([])
+                await _complete(owner.endpoints[0], [])
         self.assertEqual(caught.exception.reason, "exchange_failed")
         self.assertEqual(len(transport.requests), 1)
         self.assertGreaterEqual(transport.retire_calls, 1)
@@ -516,7 +469,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Future()
         async with _loaded_endpoints(handle, request_timeout=0.01, turn_timeout=0.01) as (owner, transport):
             with self.assertRaises(InterpreterTransportError) as caught:
-                await owner.endpoints[0].call([])
+                await _complete(owner.endpoints[0], [])
             self.assertEqual(caught.exception.reason, "endpoint_unavailable")
             self.assertEqual(len(transport.requests), 1)
             self.assertEqual(transport.retire_calls, 1)
@@ -528,7 +481,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             started.set()
             await asyncio.Future()
         async with _loaded_endpoints(handle) as (owner, transport):
-            task = asyncio.create_task(owner.endpoints[0].call([]))
+            task = asyncio.create_task(_complete(owner.endpoints[0], []))
             await started.wait()
             task.cancel("caller cancellation")
             with self.assertRaises(asyncio.CancelledError) as caught:
@@ -537,7 +490,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(transport.retire_calls, 1)
             self.assertTrue(transport.retirement_confirmed)
         with self.assertRaises(asyncio.CancelledError):
-            await owner.endpoints[0].call([])
+            await _complete(owner.endpoints[0], [])
         self.assertEqual(len(transport.requests), 1)
 
     async def test_unconfirmed_retirement_stops_fallback_and_keeps_safe_evidence(self):
@@ -572,6 +525,10 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"errno": 13', caught.exception.diagnostic)
         for private in ("private source marker", "private-retirement-marker", "/private/chat-path"):
             self.assertNotIn(private, rendered)
+
+
+async def _complete(endpoint, messages):
+    return await endpoint.complete(messages, endpoint.conversation.tools)
 
 
 def _load_and_bind_endpoints(
@@ -643,7 +600,7 @@ def _transport_factory(handler=None):
 
 
 @asynccontextmanager
-async def _loaded_endpoints(handler, *, request_timeout=4, turn_timeout=10, value_schema=_SUBMIT_VALUE_SCHEMA, api_key="secret"):
+async def _loaded_endpoints(handler, *, request_timeout=4, turn_timeout=10, value_schema=_SUBMIT_VALUE_SCHEMA, api_key="fixture-known-key-7d9"):
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         _write_config(directory / "10-only.toml", api_key=api_key)
@@ -663,7 +620,7 @@ def _write_config(
     *,
     configuration_id: str = "only",
     base_url: str = "https://models.example/v1",
-    api_key: str = "secret",
+    api_key: str = "fixture-known-key-7d9",
     model: str = "model",
     reasoning_effort: str | None = None,
 ) -> None:

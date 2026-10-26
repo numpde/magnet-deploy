@@ -12,7 +12,7 @@ from magnet.stairway.e_02_ch_nmrexp.client_input import (
     ClientInputError,
 )
 
-from magnet_provider.result_verbosity import ResultVerbosity
+from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import (
     CanonicalJsonTypeError,
     CanonicalJsonValueError,
