@@ -213,8 +213,10 @@ class SelectedImageBuildCommandTests(unittest.TestCase):
                 program = ("import subprocess,sys; "
                     "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']" + redirection + "); "
                     "print(child.pid,flush=True); sys.exit(7)")
+                # Startup scheduling is outside this retirement assertion;
+                # use the normal command budget before inspecting its PID.
                 with self.assertRaises(_BUILD.BuildError):
-                    self.run_child(root, program, timeout=0.2)
+                    self.run_child(root, program)
                 pid = int((root / "command.log").read_text().strip())
                 state = Path(f"/proc/{pid}/stat")
                 def is_retired():
