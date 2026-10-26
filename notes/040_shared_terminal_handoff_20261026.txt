@@ -367,7 +367,18 @@ measurement was performed.
 
 ProArt pulled the same source commit and built its provider image,
 sha256:b01ead75fb908533640ef1c7cb8ca08f8d787d4481b335ea77646b171146a406.
-The first native build used explicit wired interface enx344b50000000. Its SSH
-connection subsequently closed, so its final outcome requires inspection before
-retry. E02 and G01 refused the held builder lease before starting a new build.
-The existing ProArt deployment has not been replaced by this SDK adoption.
+The first native build used explicit wired interface enx344b50000000. Its
+retained service later failed with status 2: downloading the unchanged 183.4 MiB
+Torch 2.12.0+cpu wheel timed out after four retries. Operation
+ dc9bf33ab60bb22cb137b80871a5c1bf
+has complete cleanup, native builder retirement and joined-service receipts;
+its MainPID is zero. The captured inputs, diagnostics and reusable cache remain.
+E02 and G01 refused the held builder lease before starting a new build. No
+replacement build was started after the failure: the remaining authorized time
+could not accommodate another slow acquisition, the remaining builds and a safe
+rollout. The existing ProArt deployment has not been replaced by this SDK
+adoption. Its provider and three previous CPU runners were last observed running
+at 22:14 UTC, with the provider healthy. Completion requires resuming the
+maintained wired builds serially, then replacement and fresh readiness/Hello
+proof; the failed operation is already retired and must not be replayed as an
+active build.
