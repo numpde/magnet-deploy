@@ -49,7 +49,9 @@ def prepare_binding(config: BindingConfig, /) -> PreparedRuntimeActivation:
     """Snapshot endpoint configuration before creating the resource-free owner."""
 
     try:
-        endpoint_specs = load_openai_chat_endpoint_specs(config.endpoint_config_directory)
+        endpoint_specs = load_openai_chat_endpoint_specs(
+            config.endpoint_config_directory, config.interpreter_call_policy,
+        )
     except ValueError:
         raise AnalysisImplementationPreparationError(
             stage="endpoint_specs", reason="invalid_configuration",

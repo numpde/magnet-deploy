@@ -1,83 +1,53 @@
-"""Adapt generic interpreter turns to bounded OpenAI Chat Completions calls.
+"""Bind product tools and turns to the SDK's owned Chat Completions carrier.
 
-This module owns endpoint-file parsing, authenticated HTTP attempts, response
-release, and normalization into transport-neutral turns. Endpoint fallback,
-protocol repair, and model-specific value construction remain with the generic
-interpreter and its injected capability.
+Endpoint configuration, scientific tools and product turn normalization live
+here. The SDK owns HTTPS exchanges, completion envelopes and I/O retirement;
+interpreter.py retains scientific admission, bounded repair and fallback.
 """
-
 from __future__ import annotations
 
 import asyncio
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
 import tomllib
-from typing import Never, cast
+from typing import Never
 from urllib.parse import urlsplit, urlunsplit
-
 import httpx
-
+from provider_core.api_config import HttpsSettings, https_settings
+from provider_core.chat import ChatEndpoint, ChatEndpointSpec, ChatFailed
+from provider_core.diagnostics import failure_evidence
+from provider_core.transport import ExchangeFailed, response_request_id
 from magnet_provider.result_verbosity import ResultVerbosity
-from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
-from magnet_provider.http_response import best_effort_release_response
+from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
-    MAX_INTERPRETER_ENDPOINTS,
-    InterpreterEndpoint,
-    InterpreterPrompt,
-    InterpreterTool,
-    InterpreterToolInvocation,
-    InterpreterTransportError,
-    InterpreterTurn,
-    require_interpreter_endpoint_identity,
+    MAX_INTERPRETER_ENDPOINTS, InterpreterEndpoint, InterpreterPrompt,
+    InterpreterTool, InterpreterToolInvocation, InterpreterTransportError,
+    InterpreterRetirementError, InterpreterTurn, require_interpreter_endpoint_identity,
 )
 from magnet_provider.local_input import (
-    LocalInputFailureReason,
-    LocalInputSnapshotError,
-    read_ordered_bounded_regular_files,
+    LocalInputFailureReason, LocalInputSnapshotError,
+    read_bounded_regular_file, read_ordered_bounded_regular_files,
 )
 
-
-_MAX_HTTP_ATTEMPTS = 2
 _MAX_CONFIG_BYTES = 64 * 1024
 _MAX_CONFIG_DIRECTORY_ENTRIES = 32
+# Deliberate transport resource budgets, independent of scientific input limits.
+_MAX_REQUEST_BYTES = 8 * 1024 * 1024
 _MAX_RESPONSE_BYTES = 256 * 1024
-_MAX_ERROR_RESPONSE_BYTES = 16 * 1024
-_RETRY_DELAY_SECONDS = 1.0
-# OpenAI documents 401 as permanent. This deployment has also observed it
-# intermittently among successful calls, so one retry is cheaper and more
-# robust than depending on undocumented error-body distinctions.
-_RETRYABLE_HTTP_STATUSES = frozenset({401, 408, 409, 429, 500, 502, 503, 504})
+_RETIREMENT_SECONDS = 5
 _REQUIRED_CONFIG_FIELDS = {"id", "base_url", "api_key", "model"}
-_OPTIONAL_CONFIG_FIELDS = {"reasoning_effort"}
-_REASONING_EFFORTS = {
-    "none",
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-}
+_OPTIONAL_CONFIG_FIELDS = {"reasoning_effort", "ca_file"}
+_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class OpenAIChatEndpointSpec:
-    configuration_id: str
-    base_url: InitVar[str] = field(repr=False)
-    api_key: str = field(repr=False)
-    model: str
-    reasoning_effort: str | None
-    url: str = field(init=False, repr=False)
+    """One admitted SDK endpoint paired with its explicitly captured TLS trust."""
 
-    def __post_init__(self, base_url: str) -> None:
-        _require_api_key(self.api_key)
-        _require_reasoning_effort(self.reasoning_effort)
-        url = _chat_completions_url(base_url)
-        require_interpreter_endpoint_identity(
-            configuration_id=self.configuration_id,
-            model=self.model,
-        )
-        object.__setattr__(self, "url", url)
+    endpoint: ChatEndpointSpec
+    http: HttpsSettings = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -85,368 +55,147 @@ class OpenAIChatCallPolicy:
     request_timeout_seconds: float
     turn_timeout_seconds: float
 
-    def __post_init__(self) -> None:
-        request_timeout = _require_timeout(
-            self.request_timeout_seconds, "request_timeout_seconds"
-        )
-        turn_timeout = _require_timeout(
-            self.turn_timeout_seconds, "turn_timeout_seconds"
-        )
-        if turn_timeout < _MAX_HTTP_ATTEMPTS * request_timeout + _RETRY_DELAY_SECONDS:
-            raise ValueError(
-                "turn_timeout_seconds must cover both request attempts and their "
-                "retry delay"
-            )
-        object.__setattr__(self, "request_timeout_seconds", request_timeout)
-        object.__setattr__(self, "turn_timeout_seconds", turn_timeout)
+    def __post_init__(self):
+        request = _require_timeout(self.request_timeout_seconds, "request_timeout_seconds")
+        turn = _require_timeout(self.turn_timeout_seconds, "turn_timeout_seconds")
+        if turn < request:
+            raise ValueError("turn_timeout_seconds must cover one request deadline")
+        object.__setattr__(self, "request_timeout_seconds", request)
+        object.__setattr__(self, "turn_timeout_seconds", turn)
+
+
+def _chat_diagnostic(error, *, secrets):
+    """Select carrier facts, excluding arbitrary model-error text and payloads."""
+    def details(current, _text, _window):
+        if type(current) is ChatFailed:
+            result = {"message": str(current), "reason": current.reason}
+            if current.response is not None:
+                result.update(status=current.response.status,
+                              request_id=response_request_id(current.response.headers))
+            return result
+        if type(current) is ExchangeFailed:
+            result = {"message": str(current)}
+            if current.response_head is not None:
+                result.update(status=current.response_head.status,
+                              request_id=response_request_id(current.response_head.headers))
+            return result
+        return {}
+    return diagnostic_text(json.dumps(failure_evidence(
+        error, secrets=secrets, describe_owner=details,
+    ), ensure_ascii=True), secrets=secrets, maximum_chars=4096)
 
 
 class OpenAIChatEndpoints:
-    """Ordered generic endpoints plus the response releases they initiate."""
+    """Retain each independent SDK exchange owner for runtime retirement."""
 
-    __slots__ = ("_pending_response_releases", "endpoints")
+    def __init__(self, calls):
+        self._calls = tuple(calls)
+        self.endpoints = tuple(InterpreterEndpoint(
+            call.endpoint.spec.configuration_id, call.endpoint.spec.model, call,
+        ) for call in self._calls)
 
-    def __init__(
-        self,
-        endpoints: tuple[InterpreterEndpoint, ...],
-        pending_response_releases: set[asyncio.Task[None]],
-    ) -> None:
-        self.endpoints = endpoints
-        self._pending_response_releases = pending_response_releases
-
-    async def join_response_releases(self) -> None:
-        """Prove every scheduled response release has reached a terminal state."""
-
-        while self._pending_response_releases:
-            releases = tuple(self._pending_response_releases)
-            await asyncio.gather(*releases)
-            self._pending_response_releases.difference_update(releases)
+    async def retire(self):
+        for call in self._calls:
+            call.stop()
+        results = await asyncio.gather(*(call.retire() for call in self._calls), return_exceptions=True)
+        failures = [error for error in results if isinstance(error, BaseException)]
+        if failures:
+            raise BaseExceptionGroup("Interpreter endpoint retirement failed.", failures)
 
 
 class _OpenAIChatCall:
-    __slots__ = (
-        "_http_client",
-        "_pending_response_releases",
-        "_policy",
-        "_spec",
-        "_tools",
-    )
+    def __init__(self, endpoint, policy, tools, secrets):
+        self.endpoint, self._policy, self._tools, self._secrets = endpoint, policy, tools, secrets
+        self._stopping = False
 
-    def __init__(
-        self,
-        spec: OpenAIChatEndpointSpec,
-        policy: OpenAIChatCallPolicy,
-        *,
-        http_client: httpx.AsyncClient,
-        pending_response_releases: set[asyncio.Task[None]],
-        tools: tuple[dict[str, object], dict[str, object]],
-    ) -> None:
-        self._http_client = http_client
-        self._pending_response_releases = pending_response_releases
-        self._policy = policy
-        self._spec = spec
-        self._tools = tools
+    def stop(self):
+        self._stopping = True
+
+    async def retire(self):
+        try:
+            await self.endpoint.retire()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            raise InterpreterRetirementError(_chat_diagnostic(error, secrets=self._secrets)) from error
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
-        """Return a normalized turn and retain classified failure causes.
-
-        Both HTTP attempts and their delay share the turn deadline. Any acquired
-        response that cannot be released synchronously remains process-owned
-        for bounded shutdown cleanup.
-        """
-
-        request_body: dict[str, object] = {
-            "model": self._spec.model,
-            "messages": prompt,
-            "tools": self._tools,
-            "tool_choice": "required",
-            "stream": False,
-        }
-        if self._spec.reasoning_effort is not None:
-            request_body["reasoning_effort"] = self._spec.reasoning_effort
-        deadline = (
-            asyncio.get_running_loop().time() + self._policy.turn_timeout_seconds
-        )
-        status: int | None = None
-        diagnostic: str | None = None
+        if self._stopping:
+            raise asyncio.CancelledError("Interpreter runtime is closing; no new request was sent.")
         try:
-            for attempt in range(_MAX_HTTP_ATTEMPTS):
-                final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
-                status = None
+            async with asyncio.timeout(self._policy.turn_timeout_seconds):
                 try:
-                    status, response_body, diagnostic = await self._post_once(
-                        request_body, deadline=deadline,
-                    )
-                except (httpx.TransportError, TimeoutError):
-                    if final_attempt:
-                        raise
-                else:
-                    if status == 200:
-                        if response_body is None:
-                            raise InterpreterTransportError("response_too_large")
-                        break
-                    if final_attempt or status not in _RETRYABLE_HTTP_STATUSES:
-                        raise InterpreterTransportError(f"http_{status}", diagnostic=diagnostic)
-
-                try:
-                    async with asyncio.timeout_at(deadline):
-                        await asyncio.sleep(_RETRY_DELAY_SECONDS)
-                except TimeoutError as error:
-                    if status is not None:
-                        diagnostic = diagnostic_text(
-                            (diagnostic or "") + " The retry did not start before the turn deadline.",
-                            secrets=(self._spec.api_key,), maximum_chars=4096,
+                    message = await self.endpoint.complete(prompt, self._tools)
+                except asyncio.CancelledError as interruption:
+                    try:
+                        await self.retire()
+                    except BaseException as cleanup:
+                        failure = BaseExceptionGroup(
+                            "Interpreter interruption and retirement failed.", (interruption, cleanup),
                         )
-                        raise InterpreterTransportError(f"http_{status}", diagnostic=diagnostic) from error
+                        raise InterpreterRetirementError(_chat_diagnostic(failure, secrets=self._secrets)) from failure
                     raise
-        except (httpx.TransportError, TimeoutError) as error:
-            raise InterpreterTransportError(
-                "endpoint_unavailable",
-                diagnostic=exception_diagnostic(error, secrets=(self._spec.api_key,), maximum_chars=4096),
-            ) from error
-
+                except BaseException as operation:
+                    try:
+                        await self.retire()
+                    except asyncio.CancelledError as interruption:
+                        failure = BaseExceptionGroup(
+                            "Interpreter exchange failed and retirement was interrupted.", (operation, interruption),
+                        )
+                        if not self.endpoint.retirement_confirmed:
+                            raise InterpreterRetirementError(_chat_diagnostic(failure, secrets=self._secrets)) from failure
+                        raise interruption from operation
+                    except BaseException as cleanup:
+                        failure = BaseExceptionGroup("Interpreter exchange and retirement failed.", (operation, cleanup))
+                        raise InterpreterRetirementError(_chat_diagnostic(failure, secrets=self._secrets)) from failure
+                    raise
+                else:
+                    await self.retire()
+        except ChatFailed as error:
+            raise InterpreterTransportError(error.reason, diagnostic=_chat_diagnostic(error, secrets=self._secrets)) from error
+        except TimeoutError as error:
+            if not self.endpoint.retirement_confirmed:
+                raise InterpreterRetirementError(_chat_diagnostic(error, secrets=self._secrets)) from error
+            raise InterpreterTransportError("endpoint_unavailable", diagnostic=_chat_diagnostic(error, secrets=self._secrets)) from error
+        if self._stopping:
+            raise asyncio.CancelledError("Interpreter runtime closed before this turn could be accepted.")
         try:
-            return _parse_completion(response_body)
+            return _normalize_assistant(message)
         except (UnicodeError, ValueError, TypeError, RecursionError) as error:
             raise InterpreterTransportError(
-                "invalid_response_envelope",
-                diagnostic=exception_diagnostic(error, secrets=(self._spec.api_key,), maximum_chars=4096),
+                "invalid_response_envelope", diagnostic=_chat_diagnostic(error, secrets=self._secrets),
             ) from error
-
-    async def _post_once(
-        self,
-        body: dict[str, object],
-        *,
-        deadline: float,
-    ) -> tuple[int, bytes | None, str | None]:
-        request = self._http_client.build_request(
-            "POST",
-            self._spec.url,
-            headers={"Authorization": f"Bearer {self._spec.api_key}"},
-            json=body,
-            # __call__ owns one aggregate deadline across retry and backoff.
-            # Client per-phase defaults would add a hidden, shorter timeout.
-            timeout=None,
-        )
-        response: httpx.Response | None = None
-        response_body: bytes | None = None
-        diagnostic: str | None = None
-        phase = "sending the request"
-        try:
-            async with asyncio.timeout_at(min(
-                deadline, asyncio.get_running_loop().time() + self._policy.request_timeout_seconds,
-            )):
-                response = await self._http_client.send(request, stream=True)
-                status = response.status_code
-                phase = "reading the response body"
-                try:
-                    response_body = await _read_bounded_response(
-                        response, maximum_bytes=_MAX_RESPONSE_BYTES if status == 200 else _MAX_ERROR_RESPONSE_BYTES,
-                    )
-                except Exception as error:
-                    if status == 200:
-                        raise
-                    self._schedule_response_release(response, deadline=deadline)
-                    return status, response_body, _http_error_diagnostic(
-                        response, response_body, api_key=self._spec.api_key,
-                        unavailable=f"reading the error body failed: {exception_diagnostic(error, secrets=(self._spec.api_key,))}",
-                    )
-                if status != 200:
-                    diagnostic = _http_error_diagnostic(response, response_body, api_key=self._spec.api_key)
-                phase = "releasing the response"
-                try:
-                    await response.aclose()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as error:
-                    # A received rejection remains authoritative if release fails.
-                    self._schedule_response_release(response, deadline=deadline)
-                    if status != 200:
-                        diagnostic = diagnostic_text(
-                            (diagnostic or "") + " Response release failed: "
-                            + exception_diagnostic(error, secrets=(self._spec.api_key,)),
-                            secrets=(self._spec.api_key,), maximum_chars=4096,
-                        )
-                return status, response_body, diagnostic
-        except TimeoutError:
-            if response is not None:
-                self._schedule_response_release(response, deadline=deadline)
-            if response is not None and response.status_code != 200:
-                if phase == "releasing the response":
-                    return response.status_code, response_body, diagnostic_text(
-                        (diagnostic or "") + " Response release timed out.",
-                        secrets=(self._spec.api_key,), maximum_chars=4096,
-                    )
-                return response.status_code, response_body, _http_error_diagnostic(
-                    response, response_body, api_key=self._spec.api_key,
-                    unavailable=f"{phase} timed out",
-                )
-            raise
-        except asyncio.CancelledError:
-            if response is not None:
-                self._schedule_response_release(response, deadline=deadline)
-            raise
-        except (httpx.TransportError, httpx.DecodingError) as error:
-            if response is not None and response.status_code != 200:
-                self._schedule_response_release(response, deadline=deadline)
-                return response.status_code, response_body, _http_error_diagnostic(
-                    response, response_body, api_key=self._spec.api_key,
-                    unavailable=f"{phase} failed: {exception_diagnostic(error, secrets=(self._spec.api_key,))}",
-                )
-            if response is not None:
-                release = self._schedule_response_release(
-                    response,
-                    deadline=deadline,
-                )
-                await asyncio.shield(release)
-            raise httpx.TransportError("response delivery failed") from error
-        except Exception as error:
-            if response is not None:
-                release = self._schedule_response_release(
-                    response,
-                    deadline=deadline,
-                )
-                await asyncio.shield(release)
-                if response.is_closed:
-                    # httpx closes after stream exhaustion, before its byte
-                    # iterator declares the body complete. A close exception
-                    # is therefore an incomplete delivery at this boundary,
-                    # not a trustworthy model result followed by housekeeping.
-                    raise httpx.TransportError("response close failed") from error
-            # Do not disguise an adapter or invariant defect as endpoint
-            # unavailability; generic fallback is only for operational errors.
-            raise
-        except BaseException:
-            if response is not None:
-                release = self._schedule_response_release(
-                    response,
-                    deadline=deadline,
-                )
-                await asyncio.shield(release)
-            raise
-
-    def _schedule_response_release(
-        self,
-        response: httpx.Response,
-        *,
-        deadline: float,
-    ) -> asyncio.Task[None]:
-        """Release an acquired response without delaying caller cancellation."""
-
-        release = asyncio.create_task(
-            best_effort_release_response(response, deadline=deadline),
-            name="interpreter-response-release",
-        )
-        self._pending_response_releases.add(release)
-        release.add_done_callback(self._pending_response_releases.discard)
-        return release
-
-
-async def _read_bounded_response(
-    response: httpx.Response, *, maximum_bytes: int = _MAX_RESPONSE_BYTES,
-) -> bytes | None:
-    body = bytearray()
-    remaining = maximum_bytes + 1
-    async for chunk in response.aiter_bytes():
-        if not chunk:
-            continue
-        # Bound our buffer even when content decoding yields one oversized
-        # chunk; the sentinel byte is enough to classify the response.
-        if len(chunk) >= remaining:
-            body.extend(chunk[:remaining])
-            return None
-        body.extend(chunk)
-        remaining -= len(chunk)
-    return bytes(body)
-
-
-def _http_error_diagnostic(
-    response: httpx.Response, body: bytes | None, *, api_key: str,
-    unavailable: str | None = None,
-) -> str:
-    """Select endpoint-owned error facts; never return a raw response dump."""
-
-    parts = [f"Model endpoint returned HTTP {response.status_code}."]
-    request_id = response.headers.get("x-request-id") or response.headers.get("request-id")
-    if request_id:
-        parts.append("Request ID: " + diagnostic_text(request_id, secrets=(api_key,), maximum_chars=256))
-    if body is None:
-        if unavailable is None:
-            parts.append(f"Error detail unavailable: the error response exceeded {_MAX_ERROR_RESPONSE_BYTES} bytes.")
-    else:
-        try:
-            document = json.loads(body)
-        except (UnicodeError, ValueError, RecursionError):
-            parts.append("Error detail unavailable: the response did not contain readable JSON.")
-        else:
-            fields = document.get("error") if type(document) is dict else None
-            if type(fields) is dict:
-                facts = []
-                for name in ("type", "code", "param", "message"):
-                    value = fields.get(name)
-                    if type(value) in (str, int, float, bool):
-                        text = value if type(value) is str else json.dumps(value)
-                        facts.append(f"{name}=" + diagnostic_text(
-                            text, secrets=(api_key,), maximum_chars=3072 if name == "message" else 256,
-                        ))
-                if facts:
-                    parts.append("Endpoint-reported fields (not independently verified): " + "; ".join(facts))
-                else:
-                    parts.append("Error detail unavailable: no readable endpoint error fields were supplied.")
-            else:
-                parts.append("Error detail unavailable: no endpoint error object was supplied.")
-    if unavailable:
-        parts.append("Error detail unavailable: " + unavailable + ".")
-    return diagnostic_text(" ".join(parts), secrets=(api_key,), maximum_chars=4096)
 
 
 def load_openai_chat_endpoint_specs(
-    directory: str | Path,
-    /,
+    directory: str | Path, policy: OpenAIChatCallPolicy, /,
 ) -> tuple[OpenAIChatEndpointSpec, ...]:
-    """Snapshot and validate ordered endpoint configuration without live I/O."""
-
     raw_configs = _snapshot_endpoint_configs(Path(directory))
     if not raw_configs:
         raise ValueError("interpreter configuration directory has no TOML files")
-    specs = tuple(_parse_config(raw) for raw in raw_configs)
-    configuration_ids = [spec.configuration_id for spec in specs]
-    if len(set(configuration_ids)) != len(configuration_ids):
+    specs = tuple(_parse_config(raw, policy) for raw in raw_configs)
+    ids = [spec.endpoint.configuration_id for spec in specs]
+    if len(set(ids)) != len(ids):
         raise ValueError("interpreter configuration IDs must be unique")
     return specs
 
 
 def bind_openai_chat_endpoints(
-    specs: tuple[OpenAIChatEndpointSpec, ...],
-    policy: OpenAIChatCallPolicy,
-    /,
-    *,
-    http_client: httpx.AsyncClient,
-    submit_interpretation_description: str,
-    submit_interpretation_value_schema: dict[str, object],
-    report_input_problem_description: str,
+    specs, policy, /, *, submit_interpretation_description,
+    submit_interpretation_value_schema, report_input_problem_description,
 ) -> OpenAIChatEndpoints:
-    """Snapshot one capability tool contract and bind it to every endpoint."""
-
-    if not isinstance(http_client, httpx.AsyncClient):
-        raise TypeError("http_client must be an httpx.AsyncClient")
     tools = _interpreter_tools(
         submit_interpretation_description=submit_interpretation_description,
         submit_interpretation_value_schema=submit_interpretation_value_schema,
         report_input_problem_description=report_input_problem_description,
     )
-    pending_response_releases: set[asyncio.Task[None]] = set()
-    endpoints = tuple(
-        _bind_endpoint(
-            spec,
-            policy,
-            http_client,
-            pending_response_releases,
-            tools,
-        )
-        for spec in specs
-    )
-    return OpenAIChatEndpoints(endpoints, pending_response_releases)
+    secrets = tuple(spec.endpoint.api_key for spec in specs)
+    calls = []
+    for spec in specs:
+        endpoint = ChatEndpoint(spec.endpoint, transport=spec.http.new_transport(),
+                                request_bytes=_MAX_REQUEST_BYTES, response_bytes=_MAX_RESPONSE_BYTES)
+        calls.append(_OpenAIChatCall(endpoint, policy, tools, secrets))
+    return OpenAIChatEndpoints(calls)
 
 
 def _snapshot_endpoint_configs(directory: Path) -> tuple[bytes, ...]:
@@ -460,23 +209,6 @@ def _snapshot_endpoint_configs(directory: Path) -> tuple[bytes, ...]:
         )
     except LocalInputSnapshotError as error:
         _raise_config_snapshot_error(error.reason)
-
-
-def _bind_endpoint(
-    spec: OpenAIChatEndpointSpec,
-    policy: OpenAIChatCallPolicy,
-    http_client: httpx.AsyncClient,
-    pending_response_releases: set[asyncio.Task[None]],
-    tools: tuple[dict[str, object], dict[str, object]],
-) -> InterpreterEndpoint:
-    call = _OpenAIChatCall(
-        spec,
-        policy,
-        http_client=http_client,
-        pending_response_releases=pending_response_releases,
-        tools=tools,
-    )
-    return InterpreterEndpoint(spec.configuration_id, spec.model, call)
 
 
 def _interpreter_tools(
@@ -557,18 +289,28 @@ def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
     raise ValueError("interpreter configuration directory is unreadable") from None
 
 
-def _parse_config(raw: bytes) -> OpenAIChatEndpointSpec:
+def _parse_config(raw: bytes, policy: OpenAIChatCallPolicy) -> OpenAIChatEndpointSpec:
     document = _parse_config_document(raw)
-    try:
-        return OpenAIChatEndpointSpec(
-            configuration_id=cast(str, document["id"]),
-            base_url=cast(str, document["base_url"]),
-            api_key=cast(str, document["api_key"]),
-            model=cast(str, document["model"]),
-            reasoning_effort=cast(str | None, document.get("reasoning_effort")),
-        )
-    except TypeError:
-        raise ValueError("invalid interpreter endpoint identity") from None
+    require_interpreter_endpoint_identity(configuration_id=document["id"], model=document["model"])
+    reasoning = document.get("reasoning_effort")
+    _require_reasoning_effort(reasoning)
+    endpoint = ChatEndpointSpec(
+        configuration_id=document["id"], model=document["model"],
+        url=_chat_completions_url(document["base_url"]), api_key=document["api_key"],
+        reasoning_effort=reasoning,
+    )
+    table = {"exchange_seconds": policy.request_timeout_seconds, "retirement_seconds": _RETIREMENT_SECONDS}
+    if "ca_file" in document:
+        selected = document["ca_file"]
+        if type(selected) is not str or not Path(selected).is_absolute():
+            raise ValueError("interpreter ca_file must be an explicit absolute path")
+        table["ca_file"] = selected
+
+    def read_ca(path, *, maximum_bytes, label):
+        return read_bounded_regular_file(Path(path), maximum_bytes=maximum_bytes)
+
+    settings = https_settings(table, "Interpreter endpoint", read_ca)
+    return OpenAIChatEndpointSpec(endpoint=endpoint, http=settings)
 
 
 def _parse_config_document(raw: bytes) -> dict[str, object]:
@@ -583,11 +325,6 @@ def _parse_config_document(raw: bytes) -> dict[str, object]:
     ):
         raise ValueError("invalid interpreter endpoint configuration fields")
     return document
-
-
-def _require_api_key(value: object) -> None:
-    if type(value) is not str or not value:
-        raise ValueError("invalid interpreter API key")
 
 
 def _require_reasoning_effort(value: object) -> None:
@@ -616,7 +353,7 @@ def _chat_completions_url(value: object) -> str:
     except ValueError:
         raise ValueError("invalid interpreter base URL") from None
     if (
-        parsed.scheme not in {"http", "https"}
+        parsed.scheme != "https"
         or not parsed.hostname
         or port == 0
         or parsed.username is not None
@@ -647,19 +384,7 @@ def _require_timeout(value: object, field_name: str) -> float:
     return float(value)
 
 
-def _parse_completion(body: bytes) -> InterpreterTurn:
-    document = json.loads(
-        body.decode("utf-8", errors="strict"),
-        object_pairs_hook=_object_without_duplicates,
-    )
-    if type(document) is not dict:
-        raise ValueError
-    choices = document.get("choices")
-    if type(choices) is not list or len(choices) != 1 or type(choices[0]) is not dict:
-        raise ValueError
-    raw_message = choices[0].get("message")
-    if type(raw_message) is not dict or raw_message.get("role") != "assistant":
-        raise ValueError
+def _normalize_assistant(raw_message: dict[str, object]) -> InterpreterTurn:
     content = raw_message.get("content")
     if content is not None and type(content) is not str:
         raise ValueError

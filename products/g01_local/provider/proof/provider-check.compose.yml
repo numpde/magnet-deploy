@@ -1,4 +1,4 @@
-# Private HTTPS API and scripted HTTP interpreter; no external model service.
+# Private HTTPS API and scripted HTTPS interpreter; no external model service.
 services:
   fixture:
     entrypoint:

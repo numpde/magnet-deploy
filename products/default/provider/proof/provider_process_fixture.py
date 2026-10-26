@@ -164,7 +164,8 @@ def _write_interpreter_config(
         interpreter / "10-fixture.toml",
         (
             f'id = "{configuration_id}"\n'
-            'base_url = "http://fixture:8080/v1"\n'
+            'base_url = "https://fixture:8080/v1"\n'
+            f'ca_file = "/run/secrets/magnet-provider/implementations/{secret_root.name}/openai-chat-completions.d/fixture-ca.crt"\n'
             f'api_key = "{api_key}"\n'
             f'model = "{model}"\n'
         ).encode("utf-8"),
@@ -308,6 +309,9 @@ def _write_tls_material(*, peer: Path, provider: Path) -> None:
         provider / "server-a-ca.crt",
         ca.public_bytes(serialization.Encoding.PEM),
     )
+    # The interpreter receives its own explicit trust file through its existing secret grant.
+    for endpoint_directory in (provider / "secrets").glob("*/openai-chat-completions.d"):
+        _write(endpoint_directory / "fixture-ca.crt", ca.public_bytes(serialization.Encoding.PEM))
 
 
 def _write(path: Path, content: bytes, *, mode: int = 0o644) -> None:
@@ -700,6 +704,7 @@ class _OpenAIHandler(_BaseHandler):
                 {
                     "choices": [
                         {
+                            "finish_reason": "tool_calls",
                             "message": {
                                 "content": None,
                                 "role": "assistant",
@@ -837,6 +842,7 @@ def _serve(*, directory: Path, unavailability_marker: Path) -> int:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
+    openai_server.socket = context.wrap_socket(openai_server.socket, server_side=True)
     openai_thread = threading.Thread(
         target=openai_server.serve_forever,
         daemon=True,

@@ -1,23 +1,16 @@
-"""Own resources for analyses that opt into OpenAI chat plus generation."""
-
+"""Own interpreter endpoint transports and one generation backend together."""
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
 from typing import Protocol, TypeVar
 
-import httpx
-
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpoints
 
 
 class _BindEndpoints(Protocol):
-    def __call__(
-        self,
-        *,
-        http_client: httpx.AsyncClient,
-    ) -> OpenAIChatEndpoints: ...
+    def __call__(self) -> OpenAIChatEndpoints: ...
 
 
 class _GenerationBackend(Protocol):
@@ -28,126 +21,71 @@ _BackendT = TypeVar("_BackendT", bound=_GenerationBackend)
 
 
 class OpenAIChatGenerationRuntime:
-    """Acquire and close one OpenAI chat client and generation backend."""
+    """Retain partial acquisition and join one cleanup across both close ports."""
 
     def __init__(self) -> None:
-        self._interpreter_http: httpx.AsyncClient | None = None
+        self._acquisition_started = False
         self._interpreter_endpoints: OpenAIChatEndpoints | None = None
         self._generation_backend: _GenerationBackend | None = None
-        self._local_close_task: asyncio.Task[tuple[str, ...]] | None = None
-        self._close_task: asyncio.Task[tuple[str, ...]] | None = None
+        self._cleanup_task: asyncio.Task[None] | None = None
 
-    def acquire(
-        self,
-        *,
-        bind_interpreter_endpoints: _BindEndpoints,
-        open_generation_backend: Callable[[], _BackendT],
-    ) -> tuple[OpenAIChatEndpoints, _BackendT]:
-        """Retain resources for binding-owned processor construction."""
-
-        if (
-            self._interpreter_http is not None
-            or self._local_close_task is not None
-        ):
+    def acquire(self, *, bind_interpreter_endpoints: _BindEndpoints,
+                open_generation_backend: Callable[[], _BackendT]) -> tuple[OpenAIChatEndpoints, _BackendT]:
+        if self._acquisition_started or self._cleanup_task is not None:
             raise RuntimeError("OpenAI chat generation runtime is not available")
-
-        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
-        self._interpreter_http = interpreter_http
-        endpoints = bind_interpreter_endpoints(http_client=interpreter_http)
+        self._acquisition_started = True
+        endpoints = bind_interpreter_endpoints()
         self._interpreter_endpoints = endpoints
-
-        generation_backend = open_generation_backend()
-        self._generation_backend = generation_backend
-        return endpoints, generation_backend
+        backend = open_generation_backend()
+        self._generation_backend = backend
+        return endpoints, backend
 
     async def interrupt(self) -> None:
-        """Interrupt local I/O before joining effectful parent work."""
-
-        if self._local_close_task is None:
-            self._local_close_task = asyncio.create_task(self._interrupt())
-        failures = await _join_cleanup(self._local_close_task)
-        _raise_cleanup_failures(failures)
+        await self._retire_once()
 
     async def aclose(self) -> None:
-        """Join releases, then close every local child at least once."""
+        await self._retire_once()
 
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._close())
-        failures = await _join_cleanup(self._close_task)
-        _raise_cleanup_failures(failures)
+    async def _retire_once(self) -> None:
+        if self._cleanup_task is None:
+            self._cleanup_task = asyncio.create_task(self._cleanup())
+        await _join_cleanup(self._cleanup_task)
 
-    async def _interrupt(self) -> tuple[str, ...]:
+    async def _cleanup(self) -> None:
         operations = []
-        if self._interpreter_http is not None:
-            operations.append(
-                ("interpreter_http_close", self._interpreter_http.aclose())
-            )
+        if self._interpreter_endpoints is not None:
+            operations.append(("interpreter_endpoint_retire", self._interpreter_endpoints.retire()))
         if self._generation_backend is not None:
-            operations.append(
-                (
-                    "generation_backend_close",
-                    self._generation_backend.aclose(),
-                )
+            operations.append(("generation_backend_close", self._generation_backend.aclose()))
+        results = await asyncio.gather(*(cleanup for _, cleanup in operations), return_exceptions=True)
+        names, failures = [], []
+        for (name, _), result in zip(operations, results, strict=True):
+            if isinstance(result, BaseException):
+                names.append(name)
+                failures.append(result)
+        if failures:
+            raise AnalysisRuntimeCleanupError(tuple(names)) from BaseExceptionGroup(
+                "Interpreter and generation backend cleanup failed.", failures,
             )
-        if not operations:
-            return ()
-        results = await asyncio.gather(
-            *(cleanup for _, cleanup in operations),
-            return_exceptions=True,
-        )
-        return _cleanup_failures(operations, results)
-
-    async def _close(self) -> tuple[str, ...]:
-        failures = []
-        interrupted = self._local_close_task is not None
-        if not interrupted:
-            failures.extend(await self._join_response_releases())
-        if self._local_close_task is None:
-            self._local_close_task = asyncio.create_task(self._interrupt())
-        else:
-            interrupted = True
-        failures.extend(await _join_cleanup(self._local_close_task))
-        if interrupted:
-            failures.extend(await self._join_response_releases())
-        return tuple(dict.fromkeys(failures))
-
-    async def _join_response_releases(self) -> tuple[str, ...]:
-        endpoints = self._interpreter_endpoints
-        if endpoints is None:
-            return ()
-        try:
-            await endpoints.join_response_releases()
-        except Exception:
-            return ("interpreter_response_release_join",)
-        return ()
 
 
-def _cleanup_failures(
-    operations: list[tuple[str, object]],
-    results: list[object],
-) -> tuple[str, ...]:
-    failures = []
-    for (operation, _), result in zip(operations, results, strict=True):
-        if isinstance(result, Exception):
-            failures.append(operation)
-        elif isinstance(result, BaseException):
-            raise result
-    return tuple(failures)
-
-
-async def _join_cleanup(task: asyncio.Task[tuple[str, ...]]) -> tuple[str, ...]:
-    cancelled = False
+async def _join_cleanup(task: asyncio.Task[None]) -> None:
+    cancellation = None
     while not task.done():
         try:
             await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancelled = True
-    result = task.result()
-    if cancelled:
-        raise asyncio.CancelledError()
-    return result
-
-
-def _raise_cleanup_failures(failures: tuple[str, ...]) -> None:
-    if failures:
-        raise AnalysisRuntimeCleanupError(failures)
+        except asyncio.CancelledError as error:
+            if task.cancelled():
+                break
+            if cancellation is None:
+                cancellation = error
+        except BaseException:
+            break
+    try:
+        task.result()
+    except BaseException as cleanup:
+        if cancellation is not None:
+            raise cancellation from cleanup
+        raise
+    if cancellation is not None:
+        raise cancellation

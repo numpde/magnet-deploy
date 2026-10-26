@@ -28,7 +28,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
-_RUNTIME_MODULE = "magnet_provider.openai_chat_generation_runtime"
 _BOOT_OWNER_MODULE = "magnet_provider.single_runner_boot_owner"
 _E01_CONFIG = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
@@ -165,7 +164,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             return_value=(object(),),
         ):
             prepared = prepare_e01_binding(_e01_config())
-        with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
+        with patch(f"{_BINDING_MODULE}.bind_openai_chat_endpoints") as bind, patch(
             f"{_BINDING_MODULE}.E01UnixRunnerBackend"
         ) as backend, patch(
             f"{_BOOT_OWNER_MODULE}.ThreadPoolExecutor"
@@ -174,7 +173,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         ) as processor:
             prepared.construct_owner()
 
-        http.assert_not_called()
+        bind.assert_not_called()
         backend.assert_not_called()
         executor.assert_not_called()
         processor.assert_not_called()
@@ -182,10 +181,9 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
     async def test_activates_owner_with_e01_resource_facts(self) -> None:
         config = _e01_config()
         specs = (object(),)
-        http = Mock(aclose=AsyncMock())
         endpoints = Mock(
             endpoints=(sentinel.endpoint,),
-            join_response_releases=AsyncMock(),
+            retire=AsyncMock(),
         )
         backend = Mock(
             ensure_ready=AsyncMock(),
@@ -195,7 +193,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
-        ), patch(
+        ) as load_specs, patch(
             f"{_BINDING_MODULE}.E01UnixRunnerBackend",
             return_value=backend,
         ) as open_backend:
@@ -204,15 +202,13 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             runtime = prepared_binding.construct_owner()
             open_backend.assert_not_called()
             with patch(
-                f"{_RUNTIME_MODULE}.httpx.AsyncClient",
-                return_value=http,
-            ), patch(
                 f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
                 return_value=endpoints,
             ) as bind_endpoints:
                 processor = prepared_binding.activate_owner(runtime)
 
         self.assertIs(type(processor), E01AnalysisProcessor)
+        load_specs.assert_called_once_with(config.interpreter.call_policy)
         open_backend.assert_called_once_with(
             socket_path="/run/magnet/implementations/e01/runner.sock",
             startup_timeout=45.0,
@@ -221,7 +217,6 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         bind_endpoints.assert_called_once_with(
             specs,
             config.interpreter.call_policy,
-            http_client=http,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
@@ -233,16 +228,16 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         await runtime.aclose()
+        endpoints.retire.assert_awaited_once_with()
         backend.aclose.assert_awaited_once_with()
 
     async def test_processor_failure_leaves_acquired_resources_closable(
         self,
     ) -> None:
         config = _e01_config()
-        http = Mock(aclose=AsyncMock())
         endpoints = Mock(
             endpoints=(sentinel.endpoint,),
-            join_response_releases=AsyncMock(),
+            retire=AsyncMock(),
         )
         backend = Mock(
             ensure_ready=AsyncMock(),
@@ -256,9 +251,6 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             f"{_BINDING_MODULE}.E01UnixRunnerBackend",
             return_value=backend,
         ), patch(
-            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
-            return_value=http,
-        ), patch(
             f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
             return_value=endpoints,
         ), patch(
@@ -271,8 +263,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
                 prepared.activate_owner(runtime)
 
         await runtime.aclose()
-        endpoints.join_response_releases.assert_awaited_once_with()
-        http.aclose.assert_awaited_once_with()
+        endpoints.retire.assert_awaited_once_with()
         backend.aclose.assert_awaited_once_with()
 
     def test_untyped_preparation_failure_remains_fatal(self) -> None:
@@ -291,19 +282,20 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
 
     def test_endpoint_spec_failure_is_bounded(self) -> None:
         private = "/private/path?api_key=secret\nforged"
+        policy = _e01_config().interpreter.call_policy
         with patch(
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
-        ), self.assertRaises(AnalysisImplementationPreparationError) as raised:
-            e01_binding._endpoint_specs()
+        ) as load, self.assertRaises(AnalysisImplementationPreparationError) as raised:
+            e01_binding._endpoint_specs(policy)
 
+        load.assert_called_once_with(e01_binding._INTERPRETER_CONFIG_PATH, policy)
         self.assertEqual(raised.exception.stage, "endpoint_specs")
         self.assertEqual(raised.exception.reason, "invalid_configuration")
         self.assertNotIn(private, str(raised.exception))
 
     def test_runtime_binds_only_the_prepared_endpoint_snapshot(self) -> None:
         config = _e01_config()
-        interpreter_http = Mock()
         endpoints = object()
         generation_backend = Mock()
         runtime = Mock(
@@ -328,14 +320,13 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             callback = runtime.acquire.call_args.kwargs[
                 "bind_interpreter_endpoints"
             ]
-            self.assertIs(callback(http_client=interpreter_http), endpoints)
+            self.assertIs(callback(), endpoints)
 
-        prepare.assert_called_once_with()
+        prepare.assert_called_once_with(config.interpreter.call_policy)
         call_policy = config.interpreter.call_policy
         bind.assert_called_once_with(
             specs,
             call_policy,
-            http_client=interpreter_http,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),

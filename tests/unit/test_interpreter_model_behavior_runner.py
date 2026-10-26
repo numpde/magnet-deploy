@@ -63,17 +63,6 @@ FORCED_REPAIR_SCENARIOS = {
 }
 
 
-class _AsyncClient:
-    def __init__(self, **_kwargs) -> None:
-        pass
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args) -> None:
-        pass
-
-
 class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -744,7 +733,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         with patch.object(sys, "argv", [*base_arguments, "--hide-model-output"]):
             self.assertFalse(self.runner._arguments().show_model_output)
 
-    def test_timeout_options_are_bounded_and_cover_retries(self) -> None:
+    def test_timeout_options_are_bounded_and_cover_one_exchange(self) -> None:
         base = [str(RUNNER_PATH), "--implementation", "e02", "--list"]
         with patch.object(sys, "argv", base):
             args = self.runner._arguments()
@@ -754,7 +743,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             args = self.runner._arguments()
         self.assertEqual((args.request_timeout_seconds, args.interpretation_timeout_seconds), (90, 600))
         for request, total in [("0", "240"), ("301", "240"), ("nan", "240"),
-                               ("1.5", "240"), ("90", "189"), ("90", "3601")]:
+                               ("1.5", "240"), ("90", "99"), ("90", "3601")]:
             with self.subTest(request=request, total=total), \
                  patch.object(sys, "argv", [*base, "--request-timeout-seconds", request,
                                           "--interpretation-timeout-seconds", total]), \
@@ -776,11 +765,11 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
     def test_only_the_exact_selected_endpoint_spec_is_bound(self) -> None:
         """Prove selection before transport, not real model behavior."""
 
-        selected = SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key")
-        other = SimpleNamespace(configuration_id="other", model="gemma-4-12b", api_key="other-fixture-key")
+        selected = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key"))
+        other = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="other", model="gemma-4-12b", api_key="other-fixture-key"))
         endpoint = self.runner.InterpreterEndpoint("gemma", "gemma-4-12b", AsyncMock())
         release = AsyncMock()
-        bound = SimpleNamespace(endpoints=(endpoint,), join_response_releases=release)
+        bound = SimpleNamespace(endpoints=(endpoint,), retire=release)
         check = AsyncMock(return_value=self.runner._EndpointCheck(duration_ms=1, transport_failure=None))
         observe = AsyncMock(return_value=self.runner._Observation(
             action="report_input_problem", constructor_attempts=0, constructor_rejections=0,
@@ -791,7 +780,6 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             self.runner._load_corpus(), "g01", case_id="g01__empty_smiles", mode="normal",
         )
         with patch.object(self.runner, "load_openai_chat_endpoint_specs", return_value=(other, selected)), \
-             patch.object(self.runner.httpx, "AsyncClient", _AsyncClient), \
              patch.object(self.runner, "bind_openai_chat_endpoints", return_value=bound) as bind, \
              patch.object(self.runner, "_check_endpoint", check), \
              patch.object(self.runner, "_observe", observe), redirect_stdout(io.StringIO()):
@@ -803,11 +791,10 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertEqual(bind.call_args.args[0], (selected,))
 
     def test_unknown_endpoint_or_model_alias_is_rejected_before_http_activation(self) -> None:
-        specs = (SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key"),)
+        specs = (SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key")),)
         for selector in ("unknown", "gemma-4-12b", ""):
             with self.subTest(selector=selector), \
                  patch.object(self.runner, "load_openai_chat_endpoint_specs", return_value=specs), \
-                 patch.object(self.runner.httpx, "AsyncClient") as client, \
                  patch.object(self.runner, "bind_openai_chat_endpoints") as bind, \
                  patch.object(self.runner, "_check_endpoint", AsyncMock()) as check, \
                  patch.object(self.runner, "_observe", AsyncMock()) as observe:
@@ -816,7 +803,6 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                         binding=self.runner._binding("g01"), config_dir=Path("/unused"),
                         evaluations=(), repeats=1, show_model_output=False, endpoint_id=selector,
                     ))
-                client.assert_not_called()
                 bind.assert_not_called()
                 check.assert_not_awaited()
                 observe.assert_not_awaited()
@@ -899,7 +885,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
 
         joined = False
 
-        async def join_response_releases() -> None:
+        async def retire() -> None:
             nonlocal joined
             joined = True
 
@@ -941,12 +927,11 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
 
         bound = SimpleNamespace(
             endpoints=endpoints,
-            join_response_releases=join_response_releases,
+            retire=retire,
         )
         binding = self.runner._binding("e01")
         output = io.StringIO()
         with (
-            patch.object(self.runner.httpx, "AsyncClient", _AsyncClient),
             patch.object(
                 self.runner,
                 "load_openai_chat_endpoint_specs",

@@ -152,7 +152,8 @@ def _write_interpreter_config(
         interpreter / "10-fixture.toml",
         (
             f'id = "{configuration_id}"\n'
-            'base_url = "http://fixture:8080/v1"\n'
+            'base_url = "https://fixture:8080/v1"\n'
+            f'ca_file = "/run/secrets/magnet-provider/implementations/{secret_root.name}/openai-chat-completions.d/fixture-ca.crt"\n'
             f'api_key = "{api_key}"\n'
             f'model = "{model}"\n'
         ).encode("utf-8"),
@@ -299,6 +300,9 @@ def _write_tls_material(*, peer: Path, provider: Path) -> None:
         provider / "server-a-ca.crt",
         ca.public_bytes(serialization.Encoding.PEM),
     )
+    # The interpreter receives its own explicit trust file through its existing secret grant.
+    for endpoint_directory in (provider / "secrets").glob("*/openai-chat-completions.d"):
+        _write(endpoint_directory / "fixture-ca.crt", ca.public_bytes(serialization.Encoding.PEM))
 
 
 def _write(path: Path, content: bytes, *, mode: int = 0o644) -> None:
@@ -654,7 +658,7 @@ class _OpenAIHandler(_BaseHandler):
                 raise ValueError("interpreter_selection")
             if document.get("messages", [])[2].get("content") != matches[0].input.decode("utf-8"):
                 raise ValueError("interpreter_source")
-            self._send({"choices": [{"message": {
+            self._send({"choices": [{"finish_reason": "tool_calls", "message": {
                 "content": None, "role": "assistant", "tool_calls": [{
                     "function": {"arguments": json.dumps({"value": matches[0].semantic_input, "verbosity": "max"}),
                                  "name": "submit_interpretation"},
@@ -686,6 +690,7 @@ def _serve(directory):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
+    interpreter.socket = context.wrap_socket(interpreter.socket, server_side=True)
     worker = threading.Thread(target=interpreter.serve_forever, daemon=True)
     worker.start()
     try:

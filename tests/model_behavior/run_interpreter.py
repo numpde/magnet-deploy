@@ -12,7 +12,6 @@ import sys
 from time import monotonic
 from typing import cast
 
-import httpx
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
@@ -754,24 +753,28 @@ async def _run(
     request_timeout_seconds: int = _REQUEST_TIMEOUT_SECONDS,
     interpretation_timeout_seconds: int = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> int:
-    endpoint_specs = load_openai_chat_endpoint_specs(config_dir)
-    secrets = tuple(spec.api_key for spec in endpoint_specs)
+    turn_timeout_seconds = request_timeout_seconds + 10
+    policy = OpenAIChatCallPolicy(
+        request_timeout_seconds=request_timeout_seconds,
+        turn_timeout_seconds=turn_timeout_seconds,
+    )
+    endpoint_specs = load_openai_chat_endpoint_specs(config_dir, policy)
+    secrets = tuple(spec.endpoint.api_key for spec in endpoint_specs)
     if endpoint_id is not None:
-        endpoint_specs = tuple(spec for spec in endpoint_specs if spec.configuration_id == endpoint_id)
+        endpoint_specs = tuple(spec for spec in endpoint_specs if spec.endpoint.configuration_id == endpoint_id)
         if not endpoint_specs:
             raise ValueError(
                 "Cannot select interpreter endpoint: --endpoint does not match a configured id. "
                 "Check the id field in CONFIG_DIR; no endpoint requests were sent."
             )
-    # Two HTTP attempts plus backoff/cleanup must fit inside a turn. Keep the
-    # overall interpretation budget independent so slow models stay bounded.
-    turn_timeout_seconds = 2 * request_timeout_seconds + 10
+    # One SDK exchange and the explicit cleanup margin share a turn budget.
+    # Keep the whole interpretation independently bounded.
     print("POLICY", f"request_timeout_seconds={request_timeout_seconds}",
           f"turn_timeout_seconds={turn_timeout_seconds}",
           f"interpretation_timeout_seconds={interpretation_timeout_seconds}", flush=True)
     next_request_start = 0.0
 
-    async def pace_request(_request: httpx.Request) -> None:
+    async def pace_request() -> None:
         nonlocal next_request_start
         delay = next_request_start - monotonic()
         if delay > 0:
@@ -785,25 +788,19 @@ async def _run(
     unexecuted = 0
     evaluation_runs = tuple(_evaluation_runs(evaluations, repeats))
     async with AsyncExitStack() as stack:
-        client = await stack.enter_async_context(
-            httpx.AsyncClient(
-                event_hooks={"request": [pace_request]},
-                trust_env=False,
-            )
-        )
         endpoints = bind_openai_chat_endpoints(
             endpoint_specs,
-            OpenAIChatCallPolicy(
-                request_timeout_seconds=request_timeout_seconds,
-                turn_timeout_seconds=turn_timeout_seconds,
-            ),
-            http_client=client,
+            policy,
             submit_interpretation_description=binding.submit_description,
             submit_interpretation_value_schema=binding.submit_schema,
             report_input_problem_description=binding.report_description,
         )
-        stack.push_async_callback(endpoints.join_response_releases)
+        stack.push_async_callback(endpoints.retire)
         for endpoint in endpoints.endpoints:
+            async def paced_call(prompt, _call=endpoint.call):
+                await pace_request()
+                return await _call(prompt)
+            endpoint = InterpreterEndpoint(endpoint.configuration_id, endpoint.model, paced_call)
             check = await _check_endpoint(endpoint)
             endpoint_checks += 1
             check_passed = check.transport_failure is None
@@ -923,8 +920,8 @@ def _arguments() -> argparse.Namespace:
         parser.error("--request-timeout-seconds must be between 1 and 300")
     if not 1 <= arguments.interpretation_timeout_seconds <= 3600:
         parser.error("--interpretation-timeout-seconds must be between 1 and 3600")
-    if arguments.interpretation_timeout_seconds < 2 * arguments.request_timeout_seconds + 10:
-        parser.error("interpretation timeout must cover two requests plus 10 seconds")
+    if arguments.interpretation_timeout_seconds < arguments.request_timeout_seconds + 10:
+        parser.error("interpretation timeout must cover one request plus 10 seconds")
     if not 1 <= arguments.repeats <= _MAX_REPEATS:
         parser.error(f"--repeats must be between 1 and {_MAX_REPEATS}")
     if arguments.case is not None:

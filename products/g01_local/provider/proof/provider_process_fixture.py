@@ -1,7 +1,7 @@
 """Assert G01 provider delivery against private HTTPS peers and real inference.
 
 Copy the default product's ephemeral trust and canonical API-exchange seams,
-with a private scripted HTTP interpreter. This peer supplies two authored Jobs and accepts only
+with a private scripted HTTPS interpreter. This peer supplies two authored Jobs and accepts only
 the corresponding prediction and fixed loaded-model rejection, or an opt-in
 output fault followed by a prediction from a replacement runner, or durable
 terminal replay after a lost response and provider process loss. It checks the
@@ -184,7 +184,8 @@ def _initialize(output: Path) -> None:
     endpoint_directory = provider / "secrets/g01/openai-chat-completions.d"
     endpoint_directory.mkdir(parents=True, mode=0o700)
     _write(endpoint_directory / "00-fixture.toml", (
-        'id = "g01-local-proof"\nbase_url = "http://fixture:8080/v1"\n'
+        'id = "g01-local-proof"\nbase_url = "https://fixture:8080/v1"\n'
+        'ca_file = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d/fixture-ca.crt"\n'
         'api_key = "fixture-g01"\nmodel = "scripted-g01"\n'
     ).encode("ascii"))
     _write_tls_material(peer=peer, provider=provider)
@@ -215,6 +216,9 @@ def _write_tls_material(*, peer: Path, provider: Path) -> None:
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
     ))
     _write(provider / "server-a-ca.crt", ca.public_bytes(serialization.Encoding.PEM))
+    # The interpreter receives its own explicit trust file through its existing secret grant.
+    for endpoint_directory in (provider / "secrets").glob("*/openai-chat-completions.d"):
+        _write(endpoint_directory / "fixture-ca.crt", ca.public_bytes(serialization.Encoding.PEM))
 
 
 @dataclass
@@ -734,7 +738,7 @@ class _OpenAIHandler(_Handler):
                        if job.raw_input.decode("utf-8") == source]
             if not matches:
                 raise ValueError("interpreter_source")
-            self._send_json({"choices": [{"message": {
+            self._send_json({"choices": [{"finish_reason": "tool_calls", "message": {
                 "role": "assistant", "content": None, "tool_calls": [{
                     "id": "g01-local-proof-call", "type": "function", "function": {
                         "name": "submit_interpretation",
@@ -782,6 +786,7 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
         context.load_cert_chain(directory / "server.crt", directory / "server.key")
         server.socket = context.wrap_socket(server.socket, server_side=True)
         with _OpenAIServer(("0.0.0.0", 8080), server) as interpreter:
+            interpreter.socket = context.wrap_socket(interpreter.socket, server_side=True)
             worker = threading.Thread(target=interpreter.serve_forever, daemon=True)
             worker.start()
             try:

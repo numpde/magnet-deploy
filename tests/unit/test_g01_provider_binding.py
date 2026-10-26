@@ -8,6 +8,7 @@ no HTTP delivery, checkpoint inference or deployed lane is exercised here.
 from importlib.metadata import distribution
 import json
 import os
+import ssl
 from pathlib import Path
 import sys
 import tempfile
@@ -23,6 +24,8 @@ from magnet_provider.analysis_implementation import (
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES, prepare_attempt_fail
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from provider_core.hello import AnalysisOffering, hello_body
+from provider_core.api_config import HttpsSettings
+from provider_core.chat import ChatEndpointSpec
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy, OpenAIChatEndpointSpec
 from magnet_provider_bindings.g_01_nmr_forward import binding
@@ -43,10 +46,10 @@ _CONFIG_FIELDS = {
     "interpretation_timeout_seconds": 900,
     "endpoint_config_directory": Path("/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"),
 }
-_ENDPOINT_SPECS = (OpenAIChatEndpointSpec(
-    configuration_id="g01-test", base_url="https://fixture.invalid/v1",
+_ENDPOINT_SPECS = (OpenAIChatEndpointSpec(endpoint=ChatEndpointSpec(
+    configuration_id="g01-test", url="https://fixture.invalid/v1/chat/completions",
     api_key="fixture-key", model="scripted", reasoning_effort=None,
-),)
+), http=HttpsSettings(ssl.create_default_context(), 90, 5)),)
 
 
 class G01BindingConfigurationTests(unittest.TestCase):

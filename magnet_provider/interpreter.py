@@ -66,6 +66,14 @@ class InterpreterTransportError(RuntimeError):
         super().__init__(self.reason if diagnostic is None else f"{self.reason}: {diagnostic}")
 
 
+class InterpreterRetirementError(RuntimeError):
+    """An endpoint remains unsafe to replace; the diagnostic excludes private text."""
+
+    def __init__(self, diagnostic: str) -> None:
+        self.diagnostic = diagnostic
+        super().__init__("Cannot continue interpretation: endpoint I/O retirement is unconfirmed; stop this runtime before replacement.")
+
+
 class InterpreterUnavailableReason(StrEnum):
     """The factual cause known at the interpreter boundary."""
 
@@ -322,6 +330,13 @@ async def interpret(
                         # Isolate the bounded JSON-like message tree so a failed
                         # adapter cannot contaminate repair or fallback.
                         assistant = await endpoint.call(deepcopy(prompt))
+                    except InterpreterRetirementError as error:
+                        _report_endpoint_failure(
+                            report_endpoint_failure, endpoint.configuration_id,
+                            failure_kind="transport", provider_attempt_key=provider_attempt_key,
+                            failure_reason="retirement_unconfirmed", diagnostic=error.diagnostic,
+                        )
+                        raise
                     except InterpreterTransportError as error:
                         all_endpoints_exhausted_admission_repair = False
                         endpoint_failures.append(error)

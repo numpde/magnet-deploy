@@ -26,6 +26,7 @@ from magnet_provider.openai_chat_generation_runtime import (
     OpenAIChatGenerationRuntime,
 )
 from magnet_provider.openai_chat_interpreter import (
+    OpenAIChatCallPolicy,
     OpenAIChatEndpointSpec,
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
@@ -117,7 +118,7 @@ def _activate_owner(
 def prepare_e01_binding(
     config: _E01BindingConfig,
 ) -> PreparedRuntimeActivation:
-    endpoint_specs = _endpoint_specs()
+    endpoint_specs = _endpoint_specs(config.interpreter.call_policy)
     return PreparedRuntimeActivation(
         construct_owner=OpenAIChatGenerationRuntime,
         activate_owner=partial(
@@ -141,11 +142,11 @@ def _prepare_e01_binding_document(
     return prepare_e01_binding(config)
 
 
-def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
+def _endpoint_specs(policy: OpenAIChatCallPolicy) -> tuple[OpenAIChatEndpointSpec, ...]:
     # Local parsing failures may contain paths or configured endpoint material.
     # Export only the reviewed stage and reason codes to the generic process.
     try:
-        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_PATH)
+        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_PATH, policy)
     except ValueError:
         raise AnalysisImplementationPreparationError(
             stage="endpoint_specs",

@@ -87,7 +87,6 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
 
 _MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.processor"
 _BINDING_MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.binding"
-_RUNTIME_MODULE = "magnet_provider.openai_chat_generation_runtime"
 
 
 class _Backend:
@@ -666,10 +665,9 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         config = _binding_config()
         specs = (sentinel.endpoint_spec,)
-        http = Mock(aclose=AsyncMock())
         endpoints = Mock(
             endpoints=(sentinel.endpoint,),
-            join_response_releases=AsyncMock(),
+            retire=AsyncMock(),
         )
         backend = Mock(
             ensure_ready=AsyncMock(),
@@ -679,7 +677,7 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
-        ), patch(
+        ) as load_specs, patch(
             f"{_BINDING_MODULE}.UnixRunnerBackend",
             return_value=backend,
         ) as open_backend:
@@ -688,15 +686,13 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             runtime = prepared.construct_owner()
             open_backend.assert_not_called()
             with patch(
-                f"{_RUNTIME_MODULE}.httpx.AsyncClient",
-                return_value=http,
-            ), patch(
                 f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
                 return_value=endpoints,
             ) as bind_endpoints:
                 processor = prepared.activate_owner(runtime)
 
         self.assertIs(type(processor), AnalysisProcessor)
+        load_specs.assert_called_once_with(config.interpreter.call_policy)
         open_backend.assert_called_once_with(
             socket_path="/run/magnet/implementations/e02/runner.sock",
             startup_timeout=45.0,
@@ -705,7 +701,6 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
         bind_endpoints.assert_called_once_with(
             specs,
             config.interpreter.call_policy,
-            http_client=http,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
@@ -717,16 +712,16 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         await runtime.aclose()
+        endpoints.retire.assert_awaited_once_with()
         backend.aclose.assert_awaited_once_with()
 
     async def test_processor_failure_leaves_acquired_resources_closable(
         self,
     ) -> None:
         config = _binding_config()
-        http = Mock(aclose=AsyncMock())
         endpoints = Mock(
             endpoints=(sentinel.endpoint,),
-            join_response_releases=AsyncMock(),
+            retire=AsyncMock(),
         )
         backend = Mock(
             ensure_ready=AsyncMock(),
@@ -740,9 +735,6 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             f"{_BINDING_MODULE}.UnixRunnerBackend",
             return_value=backend,
         ), patch(
-            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
-            return_value=http,
-        ), patch(
             f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
             return_value=endpoints,
         ), patch(
@@ -755,20 +747,21 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
                 prepared.activate_owner(runtime)
 
         await runtime.aclose()
-        endpoints.join_response_releases.assert_awaited_once_with()
-        http.aclose.assert_awaited_once_with()
+        endpoints.retire.assert_awaited_once_with()
         backend.aclose.assert_awaited_once_with()
 
     def test_endpoint_configuration_failure_is_bounded(self) -> None:
         private = "/private/path?api_key=secret\nforged"
+        policy = _binding_config().interpreter.call_policy
         with patch(
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
-        ), self.assertRaises(
+        ) as load, self.assertRaises(
             AnalysisImplementationPreparationError
         ) as raised:
-            combined_binding._endpoint_specs()
+            combined_binding._endpoint_specs(policy)
 
+        load.assert_called_once_with(combined_binding._INTERPRETER_CONFIG_PATH, policy)
         self.assertEqual(raised.exception.stage, "endpoint_specs")
         self.assertEqual(raised.exception.reason, "invalid_configuration")
         self.assertNotIn(private, str(raised.exception))

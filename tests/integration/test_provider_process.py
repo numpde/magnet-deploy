@@ -745,8 +745,16 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     )
 
         self.assertEqual(exit_code, 0)
-        prepare_e01_activation.assert_called_once_with()
-        prepare_e02_activation.assert_called_once_with()
+        prepare_e01_activation.assert_called_once_with(
+            e01_binding.parse_e01_binding_config_v1(
+                _binding_config_bytes(Path("e01.toml")),
+            ).interpreter.call_policy,
+        )
+        prepare_e02_activation.assert_called_once_with(
+            e02_binding.parse_binding_config_v1(
+                _binding_config_bytes(Path("e02.toml")),
+            ).interpreter.call_policy,
+        )
         construct_e01_runtime.assert_not_called()
         construct_e02_runtime.assert_not_called()
         construct_e01_backend.assert_not_called()

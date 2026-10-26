@@ -57,6 +57,28 @@ and one prediction for the next Job. That updated native campaign must be run
 before claiming new native end-to-end qualification; the earlier run does not
 qualify the changed policy.
 
+Interpreter carrier recovery policy
+-----------------------------------
+The SDK carrier sends each endpoint turn once. After a carrier failure and
+confirmed I/O retirement, Magnet tries the next configured endpoint.
+If all endpoints are unavailable,
+the processor reports AnalysisUnavailable and the existing analysis owner
+paces a new interpretation within the same started Attempt. No scientific
+generation is admitted until interpretation succeeds.
+
+This deliberately replaces the old immediate second send to the same endpoint
+for transport failures and HTTP 401/408/409/429/500/502/503/504. A brief primary
+failure can now select fallback sooner; with no usable fallback, recovery waits
+for the analysis retry interval and starts interpretation afresh. ChatFailed
+supplies no approved resend predicate or parsed Retry-After floor; current
+chat recovery does not claim to honor that header.
+
+A lost reply can still lead to a new fallback or paced interpretation. The
+remote service may already have processed the earlier request, so duplicated
+inference work or cost remains possible. No accepted tool result is available;
+that does not prove the remote request was unprocessed. Scientific generation
+and terminal publication retain their separate admission and ownership rules.
+
 Deferred source follow-ups
 -------------------------
 - Delete unused COMPLETE/FAIL receipt parsers/carriers and persisted-request

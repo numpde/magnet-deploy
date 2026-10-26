@@ -1394,48 +1394,120 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_unavailable_analysis_retries_inside_one_started_attempt(self) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(
-            calls,
-            attempt_read_outcomes=(_attempt_read_response(),),
-        )
-        outcomes = iter(
-            (
-                AnalysisUnavailable("interpreter_unavailable"),
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-            )
+        from pathlib import Path
+        import ssl
+        from types import SimpleNamespace
+        from provider_core.api_config import HttpsSettings
+        from provider_core.chat import ChatEndpointSpec
+        from magnet_provider.interpreter import InterpreterUnavailable, interpret
+        from magnet_provider.openai_chat_interpreter import (
+            OpenAIChatCallPolicy, OpenAIChatEndpointSpec, bind_openai_chat_endpoints,
         )
 
+        calls: list[str] = []
+        client = _ProtocolScript(calls, attempt_read_outcomes=(_attempt_read_response(),))
+        self_test = self
+
+        class Transport:
+            retirement_confirmed = True
+            last_failure = None
+
+            def __init__(self):
+                self.owner = None
+                self.sends = self.retirements = 0
+
+            async def exchange(self, _request, *, maximum_bytes, owner):
+                self_test.assertTrue(self.owner is None or owner is self.owner)
+                self.owner = owner
+                self.sends += 1
+                self.retirement_confirmed = False
+                if self.sends == 1:
+                    calls.append("chat.503")
+                    return HttpResponse(503, (), b'{"error":{"message":"private busy reply"}}')
+                self_test.assertEqual(calls.count("analysis.retry_wait"), 1)
+                self_test.assertEqual(self.retirements, 1)
+                calls.append("chat.success")
+                return HttpResponse(200, (), json.dumps({"choices": [{
+                    "finish_reason": "tool_calls", "message": {
+                        "role": "assistant", "content": None,
+                        "tool_calls": [{"id": "fixture-call", "type": "function", "function": {
+                            "name": "submit_interpretation",
+                            "arguments": json.dumps({"value": {"accepted": True}, "verbosity": "medium"}),
+                        }}],
+                    },
+                }]}).encode())
+
+            async def retire(self, *, owner):
+                self_test.assertIs(owner, self.owner)
+                self.retirements += 1
+                self.retirement_confirmed = True
+
+        transport = Transport()
+        policy = OpenAIChatCallPolicy(request_timeout_seconds=1, turn_timeout_seconds=3)
+        spec = OpenAIChatEndpointSpec(
+            endpoint=ChatEndpointSpec(
+                configuration_id="fixture", model="fixture-model",
+                url="https://fixture.invalid/v1/chat/completions",
+                api_key="fixture-only", reasoning_effort=None,
+            ),
+            http=HttpsSettings(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), 1, 5),
+        )
+        with patch.object(HttpsSettings, "new_transport", return_value=transport):
+            endpoints = bind_openai_chat_endpoints(
+                (spec,), policy,
+                submit_interpretation_description="Submit the fixture value.",
+                submit_interpretation_value_schema={"type": "object"},
+                report_input_problem_description="Explain rejected input.",
+            )
+
         class RecoveringProcessor(_AnalysisScript):
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> AnalysisOutcome:
-                self._calls.append("analysis.process")
+            async def process(self, request, /, *, progress):
+                calls.append("analysis.process")
                 self.requests.append(request)
                 self.progress_reporters.append(progress)
                 await progress.report(AttemptProgressPhase.PREPARING)
-                return next(outcomes)
+                try:
+                    interpretation = await interpret(
+                        source_text=request.job_input.specification_text,
+                        capability=SimpleNamespace(
+                            interpreter_prompt_path=Path("/fixture"),
+                            construct_interpretation=lambda value: value,
+                        ),
+                        endpoints=endpoints.endpoints,
+                        interpretation_timeout_seconds=5,
+                        report_endpoint_failure=ProviderEventLogging.load().emit,
+                    )
+                except InterpreterUnavailable as error:
+                    self_test.assertEqual(error.reason.value, "endpoints_exhausted")
+                    return AnalysisUnavailable("interpreter_endpoints_exhausted")
+                self_test.assertEqual(interpretation.value, {"accepted": True})
+                calls.append("science.execute")
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
 
         async def retry() -> bool:
+            self.assertEqual(transport.sends, 1)
+            self.assertEqual(transport.retirements, 1)
+            self.assertEqual(calls.count("science.execute"), 0)
             calls.append("analysis.retry_wait")
             return True
 
         processor = RecoveringProcessor(calls, AnalysisIndeterminate())
-        result = await _run_one(
-            _selection(),
-            authority=_authority(),
-            provider_client=client,
-            analysis_processor=processor,
-            wait_before_analysis_retry=retry,
-        )
+        try:
+            with patch("magnet_provider.interpreter._read_prompt", return_value="fixture prompt"):
+                result = await _run_one(
+                    _selection(), authority=_authority(), provider_client=client,
+                    analysis_processor=processor, wait_before_analysis_retry=retry,
+                )
+        finally:
+            await endpoints.retire()
 
         self.assertIs(type(result), TerminalHandoffAccepted)
         self.assertEqual(calls.count("attempt.start"), 1)
         self.assertEqual(calls.count("analysis.process"), 2)
+        self.assertEqual(transport.sends, 2)
+        self.assertEqual(calls.count("analysis.retry_wait"), 1)
+        self.assertLess(calls.index("analysis.retry_wait"), calls.index("chat.success"))
+        self.assertEqual(calls.count("science.execute"), 1)
         self.assertEqual(calls.count("handoff.complete"), 1)
         self.assertEqual(client.fail_commands, [])
         self.assertEqual(len(client.progress_commands), 3)
@@ -2073,40 +2145,138 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(result), JobCancelled)
 
     async def test_cancellation_cleanup_failure_sends_no_terminal_mutation(self) -> None:
-        calls: list[str] = []
-        processor = _BlockingAnalysisScript(calls, cleanup_fails=True)
-
-        async def observe_now() -> bool:
-            await processor.entered.wait()
-            return True
-
-        client = _ProtocolScript(
-            calls,
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                _attempt_read_response(job_state="cancelled"),
-            ),
+        from pathlib import Path
+        import ssl
+        from types import SimpleNamespace
+        from provider_core.api_config import HttpsSettings
+        from provider_core.chat import ChatEndpointSpec
+        from provider_core.transport import ExchangeFailed
+        from magnet_provider.interpreter import InterpreterRetirementError, interpret
+        from magnet_provider.openai_chat_interpreter import (
+            OpenAIChatCallPolicy, OpenAIChatEndpointSpec, bind_openai_chat_endpoints,
         )
-        with (
-            self.assertLogs("magnet_provider", level="WARNING"),
-            self.assertRaises(FatalRunError) as raised,
-        ):
-            await _run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=processor,
-                wait_before_attempt_observation=observe_now,
-            )
 
-        self.assertEqual(
-            raised.exception.reason,
-            "attempt_observation_failed:analysis_stop_failed",
-        )
-        self.assertIsNone(raised.exception.evidence)
-        self.assertNotIn("private", str(raised.exception))
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
+        # The same failed child-stop boundary must remain fatal without an
+        # owner interruption, and preserve cancellation when its owner stops.
+        for cancel_owner in (False, True):
+            with self.subTest(cancel_owner=cancel_owner):
+                calls: list[str] = []
+
+                class Transport:
+                    retirement_confirmed = False
+                    last_failure = None
+
+                    def __init__(self):
+                        self.entered, self.retiring, self.release = (
+                            asyncio.Event(), asyncio.Event(), asyncio.Event()
+                        )
+                        self.owner = None
+                        self.exchanges = 0
+
+                    async def exchange(self, _request, *, maximum_bytes, owner):
+                        self.owner = owner
+                        self.exchanges += 1
+                        self.entered.set()
+                        await asyncio.Future()
+
+                    async def retire(self, *, owner):
+                        if owner is not self.owner:
+                            raise AssertionError("Chat retirement changed its exchange owner")
+                        self.retiring.set()
+                        await self.release.wait()
+                        raise ExchangeFailed(
+                            "Fixture chat retirement failed",
+                            primary=PermissionError(13, "private-retirement-marker", "/private/chat-path"),
+                        )
+
+                transport = Transport()
+                policy = OpenAIChatCallPolicy(request_timeout_seconds=10, turn_timeout_seconds=20)
+                spec = OpenAIChatEndpointSpec(
+                    endpoint=ChatEndpointSpec(
+                        configuration_id="fixture", model="fixture-model",
+                        url="https://fixture.invalid/v1/chat/completions",
+                        api_key="private-chat-key", reasoning_effort=None,
+                    ),
+                    http=HttpsSettings(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), 10, 5),
+                )
+                with patch.object(HttpsSettings, "new_transport", return_value=transport):
+                    endpoints = bind_openai_chat_endpoints(
+                        (spec,), policy,
+                        submit_interpretation_description="Submit the fixture value.",
+                        submit_interpretation_value_schema={"type": "object"},
+                        report_input_problem_description="Explain rejected input.",
+                    )
+
+                class ChatProcessor(_AnalysisScript):
+                    def __init__(self):
+                        super().__init__(calls, AnalysisIndeterminate())
+                        self.joined = asyncio.Event()
+                        self.stop_error = None
+
+                    async def process(self, request, /, *, progress):
+                        self.requests.append(request)
+                        try:
+                            await interpret(
+                                source_text="private-source-marker",
+                                capability=SimpleNamespace(
+                                    interpreter_prompt_path=Path("/fixture"),
+                                    construct_interpretation=lambda value: value,
+                                ),
+                                endpoints=endpoints.endpoints,
+                                interpretation_timeout_seconds=20,
+                                report_endpoint_failure=ProviderEventLogging.load().emit,
+                            )
+                            raise AssertionError("A cancelled interpretation returned a result")
+                        except BaseException as error:
+                            self.stop_error = error
+                            raise
+                        finally:
+                            self.joined.set()
+
+                processor = ChatProcessor()
+
+                async def observe_now():
+                    await transport.entered.wait()
+                    return True
+
+                client = _ProtocolScript(calls, attempt_read_outcomes=(
+                    _attempt_read_response(), _attempt_read_response(job_state="cancelled"),
+                ))
+                with patch("magnet_provider.interpreter._read_prompt", return_value="fixture prompt"), self.assertLogs(
+                    "magnet_provider", level="WARNING",
+                ) as logs:
+                    operation = asyncio.create_task(_run_one(
+                        _selection(), authority=_authority(), provider_client=client,
+                        analysis_processor=processor, wait_before_attempt_observation=observe_now,
+                    ))
+                    await asyncio.wait_for(transport.retiring.wait(), 1)
+                    if cancel_owner:
+                        operation.cancel()
+                        await asyncio.sleep(0)
+                    transport.release.set()
+                    if cancel_owner:
+                        with self.assertRaises(asyncio.CancelledError):
+                            await operation
+                        self.assertTrue(operation.cancelled())
+                    else:
+                        with self.assertRaises(FatalRunError) as raised:
+                            await operation
+                        self.assertEqual(raised.exception.reason, "attempt_observation_failed:analysis_stop_failed")
+                        self.assertIsNone(raised.exception.evidence)
+                        self.assertIsNone(raised.exception.__context__)
+                self.assertTrue(processor.joined.is_set())
+                self.assertIs(type(processor.stop_error), InterpreterRetirementError)
+                self.assertEqual(transport.exchanges, 1)
+                self.assertFalse(transport.retirement_confirmed)
+                self.assertIsNone(client.complete_command)
+                self.assertIsNone(client.fail_command)
+                rendered = "\n".join(record.getMessage() for record in logs.records)
+                self.assertIn("retirement_unconfirmed", rendered)
+                self.assertIn('"errno": 13', rendered)
+                for private in ("private-source-marker", "private-retirement-marker", "/private/chat-path", "private-chat-key"):
+                    self.assertNotIn(private, rendered)
+                with self.assertRaises(BaseExceptionGroup):
+                    await endpoints.retire()
 
     async def test_start_exception_is_a_data_free_fatal_fault(self) -> None:
         calls: list[str] = []
