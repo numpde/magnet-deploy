@@ -222,3 +222,41 @@ SDK's Attempt-reference validator until their combined replacement. Focused
 installed checks pass 214 cases, including exact replay, terminal-first skip,
 Job-limit refusal, cumulative uncertainty, retry floors and fixture mechanics.
 This is source qualification; it does not claim the native campaign ran.
+
+Shared API adoption -- observation, progress and pre-stop route probe
+-------------------------------------------------------------------
+All live provider API operations now use SDK0.2.1. Each lane owns independent
+intake, observation and progress APIs; Hello has its own API. Cleanup retires
+every role before runtimes and retains actual retirement and reporting failures.
+Local Attempt read/progress parsers, HTTP client and protocol ports are deleted.
+The scientific phase/reporter interface remains provider-owned.
+
+The independent cancellation observer keeps its bounded observation-gap policy.
+Failed reads retire before SDK recovery permission; positive Retry-After reaches
+the existing lane pacer within that same deadline. Recoverable condition writes
+remain advisory, retaining latest intended phase/condition without an ACK loop.
+Unconfirmed phase writes require a fresh identity-bound allowed Attempt snapshot
+on the idle progress API before interpreter or model effects can continue.
+Closure uses the controller's existing cancellation/expiry/contradiction outcomes.
+Failed retirement during child cancellation cannot certify a clean observer or
+analysis join; the parent join still preserves cancellation of its own caller.
+
+Producer mappings retain API hostname/TLS trust and project host loopback peers
+to Docker host-gateway. External routes use container DNS and do not acquire the
+publisher's interface/resolver grants. Input freezing proves no live route.
+Deployment replacement now runs offline startup admission and one signed Jobs
+GET through the same frozen candidate composition before stopping the incumbent.
+The new explicit check-api command sends no Hello/START/science or terminal write,
+prints no response, and joins its own API retirement before returning.
+
+Maintained offline suites pass: 189 repository checks, 723 unit tests,
+20 contract tests and 184 integration tests. These include real SDK scripted-
+transport witnesses for an unconfirmed phase's paused fresh GET, advisory
+conditions, read Retry-After, role ownership/cleanup and failed retirement of a
+cancelled read. They qualify consumer ordering and rendering, not physical
+socket retirement or live deployment. No Magnet deployment or live terminal
+publication is claimed here.
+
+The maintained upstream-contracts/check lane also passes: SDK-signed GET and
+progress PUT requests are accepted by the pinned API signature parser, and
+no-write projection comparison reports no artifact drift.

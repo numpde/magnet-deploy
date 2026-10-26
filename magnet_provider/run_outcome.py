@@ -7,7 +7,6 @@ from enum import Enum
 import re
 from typing import TypeAlias, TypeGuard, get_args
 
-import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from provider_core.attempt_response import AttemptAdmission, require_attempt_ref
 from magnet_provider.protocol_values import is_sha256_fingerprint

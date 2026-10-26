@@ -6,12 +6,6 @@ from pathlib import Path, PurePosixPath
 import stat
 import unittest
 
-from magnet_provider.attempt_read import (
-    MAX_ATTEMPT_READ_RESPONSE_BYTES,
-)
-from magnet_provider.attempt_progress import (
-    MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
-)
 from magnet_provider.attempt_outcome import (
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
@@ -22,7 +16,6 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
-from magnet_provider import provider_http
 from magnet_provider import _nmr_api_failure_contract as failure_contract
 from magnet_provider import protocol_values
 from magnet_provider import signing_identity
@@ -30,7 +23,6 @@ from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
 from magnet_provider import attempt_progress as attempt_progress_contract
-from magnet_provider import attempt_read as attempt_read_contract
 from magnet_provider import resource_ref as resource_ref_contract
 from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
@@ -209,45 +201,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             documents[route_name] = document
 
-        self.assertEqual(
-            {
-                name: (
-                    document["method"],
-                    document["raw_path"],
-                )
-                for name, document in documents.items()
-                if name in {"execution_attempt_read", "execution_attempt_progress"}
-            },
-            {
-                "execution_attempt_read": ("GET", provider_http._ATTEMPT_READ_PATH),
-                "execution_attempt_progress": (
-                    "PUT", provider_http._ATTEMPT_PROGRESS_PATH
-                ),
-            },
-        )
-        self.assertEqual(
-            {
-                name: document["max_response_body_bytes"]
-                for name, document in documents.items()
-                if name in {"execution_attempt_read", "execution_attempt_progress"}
-            },
-            {
-                "execution_attempt_read": MAX_ATTEMPT_READ_RESPONSE_BYTES,
-                "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
-            },
-        )
-        for document in documents.values():
-            self.assertEqual(
-                document["response_content_type"],
-                provider_http._JSON_CONTENT_TYPE,
-            )
-            # API-owned error coverage is projected once; route artifacts own
-            # request/success facts and must not carry a second cause catalog.
-            current = failure_contract.OPERATIONS[document["route_name"]]
-            server_statuses = {status for status in current if status >= 500}
-            self.assertTrue(server_statuses.issubset(provider_http._UNAVAILABLE_RESPONSE_STATUSES))
-
-
     def test_attempt_payload_limits_match_projected_schemas(self) -> None:
         progress_request = _projected_schema(
             "execution_attempt_progress_request.v1.schema.json"
@@ -259,45 +212,6 @@ class ProtocolProjectionTests(unittest.TestCase):
                 for phase in attempt_progress_contract.AttemptProgressPhase
             ],
         )
-        progress_response = _projected_schema(
-            "execution_attempt_progress_response.v1.schema.json"
-        )
-        self.assertIn("condition_code", progress_request["required"])
-        self.assertIn("condition_code", progress_response["required"])
-        condition_code_semantics = (
-            "string",
-            attempt_progress_contract._MAX_CONDITION_CODE_CHARACTERS,
-            (
-                f"^{attempt_progress_contract._CONDITION_CODE.pattern}"
-                r"(?![\s\S])"
-            ),
-        )
-        for condition_code in (
-            progress_request["properties"]["condition_code"],
-            progress_response["properties"]["condition_code"],
-        ):
-            self.assertEqual(set(condition_code), {"description", "oneOf"})
-            self.assertIs(type(condition_code["description"]), str)
-            self.assertEqual(len(condition_code["oneOf"]), 2)
-            string_variant, null_variant = condition_code["oneOf"]
-            self.assertEqual(
-                set(string_variant),
-                {"description", "maxLength", "pattern", "type"},
-            )
-            self.assertIs(type(string_variant["description"]), str)
-            self.assertEqual(set(null_variant), {"type"})
-            self.assertEqual(
-                (string_variant["type"], null_variant["type"]),
-                ("string", "null"),
-            )
-            self.assertEqual(
-                (
-                    string_variant["type"],
-                    string_variant["maxLength"],
-                    string_variant["pattern"],
-                ),
-                condition_code_semantics,
-            )
         complete = _projected_schema(
             "execution_attempt_complete_request.v1.schema.json"
         )
@@ -398,12 +312,6 @@ class ProtocolProjectionTests(unittest.TestCase):
 
     def test_response_shapes_match_projected_schemas(self) -> None:
         response_fields = {
-            "execution_attempt_read_response.v1.schema.json": (
-                attempt_read_contract._RESPONSE_FIELDS
-            ),
-            "execution_attempt_progress_response.v1.schema.json": (
-                attempt_progress_contract._RESPONSE_FIELDS
-            ),
             "execution_attempt_complete_response.v1.schema.json": (
                 attempt_outcome_contract._COMPLETE_RESPONSE_FIELDS
             ),

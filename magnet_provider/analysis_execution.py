@@ -11,7 +11,9 @@ from typing import TypeAlias
 import magnet_provider.analysis_contract as _analysis
 import magnet_provider.attempt_progress as _attempt_progress
 import magnet_provider.provider_events as _events
-import magnet_provider.provider_protocol as _provider_protocol
+import magnet_provider.attempt_observation as _observation
+from provider_core.api import ApiFailure, ProviderAPI
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.provider_event_logging import ProviderEventLogging
 
 AnalysisAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
@@ -21,6 +23,7 @@ AnalysisExecutionOutcome: TypeAlias = (
     _analysis.AnalysisSucceeded
     | _analysis.ClassifiedAnalysisFailure
     | _analysis.AnalysisIndeterminate
+    | _observation.ClosedAttemptObservation
 )
 
 
@@ -47,6 +50,14 @@ class _ProgressReportingError(RuntimeError):
     """A progress-reporting sequence cannot be projected as analysis result."""
 
 
+class _AttemptClosedDuringProgress(Exception):
+    """Return authoritative lifecycle closure through the execution owner."""
+
+    def __init__(self, observation: _observation.ClosedAttemptObservation) -> None:
+        self.observation = observation
+        super().__init__("Attempt closed before the next analysis effect")
+
+
 @dataclass(slots=True)
 class _AttemptProgressState:
     last_attempted_phase: _attempt_progress.AttemptProgressPhase | None = None
@@ -57,9 +68,11 @@ class _AttemptProgressState:
 class _BoundAttemptProgressReporter:
     """Own mutable progress state for one immutable Attempt identity."""
 
-    provider_client: _provider_protocol.ProviderAttemptProgressClient = field(
-        repr=False
-    )
+    progress_api: ProviderAPI = field(repr=False)
+    job_ref: str
+    report_observation_availability: _observation.AttemptObservationAvailability = field(repr=False)
+    wait_before_observation: _observation.AttemptObservationWait = field(repr=False)
+    maximum_observation_gap_seconds: float
     event_logging: ProviderEventLogging = field(repr=False)
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -71,98 +84,101 @@ class _BoundAttemptProgressReporter:
     )
 
     async def report(self, phase: _attempt_progress.AttemptProgressPhase, /) -> None:
+        if type(phase) is not _attempt_progress.AttemptProgressPhase:
+            raise _ProgressReportingError
         if self._state.last_attempted_phase is _attempt_progress.AttemptProgressPhase.RUNNING:
             if phase is not _attempt_progress.AttemptProgressPhase.RUNNING:
                 raise _ProgressReportingError
-        try:
-            command = _attempt_progress.prepare_attempt_progress(
-                execution_attempt_ref=self.execution_attempt_ref,
-                phase=phase,
-                condition_code=self._state.last_attempted_condition_code,
-            )
-        except _attempt_progress.AttemptProgressError:
-            raise _ProgressReportingError
-
-        if (
-            phase is self._state.last_attempted_phase
-            and command.condition_code == self._state.last_attempted_condition_code
-        ):
+        if phase is self._state.last_attempted_phase:
             return
-
-        await self._submit(command)
+        await self._submit(phase, self._state.last_attempted_condition_code, phase_report=True)
 
     async def report_condition(self, condition_code: str | None, /) -> None:
         phase = self._state.last_attempted_phase
         if phase is None:
             raise _ProgressReportingError
-
-        try:
-            command = _attempt_progress.prepare_attempt_progress(
-                execution_attempt_ref=self.execution_attempt_ref,
-                phase=phase,
-                condition_code=condition_code,
-            )
-        except _attempt_progress.AttemptProgressError:
-            raise _ProgressReportingError
-
         if condition_code == self._state.last_attempted_condition_code:
             return
+        await self._submit(phase, condition_code, phase_report=False)
 
-        await self._submit(command)
-
-    async def _submit(self, command: _attempt_progress.PreparedAttemptProgress, /) -> None:
-        # Preserve intended snapshot before I/O to suppress duplicate delivery if
-        # retries become non-idempotent at the network boundary.
-        self._state.last_attempted_phase = command.phase
-        self._state.last_attempted_condition_code = command.condition_code
-
+    async def _submit(
+        self,
+        phase: _attempt_progress.AttemptProgressPhase,
+        condition_code: str | None,
+        *,
+        phase_report: bool,
+    ) -> None:
+        # Conditions are advisory. Keep the latest intended snapshot even if
+        # its receipt is lost, so later phases never replay obsolete intent.
+        self._state.last_attempted_phase = phase
+        self._state.last_attempted_condition_code = condition_code
+        api = self.progress_api
         try:
-            delivery = await self.provider_client.report_attempt_progress(command)
+            receipt = await api.progress_attempt(
+                self.execution_attempt_ref, phase=phase.value,
+                condition_code=condition_code, owner=api,
+            )
+        except asyncio.CancelledError:
+            try:
+                await api.retire(owner=api)
+            except Exception as retirement_error:
+                try:
+                    self._report_unconfirmed(phase, condition_code, retirement_error)
+                finally:
+                    raise _ProgressReportingError from None
+            raise
+        except ApiFailure as error:
+            try:
+                await api.retire(owner=api)
+            except Exception as retirement_error:
+                self._report_unconfirmed(phase, condition_code, retirement_error)
+                raise _ProgressReportingError from None
+            self._report_unconfirmed(phase, condition_code, error)
+            if phase_report and condition_code is None:
+                recoverable = api.can_defer_phase_progress(
+                    error, execution_attempt_ref=self.execution_attempt_ref,
+                )
+            else:
+                recoverable = api.can_retry_condition(
+                    error, execution_attempt_ref=self.execution_attempt_ref,
+                )
+            lifecycle_refusal = error.problem_code in {
+                "resource_not_found", "execution_attempt_progress_terminal",
+            }
+            if not recoverable and not lifecycle_refusal:
+                raise _ProgressReportingError from None
+            if phase_report or lifecycle_refusal:
+                closed = await _observation.wait_for_active_attempt(
+                    observation_api=api, event_logging=self.event_logging,
+                    provider_attempt_key=self.provider_attempt_key,
+                    execution_attempt_ref=self.execution_attempt_ref, job_ref=self.job_ref,
+                    report_availability=self.report_observation_availability,
+                    wait_before_observation=self.wait_before_observation,
+                    maximum_observation_gap_seconds=self.maximum_observation_gap_seconds,
+                )
+                if closed is not None:
+                    raise _AttemptClosedDuringProgress(closed)
+                if lifecycle_refusal:
+                    raise _ProgressReportingError from None
+            return
         except Exception:
             raise _ProgressReportingError from None
+        self.event_logging.emit(_events.ProgressConfirmed(
+            provider_attempt_key=self.provider_attempt_key,
+            execution_attempt_ref=self.execution_attempt_ref,
+            phase=phase, condition_code=condition_code, updated_at=receipt.updated_at,
+        ))
 
-        if type(delivery) is bytes:
-            try:
-                confirmed_at = _attempt_progress.parse_attempt_progress_response(
-                    delivery,
-                    command=command,
-                )
-            except (
-                _attempt_progress.InvalidProgressResponse,
-                _attempt_progress.ProgressResponseDrift,
-            ):
-                raise _ProgressReportingError from None
-            else:
-                self.event_logging.emit(
-                    _events.ProgressConfirmed(
-                        provider_attempt_key=self.provider_attempt_key,
-                        execution_attempt_ref=self.execution_attempt_ref,
-                        phase=command.phase,
-                        condition_code=command.condition_code,
-                        updated_at=confirmed_at,
-                    )
-                )
-                return
-        elif type(delivery) is _provider_protocol.ExecutionAttemptUnavailable:
-            reason = f"delivery_unavailable:{delivery.commit_certainty.value}"
-        elif type(delivery) is _provider_protocol.ExecutionAttemptNotFound:
-            reason = "attempt_not_found"
-        elif type(delivery) is _provider_protocol.ExecutionAttemptConflict:
-            reason = "attempt_conflict"
-        elif type(delivery) is _provider_protocol.ProviderProtocolFailure:
-            raise _ProgressReportingError
-        else:
-            raise _ProgressReportingError
-
-        self.event_logging.emit(
-            _events.ProgressUnconfirmed(
+    def _report_unconfirmed(self, phase, condition_code, error) -> None:
+        try:
+            self.event_logging.emit(_events.ProgressUnconfirmed(
                 bound_provider_attempt_key=self.provider_attempt_key,
                 bound_execution_attempt_ref=self.execution_attempt_ref,
-                phase=command.phase,
-                delivery_condition_code=command.condition_code,
-                reason=reason,
-            )
-        )
+                phase=phase, delivery_condition_code=condition_code,
+                reason="api_failure", detail=core_failure_diagnostic(error),
+            ))
+        except Exception:
+            raise _ProgressReportingError from None
 
 
 async def execute_analysis_until_available(
@@ -173,7 +189,10 @@ async def execute_analysis_until_available(
     implementation_ref: str,
     analysis_kind_ref: str,
     execution_attempt_ref: str,
-    provider_client: _provider_protocol.ProviderAttemptProgressClient,
+    progress_api: ProviderAPI,
+    report_observation_availability: _observation.AttemptObservationAvailability,
+    wait_before_observation: _observation.AttemptObservationWait,
+    maximum_observation_gap_seconds: float,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_availability: AnalysisAvailability,
     wait_before_retry: AnalysisRetryWait,
@@ -194,9 +213,6 @@ async def execute_analysis_until_available(
     analysis_processor = _analysis.require_provider_analysis_processor(
         analysis_processor
     )
-    provider_client = _provider_protocol.require_provider_attempt_progress_client(
-        provider_client
-    )
     if not callable(report_availability):
         raise TypeError("report_availability must be callable")
     if not callable(wait_before_retry):
@@ -208,22 +224,31 @@ async def execute_analysis_until_available(
         implementation_ref=implementation_ref,
         analysis_kind_ref=analysis_kind_ref,
         execution_attempt_ref=execution_attempt_ref,
-        provider_client=provider_client,
+        progress_api=progress_api,
+        report_observation_availability=report_observation_availability,
+        wait_before_observation=wait_before_observation,
+        maximum_observation_gap_seconds=maximum_observation_gap_seconds,
         analysis_processor=analysis_processor,
         report_availability=report_availability,
         wait_before_retry=wait_before_retry,
     )
     del request, event_logging, implementation_ref, analysis_kind_ref
-    del execution_attempt_ref, provider_client, analysis_processor
+    del execution_attempt_ref, progress_api, analysis_processor
+    del report_observation_availability, wait_before_observation
     del report_availability, wait_before_retry
     try:
         return await operation
+    except _observation.AttemptObservationError as error:
+        observation_reason = error.reason
+        reason = None
     except AnalysisExecutionError as error:
         reason = error.reason
     except Exception:
         reason = AnalysisExecutionFailureReason.UNEXPECTED_INTERNAL_EXCEPTION
     finally:
         del operation
+    if reason is None:
+        raise _observation.AttemptObservationError(observation_reason) from None
     raise AnalysisExecutionError(reason) from None
 
 
@@ -270,16 +295,23 @@ async def _execute_analysis_until_available(
     implementation_ref: str,
     analysis_kind_ref: str,
     execution_attempt_ref: str,
-    provider_client: _provider_protocol.ProviderAttemptProgressClient,
+    progress_api: ProviderAPI,
+    report_observation_availability: _observation.AttemptObservationAvailability,
+    wait_before_observation: _observation.AttemptObservationWait,
+    maximum_observation_gap_seconds: float,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_availability: AnalysisAvailability,
     wait_before_retry: AnalysisRetryWait,
 ) -> AnalysisExecutionOutcome:
     progress = _BoundAttemptProgressReporter(
-        provider_client=provider_client,
+        progress_api=progress_api,
+        report_observation_availability=report_observation_availability,
+        wait_before_observation=wait_before_observation,
+        maximum_observation_gap_seconds=maximum_observation_gap_seconds,
         event_logging=event_logging,
         provider_attempt_key=request.provider_attempt_key,
         execution_attempt_ref=execution_attempt_ref,
+        job_ref=request.job_input.identity.job_ref,
     )
     unavailability_kind: str | None = None
     retry_count = 0
@@ -324,7 +356,7 @@ async def _execute_analysis_until_available(
                     request,
                     progress=progress,
                 )
-            except _ProgressReportingError:
+            except (_ProgressReportingError, _AttemptClosedDuringProgress, _observation.AttemptObservationError):
                 raise
             except Exception:
                 raise AnalysisExecutionError(
@@ -418,6 +450,8 @@ async def _execute_analysis_until_available(
                     )
                 )
                 return _analysis.AnalysisIndeterminate()
+    except _AttemptClosedDuringProgress as closed:
+        return closed.observation
     except _ProgressReportingError:
         raise AnalysisExecutionError(
             AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE

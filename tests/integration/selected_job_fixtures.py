@@ -254,7 +254,8 @@ async def _run_selected_job_script(
         disposition = await run_selected_job(
             selected_job(),
             lane=running_lane(),
-            provider_client=object(), intake_api=object(),
+            observation_api=object(), intake_api=object(),
+            progress_api=object(),
             terminal_handoff=object(),
             status_board=status_board,
             forced_shutdown=(

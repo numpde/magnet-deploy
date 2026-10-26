@@ -16,7 +16,8 @@ _ALLOWED_PROVIDER_DEPENDENCIES = {
     "magnet_provider.attempt_progress",
     "magnet_provider.provider_event_logging",
     "magnet_provider.provider_events",
-    "magnet_provider.provider_protocol",
+    "magnet_provider.attempt_observation",
+    "magnet_provider.diagnostic_text",
 }
 
 

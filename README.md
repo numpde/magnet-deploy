@@ -101,8 +101,11 @@ make provider/deployment/up DEPLOYMENT=example \
 
 Preview requires the input-matched provider image because it executes its
 freezer. It prints a composition for inspection; its temporary captured input
-paths are removed afterward. Startup validates the frozen inputs before stopping
-the incumbent, then starts selected runners and the provider.
+paths are removed afterward. Before stopping the incumbent, startup validates
+frozen inputs and performs one signed Jobs read from the candidate container to
+check its API route, TLS trust and read access. The probe does not announce the
+provider, start an Attempt or run a model. Startup then starts the selected
+runners and provider.
 
 ```sh
 make provider/deployment/status DEPLOYMENT=example

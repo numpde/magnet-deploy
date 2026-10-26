@@ -3226,6 +3226,21 @@ run_deployment_up() (
         "The reserved validator $validation_container, deployment network, or newly created empty retained volumes may remain." \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
 
+    # Use the same frozen candidate network, mounts and identity before the
+    # incumbent is stopped. This signed read creates no Attempt or model work.
+    status=0
+    run_captured_deployment_compose 60s "$project" "$composition_snapshot" \
+        run --name "$validation_container" \
+        --label "io.magnet.operation=$provider_validation_operation" \
+        --rm --no-deps --no-TTY provider \
+        check-api /run/config/magnet-provider/provider.toml \
+        --maximum-shutdown-drain-seconds \
+        "$provider_maximum_shutdown_drain_seconds" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: a signed API read from the frozen candidate deployment did not complete successfully. No existing provider was stopped.' \
+        "The reserved validator $validation_container, deployment network, or newly created empty retained volumes may remain." \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+
     # Successful --rm owns normal validator retirement. Re-admission proves
     # no foreign or one-off project container remains and any canonical
     # retained volumes still carry this deployment's ownership receipt.

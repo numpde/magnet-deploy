@@ -28,8 +28,8 @@ from magnet_provider.analysis_contract import (
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
+    is_attempt_progress_condition_code,
     AttemptProgressReporter,
-    prepare_attempt_progress,
 )
 from provider_core.job_input import VerifiedJobInput
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -171,12 +171,7 @@ class AnalysisValueTests(unittest.TestCase):
         ):
             with self.subTest(kind=kind):
                 unavailable = AnalysisUnavailable(kind)
-                command = prepare_attempt_progress(
-                    execution_attempt_ref="execution_attempt:sha256:" + "2" * 64,
-                    phase=AttemptProgressPhase.PREPARING,
-                    condition_code=unavailable.kind,
-                )
-                self.assertEqual(command.condition_code, unavailable.kind)
+                self.assertTrue(is_attempt_progress_condition_code(unavailable.kind))
 
         for kind in (
             "",

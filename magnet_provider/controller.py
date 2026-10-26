@@ -27,7 +27,6 @@ from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.job_feed import DiscoveredJob
 import magnet_provider.provider_events as _events
 import magnet_provider.attempt_ownership as _attempt_ownership
-import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.terminal_handoff import TerminalHandoff
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
@@ -97,7 +96,8 @@ async def run_selected_job(
     selection: DiscoveredJob,
     *,
     lane: RunningAnalysisLane,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    observation_api: ProviderAPI,
+    progress_api: ProviderAPI,
     intake_api: ProviderAPI,
     terminal_handoff: TerminalHandoff,
     status_board: AnalysisLaneStatusBoard,
@@ -140,7 +140,8 @@ async def run_selected_job(
                     event_logging=event_logging,
                     implementation_ref=identity.implementation_ref,
                     authority=lane.authority,
-                    provider_client=provider_client,
+                    observation_api=observation_api,
+                    progress_api=progress_api,
                     intake_api=intake_api,
                     terminal_handoff=terminal_handoff,
                     wait_before_admission=control.wait_before_admission,
@@ -396,7 +397,8 @@ async def run_one(
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: _analysis.RunAuthority,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    observation_api: ProviderAPI,
+    progress_api: ProviderAPI,
     intake_api: ProviderAPI,
     terminal_handoff: TerminalHandoff,
     wait_before_admission: Callable[[], Awaitable[bool]],
@@ -424,7 +426,8 @@ async def run_one(
         event_logging=event_logging,
         implementation_ref=implementation_ref,
         authority=authority,
-        provider_client=provider_client,
+        observation_api=observation_api,
+        progress_api=progress_api,
         intake_api=intake_api,
         terminal_handoff=terminal_handoff,
         wait_before_admission=wait_before_admission,
@@ -445,7 +448,7 @@ async def run_one(
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and bounded evidence through this frame.
     del selection, event_logging, implementation_ref, authority
-    del provider_client, intake_api, analysis_processor, terminal_handoff, wait_before_admission
+    del observation_api, progress_api, intake_api, analysis_processor, terminal_handoff, wait_before_admission
     del report_attempt_observation_availability
     del wait_before_attempt_observation
     del report_analysis_availability, wait_before_analysis_retry
@@ -473,7 +476,8 @@ async def _run_one_lifecycle(
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: _analysis.RunAuthority,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    observation_api: ProviderAPI,
+    progress_api: ProviderAPI,
     intake_api: ProviderAPI,
     terminal_handoff: TerminalHandoff,
     wait_before_admission: Callable[[], Awaitable[bool]],
@@ -671,7 +675,8 @@ async def _run_one_lifecycle(
             analysis_kind_ref=analysis_kind_ref,
             job_ref=feed.job_ref,
             execution_attempt_ref=execution_attempt_ref,
-            provider_client=provider_client,
+            observation_api=observation_api,
+            progress_api=progress_api,
             analysis_processor=analysis_processor,
             report_observation_availability=(
                 report_attempt_observation_availability
@@ -812,7 +817,8 @@ async def _race_analysis_with_attempt_observation(
     analysis_kind_ref: str,
     job_ref: str,
     execution_attempt_ref: str,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    observation_api: ProviderAPI,
+    progress_api: ProviderAPI,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_observation_availability: (
         _attempt_observation.AttemptObservationAvailability
@@ -828,7 +834,9 @@ async def _race_analysis_with_attempt_observation(
     """Race one immutable analysis task against authoritative Attempt closure."""
 
     observation = await _attempt_observation.begin_attempt_observation(
-        provider_client=provider_client,
+        observation_api=observation_api,
+        event_logging=event_logging,
+        provider_attempt_key=request.provider_attempt_key,
         execution_attempt_ref=execution_attempt_ref,
         job_ref=job_ref,
         report_availability=report_observation_availability,
@@ -845,7 +853,10 @@ async def _race_analysis_with_attempt_observation(
             implementation_ref=implementation_ref,
             analysis_kind_ref=analysis_kind_ref,
             execution_attempt_ref=execution_attempt_ref,
-            provider_client=provider_client,
+            progress_api=progress_api,
+            report_observation_availability=report_observation_availability,
+            wait_before_observation=wait_before_observation,
+            maximum_observation_gap_seconds=maximum_observation_gap_seconds,
             analysis_processor=analysis_processor,
             report_availability=report_analysis_availability,
             wait_before_retry=wait_before_analysis_retry,

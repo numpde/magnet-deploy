@@ -166,13 +166,6 @@ from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.signing import SigningIdentity
 from provider_core.transport import HttpResponse
 from provider_core.job_input import VerifiedJobInput
-from magnet_provider.provider_protocol import (
-    ExecutionAttemptCommitCertainty,
-    ExecutionAttemptConflict,
-    ExecutionAttemptUnavailable,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
-)
 
 
 from provider_core.job_input import RESPONSE_SCHEMA, FeedInputFacts
@@ -582,7 +575,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -620,7 +613,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -652,7 +645,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _controller.run_selected_job(
                     selection,
                     lane=lane,
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
@@ -696,7 +689,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -737,7 +730,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -813,7 +806,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=forced_shutdown,
                 pace=AsyncMock(),
@@ -849,7 +842,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
@@ -869,7 +862,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         async def run_one(_selection: DiscoveredJob, **arguments: object) -> JobCancelled:
             self.assertIsInstance(arguments["event_logging"], ProviderEventLogging)
-            self.assertIs(arguments["provider_client"], provider)
+            self.assertIs(arguments["observation_api"], provider)
             self.assertEqual(arguments["implementation_ref"], lane.identity.implementation_ref)
             callbacks = (
                 "report_attempt_observation_availability",
@@ -894,7 +887,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=provider, intake_api=provider,
+                observation_api=provider, progress_api=provider, intake_api=provider,
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
                 pace=pace,
@@ -951,7 +944,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(return_value=False),
@@ -1003,7 +996,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=pace,
@@ -1048,7 +1041,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(return_value=False),
@@ -1094,7 +1087,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             outcome = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1359,7 +1352,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             exit_code = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(StopDuringReadiness()),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1670,7 +1663,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=AsyncMock(),
@@ -1725,7 +1718,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=status_board,
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1761,7 +1754,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 selection,
                 lane=lane,
-                provider_client=client, intake_api=client,
+                observation_api=client, progress_api=client, intake_api=client,
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1800,7 +1793,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     selection,
                     lane=lane,
-                    provider_client=client, intake_api=client,
+                    observation_api=client, progress_api=client, intake_api=client,
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(side_effect=failure),
@@ -1847,7 +1840,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -1894,7 +1887,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(),
@@ -1948,7 +1941,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=forced_shutdown,
                     pace=AsyncMock(),
@@ -1983,7 +1976,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _controller.run_selected_job(
                     _selection("job:first"),
                     lane=_running_lane_for_processor(),
-                    provider_client=object(), intake_api=object(),
+                    observation_api=object(), progress_api=object(), intake_api=object(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     pace=AsyncMock(return_value=True),
@@ -2146,7 +2139,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             await _controller.run_selected_job(
                 _selection("job:first"),
                 lane=_running_lane_for_processor(),
-                provider_client=object(), intake_api=object(),
+                observation_api=object(), progress_api=object(), intake_api=object(),
                 status_board=status_board,
                 forced_shutdown=asyncio.Event(),
                 pace=pace,
@@ -2374,7 +2367,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_status._replace_status",
         ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await _admit_serially(
-                lane=_running_lane_for_processor(processor), provider_client=client, intake_api=intake,
+                lane=_running_lane_for_processor(processor), observation_api=client, progress_api=client, intake_api=intake,
                 status_board=_ready_status_board(), forced_shutdown=asyncio.Event(), pace=AsyncMock(),
                 attempt_ownership=ProviderAttemptOwnership(), terminal_handoff=SimpleNamespace(admission_paused=False),
             )
@@ -2944,7 +2937,7 @@ def _admission_operation(
     async def run(pace: _TestPace) -> int:
         return await _admit_serially(
             lane=lane,
-            provider_client=provider_client, intake_api=provider_client,
+            observation_api=provider_client, progress_api=provider_client, intake_api=provider_client,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
@@ -3277,7 +3270,8 @@ def _lane_executor_arguments(
     return {
         "resources": resources,
         "credential": _signing_credential(),
-        "provider_client": _CompleteLaneProviderClient(),
+        "observation_api": object(),
+        "progress_api": object(),
         "intake_api": _FeedClient(()),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
@@ -3326,7 +3320,8 @@ def _admission_arguments(
 ) -> dict[str, object]:
     return {
         "lane": _running_lane_for_processor(analysis_processor, policy),
-        "provider_client": _CompleteLaneProviderClient(),
+        "observation_api": object(),
+        "progress_api": object(),
         "intake_api": provider,
         "status_board": _status_board(status, stop),
         "forced_shutdown": asyncio.Event(),

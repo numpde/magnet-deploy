@@ -39,11 +39,8 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete, prepare_attempt_fail,
 )
-from magnet_provider.attempt_progress import (
-    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase, prepare_attempt_progress,
-)
-from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
-from provider_core.attempt_request import start_body
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from provider_core.attempt_request import progress_body, start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
@@ -463,7 +460,7 @@ class _Handler(BaseHTTPRequestHandler):
                     return
                 if path == f"/provider/v1/execution-attempts/{job.attempt_ref}" and job.attempt is not None:
                     self._send_json({
-                        "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID, "execution_attempt_ref": job.attempt_ref,
+                        "schema_id": "nmr.provider.execution_attempt_read_response.v1", "execution_attempt_ref": job.attempt_ref,
                         "job_ref": job.job_ref, "state": job.attempt.state,
                         "job_state": "open" if job.attempt.state == "in_progress" else "closed",
                     })
@@ -691,24 +688,24 @@ class _Handler(BaseHTTPRequestHandler):
                 if self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]:
                     raise ValueError("progress_on_ambiguous_start")
                 phase = AttemptProgressPhase(document.get("phase"))
-                prepared = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
-                                                    phase=phase, condition_code=document.get("condition_code"))
+                condition_code = document.get("condition_code")
+                prepared = progress_body(phase.value, condition_code)
                 if (self.server.scenario is _Scenario.TERMINAL_REPLAY and job is self.server.jobs[0]
                         and self.server.committed_completion is not None and not job.attempt.receipt_sent
-                        and prepared.canonical_body == raw and phase is AttemptProgressPhase.RUNNING
-                        and prepared.condition_code == terminal_report_condition("retrying")):
+                        and prepared == raw and phase is AttemptProgressPhase.RUNNING
+                        and condition_code == terminal_report_condition("retrying")):
                     # The API commit already closed this Attempt. Retry status
                     # is best-effort and cannot change the retained obligation.
                     self._send_status(409)
                     return
-                snapshots = (*job.attempt.progress, (phase, prepared.condition_code))
-                if (job.attempt.state != "in_progress" or prepared.canonical_body != raw
+                snapshots = (*job.attempt.progress, (phase, condition_code))
+                if (job.attempt.state != "in_progress" or prepared != raw
                         or len(snapshots) > 2 or snapshots != _EXPECTED_PROGRESS[:len(snapshots)]):
                     raise ValueError("progress_sequence")
                 job.attempt.progress = list(snapshots)
                 self._send_json({
-                    "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, "execution_attempt_ref": job.attempt_ref,
-                    "phase": phase.value, "condition_code": prepared.condition_code,
+                    "schema_id": "nmr.provider.execution_attempt_progress_response.v1", "execution_attempt_ref": job.attempt_ref,
+                    "phase": phase.value, "condition_code": condition_code,
                     "updated_at": _STARTED_AT,
                 })
         except Exception:

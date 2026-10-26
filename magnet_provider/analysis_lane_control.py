@@ -176,7 +176,7 @@ class SelectedJobControl:
             self._retain_operation_control_error(error)
             return False
 
-    async def wait_before_attempt_observation(self) -> bool:
+    async def wait_before_attempt_observation(self, minimum_delay_seconds: float | None = None) -> bool:
         try:
             # ``None`` makes this a delay rather than a graceful-stop-aware
             # admission wait.  Once an Attempt has started, graceful drain must
@@ -185,6 +185,7 @@ class SelectedJobControl:
                 self.pace,
                 None,
                 self.policy.operational_poll_interval_seconds,
+                minimum_delay_seconds=minimum_delay_seconds or None,
             )
         except Exception as error:
             self._retain_operation_control_error(error)

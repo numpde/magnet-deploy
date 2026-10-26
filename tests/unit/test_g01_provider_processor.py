@@ -7,6 +7,7 @@ The maintained runtime checker uses the same processor with the real worker.
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 
 import asyncio
+from datetime import UTC, datetime
 from hashlib import sha256
 from importlib import metadata
 from importlib.resources import files
@@ -28,7 +29,7 @@ from magnet_provider.analysis_execution import (
     AnalysisExecutionError, AnalysisExecutionFailureReason,
     execute_analysis_until_available,
 )
-from magnet_provider.attempt_progress import ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID, AttemptProgressPhase
+from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from provider_core.job_input import VerifiedJobInput
 from magnet_provider.interpreter import InterpreterEndpoint, InterpreterToolInvocation, InterpreterTurn, InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
@@ -346,13 +347,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             response["result"]["projected_atom_mapped_cxsmiles"] = _PRIVATE
             return response
 
-        def progress_receipt(command):
-            return canonical_json_bytes({
-                "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
-                "execution_attempt_ref": command.execution_attempt_ref,
-                "phase": command.phase.value, "condition_code": command.condition_code,
-                "updated_at": "2026-08-01T00:00:00Z",
-            })
+        async def progress_receipt(*args, **kwargs):
+            return SimpleNamespace(updated_at=datetime(2026, 8, 1, tzinfo=UTC))
 
         self.reply = wrong_reply
         availability, retry = AsyncMock(), AsyncMock()
@@ -363,7 +359,10 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
                     event_logging=ProviderEventLogging.load(),
                     implementation_ref="g01", analysis_kind_ref=self.analysis.analysis_kind_ref,
                     execution_attempt_ref="execution_attempt:sha256:" + "1" * 64,
-                    provider_client=SimpleNamespace(report_attempt_progress=AsyncMock(side_effect=progress_receipt)),
+                    progress_api=SimpleNamespace(progress_attempt=progress_receipt),
+                    report_observation_availability=AsyncMock(return_value=True),
+                    wait_before_observation=AsyncMock(return_value=True),
+                    maximum_observation_gap_seconds=45,
                     analysis_processor=self.analysis,
                     report_availability=availability, wait_before_retry=retry,
                 )

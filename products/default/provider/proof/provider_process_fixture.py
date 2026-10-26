@@ -30,16 +30,9 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete,
 )
-from magnet_provider.attempt_progress import (
-    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
-    AttemptProgressPhase,
-    prepare_attempt_progress,
-)
-from magnet_provider.attempt_read import (
-    ATTEMPT_READ_RESPONSE_SCHEMA_ID,
-    parse_attempt_read_response,
-)
-from provider_core.attempt_request import start_body
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from provider_core.attempt_response import read_attempt
+from provider_core.attempt_request import progress_body, start_body
 from magnet_provider.canonical_json import (
     JsonValue,
     canonical_json_bytes,
@@ -91,15 +84,15 @@ def _attempt_snapshot_document() -> dict[str, object]:
         "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
         "job_ref": _JOB_REF,
         "job_state": "open",
-        "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+        "schema_id": "nmr.provider.execution_attempt_read_response.v1",
         "state": "in_progress",
     }
-    snapshot = parse_attempt_read_response(
+    snapshot = read_attempt(
         canonical_json_bytes(document),
-        expected_execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-        expected_job_ref=_JOB_REF,
+        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+        job_ref=_JOB_REF,
     )
-    if (snapshot.attempt_state, snapshot.job_state) != ("in_progress", "open"):
+    if (snapshot.state, snapshot.job_state) != ("in_progress", "open"):
         raise AssertionError("provider proof Attempt snapshot scenario drift")
     return document
 
@@ -647,16 +640,13 @@ class _ServerAHandler(_BaseHandler):
         if type(document) is not dict:
             raise ValueError
         phase = AttemptProgressPhase(document.get("phase"))
-        prepared = prepare_attempt_progress(
-            execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-            phase=phase,
-            condition_code=document.get("condition_code"),
-        )
-        snapshot = (phase, prepared.condition_code)
+        condition_code = document.get("condition_code")
+        prepared = progress_body(phase.value, condition_code)
+        snapshot = (phase, condition_code)
         snapshots = (*self.server.state.progress_snapshots, snapshot)
         expected = self.server.state.expected_progress_snapshots()
         if (
-            prepared.canonical_body != body
+            prepared != body
             or len(snapshots) > len(expected)
             or snapshots != expected[: len(snapshots)]
         ):
@@ -664,10 +654,10 @@ class _ServerAHandler(_BaseHandler):
         self.server.state.progress_snapshots = list(snapshots)
         self._send_json(
             {
-                "condition_code": prepared.condition_code,
+                "condition_code": condition_code,
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "phase": phase.value,
-                "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+                "schema_id": "nmr.provider.execution_attempt_progress_response.v1",
                 "updated_at": "2026-07-17T01:00:01.500000Z",
             }
         )

@@ -6,7 +6,6 @@ import asyncio
 from collections.abc import Awaitable
 import signal
 
-import httpx
 from provider_core.api import ProviderAPI
 
 import magnet_provider.provider_events as _events
@@ -14,7 +13,7 @@ from magnet_provider.analysis_implementation import AnalysisImplementationIdenti
 from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_event_logging import ProviderEventLogging
-from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.analysis_lane import LaneApis
 from magnet_provider.terminal_handoff import TerminalHandoff
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 
@@ -79,22 +78,14 @@ async def join_cleanup_task(task: asyncio.Task[object]) -> None:
 
 
 async def close_server_and_services(
-    server_http: httpx.AsyncClient,
-    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, LaneApis], ...],
     *,
     event_logging: ProviderEventLogging,
     failures: set[CleanupFailureKey],
     interrupt_runtime: bool = False,
     hello_api: ProviderAPI | None,
 ) -> tuple[Exception, ...]:
-    """Close delivery before interrupting or gracefully closing local analysis.
-
-    The pinned HTTPX client enters its closed state before transport teardown,
-    so even a failed teardown blocks later sends through this client. Mutation
-    requests already handed to the transport remain uncertain and are still
-    handled by the controller's reconciliation rules. A close failure is
-    evidence to report, but must not strand later owners.
-    """
+    """Retire every API owner before interrupting or closing local analysis."""
 
     api_failures: list[Exception] = []
     if hello_api is not None:
@@ -113,34 +104,34 @@ async def close_server_and_services(
                         (error, reporting_error),
                     )
             api_failures.append(failure)
-    for service, intake_api in lane_resources:
-        try:
-            await intake_api.retire(owner=intake_api)
-        except Exception as error:
-            failure = error
-            identity = service.identity
-            key = (identity.implementation_ref, "intake_api", "intake_api_retire")
-            if key not in failures:
-                failures.add(key)
-                try:
-                    event_logging.emit(_events.CleanupFailed(
-                        operation="intake_api_retire", reason=core_failure_diagnostic(error),
-                        implementation_ref=identity.implementation_ref,
-                        analysis_kind_ref=identity.analysis_kind_ref,
-                        resource_name="intake_api",
-                    ))
-                except Exception as reporting_error:
-                    failure = ExceptionGroup(
-                        "Provider intake retirement and its diagnostic failed.",
-                        (error, reporting_error),
-                    )
-            api_failures.append(failure)
-    await _attempt_cleanup(
-        server_http.aclose(),
-        event_logging=event_logging,
-        failures=failures,
-        operation="server_http_close",
-    )
+    for service, apis in lane_resources:
+        for role, api in (
+            ("intake_api", apis.intake),
+            ("observation_api", apis.observation),
+            ("progress_api", apis.progress),
+        ):
+            try:
+                await api.retire(owner=api)
+            except Exception as error:
+                failure = error
+                identity = service.identity
+                operation = f"{role}_retire"
+                key = (identity.implementation_ref, role, operation)
+                if key not in failures:
+                    failures.add(key)
+                    try:
+                        event_logging.emit(_events.CleanupFailed(
+                            operation=operation, reason=core_failure_diagnostic(error),
+                            implementation_ref=identity.implementation_ref,
+                            analysis_kind_ref=identity.analysis_kind_ref,
+                            resource_name=role,
+                        ))
+                    except Exception as reporting_error:
+                        failure = ExceptionGroup(
+                            "Provider API retirement and its diagnostic failed.",
+                            (error, reporting_error),
+                        )
+                api_failures.append(failure)
     await _close_analysis_runtimes(
         tuple(service for service, _api in lane_resources),
         event_logging=event_logging,
@@ -151,9 +142,7 @@ async def close_server_and_services(
 
 
 async def finalize_provider(
-    server_http: httpx.AsyncClient,
-    provider_client: ProviderHttpClient | None,
-    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, LaneApis], ...],
     loop: asyncio.AbstractEventLoop,
     installed_signal_handlers: tuple[signal.Signals, ...],
     failures: set[CleanupFailureKey],
@@ -171,19 +160,11 @@ async def finalize_provider(
         operation="terminal_handoff_retire",
     )
     api_failures = await close_server_and_services(
-        server_http,
         lane_resources,
         event_logging=event_logging,
         failures=failures,
         hello_api=hello_api,
     )
-    if provider_client is not None:
-        await _attempt_cleanup(
-            provider_client.join_response_cleanup(),
-            event_logging=event_logging,
-            failures=failures,
-            operation="provider_response_cleanup_join",
-        )
     _remove_signal_handlers(
         loop,
         installed_signal_handlers,

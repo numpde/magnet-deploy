@@ -60,7 +60,7 @@ from magnet_provider.analysis_implementation import (
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.diagnostic_text import core_failure_diagnostic
-from magnet_provider.analysis_lane import ConfiguredAnalysisLane
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane, LaneApis
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
@@ -90,7 +90,7 @@ from magnet_provider.provider_process import (
     _load_server_https_settings,
     _load_signing_credential,
     _read_configured_hello_offerings,
-    _prepare_provider_http_profile,
+    _prepare_api_settings,
     main,
     _publish_provider_hello,
     _read_regular_file,
@@ -104,7 +104,6 @@ from provider_core.chat import ChatFailed
 from provider_core.hello import AnalysisOffering, HelloAccepted
 from provider_core.signing import SigningIdentity
 from provider_core.transport import ExchangeFailed, HttpResponse
-from magnet_provider.provider_http import ProviderHttpClient as RealProviderHttpClient
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -156,6 +155,103 @@ _SIGNING_IDENTITY = ProviderSigningIdentity(
 )
 
 
+class ProviderApiReadCheckTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_read_uses_configured_api_owner_and_retires_without_activation(self):
+        from magnet_provider.provider_process import _check_api
+
+        product = _product()
+        configured = _process_plan(drain_timeout=330)
+        credential = _signing_credential()
+        api = Mock(jobs=AsyncMock(), retire=AsyncMock())
+        settings = Mock(identity=sentinel.identity, expected_topology="dev-local")
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, credential)) as load, patch(
+            "magnet_provider.provider_process._load_server_https_settings", return_value=sentinel.https,
+        ), patch("magnet_provider.provider_process._prepare_api_settings", return_value=settings) as prepare, patch(
+            "magnet_provider.provider_process.ProviderAPI", return_value=api,
+        ) as construct, patch("magnet_provider.provider_process.AnalysisLaneService.activate") as activate, patch(
+            "magnet_provider.provider_process._publish_provider_hello",
+        ) as hello, patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            self.assertEqual(await _check_api(product, Path("/unused"), maximum_shutdown_drain_seconds=330), 0)
+        load.assert_called_once_with(product, Path("/unused"), maximum_shutdown_drain_seconds=330)
+        prepare.assert_called_once_with(configured.shared, credential, sentinel.https)
+        construct.assert_called_once_with(sentinel.identity, settings.http.new_transport.return_value, expected_topology="dev-local")
+        api.jobs.assert_awaited_once_with(
+            analysis_kind_ref=configured.lanes[0].implementation.identity.analysis_kind_ref,
+            has_provider_execution_attempt=False, limit=1, cursor=None, owner=api,
+        )
+        api.retire.assert_awaited_once_with(owner=api)
+        activate.assert_not_called()
+        hello.assert_not_called()
+        self.assertEqual(stdout.getvalue(), "")
+
+    async def test_read_failure_is_not_retried_and_still_retires_owner(self):
+        from magnet_provider.provider_process import _check_api
+
+        failure = RuntimeError("private-api-marker")
+        api = Mock(jobs=AsyncMock(side_effect=failure), retire=AsyncMock())
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential())), patch(
+            "magnet_provider.provider_process._load_server_https_settings",
+        ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
+            "magnet_provider.provider_process.ProviderAPI", return_value=api,
+        ):
+            with self.assertRaises(RuntimeError) as raised:
+                await _check_api(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(api.jobs.await_count, 1)
+        api.retire.assert_awaited_once_with(owner=api)
+
+    async def test_failed_retirement_prevents_success_after_a_successful_read(self):
+        from magnet_provider.provider_process import _check_api
+
+        failure = OSError(13, "private-retirement-marker")
+        api = Mock(jobs=AsyncMock(), retire=AsyncMock(side_effect=failure))
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential())), patch(
+            "magnet_provider.provider_process._load_server_https_settings",
+        ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
+            "magnet_provider.provider_process.ProviderAPI", return_value=api,
+        ):
+            with self.assertRaises(OSError) as raised:
+                await _check_api(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(api.jobs.await_count, 1)
+        api.retire.assert_awaited_once_with(owner=api)
+
+    async def test_cancellation_during_retirement_preserves_retirement_failure(self):
+        from magnet_provider.provider_process import _check_api
+
+        retiring = asyncio.Event()
+        finish = asyncio.Event()
+        failure = OSError(13, "private-retirement-marker")
+
+        async def retire(**_options):
+            retiring.set()
+            await finish.wait()
+            raise failure
+
+        api = Mock(jobs=AsyncMock(), retire=AsyncMock(side_effect=retire))
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential())), patch(
+            "magnet_provider.provider_process._load_server_https_settings",
+        ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
+            "magnet_provider.provider_process.ProviderAPI", return_value=api,
+        ):
+            task = asyncio.create_task(_check_api(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330))
+            await retiring.wait()
+            task.cancel()
+            finish.set()
+            with self.assertRaises(asyncio.CancelledError) as raised:
+                await task
+        self.assertIs(raised.exception.__context__, failure)
+        api.retire.assert_awaited_once_with(owner=api)
+
+    def test_command_uses_named_drain_bound(self):
+        product = _product()
+        with patch("magnet_provider.provider_process._check_api", new_callable=AsyncMock, return_value=0) as check, patch(
+            "magnet_provider.provider_process._configure_process_logging",
+        ):
+            self.assertEqual(main(product, ["check-api", "/example/provider.toml", "--maximum-shutdown-drain-seconds", "123.5"]), 0)
+        check.assert_awaited_once_with(product, Path("/example/provider.toml"), maximum_shutdown_drain_seconds=123.5)
+
+
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_failed_retirement_diagnostic_reaches_final_renderer_after_later_cleanup(self) -> None:
         events = []
@@ -168,7 +264,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         async def run(*_arguments, **_options):
             loop = asyncio.get_running_loop()
             with _startup_patches(events, spec), patch(
-                "magnet_provider.provider_process.ProviderAPI", return_value=api,
+                "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
             ), patch("magnet_provider.provider_process.run_with_shutdown_drain", return_value=0), patch.object(
                 loop, "add_signal_handler",
             ), patch.object(loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove")):
@@ -180,7 +276,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             Mock(emit=Mock(side_effect=reporting_failure)), final_logging,
         )), self.assertLogs("magnet_provider", logging.ERROR) as logs:
             self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
-        self.assertEqual(events, ["server_close", "provider_join", "signal_remove", "signal_remove"])
+        self.assertEqual(events, ["hello_retire", "intake_retire", "observation_retire", "progress_retire", "signal_remove", "signal_remove"])
         self.assertIn('"errno": 13', logs.output[0])
         self.assertIn('"errno": 5', logs.output[0])
         self.assertNotIn("private-retirement-marker", logs.output[0])
@@ -219,7 +315,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         async def run(*_arguments, **_options):
             loop = asyncio.get_running_loop()
             with _startup_patches(events, spec), patch(
-                "magnet_provider.provider_process.ProviderAPI", return_value=api,
+                "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
             ), patch.object(AnalysisLaneService, "run", park_lane), patch.object(
                 loop, "add_signal_handler",
             ), patch.object(loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove")):
@@ -232,7 +328,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), self.assertLogs("magnet_provider", logging.ERROR) as logs:
             self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
         self.assertIs(reporting_failure.__context__, failure)
-        self.assertEqual(events, ["server_close", "provider_join", "signal_remove", "signal_remove"])
+        self.assertEqual(events, ["hello_retire", "hello_retire", "intake_retire", "observation_retire", "progress_retire", "signal_remove", "signal_remove"])
         self.assertIn("OSError", logs.output[-1])
         self.assertIn("ApiFailure", logs.output[-1])
         self.assertIn("request:hello-test", logs.output[-1])
@@ -254,7 +350,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 ), patch(
                     "magnet_provider.provider_process._configure_process_logging",
                 ), patch(
-                    "magnet_provider.provider_process._open_server_http_client",
+                    "magnet_provider.provider_process.ProviderAPI",
                 ) as open_http, self.assertLogs("magnet_provider", level="ERROR") as logs:
                     self.assertEqual(main(PRODUCT, [command, str(config), "--maximum-shutdown-drain-seconds", "330"]), 2)
                 open_http.assert_not_called()
@@ -639,10 +735,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider_bindings.e_02_ch_nmrexp.binding."
                 "bind_openai_chat_endpoints"
             ) as bind_e02_endpoints, patch(
-                "magnet_provider.provider_process.httpx.AsyncClient"
-            ) as construct_http, patch(
-                "magnet_provider.provider_process.ProviderHttpClient"
-            ) as construct_provider:
+                "magnet_provider.provider_process.ProviderAPI"
+            ) as construct_api:
                 with self.assertLogs("magnet_provider", logging.INFO) as logs:
                     exit_code = await _validate_startup(
                         PRODUCT,
@@ -659,8 +753,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         construct_e02_backend.assert_not_called()
         bind_e01_endpoints.assert_not_called()
         bind_e02_endpoints.assert_not_called()
-        construct_http.assert_not_called()
-        construct_provider.assert_not_called()
+        construct_api.assert_not_called()
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
             [
@@ -693,9 +786,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             side_effect=record("tls", ssl.create_default_context()),
         ), patch(
             "magnet_provider.provider_process._prepare_api_settings",
-        ), patch(
-            "magnet_provider.provider_process._prepare_provider_http_profile",
-            side_effect=record("profile", object()),
+            side_effect=record("api", object()),
         ), patch(
             "magnet_provider.provider_process._read_configured_hello_offerings",
             side_effect=record("hello", ()),
@@ -708,11 +799,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 0)
-        self.assertEqual(events[:2], ["tls", "profile"])
+        self.assertEqual(events[:2], ["tls", "api"])
         self.assertCountEqual(events[2:], ["hello", "implementation"])
 
     def test_escaped_command_failures_identify_type_and_location_not_private_values(self) -> None:
-        """Both CLI commands must remain diagnosable without printing their inputs."""
+        """CLI failures must remain diagnosable without printing their inputs."""
 
         error = RuntimeError("unlabelled-private-startup-value")
         cause_type = type("E" * 128, (RuntimeError,), {})
@@ -725,6 +816,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         for command, operation, event in (
             ("run", "_run_provider", "process_failed"),
             ("validate-startup", "_validate_startup", "startup_validation_failed"),
+            ("check-api", "_check_api", "startup_validation_failed"),
         ):
             arguments = [command, "/private/provider.toml", "--maximum-shutdown-drain-seconds", "330"]
             with self.subTest(command=command), patch(
@@ -949,15 +1041,13 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(raised.exception.stage, "server_a_tls_trust")
 
-    def test_server_a_profile_fails_at_its_startup_boundary(self) -> None:
+    def test_server_a_origin_is_admitted_by_shared_api_settings(self) -> None:
         config = replace(
             _process_plan(drain_timeout=330).shared,
             server_a_origin="http://api.example.test",
         )
-        with self.assertRaises(_StartupValidationError) as raised:
-            _prepare_provider_http_profile(config, _signing_credential())
-
-        self.assertEqual(raised.exception.stage, "provider_client")
+        with self.assertRaises(ValueError):
+            _prepare_api_settings(config, _signing_credential(), _load_server_https_settings(config))
 
     def test_enforces_the_deployment_drain_maximum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1103,7 +1193,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 outcome = AsyncMock(side_effect=interruption) if when == "before_cleanup" else AsyncMock(return_value=0)
                 loop = asyncio.get_running_loop()
                 with _startup_patches(events, _process_plan(drain_timeout=330).lanes[0]), patch(
-                    "magnet_provider.provider_process.ProviderAPI", return_value=api,
+                    "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
                 ), patch("magnet_provider.provider_process.run_with_shutdown_drain", outcome), patch(
                     "magnet_provider.provider_process.ProviderEventLogging.load",
                     return_value=Mock(emit=Mock(side_effect=OSError(5, "private-reporting-marker"))),
@@ -1122,7 +1212,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 if when == "before_cleanup":
                     self.assertIs(raised.exception, interruption)
                 self.assertEqual(raised.exception.args, ("original-caller-cancellation",))
-                self.assertEqual(events, ["server_close", "provider_join", "signal_remove", "signal_remove"])
+                self.assertEqual(events, ["hello_retire", "intake_retire", "observation_retire", "progress_retire", "signal_remove", "signal_remove"])
                 evidence = core_failure_diagnostic(raised.exception)
                 self.assertIn('"errno": 13', evidence)
                 self.assertIn('"errno": 5', evidence)
@@ -1210,10 +1300,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
                 signals = []
                 loop = asyncio.get_running_loop()
-                server = httpx.AsyncClient(transport=httpx.MockTransport(handle), trust_env=False)
                 with tempfile.TemporaryDirectory() as temporary, _process_patches_with_status(
                     _load_startup_inputs=Mock(return_value=(configured, credential)),
-                    _open_server_http_client=Mock(return_value=server), ProviderHttpClient=Mock(wraps=RealProviderHttpClient),
                     ProviderAPI=Mock(side_effect=lambda identity, _transport, *, expected_topology: ProviderAPI(
                         identity, _HelloTransport(handle), expected_topology=expected_topology,
                     )),
@@ -1380,8 +1468,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                         ("lifecycle", lambda supplied_pace: _run_provider_lifecycle(
                             supplied_pace, configured=configured,
                             terminal_handoff=sentinel.terminal_handoff,
-                            credential=_signing_credential(), provider_client=client,
-                            lane_resources=tuple((service, _mock_hello_api(())) for service in services), status_board=board,
+                            credential=_signing_credential(),
+                            lane_resources=tuple((service, _mock_lane_apis()) for service in services), status_board=board,
                             forced_shutdown=asyncio.Event(),
                         )),
                     ), stop_event=board.stop_event,
@@ -1435,7 +1523,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             services.append(service)
         configured = _process_plan(drain_timeout=330)
         credential = _signing_credential()
-        provider_client = sentinel.provider_client
+        lane_apis = tuple(_mock_lane_apis() for _service in services)
         status_board = ProviderStatusBoard(
             Path("/unused"), ("first", "second"), asyncio.Event()
         )
@@ -1459,10 +1547,15 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             second_lane = operations[1][1]
             ownership = first_lane.keywords["attempt_ownership"]
             self.assertIs(second_lane.keywords["attempt_ownership"], ownership)
-            for lane in (first_lane, second_lane):
+            for lane, apis in zip((first_lane, second_lane), lane_apis, strict=True):
                 self.assertIs(lane.keywords["terminal_handoff"], sentinel.terminal_handoff)
-                self.assertIs(lane.keywords["provider_client"], provider_client)
+                self.assertIs(lane.keywords["intake_api"], apis.intake)
+                self.assertIs(lane.keywords["observation_api"], apis.observation)
+                self.assertIs(lane.keywords["progress_api"], apis.progress)
                 self.assertIs(lane.keywords["status_board"], status_board)
+            self.assertEqual(len({id(api) for apis in lane_apis for api in (
+                apis.intake, apis.observation, apis.progress,
+            )}), 6)
             return 7
 
         with patch(
@@ -1474,8 +1567,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 terminal_handoff=sentinel.terminal_handoff,
                 configured=configured,
                 credential=credential,
-                provider_client=provider_client,
-                lane_resources=tuple((service, _mock_hello_api(())) for service in services),
+                lane_resources=tuple(zip(services, lane_apis, strict=True)),
                 status_board=status_board,
                 forced_shutdown=forced_shutdown,
             )
@@ -1596,8 +1688,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._load_server_https_settings"
         ), patch(
-            "magnet_provider.provider_process._prepare_provider_http_profile"
-        ), patch(
             "magnet_provider.provider_process._prepare_api_settings"
         ), patch(
             "magnet_provider.provider_process._read_configured_hello_offerings", return_value=(),
@@ -1620,50 +1710,31 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_partial_signal_registration_is_unwound(self) -> None:
         primary = RuntimeError("private signal registration failure")
         events: list[str] = []
-        server = _TrackedCloseOwner("server", events=events)
-        interpreter = _TrackedCloseOwner("interpreter", events=events)
         loop = asyncio.get_running_loop()
 
         def remove_handler(_handled_signal: signal.Signals) -> bool:
             events.append("signal_remove")
             return True
 
-        with tempfile.TemporaryDirectory() as outbox_parent, patch(
+        with patch(
             "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(
-                _process_plan(drain_timeout=330),
-                _signing_credential(),
-            ),
-        ), patch(
-            "magnet_provider.provider_process._open_server_http_client",
-            return_value=server,
-        ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient",
-            return_value=interpreter,
+            return_value=(_process_plan(drain_timeout=330), _signing_credential()),
         ), patch.object(
-            loop,
-            "add_signal_handler",
-            side_effect=(None, primary),
+            loop, "add_signal_handler", side_effect=(None, primary),
         ), patch.object(
-            loop,
-            "remove_signal_handler",
-            side_effect=remove_handler,
+            loop, "remove_signal_handler", side_effect=remove_handler,
         ) as remove_signal, patch(
-            "magnet_provider.provider_process.ProviderHttpClient"
+            "magnet_provider.provider_process.ProviderAPI",
         ) as construct:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
-                    _product(),
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
+                    _product(), Path("/unused"), maximum_shutdown_drain_seconds=330,
                 )
 
         self.assertIs(raised.exception, primary)
         remove_signal.assert_called_once_with(signal.SIGINT)
         construct.assert_not_called()
-        self.assertTrue(server.closed)
-        self.assertFalse(interpreter.closed)
-        self.assertLess(events.index("server_close"), events.index("signal_remove"))
+        self.assertEqual(events, ["signal_remove"])
 
 
 class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
@@ -1774,6 +1845,32 @@ def _mock_hello_api(outcomes):
     )
 
 
+def _mock_lane_apis():
+    return LaneApis(*(_mock_hello_api(()) for _role in range(3)))
+
+
+def _process_api_factory(events, *, hello=None):
+    roles = iter(("hello", "intake", "observation", "progress"))
+
+    def construct(*_arguments, **_keywords):
+        role = next(roles)
+        api = hello if role == "hello" and hello is not None else _mock_hello_api((HelloAccepted(
+            _SIGNING_IDENTITY.provider_ref, datetime(2026, 7, 29, tzinfo=UTC),
+        ),))
+        original_retire = api.retire
+
+        async def retire(*, owner):
+            if owner is not api:
+                raise AssertionError("Process changed its API owner")
+            events.append(f"{role}_retire")
+            return await original_retire(owner=owner)
+
+        api.retire = AsyncMock(side_effect=retire)
+        return api
+
+    return construct
+
+
 class _HelloTransport:
     """Script responses at the SDK transport port; performs no socket I/O."""
 
@@ -1842,74 +1939,6 @@ class _TrackedInterruptOwner(_TrackedCloseOwner):
             self._events.append(f"{self._name}_interrupt")
         await super().interrupt()
 
-
-class _CutoffObservingServer(_TrackedCloseOwner):
-    def __init__(
-        self, events: list[str], forced_events: list[asyncio.Event]
-    ) -> None:
-        super().__init__("server", events=events)
-        self._forced_events = forced_events
-
-    async def aclose(self) -> None:
-        if len(self._forced_events) != 2:
-            raise AssertionError("every lane must receive the cutoff event")
-        first, second = self._forced_events
-        if first is not second or not first.is_set():
-            raise AssertionError("cutoff must precede Server A closure")
-        await super().aclose()
-
-
-class _TrackedEndpointOwner:
-    endpoints: tuple[object, ...] = ()
-
-    def __init__(self, events: list[str], *, fail: bool = False) -> None:
-        self._events = events
-        self._fail = fail
-
-    async def join_response_releases(self) -> None:
-        self._events.append("endpoint_join")
-        if self._fail:
-            raise RuntimeError("private endpoint cleanup failure")
-
-
-class _TrackedProviderClient:
-    def __init__(
-        self,
-        events: list[str],
-        *,
-        hello_published: asyncio.Event | None = None,
-        fail: bool = False,
-    ) -> None:
-        self._events = events
-        self._hello_published = hello_published
-        self._fail = fail
-        self.origin = "https://api.example.test"
-
-    async def publish_hello(self, _command: object) -> datetime:
-        self._events.append("hello_publish")
-        if self._hello_published is not None:
-            self._hello_published.set()
-        return datetime(2026, 7, 29, tzinfo=UTC)
-
-    async def join_response_cleanup(self) -> None:
-        self._events.append("provider_join")
-        if self._fail:
-            raise RuntimeError("private provider cleanup failure")
-
-
-
-    async def start_attempt(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("provider lane operation was not expected")
-
-    async def read_execution_attempt(
-        self, *_args: object, **_kwargs: object
-    ) -> object:
-        raise AssertionError("provider lane operation was not expected")
-
-    async def report_attempt_progress(
-        self, *_args: object, **_kwargs: object
-    ) -> object:
-        raise AssertionError("provider lane operation was not expected")
 
 class _ExecutionForbiddenProcessor:
     async def process(
@@ -2182,13 +2211,7 @@ def _startup_patches(
                 _signing_credential(),
             )
         ),
-        _open_server_http_client=Mock(
-            return_value=_TrackedCloseOwner("server", events=events)
-        ),
-        ProviderHttpClient=Mock(return_value=_TrackedProviderClient(events)),
-        ProviderAPI=Mock(side_effect=lambda *_args, **_kwargs: _mock_hello_api((HelloAccepted(
-            _SIGNING_IDENTITY.provider_ref, datetime(2026, 7, 29, tzinfo=UTC),
-        ),))),
+        ProviderAPI=Mock(side_effect=_process_api_factory(events)),
         _read_configured_hello_offerings=Mock(
             return_value=()
         ),

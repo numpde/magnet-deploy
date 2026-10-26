@@ -14,11 +14,8 @@ import math
 from pathlib import Path
 import re
 import signal
-import ssl
 import sys
-import time
 
-import httpx
 
 import magnet_provider.attempt_ownership as _attempt_ownership
 from magnet_provider.terminal_handoff import TerminalHandoff
@@ -50,7 +47,7 @@ from magnet_provider.provider_cleanup import (
     finalize_provider,
     join_cleanup_task,
 )
-from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
+from magnet_provider.analysis_lane import LaneApis
 
 from magnet_provider.provider_policy import (
     ProviderSharedPolicy,
@@ -203,9 +200,8 @@ async def _run_provider_lifecycle(
     *,
     configured: ConfiguredProvider,
     credential: ProviderCredential,
-    provider_client: ProviderHttpClient,
     terminal_handoff: TerminalHandoff,
-    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, LaneApis], ...],
     status_board: ProviderStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
@@ -220,15 +216,16 @@ async def _run_provider_lifecycle(
                 partial(
                     service.run,
                     credential=credential,
-                    provider_client=provider_client,
-                    intake_api=intake_api,
+                    intake_api=apis.intake,
+                    observation_api=apis.observation,
+                    progress_api=apis.progress,
                     terminal_handoff=terminal_handoff,
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
                     attempt_ownership=attempt_ownership,
                 ),
             )
-            for service, intake_api in lane_resources
+            for service, apis in lane_resources
         ),
         stop_event=status_board.stop_event,
     )
@@ -250,9 +247,6 @@ async def _run_provider(
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
     server_https = _load_server_https_settings(configured.shared)
-    provider_http_profile = _prepare_provider_http_profile(
-        configured.shared, credential
-    )
     api_settings = _prepare_api_settings(configured.shared, credential, server_https)
     delivery = configured.shared.delivery
     terminal_handoff = TerminalHandoff(DeliveryClient(
@@ -260,10 +254,8 @@ async def _run_provider(
         exchange_seconds=delivery.exchange_seconds,
         retirement_seconds=delivery.retirement_seconds,
     ))
-    server_http = _open_server_http_client(server_https.trust)
-    provider_client: ProviderHttpClient | None = None
     hello_api: ProviderAPI | None = None
-    lane_resources: list[tuple[AnalysisLaneService, ProviderAPI]] = []
+    lane_resources: list[tuple[AnalysisLaneService, LaneApis]] = []
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
         STATUS_PATH,
@@ -290,18 +282,16 @@ async def _run_provider(
             api_settings.identity, api_settings.http.new_transport(),
             expected_topology=api_settings.expected_topology,
         )
-        provider_client = ProviderHttpClient(
-            http_client=server_http,
-            profile=provider_http_profile,
-            clock=lambda: int(time.time()),
-        )
         for spec in configured.lanes:
             service = AnalysisLaneService(spec)
-            intake_api = ProviderAPI(
-                api_settings.identity, api_settings.http.new_transport(),
-                expected_topology=api_settings.expected_topology,
-            )
-            lane_resources.append((service, intake_api))
+            apis = LaneApis(*(
+                ProviderAPI(
+                    api_settings.identity, api_settings.http.new_transport(),
+                    expected_topology=api_settings.expected_topology,
+                )
+                for _role in range(3)
+            ))
+            lane_resources.append((service, apis))
         operations = (
             (
                 "provider-lifecycle",
@@ -309,7 +299,6 @@ async def _run_provider(
                     _run_provider_lifecycle,
                     configured=configured,
                     credential=credential,
-                    provider_client=provider_client,
                     lane_resources=tuple(lane_resources),
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
@@ -337,7 +326,6 @@ async def _run_provider(
             event_logging = ProviderEventLogging.load()
             cleanup = asyncio.create_task(
                 close_server_and_services(
-                    server_http,
                     tuple(lane_resources),
                     event_logging=event_logging,
                     failures=cleanup_failures,
@@ -378,8 +366,6 @@ async def _run_provider(
         # hard preemption if a cleanup operation never returns.
         finalizer = asyncio.create_task(
             finalize_provider(
-                server_http,
-                provider_client,
                 tuple(lane_resources),
                 loop,
                 tuple(installed_signal_handlers),
@@ -415,6 +401,61 @@ async def _run_provider(
     return exit_code
 
 
+async def _check_api(
+    product: ProviderProduct,
+    config_path: Path,
+    *,
+    maximum_shutdown_drain_seconds: float,
+) -> int:
+    """Verify one signed API read without announcing or activating analysis.
+
+    This checks the mounted route, TLS trust, signing identity and read response
+    topology. It does not establish START capacity or terminal delivery.
+    """
+
+    configured, credential = _load_startup_inputs(
+        product, config_path,
+        maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
+    )
+    https = _load_server_https_settings(configured.shared)
+    settings = _prepare_api_settings(configured.shared, credential, https)
+    api = ProviderAPI(
+        settings.identity, settings.http.new_transport(),
+        expected_topology=settings.expected_topology,
+    )
+    cancellation: asyncio.CancelledError | None = None
+    try:
+        await api.jobs(
+            analysis_kind_ref=configured.lanes[0].implementation.identity.analysis_kind_ref,
+            has_provider_execution_attempt=False,
+            limit=1,
+            cursor=None,
+            owner=api,
+        )
+    except asyncio.CancelledError as error:
+        cancellation = error
+        raise
+    finally:
+        retirement = asyncio.create_task(api.retire(owner=api))
+        try:
+            try:
+                await join_cleanup_task(retirement)
+            except asyncio.CancelledError as error:
+                if cancellation is None:
+                    cancellation = error
+            # The join preserves cancellation even when retirement failed.
+            # Inspect the settled task so its failure remains causal evidence.
+            retirement.result()
+        except BaseException:
+            if cancellation is not None:
+                raise cancellation
+            raise
+        if cancellation is not None:
+            raise cancellation
+    # Success is silent: no discovered Job or private response enters stdout.
+    return 0
+
+
 async def _validate_startup(
     product: ProviderProduct,
     config_path: Path,
@@ -433,7 +474,6 @@ async def _validate_startup(
     # Preflight proves the same local trust and signing facts as runtime, but
     # deliberately leaves connection-pool ownership to runtime activation.
     trust = _load_server_https_settings(configured.shared)
-    _prepare_provider_http_profile(configured.shared, credential)
     _prepare_api_settings(configured.shared, credential, trust)
     offerings = _read_configured_hello_offerings(configured)
     try:
@@ -544,26 +584,6 @@ def _load_startup_inputs(
     return config, credential
 
 
-def _prepare_provider_http_profile(
-    config: ProviderSharedPolicy,
-    credential: ProviderCredential,
-) -> ProviderHttpProfile:
-    """Validate signed Server A channel facts without acquiring a transport."""
-
-    try:
-        return ProviderHttpProfile(
-            origin=config.server_a_origin,
-            credential_ref=credential.credential_ref,
-            private_key=credential.private_key,
-            http_io_timeout_seconds=config.server_a_http_io_timeout_seconds,
-        )
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError(
-            stage="provider_client",
-            detail=str(error),
-        ) from None
-
-
 def _load_server_https_settings(config: ProviderSharedPolicy) -> HttpsSettings:
     """Admit shared TLS settings using the frozen runtime's existing file grant."""
     table = {
@@ -583,18 +603,6 @@ def _load_server_https_settings(config: ProviderSharedPolicy) -> HttpsSettings:
             stage="server_a_tls_trust",
             detail=f"{error}. {core_failure_diagnostic(error)}",
         ) from None
-
-
-def _open_server_http_client(
-    verify: bool | ssl.SSLContext,
-) -> httpx.AsyncClient:
-    """Open the sole Server A transport with its independently prepared trust."""
-
-    return httpx.AsyncClient(
-        timeout=None,
-        trust_env=False,
-        verify=verify,
-    )
 
 
 def _load_config(
@@ -649,7 +657,7 @@ def _read_regular_file(
 def _usage(program_name: str) -> int:
     print(
         f"usage: {program_name} "
-        "((run | validate-startup) PROVIDER_TOML "
+        "((run | validate-startup | check-api) PROVIDER_TOML "
         "--maximum-shutdown-drain-seconds SECONDS | "
         "healthcheck | status)",
         file=sys.stderr,
@@ -736,7 +744,7 @@ def main(
             print(status_value)
             return 0
         case [
-            ("run" | "validate-startup") as command,
+            ("run" | "validate-startup" | "check-api") as command,
             config_path,
             "--maximum-shutdown-drain-seconds",
             maximum_drain_text,
@@ -753,6 +761,8 @@ def main(
                     operation = partial(_run_provider, product)
                 case "validate-startup":
                     operation = partial(_validate_startup, product)
+                case "check-api":
+                    operation = partial(_check_api, product)
             try:
                 return asyncio.run(
                     operation(
@@ -786,7 +796,11 @@ def main(
                     analysis_kind_ref=error.identity.analysis_kind_ref if error.identity else None,
                 )
             except Exception as error:
-                operation = "run provider" if command == "run" else "validate provider startup"
+                operation = {
+                    "run": "run provider",
+                    "validate-startup": "validate provider startup",
+                    "check-api": "verify provider API read access",
+                }[command]
                 failure_event = _command_failure_event(
                     command,
                     stage="unexpected_exception",

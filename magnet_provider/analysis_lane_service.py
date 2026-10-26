@@ -19,7 +19,6 @@ import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 import magnet_provider.attempt_ownership as _attempt_ownership
 from magnet_provider.terminal_handoff import TerminalHandoff
-import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_contract import AnalysisFailurePolicy, RunAuthority
 from magnet_provider.analysis_implementation import (
@@ -166,7 +165,8 @@ class AnalysisLaneService:
         pace: ProviderPace,
         *,
         credential: ProviderCredential,
-        provider_client: _provider_protocol.ProviderProtocolClient,
+        observation_api: ProviderAPI,
+        progress_api: ProviderAPI,
         intake_api: ProviderAPI,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
@@ -178,14 +178,14 @@ class AnalysisLaneService:
         pace = require_provider_pace(pace)
         if not isinstance(forced_shutdown, asyncio.Event):
             raise TypeError("forced shutdown event is invalid")
-        provider_client = _provider_protocol.require_provider_protocol_client(provider_client)
         status_board = require_analysis_lane_status_board(status_board)
         stop_event = status_board.stop_event
         if stop_event.is_set():
             return 0
         return await _admit_serially(
             lane=self.activate(credential),
-            provider_client=provider_client,
+            observation_api=observation_api,
+            progress_api=progress_api,
             intake_api=intake_api,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
@@ -318,7 +318,8 @@ def _report_implementation_activation_failure(
 async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    observation_api: ProviderAPI,
+    progress_api: ProviderAPI,
     intake_api: ProviderAPI,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
@@ -438,7 +439,8 @@ async def _admit_serially(
                         disposition = await _controller.run_selected_job(
                             feed_outcome,
                             lane=lane,
-                            provider_client=provider_client,
+                            observation_api=observation_api,
+                            progress_api=progress_api,
                             intake_api=intake_api,
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,

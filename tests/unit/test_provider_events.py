@@ -104,6 +104,14 @@ _EVENT_CASES = (
         "exc.reason='unavailable_too_long'",
     ),
     (
+        events.AttemptObservationReadFailed(
+            provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
+            detail="Cannot read the Attempt.",
+        ),
+        "provider_event='attempt_observation_read_failed'; provider_attempt_key='attempt-key'; "
+        "execution_attempt_ref='execution:one'; detail='Cannot read the Attempt.'",
+    ),
+    (
         events.AnalysisFailurePolicyDrift(
             provider_attempt_key="attempt-key",
             execution_attempt_ref="execution:one",

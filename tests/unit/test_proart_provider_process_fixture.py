@@ -16,7 +16,8 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from magnet_provider.attempt_outcome import prepare_attempt_complete
-from magnet_provider.attempt_progress import AttemptProgressPhase, prepare_attempt_progress
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from provider_core.attempt_request import progress_body
 from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.provider_process import _read_configured_hello_offerings
@@ -77,10 +78,9 @@ class ProArtProviderPeerTests(unittest.TestCase):
         response = self.exchange("POST", "/provider/v1/execution-attempts/start", command)
         self.assertEqual(response["execution_attempt_ref"], job.attempt_ref)
         for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
-            progress = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
-                                                phase=phase, condition_code=None)
+            progress = progress_body(phase.value, None)
             self.exchange("PUT", f"/provider/v1/execution-attempts/{job.attempt_ref}/progress",
-                          progress.canonical_body)
+                          progress)
 
     def result(self, job):
         """Supply only an authored envelope; no fake result proves model quality."""

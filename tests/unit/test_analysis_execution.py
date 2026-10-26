@@ -9,32 +9,22 @@ import ast
 import logging
 import unittest
 from hashlib import sha256
-from dataclasses import dataclass
-from typing import Any
 from unittest.mock import AsyncMock
 
 import magnet_provider.analysis_execution as _analysis_execution
 import magnet_provider.analysis_contract as _analysis_contract
 from provider_core.job_input import VerifiedJobInput
-from magnet_provider.attempt_progress import (
-    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
-    AttemptProgressPhase,
-    PreparedAttemptProgress,
-    prepare_attempt_progress,
-)
-from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
+from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_event_logging as _event_logging
 import magnet_provider.provider_events as _events
-from magnet_provider.provider_protocol import (
-    ExecutionAttemptCommitCertainty,
-    ExecutionAttemptConflict,
-    ExecutionAttemptNotFound,
-    ExecutionAttemptUnavailable,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
-)
+from provider_core.api import ProviderAPI
+from provider_core.signing import SigningIdentity
+from provider_core.transport import HttpResponse
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from magnet_provider.attempt_observation import JobCancellationObserved
+import json
 
 _PROVIDER_ATTEMPT_KEY = "provider:attempt:analysis-exec"
 _ANALYSIS_KIND_REF = "embedded_fixture"
@@ -69,22 +59,17 @@ def _analysis_request() -> _analysis_contract.AnalysisRequest:
     )
 
 
-def _progress_response(
-    command: PreparedAttemptProgress,
-    *,
-    overrides: dict[str, Any] | None = None,
-) -> bytes:
+def _progress_response(*, phase, condition_code=None, overrides=None):
     payload = {
-        "condition_code": command.condition_code,
-        "execution_attempt_ref": command.execution_attempt_ref,
-        "phase": command.phase.value,
-        "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+        "condition_code": condition_code,
+        "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+        "phase": phase.value if isinstance(phase, AttemptProgressPhase) else phase,
+        "schema_id": "nmr.provider.execution_attempt_progress_response.v1",
         "updated_at": "2026-08-01T00:00:00Z",
     }
     if overrides:
         payload |= overrides
     return canonical_json_bytes(payload)
-
 
 def _structured_event_facts(message: str) -> dict[str, object]:
     fact_map: dict[str, object] = {}
@@ -104,29 +89,69 @@ def _structured_event_facts(message: str) -> dict[str, object]:
     return fact_map
 
 
-class _ProtocolClient:
-    def __init__(
-        self,
-        calls: list[str],
-        progress_outcomes: tuple[object, ...] = (),
-    ) -> None:
-        self.calls = calls
-        self.progress_outcomes = list(progress_outcomes)
-        self.progress_index = 0
+_HEADERS = (
+    (b"content-type", b"application/json"), (b"cache-control", b"no-store"),
+    (b"nmr-api-topology", b"dev-local"), (b"x-request-id", b"request:progress-test"),
+)
 
-    async def report_attempt_progress(
-        self,
-        command: PreparedAttemptProgress,
-        /,
-    ) -> object:
-        self.calls.append(f"attempt.progress:{command.phase.value}")
-        if self.progress_index >= len(self.progress_outcomes):
-            return _progress_response(command)
-        outcome = self.progress_outcomes[self.progress_index]
-        self.progress_index += 1
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
+
+def _http(status, body=b""):
+    headers = _HEADERS if status == 200 else (
+        (b"content-type", b"application/problem+json"), *_HEADERS[1:],
+    )
+    return HttpResponse(status, headers, body)
+
+
+class _ProgressTransport:
+    """Script the SDK transport port; no real network requests occur."""
+
+    retirement_confirmed = True
+    last_failure = None
+    pending_owner = None
+
+    def __init__(self, calls, outcomes):
+        self.calls, self.outcomes = calls, iter(outcomes)
+        self.owner = None
+        self.read_handler = None
+        self.retirements = 0
+
+    async def exchange(self, request, *, owner, **_limits):
+        assert owner is self.owner
+        if request.method == "GET":
+            self.calls.append("attempt.read")
+            assert request.url.path == "/provider/v1/execution-attempts/" + _EXECUTION_ATTEMPT_REF
+            if self.read_handler is not None:
+                return await self.read_handler()
+            return _http(200, canonical_json_bytes({
+                "schema_id": "nmr.provider.execution_attempt_read_response.v1",
+                "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+                "job_ref": "job:analysis-exec", "state": "in_progress", "job_state": "open",
+            }))
+        assert request.method == "PUT"
+        assert request.url.path == "/provider/v1/execution-attempts/" + _EXECUTION_ATTEMPT_REF + "/progress"
+        snapshot = json.loads(request.content)
+        self.calls.append("attempt.progress:" + snapshot["phase"])
+        result = next(self.outcomes, None)
+        if isinstance(result, BaseException):
+            raise result
+        if result is None:
+            result = _progress_response(phase=snapshot["phase"], condition_code=snapshot["condition_code"])
+        return result if isinstance(result, HttpResponse) else _http(200, result)
+
+    async def retire(self, *, owner):
+        assert owner is self.owner
+        self.retirements += 1
+
+
+class _ProgressAPI(ProviderAPI):
+    def __init__(self, calls, progress_outcomes=()):
+        self.script = _ProgressTransport(calls, progress_outcomes)
+        super().__init__(
+            SigningIdentity("https://api.example.test", "credential:progress-test",
+                            Ed25519PrivateKey.from_private_bytes(bytes(32))),
+            self.script, expected_topology="dev-local",
+        )
+        self.script.owner = self
 
 
 class _Processor:
@@ -230,22 +255,12 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
 
         # Override the local process only for this test to exercise progress usage.
         processor.process = process  # type: ignore[method-assign]
-        client = _ProtocolClient(
+        client = _ProgressAPI(
             calls,
             (
-                _progress_response(
-                    prepare_attempt_progress(
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        phase=AttemptProgressPhase.PREPARING,
-                        condition_code=None,
-                    )
+                _progress_response(phase=AttemptProgressPhase.PREPARING, condition_code=None
                 ),
-                _progress_response(
-                    prepare_attempt_progress(
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        phase=AttemptProgressPhase.RUNNING,
-                        condition_code=None,
-                    )
+                _progress_response(phase=AttemptProgressPhase.RUNNING, condition_code=None
                 ),
             ),
         )
@@ -257,7 +272,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=client,
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=client,
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=wait_retry,
@@ -279,7 +297,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 _analysis_contract.AnalysisIndeterminate(),
             ),
         )
-        client = _ProtocolClient(calls)
+        client = _ProgressAPI(calls)
         event_logging = _capturing_event_logging([])
 
         async def unexpected_availability(_available: bool) -> bool:
@@ -295,7 +313,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=client,
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=client,
                 analysis_processor=processor,
                 report_availability=unexpected_availability,
                 wait_before_retry=unexpected_retry,
@@ -304,7 +325,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
         first, second = processor.reporters
         self.assertIsNot(first, second)
         self.assertNotEqual(first, second)
-        self.assertNotIn("_ProtocolClient", repr(first))
+        self.assertNotIn("_ProgressAPI", repr(first))
         self.assertNotIn("ProviderEventLogging", repr(first))
 
     async def test_phase_regression_is_progress_reporting_failure(self) -> None:
@@ -337,7 +358,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient(calls),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI(calls),
                 analysis_processor=processor,
                 report_availability=ok,
                 wait_before_retry=retry,
@@ -348,12 +372,11 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
     async def test_processor_condition_delivery_failure_fails_execution(self) -> None:
         calls: list[str] = []
 
-        class _BadConditionClient(_ProtocolClient):
-            async def report_attempt_progress(self, command: PreparedAttemptProgress, /) -> object:  # type: ignore[override]
-                calls.append(f"attempt.progress:{command.phase.value}")
-                if command.condition_code is not None:
+        class _BadConditionClient(_ProgressAPI):
+            async def progress_attempt(self, ref, *, phase, condition_code, owner):
+                if condition_code is not None:
                     raise RuntimeError("condition transport")
-                return _progress_response(command)
+                return await super().progress_attempt(ref, phase=phase, condition_code=condition_code, owner=owner)
 
         async def ok(_v: bool) -> bool:
             return True
@@ -383,7 +406,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=client,
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=client,
                 analysis_processor=processor,
                 report_availability=ok,
                 wait_before_retry=retry,
@@ -397,16 +423,11 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
     async def test_retry_condition_adapter_exception_is_a_provider_fault(self) -> None:
         calls: list[str] = []
 
-        class _BadRetryConditionClient(_ProtocolClient):
-            async def report_attempt_progress(
-                self,
-                command: PreparedAttemptProgress,
-                /,
-            ) -> object:
-                calls.append(f"attempt.progress:{command.phase.value}")
-                if command.condition_code is not None:
+        class _BadRetryConditionClient(_ProgressAPI):
+            async def progress_attempt(self, ref, *, phase, condition_code, owner):
+                if condition_code is not None:
                     raise RuntimeError("retry condition transport")
-                return _progress_response(command)
+                return await super().progress_attempt(ref, phase=phase, condition_code=condition_code, owner=owner)
 
         async def availability(_available: bool) -> bool:
             return True
@@ -428,7 +449,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_BadRetryConditionClient(calls),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_BadRetryConditionClient(calls),
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=retry,
@@ -460,22 +484,12 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
 
         processor = _Processor(calls, ())
         processor.process = process  # type: ignore[method-assign]
-        client = _ProtocolClient(
+        client = _ProgressAPI(
             calls,
             (
-                _progress_response(
-                    prepare_attempt_progress(
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        phase=AttemptProgressPhase.PREPARING,
-                        condition_code=None,
-                    )
+                _progress_response(phase=AttemptProgressPhase.PREPARING, condition_code=None
                 ),
-                _progress_response(
-                    prepare_attempt_progress(
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        phase=AttemptProgressPhase.RUNNING,
-                        condition_code=None,
-                    )
+                _progress_response(phase=AttemptProgressPhase.RUNNING, condition_code=None
                 ),
             ),
         )
@@ -486,7 +500,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
             implementation_ref=_IMPLEMENTATION_REF,
             analysis_kind_ref=_ANALYSIS_KIND_REF,
             execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-            provider_client=client,
+            report_observation_availability=AsyncMock(return_value=True),
+            wait_before_observation=AsyncMock(return_value=True),
+            maximum_observation_gap_seconds=1,
+            progress_api=client,
             analysis_processor=processor,
             report_availability=ok,
             wait_before_retry=retry,
@@ -513,15 +530,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
 
         processor = _Processor([], ())
         processor.process = process  # type: ignore[method-assign]
-        client = _ProtocolClient(
+        client = _ProgressAPI(
             [],
             (
-                _progress_response(
-                    prepare_attempt_progress(
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        phase=AttemptProgressPhase.PREPARING,
-                        condition_code=None,
-                    ),
+                _progress_response(phase=AttemptProgressPhase.PREPARING, condition_code=None,
                     overrides={"phase": "invalid"},
                 ),
             ),
@@ -535,7 +547,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=client,
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=client,
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=wait,
@@ -545,12 +560,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
             caught.exception.reason,
             _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
         )
-        self.assertFalse(
-            any(
-                "provider_event='progress_unconfirmed'" in message
-                for message in messages
-            )
-        )
+        self.assertTrue(any("provider_event='progress_unconfirmed'" in message for message in messages))
 
     async def test_drifting_progress_response_is_a_provider_fault(self) -> None:
         async def availability(_available: bool) -> bool:
@@ -570,15 +580,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
 
         processor = _Processor([], ())
         processor.process = process  # type: ignore[method-assign]
-        client = _ProtocolClient(
+        client = _ProgressAPI(
             [],
             (
-                _progress_response(
-                    prepare_attempt_progress(
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        phase=AttemptProgressPhase.PREPARING,
-                        condition_code=None,
-                    ),
+                _progress_response(phase=AttemptProgressPhase.PREPARING, condition_code=None,
                     overrides={"execution_attempt_ref": "execution_attempt:sha256:" + "2" * 64},
                 ),
             ),
@@ -591,7 +596,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=client,
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=client,
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=wait,
@@ -600,76 +608,93 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
             caught.exception.reason,
             _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
         )
-        self.assertFalse(
-            any("provider_event='progress_unconfirmed'" in message for message in messages)
-        )
+        self.assertTrue(any("provider_event='progress_unconfirmed'" in message for message in messages))
 
-    async def test_progress_outcomes_without_state_authority_are_advisory(
-        self,
-    ) -> None:
-        for progress_outcome, expected_reason in (
-            (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                "delivery_unavailable:commit_possible",
-            ),
-            (ExecutionAttemptNotFound(), "attempt_not_found"),
-            (ExecutionAttemptConflict(), "attempt_conflict"),
-        ):
-            with self.subTest(progress_outcome=type(progress_outcome).__name__):
-                calls: list[str] = []
-                messages: list[str] = []
-                processor = _Processor(
-                    calls,
-                    (
-                        _analysis_contract.AnalysisUnavailable(
-                            "interpreter_unavailable"
-                        ),
-                        _analysis_contract.AnalysisSucceeded(
-                            _RESULT_SCHEMA_ID,
-                            _CANONICAL_RESULT,
-                        ),
-                    ),
-                )
+    async def test_failed_phase_waits_for_fresh_active_read_before_effect(self):
+        await self._exercise_phase_gate("open")
 
-                outcome = await (
-                    _analysis_execution.execute_analysis_until_available(
-                        _analysis_request(),
-                        event_logging=_capturing_event_logging(messages),
-                        implementation_ref=_IMPLEMENTATION_REF,
-                        analysis_kind_ref=_ANALYSIS_KIND_REF,
-                        execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        provider_client=_ProtocolClient(
-                            calls,
-                            (progress_outcome,),
-                        ),
-                        analysis_processor=processor,
-                        report_availability=AsyncMock(return_value=True),
-                        wait_before_retry=AsyncMock(return_value=True),
-                    )
-                )
+    async def test_failed_phase_closed_read_returns_without_effect(self):
+        await self._exercise_phase_gate("cancelled")
 
+    async def _exercise_phase_gate(self, job_state):
+        calls = []
+        entered, release = asyncio.Event(), asyncio.Event()
+        api = _ProgressAPI(calls, (_http(503),))
+
+        async def read():
+            self.assertEqual(api.script.retirements, 1)
+            entered.set()
+            await release.wait()
+            return _http(200, canonical_json_bytes({
+                "schema_id": "nmr.provider.execution_attempt_read_response.v1",
+                "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+                "job_ref": "job:analysis-exec", "state": "in_progress",
+                "job_state": job_state,
+            }))
+
+        async def process(request, *, progress):
+            await progress.report(AttemptProgressPhase.PREPARING)
+            calls.append("science.effect")
+            return _analysis_contract.AnalysisSucceeded(_RESULT_SCHEMA_ID, _CANONICAL_RESULT)
+
+        api.script.read_handler = read
+        processor = _Processor(calls, ())
+        processor.process = process
+        task = asyncio.create_task(_analysis_execution.execute_analysis_until_available(
+            _analysis_request(), event_logging=ProviderEventLogging.load(),
+            implementation_ref=_IMPLEMENTATION_REF, analysis_kind_ref=_ANALYSIS_KIND_REF,
+            execution_attempt_ref=_EXECUTION_ATTEMPT_REF, progress_api=api,
+            report_observation_availability=AsyncMock(return_value=True),
+            wait_before_observation=AsyncMock(return_value=True), maximum_observation_gap_seconds=2,
+            analysis_processor=processor, report_availability=AsyncMock(return_value=True),
+            wait_before_retry=AsyncMock(return_value=True),
+        ))
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            self.assertFalse(task.done())
+            self.assertNotIn("science.effect", calls)
+            release.set()
+            outcome = await asyncio.wait_for(task, 1)
+            if job_state == "open":
                 self.assertIs(type(outcome), _analysis_contract.AnalysisSucceeded)
-                unconfirmed = [
-                    message
-                    for message in messages
-                    if "provider_event='progress_unconfirmed'" in message
-                ]
-                self.assertEqual(len(unconfirmed), 1)
-                self.assertIn(
-                    f"reason='{expected_reason}'",
-                    unconfirmed[0],
-                )
+                self.assertEqual(calls, ["attempt.progress:preparing", "attempt.read", "science.effect"])
+            else:
+                self.assertIs(type(outcome), JobCancellationObserved)
+                self.assertEqual(calls, ["attempt.progress:preparing", "attempt.read"])
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def test_recoverable_condition_failure_remains_advisory(self):
+        calls, messages = [], []
+        processor = _Processor(calls, (
+            _analysis_contract.AnalysisUnavailable("interpreter_unavailable"),
+            _analysis_contract.AnalysisSucceeded(_RESULT_SCHEMA_ID, _CANONICAL_RESULT),
+        ))
+        api = _ProgressAPI(calls, (
+            _progress_response(phase="preparing"), _http(503),
+        ))
+        outcome = await _analysis_execution.execute_analysis_until_available(
+            _analysis_request(), event_logging=_capturing_event_logging(messages),
+            implementation_ref=_IMPLEMENTATION_REF, analysis_kind_ref=_ANALYSIS_KIND_REF,
+            execution_attempt_ref=_EXECUTION_ATTEMPT_REF, progress_api=api,
+            report_observation_availability=AsyncMock(return_value=True),
+            wait_before_observation=AsyncMock(return_value=True), maximum_observation_gap_seconds=1,
+            analysis_processor=processor, report_availability=AsyncMock(return_value=True),
+            wait_before_retry=AsyncMock(return_value=True),
+        )
+        self.assertIs(type(outcome), _analysis_contract.AnalysisSucceeded)
+        self.assertNotIn("attempt.read", calls)
+        self.assertEqual(calls.count("attempt.progress:preparing"), 3)
+        self.assertEqual(api.script.retirements, 1)
+        unconfirmed = [m for m in messages if "provider_event='progress_unconfirmed'" in m]
+        self.assertEqual(len(unconfirmed), 1)
+        self.assertIn("reason='api_failure'", unconfirmed[0])
+        self.assertIn('"status": 503', unconfirmed[0])
 
     async def test_protocol_and_impossible_progress_results_are_faults(self) -> None:
-        for result in (
-            ProviderProtocolFailure(
-                ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            ),
-            object(),
-        ):
+        for result in (_http(401), b"invalid response"):
             with self.subTest(result_type=type(result).__name__):
                 calls: list[str] = []
                 messages: list[str] = []
@@ -682,7 +707,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                         implementation_ref=_IMPLEMENTATION_REF,
                         analysis_kind_ref=_ANALYSIS_KIND_REF,
                         execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                        provider_client=_ProtocolClient(calls, (result,)),
+                        report_observation_availability=AsyncMock(return_value=True),
+                        wait_before_observation=AsyncMock(return_value=True),
+                        maximum_observation_gap_seconds=1,
+                        progress_api=_ProgressAPI(calls, (result,)),
                         analysis_processor=_Processor(
                             calls,
                             (
@@ -699,12 +727,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                     caught.exception.reason,
                     _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE,
                 )
-                self.assertFalse(
-                    any(
-                        "provider_event='progress_unconfirmed'" in message
-                        for message in messages
-                    )
-                )
+                self.assertTrue(any("provider_event='progress_unconfirmed'" in message for message in messages))
 
     async def test_first_unavailability_recovery_path(self) -> None:
         calls: list[str] = []
@@ -731,7 +754,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient(calls),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI(calls),
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=wait,
@@ -759,7 +785,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
             implementation_ref=_IMPLEMENTATION_REF,
             analysis_kind_ref=_ANALYSIS_KIND_REF,
             execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-            provider_client=_ProtocolClient([]),
+            report_observation_availability=AsyncMock(return_value=True),
+            wait_before_observation=AsyncMock(return_value=True),
+            maximum_observation_gap_seconds=1,
+            progress_api=_ProgressAPI([]),
             analysis_processor=processor,
             report_availability=availability,
             wait_before_retry=lambda: True,
@@ -788,7 +817,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=wait,
@@ -810,7 +842,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=_Processor([], (_Private(),)),
                 report_availability=lambda _available: True,
                 wait_before_retry=lambda: True,
@@ -837,7 +872,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=_Bad(),
                 report_availability=lambda _available: True,
                 wait_before_retry=lambda: True,
@@ -884,7 +922,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=_Processor(
                     [],
                     (_analysis_contract.AnalysisUnavailable("interpreter_unavailable"),),
@@ -953,7 +994,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=_RetryingProcessor([], ()),
                 report_availability=lambda _available: _async_true(),
                 wait_before_retry=wait_before_retry,
@@ -988,7 +1032,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=processor,
                 report_availability=bad_availability,
                 wait_before_retry=lambda: True,
@@ -1025,7 +1072,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=processor,
                 report_availability=good_availability,
                 wait_before_retry=bad_wait,
@@ -1048,7 +1098,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=processor,
                 report_availability=lambda _available: (_ for _ in ()).throw(ValueError("boom")),  # type: ignore[misc]
                 wait_before_retry=lambda: True,
@@ -1079,7 +1132,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient([]),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI([]),
                 analysis_processor=_RetryProcessor(
                     [],
                     (
@@ -1128,7 +1184,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient(calls),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI(calls),
                 analysis_processor=processor,
                 report_availability=availability,
                 wait_before_retry=wait_callback,
@@ -1155,27 +1214,17 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
                 implementation_ref=_IMPLEMENTATION_REF,
                 analysis_kind_ref=_ANALYSIS_KIND_REF,
                 execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=_ProtocolClient(calls),
+                report_observation_availability=AsyncMock(return_value=True),
+                wait_before_observation=AsyncMock(return_value=True),
+                maximum_observation_gap_seconds=1,
+                progress_api=_ProgressAPI(calls),
                 analysis_processor=_Processor([], (_analysis_contract.AnalysisIndeterminate(),)),
                 report_availability=lambda _available: True,
                 wait_before_retry=lambda: True,
             )
         self.assertEqual(calls, [])
 
-        # malformed provider client is rejected before any call.
-        with self.assertRaises(TypeError):
-            await _analysis_execution.execute_analysis_until_available(
-                _analysis_request(),
-                event_logging=ProviderEventLogging.load(),
-                implementation_ref=_IMPLEMENTATION_REF,
-                analysis_kind_ref=_ANALYSIS_KIND_REF,
-                execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
-                provider_client=object(),
-                analysis_processor=_Processor([], (_analysis_contract.AnalysisIndeterminate(),)),
-                report_availability=lambda _available: True,
-                wait_before_retry=lambda: True,
-            )
-        self.assertEqual(calls, [])
+        # Runtime composition supplies the SDK owner; no duplicate concrete-type admission.
 
 
 if __name__ == "__main__":

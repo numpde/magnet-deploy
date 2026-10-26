@@ -14,17 +14,16 @@ from dataclasses import dataclass
 import math
 from typing import TypeAlias, get_args
 
-import magnet_provider.provider_protocol as _provider_protocol
-from magnet_provider.attempt_read import (
-    AttemptReadResponseDrift,
-    AttemptSnapshot,
-    InvalidAttemptReadResponse,
-    parse_attempt_read_response,
-)
+from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.attempt_response import AttemptObservation
+
+import magnet_provider.provider_events as _events
+from magnet_provider.diagnostic_text import core_failure_diagnostic
+from magnet_provider.provider_event_logging import ProviderEventLogging
 
 
 AttemptObservationAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
-AttemptObservationWait: TypeAlias = Callable[[], Awaitable[bool]]
+AttemptObservationWait: TypeAlias = Callable[[float | None], Awaitable[bool]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +141,9 @@ class RunningAttemptObservation:
 
 async def begin_attempt_observation(
     *,
-    provider_client: _provider_protocol.ProviderAttemptReadClient,
+    observation_api: ProviderAPI,
+    event_logging: ProviderEventLogging,
+    provider_attempt_key: str,
     execution_attempt_ref: str,
     job_ref: str,
     report_availability: AttemptObservationAvailability,
@@ -151,9 +152,49 @@ async def begin_attempt_observation(
 ) -> RunningAttemptObservation | ClosedAttemptObservation:
     """Require one active snapshot, then observe until the lifecycle closes."""
 
-    provider_client = _provider_protocol.require_provider_attempt_read_client(
-        provider_client
+    closed = await wait_for_active_attempt(
+        observation_api=observation_api,
+        event_logging=event_logging,
+        provider_attempt_key=provider_attempt_key,
+        execution_attempt_ref=execution_attempt_ref,
+        job_ref=job_ref,
+        report_availability=report_availability,
+        wait_before_observation=wait_before_observation,
+        maximum_observation_gap_seconds=maximum_observation_gap_seconds,
     )
+    if closed is not None:
+        return closed
+
+    task = asyncio.create_task(
+        _observe_attempt(
+            observation_api=observation_api,
+            event_logging=event_logging,
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            job_ref=job_ref,
+            report_availability=report_availability,
+            wait_before_observation=wait_before_observation,
+            last_success_at=asyncio.get_running_loop().time(),
+            maximum_observation_gap_seconds=maximum_observation_gap_seconds,
+        ),
+        name="provider-attempt-observation",
+    )
+    return RunningAttemptObservation(task)
+
+
+async def wait_for_active_attempt(
+    *,
+    observation_api: ProviderAPI,
+    event_logging: ProviderEventLogging,
+    provider_attempt_key: str,
+    execution_attempt_ref: str,
+    job_ref: str,
+    report_availability: AttemptObservationAvailability,
+    wait_before_observation: AttemptObservationWait,
+    maximum_observation_gap_seconds: float,
+) -> ClosedAttemptObservation | None:
+    """Obtain a fresh allowed snapshot before the caller enters an effect."""
+
     _require_maximum_gap(maximum_observation_gap_seconds)
     initial_read_unavailable = False
     initial_deadline = (
@@ -163,7 +204,10 @@ async def begin_attempt_observation(
         try:
             async with asyncio.timeout_at(initial_deadline):
                 observation = await _read_attempt_observation(
-                    provider_client=provider_client,
+                    observation_api=observation_api,
+                    event_logging=event_logging,
+                    provider_attempt_key=provider_attempt_key,
+                    wait_before_observation=wait_before_observation,
                     execution_attempt_ref=execution_attempt_ref,
                     job_ref=job_ref,
                 )
@@ -181,30 +225,19 @@ async def begin_attempt_observation(
                 True,
             ):
                 raise AttemptObservationError("control_stopped")
-            break
+            return None
         if not initial_read_unavailable:
             initial_read_unavailable = True
             if not await _report_availability(report_availability, False):
                 raise AttemptObservationError("control_stopped")
 
-    task = asyncio.create_task(
-        _observe_attempt(
-            provider_client=provider_client,
-            execution_attempt_ref=execution_attempt_ref,
-            job_ref=job_ref,
-            report_availability=report_availability,
-            wait_before_observation=wait_before_observation,
-            last_success_at=asyncio.get_running_loop().time(),
-            maximum_observation_gap_seconds=maximum_observation_gap_seconds,
-        ),
-        name="provider-attempt-observation",
-    )
-    return RunningAttemptObservation(task)
 
 
 async def _observe_attempt(
     *,
-    provider_client: _provider_protocol.ProviderAttemptReadClient,
+    observation_api: ProviderAPI,
+    event_logging: ProviderEventLogging,
+    provider_attempt_key: str,
     execution_attempt_ref: str,
     job_ref: str,
     report_availability: AttemptObservationAvailability,
@@ -220,7 +253,10 @@ async def _observe_attempt(
                 if not await _wait(wait_before_observation):
                     raise AttemptObservationError("control_stopped")
                 observation = await _read_attempt_observation(
-                    provider_client=provider_client,
+                    observation_api=observation_api,
+                    event_logging=event_logging,
+                    provider_attempt_key=provider_attempt_key,
+                    wait_before_observation=wait_before_observation,
                     execution_attempt_ref=execution_attempt_ref,
                     job_ref=job_ref,
                 )
@@ -246,58 +282,76 @@ async def _observe_attempt(
 
 async def _read_attempt_observation(
     *,
-    provider_client: _provider_protocol.ProviderAttemptReadClient,
+    observation_api: ProviderAPI,
+    event_logging: ProviderEventLogging,
+    provider_attempt_key: str,
+    wait_before_observation: AttemptObservationWait,
     execution_attempt_ref: str,
     job_ref: str,
 ) -> _AttemptObservation | None:
-    outcome: object = None
-    delivery_failed = False
+    failure_reason = None
     try:
-        outcome = await provider_client.read_execution_attempt(
-            execution_attempt_ref
+        snapshot = await observation_api.read_attempt(
+            execution_attempt_ref, job_ref=job_ref, owner=observation_api,
         )
+    except asyncio.CancelledError:
+        try:
+            await observation_api.retire(owner=observation_api)
+        except Exception as retirement_error:
+            try:
+                event_logging.emit(_events.AttemptObservationReadFailed(
+                    provider_attempt_key=provider_attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    detail=core_failure_diagnostic(retirement_error),
+                ))
+            finally:
+                raise AttemptObservationError("api_retirement_failed") from None
+        raise
+    except ApiFailure as error:
+        try:
+            await observation_api.retire(owner=observation_api)
+        except Exception as retirement_error:
+            event_logging.emit(_events.AttemptObservationReadFailed(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                detail=core_failure_diagnostic(retirement_error),
+            ))
+            failure_reason = "api_retirement_failed"
+        else:
+            event_logging.emit(_events.AttemptObservationReadFailed(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                detail=core_failure_diagnostic(error),
+            ))
+            if error.status == 404 and error.problem_code == "resource_not_found":
+                return AttemptNotFoundObserved()
+            if observation_api.can_retry_read(error):
+                minimum_delay = error.retry_after_seconds
+                if minimum_delay and not await _wait(wait_before_observation, minimum_delay):
+                    failure_reason = "control_stopped"
+                else:
+                    return None
+            else:
+                failure_reason = "api_read_failed"
     except Exception:
-        delivery_failed = True
-    if delivery_failed:
-        raise AttemptObservationError("delivery_exception")
-    if type(outcome) is _provider_protocol.ExecutionAttemptReadUnavailable:
-        return None
-    if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
-        return AttemptNotFoundObserved()
-    if type(outcome) is _provider_protocol.ProviderProtocolFailure:
-        raise AttemptObservationError(f"protocol_{outcome.reason.value}")
-    if type(outcome) is not bytes:
-        raise AttemptObservationError("outcome_type")
-
-    snapshot: AttemptSnapshot | None = None
-    parse_failure_reason: str | None = None
-    try:
-        snapshot = parse_attempt_read_response(
-            outcome,
-            expected_execution_attempt_ref=execution_attempt_ref,
-            expected_job_ref=job_ref,
-        )
-    except InvalidAttemptReadResponse as error:
-        parse_failure_reason = f"invalid_response_{error.reason}"
-    except AttemptReadResponseDrift as error:
-        parse_failure_reason = f"response_drift_{error.reason}"
-    if parse_failure_reason is not None:
-        raise AttemptObservationError(parse_failure_reason)
-    if snapshot is None:
-        raise AttemptObservationError("parser_result")
+        failure_reason = "delivery_exception"
+    if failure_reason is not None:
+        # Private response/transport causes were projected above. The lifecycle
+        # controller retains only the closed reason, not those exception links.
+        raise AttemptObservationError(failure_reason)
     return _interpret_snapshot(snapshot)
 
 
-def _interpret_snapshot(snapshot: AttemptSnapshot, /) -> _AttemptObservation:
-    if snapshot.attempt_state == "in_progress":
+def _interpret_snapshot(snapshot: AttemptObservation, /) -> _AttemptObservation:
+    if snapshot.state == "in_progress":
         if snapshot.job_state in {"open", "closed"}:
             return _AttemptActiveObserved()
         if snapshot.job_state == "cancelled":
             return JobCancellationObserved()
-    if snapshot.attempt_state == "expired":
+    if snapshot.state == "expired":
         return AttemptExpiredObserved()
     return AttemptTerminalObserved(
-        attempt_state=snapshot.attempt_state,
+        attempt_state=snapshot.state,
         job_state=snapshot.job_state,
     )
 
@@ -311,11 +365,16 @@ def _require_maximum_gap(value: float, /) -> None:
         raise AttemptObservationError("invalid_maximum_gap")
 
 
-async def _wait(callback: AttemptObservationWait, /) -> bool:
+async def _wait(
+    callback: AttemptObservationWait, minimum_delay_seconds: float | None = None,
+) -> bool:
     result: object = None
     callback_failed = False
     try:
-        result = await callback()
+        if minimum_delay_seconds is None:
+            result = await callback()
+        else:
+            result = await callback(minimum_delay_seconds)
     except Exception:
         callback_failed = True
     if callback_failed:

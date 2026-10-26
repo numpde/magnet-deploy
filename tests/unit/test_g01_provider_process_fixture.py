@@ -20,7 +20,8 @@ from urllib.parse import urlencode
 
 from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
 from magnet_provider.attempt_outcome import prepare_attempt_complete, prepare_attempt_fail
-from magnet_provider.attempt_progress import AttemptProgressPhase, prepare_attempt_progress
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from provider_core.attempt_request import progress_body
 from provider_core.attempt_request import start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.text_provenance import ProviderDiagnosticText
@@ -123,8 +124,8 @@ class G01ProviderPeerTests(unittest.TestCase):
         response = self.exchange("POST", "/provider/v1/execution-attempts/start", prepared)
         self.assertEqual(response["execution_attempt_ref"], job.attempt_ref)
         for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
-            progress = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref, phase=phase, condition_code=None)
-            self.exchange("PUT", f"/provider/v1/execution-attempts/{job.attempt_ref}/progress", progress.canonical_body)
+            progress = progress_body(phase.value, None)
+            self.exchange("PUT", f"/provider/v1/execution-attempts/{job.attempt_ref}/progress", progress)
         return prepared
 
     def complete_body(self, job):
@@ -420,10 +421,8 @@ class G01ProviderPeerTests(unittest.TestCase):
     def test_terminal_retry_progress_is_nonmutating_refusal_on_closed_attempt(self):
         self.terminal_replay()
         first, _ = self.commit_lost_receipt()
-        progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref,
-                                            phase=AttemptProgressPhase.RUNNING,
-                                            condition_code=peer.terminal_report_condition("retrying"))
-        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress.canonical_body)
+        progress = progress_body(AttemptProgressPhase.RUNNING.value, peer.terminal_report_condition("retrying"))
+        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress)
         self.assertEqual(self.statuses[-1], 409)
         self.assertEqual(tuple(first.attempt.progress), peer._EXPECTED_PROGRESS)
         self.assertEqual(first.attempt.state, "succeeded")
@@ -495,8 +494,8 @@ class G01ProviderPeerTests(unittest.TestCase):
         start = start_body(job_ref=second.job_ref, provider_attempt_key="attempt-" + second.job_ref)
         self.exchange("POST", "/provider/v1/execution-attempts/start", start)
         for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
-            progress = prepare_attempt_progress(execution_attempt_ref=second.attempt_ref, phase=phase, condition_code=None)
-            self.exchange("PUT", f"/provider/v1/execution-attempts/{second.attempt_ref}/progress", progress.canonical_body)
+            progress = progress_body(phase.value, None)
+            self.exchange("PUT", f"/provider/v1/execution-attempts/{second.attempt_ref}/progress", progress)
         self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(second))
         self.server.finish_after_feed(False)
         self.assertTrue(self.server.completed)
@@ -595,8 +594,7 @@ class G01ProviderPeerTests(unittest.TestCase):
             self.exchange("POST", "/provider/v1/execution-attempts/start", command,
                           headers=self.signed_headers("b"))
         self.assertEqual(self.statuses[-1], 500)
-        progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref,
-                                            phase=AttemptProgressPhase.PREPARING, condition_code=None)
-        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress.canonical_body)
+        progress = progress_body(AttemptProgressPhase.PREPARING.value, None)
+        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress)
         self.assertEqual(self.statuses[-1], 500)
         self.assertEqual(first.attempt.progress, [])

@@ -32,13 +32,8 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete,
 )
-from magnet_provider.attempt_progress import (
-    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
-    AttemptProgressPhase,
-    prepare_attempt_progress,
-)
-from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
-from provider_core.attempt_request import start_body
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from provider_core.attempt_request import progress_body, start_body
 from magnet_provider.canonical_json import (
     canonical_json_bytes,
 )
@@ -480,7 +475,7 @@ class _Handler(_BaseHandler):
                     self._send({"execution_attempt_ref": job.attempt_ref, "job_ref": job.job_ref,
                                 "job_state": "closed" if job.succeeded else "open",
                                 "state": "succeeded" if job.succeeded else "in_progress",
-                                "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID})
+                                "schema_id": "nmr.provider.execution_attempt_read_response.v1"})
                 else:
                     raise ValueError("get_target")
         except Exception:
@@ -575,17 +570,17 @@ class _Handler(_BaseHandler):
                     raise ValueError("progress_target")
                 job = self._job(attempt_ref=path[len(prefix):-len("/progress")])
                 phase = AttemptProgressPhase(document.get("phase"))
-                command = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
-                            phase=phase, condition_code=document.get("condition_code"))
+                condition_code = document.get("condition_code")
+                command = progress_body(phase.value, condition_code)
                 expected = [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]
                 if (job.provider_attempt_key is None or job.succeeded
                         or len(job.progress) >= len(expected)
                         or phase != expected[len(job.progress)]
-                        or command.condition_code is not None or raw != command.canonical_body):
+                        or condition_code is not None or raw != command):
                     raise ValueError("progress_order")
                 job.progress.append(phase)
                 self._send({"condition_code": None, "execution_attempt_ref": job.attempt_ref,
-                            "phase": phase.value, "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+                            "phase": phase.value, "schema_id": "nmr.provider.execution_attempt_progress_response.v1",
                             "updated_at": "2026-07-17T01:00:01.500000Z"})
         except Exception:
             self.server.fail("invalid_server_a_put")

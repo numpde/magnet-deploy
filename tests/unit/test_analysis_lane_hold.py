@@ -10,7 +10,6 @@ import magnet_provider.analysis_lane_hold as lane_hold
 from magnet_provider.job_feed import JobFeedPageBudgetReached
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as _events
-from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.provider_status import ProviderHoldStatus
 from magnet_provider.run_outcome import (
     AttemptStateContradiction,

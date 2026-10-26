@@ -31,8 +31,9 @@ _CLOSED_CAMPAIGN_OWNERS = {
     "attempt_observation.py",
 }
 _ALLOWED_OBSERVATION_DEPENDENCIES = {
-    "magnet_provider.attempt_read",
-    "magnet_provider.provider_protocol",
+    "magnet_provider.provider_events",
+    "magnet_provider.diagnostic_text",
+    "magnet_provider.provider_event_logging",
 }
 
 
@@ -43,7 +44,7 @@ class AttemptObservationPostureTests(unittest.TestCase):
 
     def test_attempt_snapshot_readers_are_closed_campaign_owners(self) -> None:
         self.assertEqual(
-            _call_owners("read_execution_attempt"),
+            _call_owners("read_attempt"),
             _CLOSED_CAMPAIGN_OWNERS,
         )
 

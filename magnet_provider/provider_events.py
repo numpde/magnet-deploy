@@ -298,6 +298,7 @@ class ProgressUnconfirmed(ProviderEvent):
         label="condition_code", default=None
     )
     reason: str
+    detail: str | None = _event_field(omit_if_none=True, default=None)
     implementation_ref: str | None = _event_field(omit_if_none=True, default=None)
     analysis_kind_ref: str | None = _event_field(omit_if_none=True, default=None)
 
@@ -514,7 +515,7 @@ class ProcessFailed(ProviderEvent):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StartupValidationFailed(ProviderEvent):
-    """Safe diagnosis for rejected offline startup validation."""
+    """Safe diagnosis for rejected startup validation or API read verification."""
 
     EVENT_CODE = "startup_validation_failed"
 
@@ -889,6 +890,15 @@ class AttemptObservationFailed(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class AttemptObservationReadFailed(ProviderEvent):
+    EVENT_CODE = "attempt_observation_read_failed"
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisRetryRecovered(ProviderEvent):
     EVENT_CODE = "analysis_retry_recovered"
 
@@ -960,6 +970,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     ProgressUnconfirmed,
     CleanupFailed,
     AttemptObservationFailed,
+    AttemptObservationReadFailed,
     AnalysisFailurePolicyDrift,
     AnalysisFailureRecoveryPending,
     RunnerGenerationRetryStarted,
