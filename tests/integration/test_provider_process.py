@@ -121,8 +121,8 @@ from magnet_provider.provider_product import (
 from magnet_provider.provider_status import ProviderStatusBoard
 from magnet_provider.provider_supervision import run_process_operations
 from magnet_provider_products.default import PRODUCT
-from magnet_provider.startup_documents import (
-    ProviderSigningCredential,
+from provider_core.credential import (
+    ProviderCredential,
 )
 from magnet_provider.signing_identity import ProviderSigningIdentity
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -160,6 +160,33 @@ _SIGNING_IDENTITY = ProviderSigningIdentity(
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
+    def test_shared_credential_key_failure_is_safe_in_both_command_renderers(self):
+        marker = "private-key-input-marker"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "provider.toml"
+            config.write_text(_CONFIG)
+            document = json.loads(_credential(Ed25519PrivateKey.generate()))
+            document["private_key_pkcs8_pem"] = marker
+            credential = root / "signing.json"
+            credential.write_bytes(canonical_json_bytes(document) + b"\n")
+            for command in ("run", "validate-startup"):
+                with self.subTest(command=command), patch(
+                    "magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH", credential,
+                ), patch(
+                    "magnet_provider.provider_process._configure_process_logging",
+                ), patch(
+                    "magnet_provider.provider_process._open_server_http_client",
+                ) as open_http, self.assertLogs("magnet_provider", level="ERROR") as logs:
+                    self.assertEqual(main(PRODUCT, [command, str(config), "--maximum-shutdown-drain-seconds", "330"]), 2)
+                open_http.assert_not_called()
+                _level, fields = _logged_event(logs.records[0])
+                self.assertEqual(fields["error.stage"], "signing_credential")
+                self.assertIn("signing credential", fields["error.detail"])
+                self.assertIn("PEM", fields["error.detail"])
+                self.assertNotIn(marker, "\n".join(logs.output))
+                self.assertNotIn(temporary, "\n".join(logs.output))
+
     def test_hello_failures_reach_both_command_renderers_with_owner_and_facts(self) -> None:
         """A failing offering must be identifiable without copying its private contents."""
 
@@ -756,12 +783,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_startup_rejects_a_credential_for_another_configured_identity(
         self,
     ) -> None:
-        credential = ProviderSigningCredential(
-            identity=ProviderSigningIdentity(
-                profile="run",
-                provider_ref="provider:other",
-                credential_ref="credential:run-other-ed25519",
-            ),
+        credential = ProviderCredential(
+            profile="run",
+            provider_ref="provider:other",
+            credential_ref="credential:run-other-ed25519",
             private_key=Ed25519PrivateKey.generate(),
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -950,10 +975,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             parsed = _load_signing_credential(path)
-            self.assertEqual(parsed.identity.profile, "run")
-            self.assertEqual(parsed.identity.provider_ref, "provider:magnet-pa-a")
+            self.assertEqual(parsed.profile, "run")
+            self.assertEqual(parsed.provider_ref, "provider:magnet-pa-a")
             self.assertEqual(
-                parsed.identity.credential_ref,
+                parsed.credential_ref,
                 "credential:run-magnet-pa-a-ed25519",
             )
             self.assertEqual(
@@ -997,7 +1022,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 configured = replace(configured, shared=replace(configured.shared, hello_publication_interval_seconds=1000))
                 credential = _signing_credential()
                 hello = prepare_provider_hello(
-                    provider_ref=credential.identity.provider_ref, display_name="Fixture", description="Fixture",
+                    provider_ref=credential.provider_ref, display_name="Fixture", description="Fixture",
                     analysis_offerings=(ProviderHelloAnalysisOffering("fixture_analysis", "Fixture prediction"),),
                 )
                 steps = iter(script)
@@ -1017,7 +1042,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                         if hellos == 2:
                             second_hello.set()
                         return _feed_recovery_response(200, {"schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
-                            "provider_ref": credential.identity.provider_ref, "accepted_at": "2026-07-29T00:00:00Z"})
+                            "provider_ref": credential.provider_ref, "accepted_at": "2026-07-29T00:00:00Z"})
                     self.assertEqual(request.method, "GET")
                     self.assertEqual(request.url.path, "/provider/v1/jobs")
                     captured.append(request)
@@ -1104,7 +1129,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     parameters = [parse_structured_field(r.headers["signature-input"].encode("ascii"), tltype="dictionary")["sig-operation"][1] for r in captured]
                     self.assertEqual(len({p["nonce"] for p in parameters}), len(captured))
                     self.assertEqual(len({p["created"] for p in parameters}), len(captured))
-                    self.assertTrue(all(p["keyid"] == credential.identity.credential_ref for p in parameters))
+                    self.assertTrue(all(p["keyid"] == credential.credential_ref for p in parameters))
 
     async def test_hello_rejection_preserves_a_faster_configured_cadence(self) -> None:
         configured = _multi_implementation_plan(_multi_implementation_product())
@@ -1310,13 +1335,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
             first = _prepare_configured_provider_hello(
                 configured,
-                _signing_credential().identity.provider_ref,
+                _signing_credential().provider_ref,
             )
             for path, text in zip(paths, ("first new", "second new"), strict=True):
                 path.write_text(text, encoding="utf-8")
             second = _prepare_configured_provider_hello(
                 configured,
-                _signing_credential().identity.provider_ref,
+                _signing_credential().provider_ref,
             )
 
         self.assertEqual(
@@ -1356,7 +1381,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 result = await _publish_provider_hello(
                     pace,
                     configured=configured,
-                    provider_ref=_signing_credential().identity.provider_ref,
+                    provider_ref=_signing_credential().provider_ref,
                     provider_client=client,
                     stop_event=stop,
                     status_board=Mock(),
@@ -2136,9 +2161,11 @@ def _lane_policy() -> AnalysisLanePolicy:
     )
 
 
-def _signing_credential() -> ProviderSigningCredential:
-    return ProviderSigningCredential(
-        identity=_SIGNING_IDENTITY,
+def _signing_credential() -> ProviderCredential:
+    return ProviderCredential(
+        profile=_SIGNING_IDENTITY.profile,
+        provider_ref=_SIGNING_IDENTITY.provider_ref,
+        credential_ref=_SIGNING_IDENTITY.credential_ref,
         private_key=Ed25519PrivateKey.generate(),
     )
 

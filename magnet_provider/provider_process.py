@@ -80,10 +80,10 @@ from magnet_provider.provider_supervision import (
     run_process_operations,
     run_with_shutdown_drain,
 )
-from magnet_provider.startup_documents import (
-    PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
-    ProviderSigningCredential,
-    parse_provider_signing_credential,
+from provider_core.credential import (
+    MAX_CREDENTIAL_BYTES,
+    ProviderCredential,
+    parse_provider_credential,
 )
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 PROVIDER_CONFIG_MAX_BYTES = 64 * 1024
@@ -185,7 +185,7 @@ async def _run_provider_lifecycle(
     pace: ProviderPace,
     *,
     configured: ConfiguredProvider,
-    credential: ProviderSigningCredential,
+    credential: ProviderCredential,
     provider_client: ProviderHttpClient,
     terminal_handoff: TerminalHandoff,
     services: tuple[AnalysisLaneService, ...],
@@ -290,7 +290,7 @@ async def _run_provider(
                 partial(
                     _publish_provider_hello,
                     configured=configured,
-                    provider_ref=credential.identity.provider_ref,
+                    provider_ref=credential.provider_ref,
                     provider_client=provider_client,
                     stop_event=stop_event,
                     status_board=status_board,
@@ -376,7 +376,7 @@ async def _validate_startup(
     _prepare_provider_http_profile(configured.shared, credential)
     _prepare_configured_provider_hello(
         configured,
-        credential.identity.provider_ref,
+        credential.provider_ref,
     )
     # Shared prerequisites precede implementation-owned reads in runtime too,
     # keeping competing-invalid-input precedence identical between commands.
@@ -450,7 +450,7 @@ def _load_startup_inputs(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> tuple[ConfiguredProvider, ProviderSigningCredential]:
+) -> tuple[ConfiguredProvider, ProviderCredential]:
     """Load configuration and signing identity before resource acquisition."""
 
     try:
@@ -473,7 +473,10 @@ def _load_startup_inputs(
             stage="signing_credential",
             detail=str(error),
         ) from None
-    if credential.identity != config.signing_identity:
+    expected = config.signing_identity
+    if (credential.profile, credential.provider_ref, credential.credential_ref) != (
+        expected.profile, expected.provider_ref, expected.credential_ref,
+    ):
         raise _StartupValidationError(
             stage="signing_identity",
             detail=(
@@ -486,14 +489,14 @@ def _load_startup_inputs(
 
 def _prepare_provider_http_profile(
     config: ProviderSharedPolicy,
-    credential: ProviderSigningCredential,
+    credential: ProviderCredential,
 ) -> ProviderHttpProfile:
     """Validate signed Server A channel facts without acquiring a transport."""
 
     try:
         return ProviderHttpProfile(
             origin=config.server_a_origin,
-            credential_ref=credential.identity.credential_ref,
+            credential_ref=credential.credential_ref,
             private_key=credential.private_key,
             http_io_timeout_seconds=config.server_a_http_io_timeout_seconds,
         )
@@ -572,15 +575,15 @@ def _load_config(
     return configured
 
 
-def _load_signing_credential(path: Path) -> ProviderSigningCredential:
+def _load_signing_credential(path: Path) -> ProviderCredential:
     """Read the configured file and delegate its credential contract."""
 
     raw = _read_regular_file(
         path,
-        maximum_bytes=PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
+        maximum_bytes=MAX_CREDENTIAL_BYTES,
         purpose="provider signing credential",
     )
-    return parse_provider_signing_credential(raw)
+    return parse_provider_credential(raw)
 
 
 def _read_regular_file(

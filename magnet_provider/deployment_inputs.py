@@ -18,10 +18,10 @@ from provider_core.startup_file import StartupFileRejected, read_startup_file
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.process_config_v1_6 import SCHEMA_ID
 from magnet_provider.provider_product import ProviderProduct
-from magnet_provider.signing_identity import ProviderSigningIdentity
-from magnet_provider.startup_documents import (
-    PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
-    parse_provider_signing_credential,
+from provider_core.credential import (
+    MAX_CREDENTIAL_BYTES,
+    CredentialRejected, ProviderCredential,
+    parse_provider_credential,
 )
 
 
@@ -65,7 +65,7 @@ def _selected_binding(definition: Path, name: str):
     return binding
 
 
-def runtime_policy_bytes(raw: bytes, binding, identity: ProviderSigningIdentity) -> bytes:
+def runtime_policy_bytes(raw: bytes, binding, credential: ProviderCredential) -> bytes:
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError) as cause:
@@ -84,16 +84,16 @@ def runtime_policy_bytes(raw: bytes, binding, identity: ProviderSigningIdentity)
             "Cannot freeze provider inputs: [delivery] must contain exchange_seconds "
             "and retirement_seconds only; the shared binding supplies its socket and group."
         )
-    if (identity.profile, identity.provider_ref) != (binding.api["profile"], binding.endpoint.provider_ref):
+    if (credential.profile, credential.provider_ref) != (binding.api["profile"], binding.endpoint.provider_ref):
         raise ProviderInputFreezeRefused(
             "Cannot freeze provider inputs: the selected signing credential does not "
             "match the shared binding's profile and provider. No deployment was produced."
         )
     document["schema_id"] = SCHEMA_ID
     document["signing_identity"] = {
-        "profile": identity.profile,
-        "provider_ref": identity.provider_ref,
-        "credential_ref": identity.credential_ref,
+        "profile": credential.profile,
+        "provider_ref": credential.provider_ref,
+        "credential_ref": credential.credential_ref,
     }
     document["server_a"] = {
         "origin": binding.endpoint.api_origin,
@@ -155,17 +155,13 @@ def freeze_provider_inputs(product, policy_path, definition, name, output, runti
     binding = _selected_binding(definition, name)
     credential_bytes = _read_input(
         input_root / Path(binding.api["credential_file"]).relative_to("/"),
-        PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES, "the selected API signing credential",
+        MAX_CREDENTIAL_BYTES, "the selected API signing credential",
         secret=True,
     )
-    try:
-        credential = parse_provider_signing_credential(credential_bytes)
-    except ValueError as cause:
-        # This parser owns path/input-free explanations, including key mismatch.
-        raise ProviderInputFreezeRefused(f"Cannot freeze the selected API signing credential: {cause}.") from cause
+    credential = parse_provider_credential(credential_bytes)
     policy = runtime_policy_bytes(
         _read_input(policy_path, 64 * 1024, "provider policy"),
-        binding, credential.identity,
+        binding, credential,
     )
     product.configure(policy)
     files = {
@@ -200,7 +196,7 @@ def main(product: ProviderProduct, arguments: list[str]) -> int:
                 return 2
     except Exception as error:
         print("Cannot freeze provider inputs; no replacement was started. Unpublished output may be partial.", file=sys.stderr)
-        if type(error) in {ProviderInputFreezeRefused, BindingDefinitionRejected}:
+        if type(error) in {ProviderInputFreezeRefused, BindingDefinitionRejected, CredentialRejected}:
             print(str(error), file=sys.stderr)
         print(diagnostic_text(
             json.dumps(failure_evidence(error, secrets=()), ensure_ascii=True), maximum_chars=8192,

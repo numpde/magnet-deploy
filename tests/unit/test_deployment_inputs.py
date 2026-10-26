@@ -1,5 +1,7 @@
 from base64 import b64encode
 from copy import deepcopy
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -13,8 +15,10 @@ import tomli_w
 
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.deployment_inputs import ProviderInputFreezeRefused, capture_policy_and_definition, delivery_compose, freeze_provider_inputs, runtime_policy_bytes
-from magnet_provider.startup_documents import parse_provider_signing_credential
+from provider_core.credential import parse_provider_credential
 from magnet_provider_products.default import PRODUCT
+import magnet_provider.deployment_inputs as deployment_inputs
+from unittest.mock import patch
 
 
 def _credential(provider_ref="provider:selected"):
@@ -63,6 +67,28 @@ def _grant(root, original, content):
 
 
 class DeploymentInputsTests(unittest.TestCase):
+    def test_shared_credential_failure_reaches_the_freezer_cli_without_private_cause(self):
+        marker = "private-key-input-marker"
+        document = json.loads(self.credential)
+        document["private_key_pkcs8_pem"] = marker
+        selected = self.document["bindings"][0]["api"]["credential_file"]
+        (self.grants / Path(selected).relative_to("/")).write_bytes(canonical_json_bytes(document) + b"\n")
+
+        def freeze_with_grants(*args, **kwargs):
+            return freeze_provider_inputs(*args, **(kwargs | {"input_root": self.grants}))
+
+        error = io.StringIO()
+        with patch.object(deployment_inputs, "freeze_provider_inputs", side_effect=freeze_with_grants), redirect_stderr(error):
+            status = deployment_inputs.main(PRODUCT, [
+                "freeze", str(self.policy), str(self.definition), "selected",
+                str(self.output), str(self.runtime_bundle),
+            ])
+        self.assertEqual(status, 2)
+        self.assertIn("signing credential", error.getvalue())
+        self.assertIn("PEM", error.getvalue())
+        self.assertNotIn(marker, error.getvalue())
+        self.assert_no_outputs()
+
     def test_capture_admits_source_metadata_before_normalizing_the_snapshot(self):
         output = self.root / "captured"
         output.mkdir()
@@ -155,7 +181,7 @@ class DeploymentInputsTests(unittest.TestCase):
     def test_displaced_operator_authority_is_rejected(self):
         source = tomllib.loads(self.policy.read_text())
         binding = parse_deployment_bindings(self.definition.read_bytes()).selected("selected")
-        identity = parse_provider_signing_credential(self.credential).identity
+        identity = parse_provider_credential(self.credential)
         for field in ("server_a", "signing_identity", "schema_id"):
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
                 runtime_policy_bytes(_encode(source | {field: "unowned"}), binding, identity)

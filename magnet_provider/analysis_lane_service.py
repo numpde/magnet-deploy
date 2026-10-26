@@ -48,7 +48,7 @@ from magnet_provider.provider_status import (
     require_analysis_lane_status_board,
 )
 from magnet_provider.run_generation import RunGenerationIdentity
-from magnet_provider.startup_documents import ProviderSigningCredential
+from provider_core.credential import ProviderCredential
 
 
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
@@ -130,12 +130,10 @@ class AnalysisLaneService:
 
     def activate(
         self,
-        credential: ProviderSigningCredential,
+        credential: ProviderCredential,
     ) -> RunningAnalysisLane:
         if self._activation_started:
             raise RuntimeError("analysis lane activation has already been attempted")
-        if type(credential) is not ProviderSigningCredential:
-            raise TypeError("provider signing credential is invalid")
         self._activation_started = True
         prepared, authority = _prepare_lane_activation(self.configured, credential)
         event_logging = ProviderEventLogging.load()
@@ -182,7 +180,7 @@ class AnalysisLaneService:
         self,
         pace: ProviderPace,
         *,
-        credential: ProviderSigningCredential,
+        credential: ProviderCredential,
         provider_client: AnalysisLaneProviderClient,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
@@ -192,8 +190,6 @@ class AnalysisLaneService:
         """Activate and serve this lane using the shared terminal handoff."""
 
         pace = require_provider_pace(pace)
-        if type(credential) is not ProviderSigningCredential:
-            raise TypeError("provider signing credential is invalid")
         if not isinstance(forced_shutdown, asyncio.Event):
             raise TypeError("forced shutdown event is invalid")
         provider_client = require_analysis_lane_provider_client(provider_client)
@@ -222,18 +218,16 @@ class AnalysisLaneService:
 
 def validate_analysis_lane_startup(
     configured: ConfiguredAnalysisLane,
-    credential: ProviderSigningCredential,
+    credential: ProviderCredential,
 ) -> None:
     """Validate lane-owned startup inputs without constructing a runtime owner."""
 
-    if type(credential) is not ProviderSigningCredential:
-        raise TypeError("provider signing credential is invalid")
     _prepare_lane_activation(configured, credential)
 
 
 def _prepare_lane_activation(
     configured: ConfiguredAnalysisLane,
-    credential: ProviderSigningCredential,
+    credential: ProviderCredential,
 ) -> tuple[PreparedRuntimeActivation, RunAuthority]:
     implementation = configured.implementation
     failure_policy = _load_failure_policy(implementation)
@@ -302,11 +296,11 @@ def _prepare_analysis_implementation(
 def _construct_run_authority(
     implementation: AnalysisImplementation,
     policy: AnalysisLanePolicy,
-    credential: ProviderSigningCredential,
+    credential: ProviderCredential,
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
     generation = RunGenerationIdentity(
-        provider_ref=credential.identity.provider_ref,
+        provider_ref=credential.provider_ref,
         analysis_kind_ref=implementation.identity.analysis_kind_ref,
         generation_id=policy.generation_id,
         scope=policy.generation_scope,

@@ -41,7 +41,6 @@ from magnet_provider import provider_http
 from magnet_provider import _nmr_api_failure_contract as failure_contract
 from magnet_provider import protocol_values
 from magnet_provider import signing_identity
-from magnet_provider import startup_documents
 from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
@@ -653,13 +652,8 @@ class ProtocolProjectionTests(unittest.TestCase):
             provider_hello_contract.PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
         )
 
-    def test_signing_credential_parser_matches_projected_envelope(self) -> None:
+    def test_configured_identity_values_match_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")
-        self.assertEqual(set(schema["required"]), startup_documents._CREDENTIAL_FIELDS)
-        self.assertEqual(
-            schema["properties"]["schema_id"]["const"],
-            startup_documents._CREDENTIAL_SCHEMA_ID,
-        )
         self.assertEqual(
             frozenset(schema["properties"]["profile"]["enum"]),
             signing_identity._SIGNING_PROFILES,

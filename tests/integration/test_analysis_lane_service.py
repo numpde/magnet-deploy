@@ -216,11 +216,9 @@ from magnet_provider.provider_status import (
 )
 
 
-from magnet_provider.startup_documents import (
-    ProviderSigningCredential,
-    _CREDENTIAL_SCHEMA_ID,
+from provider_core.credential import (
+    ProviderCredential,
 )
-from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -397,7 +395,7 @@ class AnalysisLaneStartupTests(unittest.TestCase):
 
         self.assertEqual(
             authority.generation.provider_ref,
-            credential.identity.provider_ref,
+            credential.provider_ref,
         )
         self.assertEqual(
             authority.generation.analysis_kind_ref,
@@ -3310,13 +3308,11 @@ def _lane_policy() -> AnalysisLanePolicy:
     )
 
 
-def _signing_credential() -> ProviderSigningCredential:
-    return ProviderSigningCredential(
-        identity=ProviderSigningIdentity(
-            profile="run",
-            provider_ref="provider:nmr-core",
-            credential_ref="credential:run-nmr-core-ed25519",
-        ),
+def _signing_credential() -> ProviderCredential:
+    return ProviderCredential(
+        profile="run",
+        provider_ref="provider:nmr-core",
+        credential_ref="credential:run-nmr-core-ed25519",
         private_key=Ed25519PrivateKey.generate(),
     )
 

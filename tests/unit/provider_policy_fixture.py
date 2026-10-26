@@ -3,10 +3,14 @@
 from provider_core.deployment_binding import parse_deployment_bindings
 
 from magnet_provider.deployment_inputs import runtime_policy_bytes
-from magnet_provider.signing_identity import ProviderSigningIdentity
+from provider_core.credential import ProviderCredential
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
-IDENTITY = ProviderSigningIdentity("run", "provider:fixture", "credential:fixture-ed25519")
+CREDENTIAL = ProviderCredential(
+    profile="run", provider_ref="provider:fixture", credential_ref="credential:fixture-ed25519",
+    private_key=Ed25519PrivateKey.from_private_bytes(bytes(32)),
+)
 _BINDING = parse_deployment_bindings(b'''
 project = "fixture-delivery"
 uid = 65532
@@ -39,4 +43,4 @@ addresses = ["api.example.test=127.0.0.1"]
 
 
 def runtime_policy_for_example(raw):
-    return runtime_policy_bytes(raw, _BINDING, IDENTITY)
+    return runtime_policy_bytes(raw, _BINDING, CREDENTIAL)

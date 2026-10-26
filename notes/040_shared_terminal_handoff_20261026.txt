@@ -102,3 +102,10 @@ The shared owner separately controls Docker-owned delivery installation and
 proxy grants. This work does not create a DELIVERY_ROOT or shared deployment
 directory. Source publication is authorized by subsequent maintainer direction;
 live deployment remains outside this milestone.
+
+Credential admission now uses provider_core's issued-artifact parser and flat
+ProviderCredential directly. The local parser/carrier and redundant lane type
+guards are removed. Source-file grants and bounded frozen-file reads remain
+consumer-owned; configured identity agreement still precedes resource acquisition.
+SDK-owned safe refusal text reaches both process command and input-freezer
+renderers without publishing the protected native cause.
