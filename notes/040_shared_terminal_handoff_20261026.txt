@@ -349,5 +349,25 @@ liveness. Magnet retains multi-lane readiness, holds and failure precedence;
 replacing it with the SDK heartbeat schema would discard product facts.
 Progress conditions remain advisory under the established product policy, so no
 mandatory-acknowledgement execution controller or compatibility facade is added.
-The original deployment/receipt evidence above qualifies the delivery/API cut;
-it is not evidence that these new native images have been deployed.
+The original deployment/receipt evidence above qualifies the delivery/API cut.
+
+The SDK adoption commit is 160d1fa92473752127c5a48b9949ba1009de5e71. Local CPU
+images for E01, E02 and G01 built successfully, and each imports the installed
+provider-core 0.2.3 package. The maintained localhost replacement completed with
+E01 and E02 healthy and product status ready, using the unchanged magnet-fw-a
+shared delivery binding. The provider image is
+sha256:48f51bc3fecd17aa72a9a7ee9ee69c2a040464e492887ef2b4f2f15218ce20a1;
+its input identity is
+e5afa649463048e7b8f34f266937f6c9713da3a303d0dec820cc75a8266318af.
+The selected bundle is generation-CFiSaVXJwF; the new provider published an
+accepted Hello at 2026-10-26T22:08:00.335132Z. G01 was built locally but is not
+selected by that deployment. This is CPU build/startup evidence; no new model
+job, numerical comparison, CUDA qualification or serving-limit memory
+measurement was performed.
+
+ProArt pulled the same source commit and built its provider image,
+sha256:b01ead75fb908533640ef1c7cb8ca08f8d787d4481b335ea77646b171146a406.
+The first native build used explicit wired interface enx344b50000000. Its SSH
+connection subsequently closed, so its final outcome requires inspection before
+retry. E02 and G01 refused the held builder lease before starting a new build.
+The existing ProArt deployment has not been replaced by this SDK adoption.
