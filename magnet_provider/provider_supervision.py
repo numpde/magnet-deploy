@@ -191,14 +191,19 @@ async def run_with_shutdown_drain(
             None if operation_task.cancelled() else operation_task.exception()
         )
         if operation_task.cancelled() or operation_error is not None:
-            event_logging.emit(_events.ProviderOperationsFailed())
             try:
-                status_board.publish_fatal()
-            except StatusPublishError:
-                event_logging.emit(_events.StatusPublishFailed())
-            if operation_error is not None:
-                raise operation_error
-            raise ProcessOperationFailed from None
+                if operation_error is not None:
+                    raise operation_error
+                raise ProcessOperationFailed
+            except BaseException:
+                # Reporting failures need the completed operation as active
+                # exception context; extracting task.exception() alone loses it.
+                event_logging.emit(_events.ProviderOperationsFailed())
+                try:
+                    status_board.publish_fatal()
+                except StatusPublishError:
+                    event_logging.emit(_events.StatusPublishFailed())
+                raise
         return operation_task.result()
     except asyncio.CancelledError as error:
         cancellation = error

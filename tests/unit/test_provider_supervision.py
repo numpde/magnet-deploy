@@ -402,6 +402,26 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
             _events.ProviderOperationsFailed()
         )
 
+    async def test_reporting_failure_keeps_the_completed_operation_error_in_context(self) -> None:
+        failure = ValueError("private operation failure")
+        reporting_failure = OSError(5, "private reporting failure")
+        event_logging = _event_logging()
+        event_logging.emit.side_effect = reporting_failure
+
+        async def fail(_pace):
+            raise failure
+
+        with patch(
+            "magnet_provider.provider_supervision.ProviderEventLogging.load", return_value=event_logging,
+        ), self.assertRaises(OSError) as raised:
+            await run_with_shutdown_drain(
+                fail, pace=AsyncMock(), task_name="failed-report-proof",
+                status_board=_status_board(asyncio.Event()),
+                shutdown_drain_timeout=1, force_close=AsyncMock(),
+            )
+        self.assertIs(raised.exception, reporting_failure)
+        self.assertIs(reporting_failure.__context__, failure)
+
     async def test_fatal_status_failure_does_not_replace_operation_failure(self) -> None:
         stop = asyncio.Event()
         stop.set()
