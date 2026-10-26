@@ -61,12 +61,16 @@ operator with mode 0400 or 0600; configuration and CA inputs must be owned by
 root or the operator and must not allow group/other writes. The provider mounts
 its frozen generation, which is retained for container restart.
 
-The current producer HTTP client supports `local` and `mapped` routes with
-explicit API addresses reachable from both its container network and the host
-shared delivery service. Host loopback mappings and external interface-bound
-routing are refused before replacement. The producer still owns Hello, START,
-progress and reads; the shared service owns terminal HTTP delivery. Do not copy a
-host-only `127.0.0.1` mapping into the producer container.
+The producer owns Hello, START, progress and reads; the shared service owns
+terminal HTTP delivery. For `local` and `mapped` routes, the producer preserves
+the API hostname and maps an explicit loopback peer address to Docker's
+`host-gateway`. The API must listen on an address reachable through that gateway;
+a host listener bound only to loopback is insufficient. `local` also joins the
+binding's selected Docker network. For `external` routes, the producer uses its
+own container network and DNS; the publisher's interface and resolver grants
+remain with the shared service. Literal loopback API origins and unspecified
+peer addresses are refused. These settings preserve the configured API origin
+and TLS trust; successful input freezing does not establish API reachability.
 
 ### Build and inspect
 

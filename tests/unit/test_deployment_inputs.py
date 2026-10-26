@@ -104,14 +104,66 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual((output / "provider-policy.toml").read_bytes(), self.policy.read_bytes())
         self.assertEqual((output / "delivery-bindings.toml").stat().st_mode & 0o777, 0o600)
 
-    def test_refuses_host_loopback_mapping_before_reading_grants_or_writing(self):
-        self.document["bindings"][0]["route"]["addresses"] = ["api.example.test=127.0.0.1"]
+    def test_host_loopback_mapping_uses_gateway_and_preserves_origin_and_trust(self):
+        selected = self.document["bindings"][0]
+        selected["route"]["addresses"] = ["api.example.test=127.0.0.1"]
         self.definition.write_bytes(_encode(self.document))
-        credential = self.document["bindings"][0]["api"]["credential_file"]
-        (self.grants / Path(credential).relative_to("/")).unlink()
-        with self.assertRaisesRegex(ProviderInputFreezeRefused, "reachable from both"):
-            self.freeze()
-        self.assert_no_outputs()
+        self.freeze()
+        overlay = json.loads((self.output / "config/delivery.compose.json").read_bytes())
+        self.assertEqual(overlay["services"]["provider"]["extra_hosts"], {"api.example.test": "host-gateway"})
+        policy = tomllib.loads((self.output / "config/provider.toml").read_text())
+        self.assertEqual(policy["server_a"]["origin"], "https://api.example.test")
+        self.assertEqual((self.output / "secrets/provider.signing.private.json").read_bytes(), self.credential)
+        self.assertEqual((self.output / "config/server-a-ca.crt").read_bytes(), self.ca)
+        selected["route"].update(mode="local", network_id="a" * 64)
+        binding = parse_deployment_bindings(_encode(self.document)).selected("selected")
+        local = delivery_compose(binding, self.runtime_bundle)
+        self.assertEqual(local["services"]["provider"]["extra_hosts"], {"api.example.test": "host-gateway"})
+        self.assertEqual(local["networks"]["provider-api"], {"external": True, "name": "a" * 64})
+
+    def test_unreachable_addresses_refuse_before_reading_grants_or_writing(self):
+        selected = self.document["bindings"][0]
+        credential = self.grants / Path(selected["api"]["credential_file"]).relative_to("/")
+        credential.unlink()
+        for origin, address in (
+            ("https://127.0.0.1", "127.0.0.1=127.0.0.1"),
+            ("https://0.0.0.0", "0.0.0.0=0.0.0.0"),
+            ("https://api.example.test", "api.example.test=0.0.0.0"),
+        ):
+            with self.subTest(origin=origin):
+                selected["api"]["origin"] = origin
+                selected["route"]["addresses"] = [address]
+                self.definition.write_bytes(_encode(self.document))
+                with self.assertRaisesRegex(ProviderInputFreezeRefused, "Cannot freeze producer HTTP routing"):
+                    self.freeze()
+                self.assert_no_outputs()
+
+    def test_external_route_uses_producer_dns_without_publisher_resolver_grant(self):
+        selected = self.document["bindings"][0]
+        selected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/unavailable/publisher-resolv.conf",
+        }
+        self.definition.write_bytes(_encode(self.document))
+        output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        self.addCleanup(output.close)
+        with patch.object(deployment_inputs.sys, "stdout", output):
+            status = deployment_inputs.main(PRODUCT, ["paths", str(self.definition), "selected"])
+        self.assertEqual(status, 0)
+        self.assertEqual(output.buffer.getvalue().split(b"\0")[:-1], sorted({
+            selected["api"]["credential_file"].encode(), selected["api"]["ca_file"].encode(),
+        }))
+        self.freeze()
+        overlay = json.loads((self.output / "config/delivery.compose.json").read_bytes())
+        provider = overlay["services"]["provider"]
+        for field in ("extra_hosts", "networks", "network_mode", "ports"):
+            self.assertNotIn(field, provider)
+        self.assertNotIn("networks", overlay)
+        self.assertEqual(len(provider["volumes"]), 2)
+        policy = tomllib.loads((self.output / "config/provider.toml").read_text())
+        self.assertEqual(policy["server_a"]["origin"], "https://api.example.test")
+        self.assertEqual((self.output / "secrets/provider.signing.private.json").read_bytes(), self.credential)
+        self.assertEqual((self.output / "config/server-a-ca.crt").read_bytes(), self.ca)
 
     def test_refuses_nonprivate_credential_and_overlong_projected_socket_before_writing(self):
         selected = self.document["bindings"][0]
@@ -193,21 +245,13 @@ class DeploymentInputsTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
                 runtime_policy_bytes(_encode(policy), binding, identity)
 
-    def test_mismatch_external_route_and_missing_ca_refuse_before_writing(self):
+    def test_mismatch_and_missing_ca_refuse_before_writing(self):
         selected = self.document["bindings"][0]
         credential = _grant(self.grants, selected["api"]["credential_file"], _credential("provider:other"))
         with self.assertRaisesRegex(ProviderInputFreezeRefused, "profile and provider"):
             self.freeze()
         self.assert_no_outputs()
         credential.write_bytes(self.credential)
-        route = selected["route"]
-        selected["route"] = {"mode": "external", "interface": "lo", "log_level": "INFO", "resolver_file": "/unavailable/resolv.conf"}
-        self.definition.write_bytes(_encode(self.document))
-        with self.assertRaisesRegex(ProviderInputFreezeRefused, "External"):
-            self.freeze()
-        self.assert_no_outputs()
-        selected["route"] = route
-        self.definition.write_bytes(_encode(self.document))
         (self.grants / Path(selected["api"]["ca_file"]).relative_to("/")).unlink()
         with self.assertRaisesRegex(ProviderInputFreezeRefused, "CA certificate"):
             self.freeze()

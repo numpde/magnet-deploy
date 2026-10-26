@@ -9,9 +9,10 @@ from ipaddress import ip_address
 from pathlib import Path
 import sys
 import tomllib
+from urllib.parse import urlsplit
 
 import tomli_w
-from provider_core.deployment_binding import BindingDefinitionRejected, input_paths, load_deployment_bindings
+from provider_core.deployment_binding import BindingDefinitionRejected, load_deployment_bindings
 from provider_core.diagnostics import failure_evidence
 from provider_core.startup_file import StartupFileRejected, read_startup_file
 
@@ -47,20 +48,21 @@ def _producer_endpoint(binding):
 
 def _selected_binding(definition: Path, name: str):
     binding = load_deployment_bindings(definition).selected(name)
-    if binding.route["mode"] not in {"local", "mapped"}:
+    try:
+        origin_address = ip_address(urlsplit(binding.endpoint.api_origin).hostname)
+    except ValueError:
+        origin_address = None
+    if origin_address is not None and (origin_address.is_loopback or origin_address.is_unspecified):
         raise ProviderInputFreezeRefused(
-            "Cannot freeze provider inputs: producer HTTP routing supports explicit "
-            "local or mapped API addresses. External interface-bound routing is "
-            "not supported by this producer's HTTP client."
+            "Cannot freeze producer HTTP routing: a literal loopback or unspecified "
+            "API origin cannot identify the API peer from this container. Select an "
+            "HTTPS hostname with an explicit reachable mapping, or a reachable peer address."
         )
-    for mapping in binding.route["addresses"]:
-        address = ip_address(mapping.split("=", 1)[1])
-        if address.is_loopback or address.is_unspecified:
+    for mapping in binding.route.get("addresses", ()):
+        if ip_address(mapping.split("=", 1)[1]).is_unspecified:
             raise ProviderInputFreezeRefused(
-                "Cannot freeze producer HTTP routing: a loopback or unspecified "
-                "address cannot identify the peer API from this container. Select an API "
-                "address reachable from both the producer network and the host "
-                "delivery service. No replacement was started."
+                "Cannot freeze producer HTTP routing: an unspecified address cannot "
+                "identify the API peer. Select a reachable peer address in the shared binding."
             )
     return binding
 
@@ -115,8 +117,15 @@ def delivery_compose(binding, runtime_bundle: Path):
             "type": "volume", "source": "shared-delivery",
             "target": str(_producer_endpoint(binding).socket_path.parent), "read_only": True,
         }],
-        "extra_hosts": dict(address.split("=", 1) for address in binding.route["addresses"]),
     }
+    addresses = {}
+    for mapping in binding.route.get("addresses", ()):
+        hostname, address = mapping.split("=", 1)
+        # The publisher uses the host namespace; producer loopback is its own
+        # container. Keep the API hostname for TLS and reach the host gateway.
+        addresses[hostname] = "host-gateway" if ip_address(address).is_loopback else address
+    if addresses:
+        provider["extra_hosts"] = addresses
     composition = {
         "services": {"provider": provider},
         "volumes": {"shared-delivery": {"external": True, "name": binding.ipc_volume}},
@@ -189,7 +198,11 @@ def main(product: ProviderProduct, arguments: list[str]) -> int:
             case ["capture", policy, definition, output]:
                 capture_policy_and_definition(Path(policy), Path(definition), Path(output))
             case ["paths", definition, name]:
-                paths = input_paths((_selected_binding(Path(definition), name),))
+                binding = _selected_binding(Path(definition), name)
+                paths = sorted({
+                    Path(binding.api[field])
+                    for field in ("credential_file", "ca_file") if field in binding.api
+                })
                 sys.stdout.buffer.write(b"".join(os.fsencode(path) + b"\0" for path in paths))
             case ["freeze", policy, definition, name, output, runtime_bundle]:
                 freeze_provider_inputs(product, Path(policy), Path(definition), name, Path(output), Path(runtime_bundle), input_root=Path("/grants"))
