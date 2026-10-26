@@ -44,8 +44,8 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
 
         Behavior under test: The selected-Job decision publishes no hold and
         allows the current feed traversal to consider another Job. Ownership
-        release and the later recovery campaign are proved at their own
-        boundaries.
+        release is proved at its own boundary. This does not establish that
+        the uncertain Attempt will execute or be recovered automatically.
         """
 
         lane_status = ObservedLaneStatus()
@@ -151,13 +151,14 @@ class StartDecisionTests(unittest.IsolatedAsyncioTestCase):
 
         Scenario: Starting the selected Job returns the API's existing
         in-progress Attempt rather than creating a new one. This selected-Job
-        operation must not run analysis for an Attempt it did not start.
+        operation cannot establish that it created the Attempt, so it must
+        not run analysis.
 
         Expected behavior: The provider neither holds nor waits here and lets
         the feed traversal consider another already-fetched Job. After this
         operation releases the claim that prevents two local tasks from acting
-        on the same Attempt, a separate background scan may inspect the API's
-        existing Attempt. That scan is outside this test.
+        on the same Attempt, it makes no promise of automatic execution or
+        recovery for the skipped Attempt.
         """
 
         outcome = ExistingInProgress(

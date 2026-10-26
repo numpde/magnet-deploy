@@ -688,7 +688,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
 
-    async def test_replayed_in_progress_attempt_is_released_to_recovery(
+    async def test_replayed_in_progress_attempt_is_reported_and_skipped(
         self,
     ) -> None:
         lane = _running_lane_for_processor()
@@ -708,9 +708,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        with patch(
-            "magnet_provider.controller.run_one",
-            AsyncMock(return_value=outcome),
+        with (
+            self.assertLogs("magnet_provider", level="INFO") as logs,
+            patch(
+                "magnet_provider.controller.run_one",
+                AsyncMock(return_value=outcome),
+            ),
         ):
             result = await _controller.run_selected_job(
                 selection,
@@ -729,6 +732,17 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(ownership.claim(provider_attempt_key))
         ownership.release(provider_attempt_key)
+
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {
+                "provider_event": "attempt_active_replay_skipped",
+                "selection.input_facts.job_ref": "job:first",
+                "receipt.provider_attempt_key": provider_attempt_key,
+                "receipt.execution_attempt_ref": outcome.start_receipt.execution_attempt_ref,
+                "started_at": "2026-08-11T00:00:00Z",
+            })],
+        )
 
     async def test_unresolved_start_releases_attempt_ownership(self) -> None:
         lane = _running_lane_for_processor()

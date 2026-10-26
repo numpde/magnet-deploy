@@ -389,6 +389,19 @@ _EVENT_CASES = (
         "outcome.execution_attempt_ref='execution:one'",
     ),
     (
+        events.AttemptActiveReplaySkipped(
+            job_ref="job:one",
+            provider_attempt_key="attempt-key",
+            execution_attempt_ref="execution:one",
+            started_at=_AT,
+        ),
+        "provider_event='attempt_active_replay_skipped'; "
+        "selection.input_facts.job_ref='job:one'; "
+        "receipt.provider_attempt_key='attempt-key'; "
+        "receipt.execution_attempt_ref='execution:one'; "
+        f"started_at='{_AT_TEXT}'",
+    ),
+    (
         events.AttemptTerminalReplayed(
             job_ref="job:one",
             provider_attempt_key="attempt-key",

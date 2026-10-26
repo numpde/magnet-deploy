@@ -321,6 +321,10 @@ class _Server(ThreadingHTTPServer):
 
         if self.scenario is _Scenario.NOMINAL or job is self.jobs[0]:
             return True
+        if self.scenario is _Scenario.START_REPLAY:
+            return (self.start_replay is not None
+                    and self.start_replay.phase is _StartReplayPhase.RECEIPT_SENT
+                    and not (self.directory / "next-job.hold").exists())
         first = self.jobs[0].attempt
         if self.scenario is _Scenario.PROJECTION_RECOVERY:
             state, hold = "failed", "replacement.hold"
@@ -337,7 +341,7 @@ class _Server(ThreadingHTTPServer):
         threading.Thread(target=self.shutdown, daemon=True).start()
 
     def finish_after_feed(self, attempted_view: bool) -> None:
-        """Require a later empty feed after both terminal responses were sent.
+        """Require an empty unattempted feed after the scenario's receipts.
 
         The provider traverses attempted Jobs only at startup, then permanently
         switches to unattempted Jobs (analysis_lane_service.py:352-405). A later
@@ -355,8 +359,16 @@ class _Server(ThreadingHTTPServer):
             # invisible, so this feed is empty. Keep serving through replacement.
             self.named_first_job_quiescent = True
             print("event=named_first_job_quiescent", flush=True)
-        if (not attempted_view and self.hello_observed and self.failure is None
-                and all(job.attempt is not None and job.attempt.receipt_sent for job in self.jobs)):
+        if self.scenario is _Scenario.START_REPLAY:
+            first, second = self.jobs
+            finished = (self.start_replay is not None
+                        and self.start_replay.phase is _StartReplayPhase.RECEIPT_SENT
+                        and first.attempt is not None and first.attempt.state == "in_progress"
+                        and not first.attempt.progress and not first.attempt.receipt_sent
+                        and second.attempt is not None and second.attempt.receipt_sent)
+        else:
+            finished = all(job.attempt is not None and job.attempt.receipt_sent for job in self.jobs)
+        if (not attempted_view and self.hello_observed and self.failure is None and finished):
             self.completed = True
             threading.Thread(target=self.shutdown, daemon=True).start()
 
@@ -542,8 +554,6 @@ class _Handler(BaseHTTPRequestHandler):
                 job.attempt.receipt_sent = True
                 if self.server.scenario is _Scenario.PROJECTION_RECOVERY and job is self.server.jobs[0]:
                     print("event=failure_receipt_sent", flush=True)
-                elif self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]:
-                    print("event=start_job_completion_receipt_sent", flush=True)
                 elif self.server.scenario is _Scenario.NAMED_REPLACEMENT:
                     phase = "before" if job is self.server.jobs[0] else "after"
                     print(f"event=named_{phase}_replacement_receipt_sent", flush=True)
@@ -603,7 +613,9 @@ class _Handler(BaseHTTPRequestHandler):
         value = parse_canonical_json_bytes(result)
         if self.server.scenario is _Scenario.PROJECTION_RECOVERY:
             prediction_jobs = (self.server.jobs[1],)
-        elif self.server.scenario in {_Scenario.TERMINAL_REPLAY, _Scenario.START_REPLAY, _Scenario.NAMED_REPLACEMENT}:
+        elif self.server.scenario is _Scenario.START_REPLAY:
+            prediction_jobs = (self.server.jobs[1],)
+        elif self.server.scenario in {_Scenario.TERMINAL_REPLAY, _Scenario.NAMED_REPLACEMENT}:
             prediction_jobs = self.server.jobs
         else:
             prediction_jobs = (self.server.jobs[0],)
@@ -678,9 +690,8 @@ class _Handler(BaseHTTPRequestHandler):
                 job = self._job(path.split("/")[-2], attempt=True)
                 if path != f"/provider/v1/execution-attempts/{job.attempt_ref}/progress" or job.attempt is None:
                     raise ValueError("progress_target")
-                if (self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]
-                        and self.server.start_replay.phase is not _StartReplayPhase.RECEIPT_SENT):
-                    raise ValueError("progress_before_start_replay_receipt")
+                if self.server.scenario is _Scenario.START_REPLAY and job is self.server.jobs[0]:
+                    raise ValueError("progress_on_ambiguous_start")
                 phase = AttemptProgressPhase(document.get("phase"))
                 prepared = prepare_attempt_progress(execution_attempt_ref=job.attempt_ref,
                                                     phase=phase, condition_code=document.get("condition_code"))
@@ -787,7 +798,7 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
         print(f"Cannot complete G01 provider proof: private peer rejected an exchange ({server.failure}).", flush=True)
         return 1
     if not server.completed:
-        print("Cannot complete G01 provider proof: peer stopped before both terminal receipts and a later empty Job feed.", flush=True)
+        print("Cannot complete G01 provider proof: peer stopped before the scenario's required receipts and later empty unattempted Job feed.", flush=True)
         return 1
     if scenario is _Scenario.NAMED_REPLACEMENT and not server.named_first_job_quiescent:
         print("Cannot complete G01 named-replacement peer proof: both terminal receipts were sent and the final empty feed was observed, but no empty feed was observed after the first receipt while the second Job was held.", flush=True)
@@ -797,7 +808,7 @@ def _serve(directory: Path, *, scenario=_Scenario.NOMINAL) -> int:
     elif scenario is _Scenario.TERMINAL_REPLAY:
         print("G01 exact terminal replay, new prediction and feed quiescence OK", flush=True)
     elif scenario is _Scenario.START_REPLAY:
-        print("G01 exact start replay, two predictions and feed quiescence OK", flush=True)
+        print("G01 exact start replay skipped, next Job prediction and unattempted feed quiescence OK", flush=True)
     elif scenario is _Scenario.NAMED_REPLACEMENT:
         print("G01 named replacement peer: two prediction receipts and feed quiescence OK", flush=True)
     else:

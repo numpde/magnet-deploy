@@ -32,8 +32,8 @@ class RunOutcomeError(ValueError):
 class ExistingInProgress:
     """A replayed active Attempt represented by its bound API receipt.
 
-    The selected-Job campaign yields this Attempt to continual Attempt recovery;
-    ``started_at`` remains API evidence rather than local freshness policy.
+    Science is skipped because the receipt cannot prove this campaign created
+    the Attempt. ``started_at`` remains API evidence rather than freshness policy.
     """
 
     start_receipt: AttemptStartReceipt

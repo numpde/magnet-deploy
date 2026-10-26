@@ -20,6 +20,9 @@ direct terminal HTTP publisher and abandoned-Attempt FAIL campaign. Retain local
 selection ownership, START identity, live cancellation/expiry observation and
 scientific execution/replacement semantics. Replayed in-progress START skips that
 Attempt without repeating science or stopping unrelated Jobs.
+The recovery cost and START ownership limit are recorded in
+notes/041_ambiguous_start_recovery_20261026.txt. This includes active replay
+after this campaign lost a START reply; using the retry does not prove ownership.
 
 Uncertainty
 -----------

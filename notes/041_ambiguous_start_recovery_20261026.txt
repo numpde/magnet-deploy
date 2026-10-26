@@ -1,0 +1,52 @@
+Ambiguous START recovery -- 26 October 2026
+==========================================
+
+Decision
+--------
+Continue the shared SDK migration without adding an API ownership protocol.
+When START returns an existing active Attempt, Magnet skips scientific execution,
+reports its Job reference, stable provider attempt key and Attempt reference, and
+continues considering other Jobs. This applies even after the current campaign
+lost a START reply and repeated the exact command. Terminal replay also skips
+science. The stable key, exact retry body and bounded replay budget are retained.
+
+Why
+---
+The replay response establishes that an Attempt already exists for the key. It
+cannot distinguish an Attempt created by this campaign from an older Attempt
+using the same key. A lost reply, a retry counter or a possible-commit transport
+result is not proof of ownership. Running science on that evidence could repeat
+earlier execution. A checkpoint first written now cannot establish the history
+of an older key either.
+
+Recovery cost
+-------------
+A genuinely new Attempt whose first START reply was lost may remain active
+without ever running science. Skipping it neither completes it nor transfers it
+to another recovery worker. It can continue consuming API capacity. Other Jobs
+can proceed only while API admission capacity remains available; skipping alone
+does not guarantee continuing service after enough such Attempts accumulate.
+
+Attempt expiry belongs to the API. An operating expiry mechanism has not been
+verified for the actual local deployment; configured expiry ages or maintenance
+intervals do not establish automatic capacity release. This change does not
+promise automatic retry or eventual completion for the skipped Job. Executing
+after an active replay would first require authoritative campaign ownership
+evidence from the API or another separately designed execution-ownership
+mechanism. That evidence alone would not guarantee eventual completion.
+
+Evidence and superseded behavior
+-------------------------------
+The reviewed test container runs tests/integration/test_run_one.py: a possibly
+committed START followed by an active replay, checking the same command object
+is retried and requiring zero scientific requests. The selected-Job witness in
+tests/integration/test_analysis_lane_service.py checks identity reporting, local
+claim release and continuation. These are synthetic qualification, not live API
+or expiry proof.
+
+This decision supersedes the lost-START-reply behavior recorded in notes/029,
+lines 804-850, which permitted the first prediction after an active replay. The
+native g01-start-replay scenario now requires zero predictions for that Attempt
+and one prediction for the next Job. That updated native campaign must be run
+before claiming new native end-to-end qualification; the earlier run does not
+qualify the changed policy.

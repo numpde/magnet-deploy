@@ -690,7 +690,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["input.read", "attempt.start"])
         self.assertEqual(processor.requests, [])
 
-    async def test_uncertain_start_replays_exact_command_inside_campaign(
+    async def test_uncertain_start_replays_exact_command_without_running_science(
         self,
     ) -> None:
         calls: list[str] = []
@@ -722,10 +722,10 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             wait_before_start_retry=wait_before_start_retry,
         )
 
-        self.assertIs(type(result), TerminalHandoffAccepted)
+        self.assertIs(type(result), ExistingInProgress)
         self.assertIs(client.start_commands[0], client.start_commands[1])
-        self.assertEqual(calls[:3], ["input.read", "attempt.start", "attempt.start"])
-        self.assertEqual(len(processor.requests), 1)
+        self.assertEqual(calls, ["input.read", "attempt.start", "attempt.start"])
+        self.assertEqual(processor.requests, [])
 
     async def test_uncertain_start_replayed_terminal_does_not_run_analysis(
         self,

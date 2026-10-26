@@ -489,14 +489,23 @@ class G01ProviderPeerTests(unittest.TestCase):
         self.assertTrue(response["replayed"])
         self.assertEqual(response["state"], "in_progress")
         self.assertIs(self.server.start_replay.phase, peer._StartReplayPhase.RECEIPT_SENT)
-        for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
-            progress = prepare_attempt_progress(execution_attempt_ref=first.attempt_ref, phase=phase, condition_code=None)
-            self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress.canonical_body)
-        with redirect_stdout(io.StringIO()):
-            self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(first))
+        self.assertEqual(first.attempt.progress, [])
+        self.assertFalse(first.attempt.receipt_sent)
         self.assertFalse(self.server.visible(self.server.jobs[1]))
         root.joinpath("next-job.hold").unlink()
         self.assertTrue(self.server.visible(self.server.jobs[1]))
+        second = self.server.jobs[1]
+        start = prepare_attempt_start(job_ref=second.job_ref, provider_ref=peer._PROVIDER_REF,
+                                      provider_attempt_key="attempt-" + second.job_ref)
+        self.exchange("POST", "/provider/v1/execution-attempts/start", start.canonical_body)
+        for phase in (AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING):
+            progress = prepare_attempt_progress(execution_attempt_ref=second.attempt_ref, phase=phase, condition_code=None)
+            self.exchange("PUT", f"/provider/v1/execution-attempts/{second.attempt_ref}/progress", progress.canonical_body)
+        self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(second))
+        self.server.finish_after_feed(False)
+        self.assertTrue(self.server.completed)
+        self.assertEqual(first.attempt.state, "in_progress")
+        self.assertFalse(first.attempt.receipt_sent)
 
     def test_start_replay_rejects_changed_key_and_reused_nonce(self):
         for fault in ("key", "nonce"):

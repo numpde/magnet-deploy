@@ -2146,30 +2146,34 @@ run_provider_check() (
             'Cannot continue G01 start replay: its host-owned response hold could not be removed; the next Job remains held.'
 
         start_deadline=$((SECONDS + 120))
-        local first_start_job_completed=0
+        local start_provider_logs first_start_job_skipped=0
         while (( SECONDS < start_deadline )); do
             status=0
             start_peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
             (( status == 0 )) || exit_external_failure "$status" \
-                'Cannot release the next G01 Job: bounded peer logs could not be inspected for start replay and first completion.'
+                'Cannot release the next G01 Job: bounded peer logs could not be inspected for the replay receipt.'
+            status=0
+            start_provider_logs="$(run_bounded 5s docker logs --tail 80 "$provider_container" 2>&1)" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot release the next G01 Job: bounded provider logs could not be inspected for the skipped active replay.'
             if [[ "$start_peer_logs" == *event=start_replay_receipt_sent* && \
-                "$start_peer_logs" == *event=start_job_completion_receipt_sent* ]]; then
-                first_start_job_completed=1
+                "$start_provider_logs" == *attempt_active_replay_skipped* ]]; then
+                first_start_job_skipped=1
                 break
             fi
             sleep 1
         done
-        (( first_start_job_completed )) || fail \
-            'Cannot release the next G01 Job: matching start replay and first prediction completion receipts were not observed within two minutes.'
+        (( first_start_job_skipped )) || fail \
+            'Cannot release the next G01 Job: the replay receipt and provider skip event were not observed within two minutes.'
         status=0
         start_runner_logs="$(run_bounded 30s docker logs --tail 80 "${runner_containers[0]}" 2>&1)" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot release the next G01 Job: bounded runner logs could not verify exactly one completed prediction.'
-        verify_g01_prediction_count 1 "$start_runner_logs"
+            'Cannot release the next G01 Job: bounded runner logs could not verify that the ambiguous Attempt ran no prediction.'
+        verify_g01_prediction_count 0 "$start_runner_logs"
         status=0
         rm -- "$next_job_hold" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot continue G01 start replay: the first Job completed, but the next-Job hold could not be removed.'
+            'Cannot continue G01 start replay: the ambiguous Attempt was skipped, but the next-Job hold could not be removed.'
     fi
     if [[ "$scenario" == g01-recovery ]]; then
         local first_runner=${runner_containers[0]} first_logs peer_logs replacement_image_state
@@ -2275,8 +2279,8 @@ run_provider_check() (
         status=0
         final_start_logs="$(run_bounded 30s docker logs --tail 80 "${runner_containers[0]}" 2>&1)" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot complete G01 start replay proof: bounded final-runner logs could not verify one prediction for each Job.'
-        verify_g01_prediction_count 2 "$final_start_logs"
+            'Cannot complete G01 start replay proof: bounded final-runner logs could not verify exactly one prediction for the next Job.'
+        verify_g01_prediction_count 1 "$final_start_logs"
     fi
 )
 

@@ -344,7 +344,15 @@ async def run_selected_job(
                         SelectedJobDisposition
                         .CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING
                     )
-                case _run_outcome.ExistingInProgress():
+                case _run_outcome.ExistingInProgress(start_receipt=receipt):
+                    event_logging.emit(
+                        _events.AttemptActiveReplaySkipped(
+                            job_ref=selection.input_facts.job_ref,
+                            provider_attempt_key=receipt.provider_attempt_key,
+                            execution_attempt_ref=receipt.execution_attempt_ref,
+                            started_at=receipt.started_at,
+                        )
+                    )
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 case _run_outcome.StartCommitUnresolved():
                     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
@@ -597,8 +605,7 @@ async def _run_one_lifecycle(
             f"drifting_start_response:{exc.reason}"
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
-        if not start_replay_performed:
-            return _run_outcome.ExistingInProgress(start_receipt)
+        return _run_outcome.ExistingInProgress(start_receipt)
     elif start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return _run_outcome.ExistingTerminal(start_receipt)
 
