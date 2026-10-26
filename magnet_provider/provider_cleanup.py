@@ -7,6 +7,7 @@ from collections.abc import Awaitable
 import signal
 
 import httpx
+from provider_core.api import ProviderAPI
 
 import magnet_provider.provider_events as _events
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
@@ -15,6 +16,7 @@ from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.terminal_handoff import TerminalHandoff
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 
 
 CleanupFailureKey = tuple[str | None, str | None, str]
@@ -60,7 +62,7 @@ def report_cleanup_failure(
         pass
 
 
-async def join_cleanup_task(task: asyncio.Task[None]) -> None:
+async def join_cleanup_task(task: asyncio.Task[object]) -> None:
     """Join owned cleanup before re-raising caller cancellation once."""
 
     owner = asyncio.current_task()
@@ -83,7 +85,8 @@ async def close_server_and_services(
     event_logging: ProviderEventLogging,
     failures: set[CleanupFailureKey],
     interrupt_runtime: bool = False,
-) -> None:
+    hello_api: ProviderAPI | None,
+) -> BaseException | None:
     """Close delivery before interrupting or gracefully closing local analysis.
 
     The pinned HTTPX client enters its closed state before transport teardown,
@@ -93,6 +96,22 @@ async def close_server_and_services(
     evidence to report, but must not strand later owners.
     """
 
+    hello_failure = None
+    if hello_api is not None:
+        try:
+            await hello_api.retire(owner=hello_api)
+        except Exception as error:
+            hello_failure = error
+            key = (None, None, "hello_api_retire")
+            if key not in failures:
+                failures.add(key)
+                try:
+                    event_logging.emit(_events.ProviderHelloFailed(detail=core_failure_diagnostic(error)))
+                except Exception as reporting_error:
+                    hello_failure = ExceptionGroup(
+                        "Provider Hello retirement and its diagnostic failed.",
+                        (error, reporting_error),
+                    )
     await _attempt_cleanup(
         server_http.aclose(),
         event_logging=event_logging,
@@ -105,6 +124,7 @@ async def close_server_and_services(
         failures=failures,
         interrupt_runtime=interrupt_runtime,
     )
+    return hello_failure
 
 
 async def finalize_provider(
@@ -116,7 +136,8 @@ async def finalize_provider(
     failures: set[CleanupFailureKey],
     *,
     terminal_handoff: TerminalHandoff,
-) -> None:
+    hello_api: ProviderAPI | None,
+) -> BaseException | None:
     """Close process-owned resources under one final-cleanup policy snapshot."""
 
     event_logging = ProviderEventLogging.load()
@@ -126,11 +147,12 @@ async def finalize_provider(
         failures=failures,
         operation="terminal_handoff_retire",
     )
-    await close_server_and_services(
+    hello_failure = await close_server_and_services(
         server_http,
         services,
         event_logging=event_logging,
         failures=failures,
+        hello_api=hello_api,
     )
     if provider_client is not None:
         await _attempt_cleanup(
@@ -145,6 +167,7 @@ async def finalize_provider(
         event_logging=event_logging,
         failures=failures,
     )
+    return hello_failure
 
 
 async def _attempt_cleanup(
@@ -195,7 +218,7 @@ async def _attempt_runtime_cleanup(
 
 
 async def _wait_for_cleanup_exit(
-    task: asyncio.Task[None], owner: asyncio.Task[object]
+    task: asyncio.Task[object], owner: asyncio.Task[object]
 ) -> asyncio.CancelledError | None:
     """Shield cleanup while retaining the caller's first cancellation.
 

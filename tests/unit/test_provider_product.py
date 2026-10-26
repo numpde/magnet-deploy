@@ -84,6 +84,8 @@ def _shared_policy() -> ProviderSharedPolicy:
     return ProviderSharedPolicy(
         server_a_origin="https://api.example.test",
         server_a_http_io_timeout_seconds=1,
+        server_a_retirement_seconds=3,
+        server_a_topology="dev-local",
         server_a_tls_ca_certificate_path=None,
         shutdown_drain_timeout_seconds=1,
         hello_display_name="Fixture provider",

@@ -42,6 +42,8 @@ credential_ref = "credential:run-fixture-ed25519"
 [server_a]
 origin = "https://api.example.test"
 http_io_timeout_seconds = 30
+retirement_seconds = 3
+topology = "dev-local"
 
 [shutdown]
 drain_timeout_seconds = 330
@@ -63,6 +65,19 @@ retirement_seconds = 5
 
 
 class ProcessConfigV15Tests(unittest.TestCase):
+    def test_requires_explicit_api_topology_and_retirement(self) -> None:
+        raw = _document("first")
+        for invalid in (
+            raw.replace(b'topology = "dev-local"\n', b""),
+            raw.replace(b'retirement_seconds = 3\n', b""),
+            raw.replace(b'topology = "dev-local"', b'topology = "run"'),
+        ):
+            with self.subTest(raw=invalid), self.assertRaises(ValueError):
+                decode_provider_policy_v1_6(
+                    invalid, expected_product_id="fixture",
+                    expected_implementation_refs=("first",),
+                )
+
     def test_decodes_reversed_tables_in_expected_ref_order(self) -> None:
         decoded = decode_provider_policy_v1_6(
             _document("second", "first"),

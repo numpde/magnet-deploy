@@ -44,7 +44,6 @@ from magnet_provider.attempt_start import (
 )
 from magnet_provider.canonical_json import (
     canonical_json_bytes,
-    parse_canonical_json_bytes,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01InterpretationCapability
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import InterpretationCapability as E02InterpretationCapability
@@ -56,11 +55,7 @@ from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     JOB_INPUT_SCHEMA_ID,
 )
-from magnet_provider.provider_hello import (
-    PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
-    ProviderHelloAnalysisOffering,
-    prepare_provider_hello,
-)
+from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider_products.proart import PRODUCT
 
 
@@ -201,6 +196,7 @@ def _write_provider_config(provider: Path) -> None:
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
         b"http_io_timeout_seconds = 30\n"
+        b'retirement_seconds = 3\ntopology = "dev-local"\n'
         b'tls_ca_certificate_path = '
         b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
         b"[shutdown]\n"
@@ -533,22 +529,22 @@ class _Handler(_BaseHandler):
         try:
             self._signature(body=True)
             raw = self._body()
-            document = parse_canonical_json_bytes(raw)
+            document = json.loads(raw.decode("utf-8"))
             path = urlsplit(self.path).path
             with self.server.lock:
                 if path == "/provider/v1/hello":
-                    expected = prepare_provider_hello(
-                        provider_ref=_PROVIDER_REF, display_name=_HELLO_DISPLAY_NAME,
+                    expected = hello_body(
+                        display_name=_HELLO_DISPLAY_NAME,
                         description=_HELLO_SERVICE_DESCRIPTION,
-                        analysis_offerings=tuple(ProviderHelloAnalysisOffering(
+                        analysis_offerings=tuple(AnalysisOffering(
                             implementation.identity.analysis_kind_ref,
                             implementation.hello_description_path.read_text(encoding="utf-8"),
                         ) for implementation in PRODUCT.implementations),
                     )
-                    if raw != expected.canonical_body:
+                    if raw != expected:
                         raise ValueError("complete_hello")
                     self._send({"accepted_at": "2026-07-17T01:00:00Z", "provider_ref": _PROVIDER_REF,
-                                "schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID})
+                                "schema_id": "nmr.provider.hello_response.v1"})
                     self.server.hello_observed = True
                     self.server.finish_if_drained()
                 elif path == "/provider/v1/execution-attempts/start":
@@ -579,7 +575,7 @@ class _Handler(_BaseHandler):
         try:
             self._signature(body=True)
             raw = self._body()
-            document = parse_canonical_json_bytes(raw)
+            document = json.loads(raw.decode("utf-8"))
             path = unquote(urlsplit(self.path).path)
             with self.server.lock:
                 prefix = "/provider/v1/execution-attempts/"

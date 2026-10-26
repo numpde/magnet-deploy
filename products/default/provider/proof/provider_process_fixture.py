@@ -46,7 +46,6 @@ from magnet_provider.attempt_start import (
 from magnet_provider.canonical_json import (
     JsonValue,
     canonical_json_bytes,
-    parse_canonical_json_bytes,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
     ANALYSIS_KIND_REF as E01_ANALYSIS_KIND_REF,
@@ -59,11 +58,7 @@ from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     JOB_INPUT_SCHEMA_ID,
 )
-from magnet_provider.provider_hello import (
-    PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
-    ProviderHelloAnalysisOffering,
-    prepare_provider_hello,
-)
+from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider_products.default import PRODUCT
 
 
@@ -214,6 +209,7 @@ def _write_provider_config(provider: Path) -> None:
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
         b"http_io_timeout_seconds = 30\n"
+        b'retirement_seconds = 3\ntopology = "dev-local"\n'
         b'tls_ca_certificate_path = '
         b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
         b"[shutdown]\n"
@@ -466,12 +462,11 @@ class _ServerAHandler(_BaseHandler):
             self._send_error()
 
     def _hello(self, body: bytes) -> None:
-        expected = prepare_provider_hello(
-            provider_ref=_PROVIDER_REF,
+        expected = hello_body(
             display_name=_HELLO_DISPLAY_NAME,
             description=_HELLO_SERVICE_DESCRIPTION,
             analysis_offerings=tuple(
-                ProviderHelloAnalysisOffering(
+                AnalysisOffering(
                     analysis_kind_ref=implementation.identity.analysis_kind_ref,
                     description=implementation.hello_description_path.read_text(
                         encoding="utf-8"
@@ -480,13 +475,13 @@ class _ServerAHandler(_BaseHandler):
                 for implementation in PRODUCT.implementations
             ),
         )
-        if expected.canonical_body != body:
+        if expected != body:
             raise ValueError
         self._send_json(
             {
                 "accepted_at": "2026-07-17T01:00:00Z",
                 "provider_ref": _PROVIDER_REF,
-                "schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+                "schema_id": "nmr.provider.hello_response.v1",
             }
         )
         self.server.observe_hello()
@@ -701,7 +696,7 @@ class _ServerAHandler(_BaseHandler):
 
     def _read_json(self) -> tuple[bytes, object]:
         raw = self._read_body()
-        return raw, parse_canonical_json_bytes(raw)
+        return raw, json.loads(raw.decode("utf-8"))
 
 
 class _OpenAIHandler(_BaseHandler):

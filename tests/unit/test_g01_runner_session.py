@@ -59,8 +59,9 @@ class G01InputWireTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-B", "-P", "-c", """
 import sys
-for name in ('torch', 'torch_geometric', 'rdkit', 'omegaconf', 'numpy', 'inclusive'):
+for name in ('torch', 'torch_geometric', 'rdkit', 'omegaconf', 'numpy', 'inclusive', 'provider_core'):
     sys.modules[name] = None
+from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
     decode_model_input, encode_model_input,

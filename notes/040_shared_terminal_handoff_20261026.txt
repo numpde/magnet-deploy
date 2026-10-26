@@ -92,7 +92,7 @@ passing witnesses; the cleanup regression bounds the former CPU spin externally.
 Intermediate publication boundary
 ---------------------------------
 This handoff is an intermediate source milestone, not a local/production rollout.
-The current producer HTTPX client still owns Hello/START/progress/reads. A
+At publication baacff8, the producer HTTPX client still owned Hello/START/progress/reads. A
 host-only loopback route cannot be copied into its bridged namespace; the freezer
 refuses that grant before replacement instead of inventing a working route.
 Replacing the remaining API/proxy machinery with shared package owners is the
@@ -109,3 +109,53 @@ guards are removed. Source-file grants and bounded frozen-file reads remain
 consumer-owned; configured identity agreement still precedes resource acquisition.
 SDK-owned safe refusal text reaches both process command and input-freezer
 renderers without publishing the protected native cause.
+
+Shared API adoption -- Hello slice
+---------------------------------
+Hello now uses ProviderAPI with its own transport and explicit owner token. The
+loaded credential and shared HTTPS settings feed both the SDK Hello and the
+temporarily retained lane HTTP client. The local Hello command carrier, wire
+builder/parser, HTTP method and displaced wire tests are removed. Runtime policy
+projects API topology and retirement budget separately from delivery IPC budgets;
+offline startup admits those settings without constructing a transport.
+
+The SDK owns TLS context admission, including ambient SSL configuration refusal.
+Its reader uses the existing frozen-file grant and bounded regular-file owner;
+the default SDK secret-file admission is not reapplied to operator-owned files
+made readable to UID 65532 through the compiled ACL grant. No credential or CA
+copy, parser or runtime private-file tree is added.
+
+Each announcement reads the latest configured offering descriptions. A verified
+resource_not_found retains the existing degradation latch and bounded cadence.
+Other failures consult the shared fresh-Hello permission only after retirement;
+Retry-After is a floor for that response through the existing jitter-aware pacer.
+Retry, refusal, fatal and retirement failures retain bounded SDK-owned facts,
+excluding private response bytes and arbitrary cause text. Forced and final
+cleanup retire the same API owner before completing the process.
+
+The published provider-core 0.2.1 release supplies offering-constructor admission,
+operation-specific retry permissions and distinct safe CA decoding/PEM refusals.
+Its public wheel, install lock and sdist were independently downloaded and match
+the qualified hashes. The pin names source c2b02c6aa3de41c5410fcd3d86f1f8bcfb724dbc,
+wheel 3c15c53aefc4583e86a40556a93c30cb99ee9492fab30fd761dbc31da82aaf9f and
+install lock 8536d4a493b5ad32f9b958e20fc8d3d82d8d6ee332d4dee6d3afe906e7e7ab04.
+The maintained resolver leaves the root third-party lock unchanged. The offline
+test base installs the exact release. All 18 focused installed modules pass,
+including 46 process cases covering the actual supervision-to-cleanup-to-command
+failure path, private model-error exclusion, offering attribution, CA repair
+facts, native-worker SDK-free imports and cancellation precedence during cleanup.
+The maintained aggregate passes 192 repository, 813 unit, 22 contract and 175
+integration tests, including the host build/capture and operator-input lanes.
+The root lock's maintained no-write check passes. The logging-configuration
+posture test now observes the actual controlled logging backend; its former
+whole-module method-name scan mistook Task.exception() for a logging call.
+No live deployment is claimed.
+
+Commits 569496f and 5cbe78e separately preserve completed-operation and force-close
+failures through supervision reporting/cancellation. Both have installed failing
+and passing witnesses; each final supervision run passes 27 cases.
+
+API reads, START and progress replacement follow this slice. Local/production
+direct routing still requires qualification before operational completion. The shared host
+publisher's interface binding is not a producer interface grant. No extra proxy
+or live shared-service restart is assumed.

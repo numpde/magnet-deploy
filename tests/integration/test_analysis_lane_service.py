@@ -190,10 +190,7 @@ from magnet_provider.local_input import (
 from magnet_provider.provider_event_logging import ProviderEventLogging
 
 
-from magnet_provider.provider_hello import (
-    PreparedProviderHello,
-    ProviderHelloUnavailable,
-)
+
 
 
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
@@ -3329,6 +3326,8 @@ credential_ref = "credential:run-nmr-core-ed25519"
 [server_a]
 origin = "https://api.example.test"
 http_io_timeout_seconds = 30
+retirement_seconds = 3
+topology = "dev-local"
 
 [shutdown]
 drain_timeout_seconds = 330

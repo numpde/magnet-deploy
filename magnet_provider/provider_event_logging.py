@@ -65,6 +65,7 @@ _DEFAULT_EVENT_LEVELS: Mapping[type[_events.ProviderEvent], int] = MappingProxyT
         _events.UnexpectedInternalException: logging.INFO,
         _events.AnalysisRetryRecovered: logging.INFO,
         _events.AnalysisRetryCancelled: logging.INFO,
+        _events.ProviderHelloFailed: logging.ERROR,
         _events.ProviderHelloUnavailable: logging.INFO,
         _events.ProviderHelloRejected: logging.WARNING,
         _events.ProviderHelloPublished: logging.INFO,

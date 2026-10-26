@@ -19,7 +19,8 @@ from magnet_provider.attempt_outcome import prepare_attempt_complete
 from magnet_provider.attempt_progress import AttemptProgressPhase, prepare_attempt_progress
 from magnet_provider.attempt_start import prepare_attempt_start
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
-from magnet_provider.provider_process import _prepare_configured_provider_hello
+from magnet_provider.provider_process import _read_configured_hello_offerings
+from provider_core.hello import hello_body
 from magnet_provider_products.proart import PRODUCT
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import parse_e01_binding_config_v1
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import parse_binding_config_v1 as parse_e02
@@ -129,8 +130,12 @@ class ProArtProviderPeerTests(unittest.TestCase):
             for ref, parser in (("e01", parse_e01_binding_config_v1),
                                 ("e02", parse_e02), ("g01", parse_g01)):
                 parser((root / f"provider/implementations/{ref}.toml").read_bytes())
-            hello = _prepare_configured_provider_hello(configured, peer._PROVIDER_REF)
-            response = self.exchange("POST", "/provider/v1/hello", hello.canonical_body)
+            hello = hello_body(
+                display_name=configured.shared.hello_display_name,
+                description=configured.shared.hello_description,
+                analysis_offerings=_read_configured_hello_offerings(configured),
+            )
+            response = self.exchange("POST", "/provider/v1/hello", hello)
             self.assertEqual(response["provider_ref"], peer._PROVIDER_REF)
             self.assertTrue(self.server.hello_observed)
 

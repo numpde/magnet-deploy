@@ -5,8 +5,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import magnet_provider
+from magnet_provider import provider_process
 import magnet_provider_products.default as default_product
 
 
@@ -47,12 +49,13 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
         )
 
     def test_process_logging_configuration_does_not_emit_events(self) -> None:
+        with patch.object(provider_process, "logging", autospec=True) as logging_backend:
+            logging_backend.getLogger.return_value.handlers = []
+            provider_process._configure_process_logging()
         severity_calls = {
-            node.func.attr
-            for node in ast.walk(_parse(_PROCESS_PATH))
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in _SEVERITY_METHODS
+            call[0].rsplit(".", 1)[-1]
+            for call in logging_backend.mock_calls
+            if call[0].rsplit(".", 1)[-1] in _SEVERITY_METHODS
         }
         self.assertEqual(severity_calls, set())
 

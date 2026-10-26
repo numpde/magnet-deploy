@@ -7,6 +7,34 @@ from collections import deque
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 
 
+def core_failure_diagnostic(error: BaseException, *, maximum_chars: int = 8192) -> str:
+    """Render core-owned failure facts without private response or cause text."""
+    # Native model workers also import this module without the provider SDK.
+    from provider_core.api import ApiFailure
+    from provider_core.api_config import ApiConfigurationRejected
+    from provider_core.delivery_client import DeliveryRejected, DeliveryUnavailable
+    from provider_core.delivery_ipc import DeliveryRequestRejected
+    from provider_core.delivery_store import DeliveryConflict, DeliveryFull, DeliveryStorageFailed
+    from provider_core.diagnostics import failure_evidence
+    from provider_core.failure_projection import owned_details
+    from provider_core.transport import ExchangeFailed
+
+    admitted_details = {
+        ApiFailure, ApiConfigurationRejected, ExchangeFailed,
+        DeliveryRejected, DeliveryUnavailable, DeliveryRequestRejected,
+        DeliveryConflict, DeliveryFull, DeliveryStorageFailed,
+    }
+
+    def describe_owner(current, _text, _window):
+        # Other core projections can contain scientific input or model replies.
+        return owned_details(current) if type(current) in admitted_details else {}
+
+    return diagnostic_text(
+        json.dumps(failure_evidence(error, secrets=(), describe_owner=describe_owner), ensure_ascii=True),
+        maximum_chars=maximum_chars,
+    )
+
+
 _CREDENTIAL = re.compile(
     r"(?i)\b(?:Bearer|Basic)\s+[^\s\"'<>;,]+|\bsk-[A-Za-z0-9_.-]+"
 )

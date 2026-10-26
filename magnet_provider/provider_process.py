@@ -24,7 +24,11 @@ import magnet_provider.attempt_ownership as _attempt_ownership
 from magnet_provider.terminal_handoff import TerminalHandoff
 from provider_core.delivery_client import DeliveryClient
 import magnet_provider.provider_events as _events
-from magnet_provider.diagnostic_text import exception_diagnostic
+from magnet_provider.diagnostic_text import core_failure_diagnostic
+from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.api_config import ApiSettings, HttpsSettings, https_settings
+from provider_core.signing import SigningIdentity
+from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
@@ -47,15 +51,7 @@ from magnet_provider.provider_cleanup import (
     join_cleanup_task,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
-from magnet_provider.provider_hello import (
-    MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
-    PreparedProviderHello,
-    ProviderHelloAnalysisOffering,
-    ProviderHelloError,
-    ProviderHelloRejected,
-    ProviderHelloUnavailable,
-    prepare_provider_hello,
-)
+
 from magnet_provider.provider_policy import (
     ProviderSharedPolicy,
     require_shutdown_drain_limit,
@@ -87,7 +83,6 @@ from provider_core.credential import (
 )
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 PROVIDER_CONFIG_MAX_BYTES = 64 * 1024
-_CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
@@ -125,57 +120,79 @@ class _StartupValidationError(RuntimeError):
         super().__init__(f"{stage}: {detail}")
 
 
+def _report_hello_failure(failure):
+    ProviderEventLogging.load().emit(_events.ProviderHelloFailed(
+        detail=core_failure_diagnostic(failure),
+    ))
+
+
 async def _publish_provider_hello(
     pace: ProviderPace,
     *,
     configured: ConfiguredProvider,
     provider_ref: str,
-    provider_client: ProviderHttpClient,
+    hello_api: ProviderAPI,
     stop_event: asyncio.Event,
     status_board: ProviderStatusBoard,
 ) -> int:
-    """Publish the current product presentation until process shutdown."""
+    """Publish a fresh complete snapshot using this operation's own transport."""
 
     require_provider_pace(pace)
     if not isinstance(stop_event, asyncio.Event):
         raise TypeError("provider hello stop event is invalid")
     interval = configured.shared.hello_publication_interval_seconds
     while not stop_event.is_set():
-        command = _prepare_configured_provider_hello(configured, provider_ref)
+        offerings = _read_configured_hello_offerings(configured)
+        retry_after = None
         try:
-            outcome = await provider_client.publish_hello(command)
-        except ProviderHelloRejected:
-            status_board.set_hello_rejected(True)
-            interval = min(interval, _HELLO_REJECTION_RETRY_MAX_SECONDS)
-            ProviderEventLogging.load().emit(_events.ProviderHelloRejected(
-                analysis_kind_refs=tuple(
-                    lane.implementation.identity.analysis_kind_ref
-                    for lane in configured.lanes
-                ),
-                retry_interval_seconds=str(interval),
-                description=(
-                    "Cannot publish the complete provider announcement: the API "
-                    "returned resource_not_found. Analysis lanes continue using "
-                    "their independent feed and Attempt authorization. The "
-                    "complete configured announcement will be retried."
-                ),
-            ))
-        else:
-            # A transport outage does not clear an observed rejection. Only an
-            # identity-bound successful receipt confirms publication recovery.
-            event_logging = ProviderEventLogging.load()
-            if type(outcome) is ProviderHelloUnavailable:
-                event_logging.emit(_events.ProviderHelloUnavailable())
+            accepted = await hello_api.publish_hello(
+                provider_ref=provider_ref,
+                display_name=configured.shared.hello_display_name,
+                description=configured.shared.hello_description,
+                analysis_offerings=offerings,
+                owner=hello_api,
+            )
+        except ApiFailure as failure:
+            try:
+                await hello_api.retire(owner=hello_api)
+            except Exception as retirement_error:
+                _report_hello_failure(retirement_error)
+                raise
+            retry_after = failure.retry_after_seconds
+            if failure.status == 404 and failure.problem_code == "resource_not_found":
+                status_board.set_hello_rejected(True)
+                interval = min(interval, _HELLO_REJECTION_RETRY_MAX_SECONDS)
+                ProviderEventLogging.load().emit(_events.ProviderHelloRejected(
+                    analysis_kind_refs=tuple(
+                        lane.implementation.identity.analysis_kind_ref
+                        for lane in configured.lanes
+                    ),
+                    retry_interval_seconds=str(interval),
+                    detail=core_failure_diagnostic(failure),
+                    description=(
+                        "Cannot publish the complete provider announcement: the API "
+                        "returned resource_not_found. Analysis lanes continue using "
+                        "their independent feed and Attempt authorization. The "
+                        "complete configured announcement will be retried."
+                    ),
+                ))
+            elif hello_api.can_refresh_hello(failure):
+                ProviderEventLogging.load().emit(_events.ProviderHelloUnavailable(
+                    detail=core_failure_diagnostic(failure),
+                ))
             else:
-                status_board.set_hello_rejected(False)
-                interval = configured.shared.hello_publication_interval_seconds
-                event_logging.emit(
-                    _events.ProviderHelloPublished(accepted_at=outcome)
-                )
+                _report_hello_failure(failure)
+                raise
+        except ValueError as error:
+            raise _StartupValidationError(stage="provider_hello", detail=str(error)) from None
+        else:
+            status_board.set_hello_rejected(False)
+            interval = configured.shared.hello_publication_interval_seconds
+            ProviderEventLogging.load().emit(
+                _events.ProviderHelloPublished(accepted_at=accepted.accepted_at)
+            )
         if await call_provider_pace(
-            pace,
-            stop_event,
-            interval,
+            pace, stop_event, interval, minimum_delay_seconds=retry_after or None,
         ):
             return 0
     return 0
@@ -231,18 +248,20 @@ async def _run_provider(
     )
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
-    server_tls_trust = _load_server_tls_trust(configured.shared)
+    server_https = _load_server_https_settings(configured.shared)
     provider_http_profile = _prepare_provider_http_profile(
         configured.shared, credential
     )
+    hello_settings = _prepare_hello_api_settings(configured.shared, credential, server_https)
     delivery = configured.shared.delivery
     terminal_handoff = TerminalHandoff(DeliveryClient(
         delivery.endpoint,
         exchange_seconds=delivery.exchange_seconds,
         retirement_seconds=delivery.retirement_seconds,
     ))
-    server_http = _open_server_http_client(server_tls_trust)
+    server_http = _open_server_http_client(server_https.trust)
     provider_client: ProviderHttpClient | None = None
+    hello_api: ProviderAPI | None = None
     services: list[AnalysisLaneService] = []
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
@@ -258,12 +277,18 @@ async def _run_provider(
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup failure is recorded once and publication is attempted once.
     cleanup_failures: set[CleanupFailureKey] = set()
+    hello_cleanup_failure: BaseException | None = None
+    cancellation: asyncio.CancelledError | None = None
     forced_shutdown = asyncio.Event()
 
     try:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
+        hello_api = ProviderAPI(
+            hello_settings.identity, hello_settings.http.new_transport(),
+            expected_topology=hello_settings.expected_topology,
+        )
         provider_client = ProviderHttpClient(
             http_client=server_http,
             profile=provider_http_profile,
@@ -291,7 +316,7 @@ async def _run_provider(
                     _publish_provider_hello,
                     configured=configured,
                     provider_ref=credential.provider_ref,
-                    provider_client=provider_client,
+                    hello_api=hello_api,
                     stop_event=stop_event,
                     status_board=status_board,
                 ),
@@ -299,6 +324,7 @@ async def _run_provider(
         )
 
         async def force_close() -> None:
+            nonlocal hello_cleanup_failure
             forced_shutdown.set()
             # Forced interruption is its own cleanup campaign. A fresh snapshot
             # may differ from the later final-cleanup policy without splitting
@@ -311,10 +337,15 @@ async def _run_provider(
                     event_logging=event_logging,
                     failures=cleanup_failures,
                     interrupt_runtime=True,
+                    hello_api=hello_api,
                 ),
                 name="provider-forced-cleanup",
             )
-            await join_cleanup_task(cleanup)
+            try:
+                await join_cleanup_task(cleanup)
+            finally:
+                if not cleanup.cancelled() and cleanup.exception() is None:
+                    hello_cleanup_failure = cleanup.result()
 
         try:
             exit_code = await run_with_shutdown_drain(
@@ -333,6 +364,9 @@ async def _run_provider(
             )
         except ProcessOperationFailed:
             exit_code = 1
+    except asyncio.CancelledError as error:
+        cancellation = error
+        raise
     finally:
         # Repeated signals remain idempotent stop requests. External task
         # cancellation waits for owned cleanup; Docker's outer stop fence owns
@@ -346,10 +380,33 @@ async def _run_provider(
                 tuple(installed_signal_handlers),
                 cleanup_failures,
                 terminal_handoff=terminal_handoff,
+                hello_api=hello_api,
             ),
             name="provider-final-cleanup",
         )
-        await join_cleanup_task(finalizer)
+        try:
+            await join_cleanup_task(finalizer)
+        except asyncio.CancelledError as error:
+            if cancellation is None:
+                cancellation = error
+        final_hello_failure = finalizer.result()
+        if final_hello_failure is not None:
+            if hello_cleanup_failure is None or final_hello_failure is hello_cleanup_failure:
+                hello_cleanup_failure = final_hello_failure
+            else:
+                hello_cleanup_failure = ExceptionGroup(
+                    "Provider Hello retirement failed during forced and final cleanup.",
+                    (hello_cleanup_failure, final_hello_failure),
+                )
+        if hello_cleanup_failure is not None:
+            try:
+                raise hello_cleanup_failure
+            except BaseException:
+                if cancellation is not None:
+                    raise cancellation
+                raise
+        if cancellation is not None:
+            raise cancellation
     if cleanup_failures:
         return 1
     return exit_code
@@ -372,12 +429,18 @@ async def _validate_startup(
     )
     # Preflight proves the same local trust and signing facts as runtime, but
     # deliberately leaves connection-pool ownership to runtime activation.
-    _load_server_tls_trust(configured.shared)
+    trust = _load_server_https_settings(configured.shared)
     _prepare_provider_http_profile(configured.shared, credential)
-    _prepare_configured_provider_hello(
-        configured,
-        credential.provider_ref,
-    )
+    _prepare_hello_api_settings(configured.shared, credential, trust)
+    offerings = _read_configured_hello_offerings(configured)
+    try:
+        hello_body(
+            display_name=configured.shared.hello_display_name,
+            description=configured.shared.hello_description,
+            analysis_offerings=offerings,
+        )
+    except ValueError as error:
+        raise _StartupValidationError(stage="provider_hello", detail=str(error)) from None
     # Shared prerequisites precede implementation-owned reads in runtime too,
     # keeping competing-invalid-input precedence identical between commands.
     for spec in configured.lanes:
@@ -396,11 +459,8 @@ async def _validate_startup(
     return 0
 
 
-def _prepare_configured_provider_hello(
-    configured: ConfiguredProvider,
-    provider_ref: str,
-) -> PreparedProviderHello:
-    """Read the current presentation in configured lane order."""
+def _read_configured_hello_offerings(configured: ConfiguredProvider) -> tuple[AnalysisOffering, ...]:
+    """Read current descriptions and retain their implementation owner on refusal."""
 
     offerings = []
     for lane in configured.lanes:
@@ -408,41 +468,35 @@ def _prepare_configured_provider_hello(
         try:
             raw = _read_regular_file(
                 lane.implementation.hello_description_path,
-                maximum_bytes=4 * MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
+                maximum_bytes=4096,
                 purpose="analysis offering description",
             )
-        except ValueError as error:
-            raise _StartupValidationError(
-                stage="provider_hello", identity=identity, detail=str(error),
-            ) from None
-        try:
             description = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise _StartupValidationError(
                 stage="provider_hello", identity=identity,
                 detail="Cannot prepare provider announcement: the analysis offering description is not valid UTF-8.",
             ) from None
-        try:
-            offerings.append(ProviderHelloAnalysisOffering(
-                identity.analysis_kind_ref, description,
-            ))
-        except ProviderHelloError as error:
+        except ValueError as error:
             raise _StartupValidationError(
-                stage="provider_hello", identity=identity,
-                detail=error.detail or "Cannot prepare provider announcement: the analysis offering violates its presentation contract.",
+                stage="provider_hello", identity=identity, detail=str(error),
             ) from None
-    try:
-        return prepare_provider_hello(
-            provider_ref=provider_ref,
-            display_name=configured.shared.hello_display_name,
-            description=configured.shared.hello_description,
-            analysis_offerings=tuple(offerings),
-        )
-    except ProviderHelloError as error:
-        raise _StartupValidationError(
-            stage="provider_hello",
-            detail=error.detail or "Cannot prepare provider announcement: the presentation violates its local contract.",
-        ) from None
+        try:
+            offering = AnalysisOffering(identity.analysis_kind_ref, description)
+        except ValueError as error:
+            raise _StartupValidationError(
+                stage="provider_hello", identity=identity, detail=str(error),
+            ) from None
+        offerings.append(offering)
+    return tuple(offerings)
+
+
+def _prepare_hello_api_settings(config, credential, https: HttpsSettings) -> ApiSettings:
+    return ApiSettings(
+        identity=SigningIdentity(config.server_a_origin, credential.credential_ref, credential.private_key),
+        http=https,
+        expected_topology=config.server_a_topology,
+    )
 
 
 def _load_startup_inputs(
@@ -507,43 +561,25 @@ def _prepare_provider_http_profile(
         ) from None
 
 
-def _load_server_tls_trust(
-    config: ProviderSharedPolicy,
-) -> bool | ssl.SSLContext:
-    """Validate private Server A trust without opening a live HTTP transport."""
+def _load_server_https_settings(config: ProviderSharedPolicy) -> HttpsSettings:
+    """Admit shared TLS settings using the frozen runtime's existing file grant."""
+    table = {
+        "exchange_seconds": config.server_a_http_io_timeout_seconds,
+        "retirement_seconds": config.server_a_retirement_seconds,
+    }
+    if config.server_a_tls_ca_certificate_path is not None:
+        table["ca_file"] = str(config.server_a_tls_ca_certificate_path)
 
-    verify: bool | ssl.SSLContext = True
-    ca_path = config.server_a_tls_ca_certificate_path
-    if ca_path is not None:
-        try:
-            raw = _read_regular_file(
-                ca_path,
-                maximum_bytes=_CA_CERTIFICATE_MAX_BYTES,
-                purpose="Server A TLS CA certificate",
-            )
-        except ValueError as error:
-            raise _StartupValidationError(
-                stage="server_a_tls_trust",
-                detail=str(error),
-            ) from None
-        try:
-            certificate = raw.decode("ascii")
-        except UnicodeDecodeError:
-            raise _StartupValidationError(
-                stage="server_a_tls_trust",
-                detail="Cannot load Server A TLS trust: the CA certificate is not ASCII-encoded PEM text.",
-            ) from None
-        try:
-            verify = ssl.create_default_context(cadata=certificate)
-        except ssl.SSLError as error:
-            reason = getattr(error, "reason", None)
-            if type(reason) is not str or re.fullmatch(r"[A-Z0-9_]{1,80}", reason) is None:
-                reason = "certificate_parse_failed"
-            raise _StartupValidationError(
-                stage="server_a_tls_trust",
-                detail=f"Cannot load Server A TLS trust: OpenSSL rejected the CA certificate ({reason}).",
-            ) from None
-    return verify
+    def read_file(path, *, maximum_bytes, label):
+        return _read_regular_file(Path(path), maximum_bytes=maximum_bytes, purpose=label)
+
+    try:
+        return https_settings(table, "Server A TLS", read_file)
+    except ValueError as error:
+        raise _StartupValidationError(
+            stage="server_a_tls_trust",
+            detail=f"{error}. {core_failure_diagnostic(error)}",
+        ) from None
 
 
 def _open_server_http_client(
@@ -755,8 +791,8 @@ def main(
                         f"Cannot {operation}: "
                         # Keep command diagnostics under 4,096 bytes, including
                         # the operation and privacy explanation.
-                        f"{exception_diagnostic(error, include_messages=False, maximum_chars=3072)}. "
-                        "Exception messages and local values are omitted because they may contain private inputs."
+                        f"{core_failure_diagnostic(error, maximum_chars=3072)}. "
+                        "Private exception messages and local values are omitted."
                     ),
                 )
             # Command failure is observed only after the operation has ended.

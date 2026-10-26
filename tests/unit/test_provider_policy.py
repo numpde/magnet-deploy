@@ -20,6 +20,7 @@ class ProviderSharedPolicyTests(unittest.TestCase):
         policy = _shared()
 
         self.assertIs(type(policy.server_a_http_io_timeout_seconds), float)
+        self.assertIs(type(policy.server_a_retirement_seconds), float)
         self.assertIs(type(policy.shutdown_drain_timeout_seconds), float)
         self.assertIs(type(policy.hello_publication_interval_seconds), float)
 
@@ -35,6 +36,7 @@ class ProviderSharedPolicyTests(unittest.TestCase):
         invalid = (True, 0, float("inf"), float("nan"), 10**1000)
         fields = (
             "server_a_http_io_timeout_seconds",
+            "server_a_retirement_seconds",
             "shutdown_drain_timeout_seconds",
             "hello_publication_interval_seconds",
         )
@@ -88,6 +90,8 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
     values = {
         "server_a_origin": "https://api.example.test",
         "server_a_http_io_timeout_seconds": 30,
+        "server_a_retirement_seconds": 3,
+        "server_a_topology": "dev-local",
         "server_a_tls_ca_certificate_path": None,
         "shutdown_drain_timeout_seconds": 330,
         "hello_display_name": "Fixture provider",

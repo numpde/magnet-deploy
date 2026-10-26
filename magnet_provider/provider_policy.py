@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import math
 from pathlib import Path
 from provider_core.delivery_client import DeliveryEndpoint
+from provider_core.api import require_api_topology
 
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 from magnet_provider.run_generation import CreatedAtWindow, require_generation_id
@@ -28,6 +29,8 @@ class ProviderSharedPolicy:
 
     server_a_origin: str
     server_a_http_io_timeout_seconds: float
+    server_a_retirement_seconds: float
+    server_a_topology: str
     server_a_tls_ca_certificate_path: Path | None
     shutdown_drain_timeout_seconds: float
     hello_display_name: str
@@ -37,6 +40,7 @@ class ProviderSharedPolicy:
 
     def __post_init__(self) -> None:
         _require_text(self.server_a_origin, "server_a_origin")
+        require_api_topology(self.server_a_topology)
         _require_optional_absolute_path(self.server_a_tls_ca_certificate_path)
         http_timeout = _positive_seconds(
             self.server_a_http_io_timeout_seconds,
@@ -51,6 +55,9 @@ class ProviderSharedPolicy:
             "hello_publication_interval_seconds",
         )
         object.__setattr__(self, "server_a_http_io_timeout_seconds", http_timeout)
+        object.__setattr__(self, "server_a_retirement_seconds", _positive_seconds(
+            self.server_a_retirement_seconds, "server_a_retirement_seconds",
+        ))
         object.__setattr__(self, "shutdown_drain_timeout_seconds", drain_timeout)
         object.__setattr__(
             self, "hello_publication_interval_seconds", hello_interval

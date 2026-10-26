@@ -101,7 +101,7 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
     server = _closed_table(
         document,
         "server_a",
-        required=frozenset({"origin", "http_io_timeout_seconds"}),
+        required=frozenset({"origin", "http_io_timeout_seconds", "retirement_seconds", "topology"}),
         optional=frozenset({"tls_ca_certificate_path"}),
     )
     shutdown = _closed_table(
@@ -131,6 +131,8 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         server_a_http_io_timeout_seconds=(
             server["http_io_timeout_seconds"]
         ),
+        server_a_retirement_seconds=server["retirement_seconds"],
+        server_a_topology=server["topology"],
         server_a_tls_ca_certificate_path=(
             None if ca_path is None else Path(ca_path)
         ),

@@ -11,7 +11,6 @@ import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import Callable
 from dataclasses import dataclass, replace, field
-from datetime import datetime
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
@@ -42,14 +41,7 @@ from magnet_provider.attempt_start import (
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
-from magnet_provider.provider_hello import (
-    MAX_PROVIDER_HELLO_RESPONSE_BYTES,
-    PreparedProviderHello,
-    ProviderHelloError,
-    ProviderHelloRejected,
-    ProviderHelloUnavailable,
-    parse_provider_hello_response,
-)
+
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http_contract import PROVIDER_HTTP_CONTRACT_ID
 from magnet_provider.job_feed import (
@@ -65,7 +57,6 @@ from magnet_provider.signing_identity import is_credential_ref
 
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
 _JOB_FEED_PATH = "/provider/v1/jobs"
-_PROVIDER_HELLO_PATH = "/provider/v1/hello"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
 _ATTEMPT_PROGRESS_PATH = (
@@ -158,50 +149,6 @@ class ProviderHttpClient:
         """Return the canonical destination identity used for signed requests."""
 
         return self._profile.origin
-
-    async def publish_hello(
-        self,
-        command: PreparedProviderHello,
-        /,
-    ) -> datetime | ProviderHelloUnavailable:
-        """Publish one complete presentation or report delivery unavailability."""
-
-        if type(command) is not PreparedProviderHello:
-            raise TypeError("command must be an exact PreparedProviderHello")
-        request = self._signed_request(
-            method="POST",
-            path=_PROVIDER_HELLO_PATH,
-            query=b"",
-            body=command.canonical_body,
-        )
-        try:
-            status, headers, body = await self._send(
-                request,
-                success_limit=MAX_PROVIDER_HELLO_RESPONSE_BYTES,
-            )
-        except (httpx.TransportError, TimeoutError):
-            return ProviderHelloUnavailable()
-        if status == 200:
-            if not _has_valid_success_envelope(headers):
-                raise ProviderHelloError("invalid_success_envelope")
-            return parse_provider_hello_response(body, command=command)
-        problem = _observe_problem_response(
-            status, headers, body, operation="provider_hello"
-        )
-        if _is_unavailable_response(status, problem):
-            return ProviderHelloUnavailable()
-        if (
-            status == 404
-            and problem is not None
-            and problem.verified
-            and problem.problem_type == "urn:nmr-api:problem:not-found"
-            and problem.code == "resource_not_found"
-        ):
-            raise ProviderHelloRejected()
-        reason = (
-            "request_rejected" if problem is not None and problem.verified else "unexpected_response"
-        )
-        raise ProviderHelloError(reason)
 
     async def read_job_feed_page(
         self,

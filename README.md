@@ -37,7 +37,7 @@ older design notes.
 ### Shared API and delivery binding
 
 The API owns provider credential issuance and public registration. The
-[shared delivery service](https://github.com/numpde/nmr-provider-tools/tree/v0.2.0)
+[shared delivery service](https://github.com/numpde/nmr-provider-tools/tree/v0.2.1)
 owns the operator binding definition and terminal publication. Install that
 service before starting a provider; keep the original API-issued credential and
 optional CA paths in its binding. This repository no longer installs a second

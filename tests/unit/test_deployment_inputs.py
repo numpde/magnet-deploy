@@ -163,6 +163,8 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual(configured.signing_identity.credential_ref, "credential:selected-ed25519")
         self.assertEqual(shared.server_a_origin, "https://api.example.test")
         self.assertEqual(shared.server_a_http_io_timeout_seconds, 17)
+        self.assertEqual(shared.server_a_retirement_seconds, 3)
+        self.assertEqual(shared.server_a_topology, "dev-local")
         self.assertEqual((shared.delivery.exchange_seconds, shared.delivery.retirement_seconds), (41, 7))
         self.assertEqual(shared.delivery.endpoint.socket_group_id, 65531)
         self.assertEqual(shared.delivery.endpoint.socket_path, Path("/run/shared-delivery/api.sock"))

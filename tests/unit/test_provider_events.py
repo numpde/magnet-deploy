@@ -447,19 +447,25 @@ _EVENT_CASES = (
         "analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
-        events.ProviderHelloUnavailable(),
-        "provider_event='provider_hello_unavailable'",
+        events.ProviderHelloFailed(detail="Retirement unconfirmed."),
+        "provider_event='provider_hello_failed'; detail='Retirement unconfirmed.'",
+    ),
+    (
+        events.ProviderHelloUnavailable(detail="API unavailable."),
+        "provider_event='provider_hello_unavailable'; detail='API unavailable.'",
     ),
     (
         events.ProviderHelloRejected(
             analysis_kind_refs=("mol_from_1h_peaks", "peaks_from_mol"),
             retry_interval_seconds="60.0",
             description="The complete announcement will be retried.",
+            detail="HTTP 404 resource_not_found.",
         ),
         "provider_event='provider_hello_rejected'; "
         "analysis_kind_refs=('mol_from_1h_peaks', 'peaks_from_mol'); "
         "retry_interval_seconds='60.0'; "
-        "description='The complete announcement will be retried.'",
+        "description='The complete announcement will be retried.'; "
+        "detail='HTTP 404 resource_not_found.'",
     ),
     (
         events.ProviderHelloPublished(accepted_at=_AT),

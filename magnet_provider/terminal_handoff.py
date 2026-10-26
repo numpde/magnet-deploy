@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Awaitable, Callable
 
 from provider_core.delivery_client import (
@@ -17,10 +16,9 @@ from provider_core.delivery_store import (
     DeliveryOutcome,
     TerminalOperation,
 )
-from provider_core.diagnostics import failure_evidence
 
 from magnet_provider.attempt_outcome import PreparedAttemptComplete, PreparedAttemptFail
-from magnet_provider.diagnostic_text import diagnostic_text
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as _events
 from magnet_provider.run_outcome import (
@@ -164,8 +162,5 @@ class TerminalHandoff:
                 provider_attempt_key=uncertainty.provider_attempt_key,
                 execution_attempt_ref=item.execution_attempt_ref,
                 terminal_command_sha256=item.body_sha256,
-                detail=diagnostic_text(
-                    json.dumps(failure_evidence(failure, secrets=()), ensure_ascii=True),
-                    maximum_chars=8192,
-                ),
+                detail=core_failure_diagnostic(failure),
         ))

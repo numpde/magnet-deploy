@@ -882,8 +882,17 @@ class AnalysisRetryCancelled(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderHelloFailed(ProviderEvent):
+    """Safe evidence for a refused Hello operation before process sanitization."""
+
+    EVENT_CODE = "provider_hello_failed"
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderHelloUnavailable(ProviderEvent):
     EVENT_CODE = "provider_hello_unavailable"
+    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -893,6 +902,7 @@ class ProviderHelloRejected(ProviderEvent):
     analysis_kind_refs: tuple[str, ...]
     retry_interval_seconds: str
     description: str
+    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -958,6 +968,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     UnexpectedInternalException,
     AnalysisRetryRecovered,
     AnalysisRetryCancelled,
+    ProviderHelloFailed,
     ProviderHelloUnavailable,
     ProviderHelloRejected,
     ProviderHelloPublished,

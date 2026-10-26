@@ -6,6 +6,7 @@ no HTTP delivery, checkpoint inference or deployed lane is exercised here.
 """
 
 from importlib.metadata import distribution
+import json
 import os
 from pathlib import Path
 import sys
@@ -21,10 +22,7 @@ from magnet_provider.analysis_implementation import (
 )
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES, prepare_attempt_fail
 from magnet_provider.canonical_json import parse_canonical_json_bytes
-from magnet_provider.provider_hello import (
-    MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS, ProviderHelloAnalysisOffering,
-    prepare_provider_hello,
-)
+from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy, OpenAIChatEndpointSpec
 from magnet_provider_bindings.g_01_nmr_forward import binding
@@ -292,15 +290,15 @@ class G01BindingPublicationTests(unittest.TestCase):
 
     def test_packaged_hello_renders_the_forward_offering_within_the_native_limit(self):
         description = binding.IMPLEMENTATION.hello_description_path.read_text(encoding="utf-8")
-        self.assertLessEqual(len(description), MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS)
-        offering = ProviderHelloAnalysisOffering(
+        self.assertLessEqual(len(description), 1024)
+        offering = AnalysisOffering(
             binding.IMPLEMENTATION.identity.analysis_kind_ref, description,
         )
-        command = prepare_provider_hello(
-            provider_ref="provider:g01-local-fixture", display_name="G01 local fixture",
+        command = hello_body(
+            display_name="G01 local fixture",
             description="Local binding preparation check.", analysis_offerings=(offering,),
         )
-        document = parse_canonical_json_bytes(command.canonical_body)
+        document = json.loads(command)
         self.assertEqual(document["analysis_offerings"], [{
             "analysis_kind_ref": "peaks_from_mol", "description": description,
         }])

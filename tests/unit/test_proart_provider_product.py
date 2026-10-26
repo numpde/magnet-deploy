@@ -20,7 +20,7 @@ from magnet_provider_bindings.g_01_nmr_forward.binding import (
     IMPLEMENTATION as G01_IMPLEMENTATION,
 )
 from magnet_provider.canonical_json import parse_canonical_json_bytes
-from magnet_provider.provider_process import _prepare_configured_provider_hello
+from magnet_provider.provider_process import _read_configured_hello_offerings
 from magnet_provider_products.proart import PRODUCT
 
 
@@ -166,18 +166,14 @@ class ProArtProviderProductTests(unittest.TestCase):
             tuple(lane.implementation for lane in configured.lanes),
             PRODUCT.implementations,
         )
-        hello = _prepare_configured_provider_hello(
-            configured, configured.signing_identity.provider_ref
-        )
-        document = parse_canonical_json_bytes(hello.canonical_body)
-        self.assertEqual(hello.provider_ref, "provider:fixture")
-        offerings = document["analysis_offerings"]
+        offerings = _read_configured_hello_offerings(configured)
+
         self.assertEqual(
-            [offering["analysis_kind_ref"] for offering in offerings],
+            [offering.analysis_kind_ref for offering in offerings],
             ["mol_from_1h_peaks", "mol_from_1h_13c_formula", "peaks_from_mol"],
         )
         self.assertEqual(
-            [offering["description"] for offering in offerings],
+            [offering.description for offering in offerings],
             [lane.implementation.hello_description_path.read_text()
              for lane in configured.lanes],
         )

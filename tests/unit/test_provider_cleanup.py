@@ -83,6 +83,23 @@ class ProviderCleanupEvidenceTests(unittest.TestCase):
 
 
 class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hello_retirement_failure_retains_evidence_and_closes_later_owners(self) -> None:
+        events: list[str] = []
+        failure = OSError(13, "private-hello-retirement-marker")
+        api = Mock(retire=AsyncMock(side_effect=failure))
+        failures = set()
+        event_logging = _event_logging()
+        await close_server_and_services(
+            _Server(events), (), hello_api=api,
+            event_logging=event_logging, failures=failures,
+        )
+        api.retire.assert_awaited_once_with(owner=api)
+        self.assertEqual(events, ["server_close"])
+        self.assertIn((None, None, "hello_api_retire"), failures)
+        messages = _event_messages(event_logging)
+        self.assertIn('"errno": 13', " ".join(messages))
+        self.assertNotIn("private-hello-retirement-marker", " ".join(messages))
+
     async def test_closes_server_before_starting_every_runtime_interrupt(self) -> None:
         events: list[str] = []
         first_started = asyncio.Event()
@@ -114,6 +131,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 event_logging=event_logging,
                 failures=set(),
                 interrupt_runtime=True,
+                hello_api=None,
             )
         )
         try:
@@ -166,6 +184,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             (first, second),
             event_logging=_event_logging(),
             failures=set(),
+            hello_api=None,
         )
 
         self.assertEqual(events[0], "server_close")
@@ -187,6 +206,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             (service,),
             event_logging=event_logging,
             failures=set(),
+            hello_api=None,
         )
 
         messages = _event_messages(event_logging)
@@ -237,6 +257,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT, signal.SIGTERM),
                 set(),
+                hello_api=None,
                 terminal_handoff=Mock(retire=AsyncMock(side_effect=lambda: events.append("handoff_retire"))),
             )
 
@@ -277,6 +298,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT,),
                 set(),
+                hello_api=None,
                 terminal_handoff=Mock(retire=AsyncMock()),
             )
 
@@ -322,6 +344,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT,),
                 failures,
+                hello_api=None,
                 terminal_handoff=Mock(retire=AsyncMock()),
             )
 
@@ -362,6 +385,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 loop,
                 (signal.SIGINT, signal.SIGTERM),
                 set(),
+                hello_api=None,
                 terminal_handoff=Mock(retire=AsyncMock()),
             )
 

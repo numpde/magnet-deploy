@@ -47,9 +47,7 @@ from magnet_provider.attempt_start import ATTEMPT_START_RESPONSE_SCHEMA_ID, prep
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
 from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID, JOB_INPUT_SCHEMA_ID
-from magnet_provider.provider_hello import (
-    PROVIDER_HELLO_RESPONSE_SCHEMA_ID, ProviderHelloAnalysisOffering, prepare_provider_hello,
-)
+from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider._nmr_api_failures import terminal_report_condition
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
@@ -165,7 +163,7 @@ def _initialize(output: Path) -> None:
         'schema_id = "magnet.provider.process.config.v1-6"\nproduct_id = "g01_local"\n\n'
         '[signing_identity]\nprofile = "run"\n'
         f'provider_ref = "{_PROVIDER_REF}"\ncredential_ref = "{_CREDENTIAL_REF}"\n\n'
-        '[server_a]\norigin = "https://fixture:8443"\nhttp_io_timeout_seconds = 30\n'
+        '[server_a]\norigin = "https://fixture:8443"\nhttp_io_timeout_seconds = 30\nretirement_seconds = 3\ntopology = "dev-local"\n'
         'tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"\n\n'
         '[shutdown]\ndrain_timeout_seconds = 330\n\n'
         f'[hello]\ndisplay_name = "{_DISPLAY_NAME}"\ndescription = "{_DESCRIPTION}"\n'
@@ -423,7 +421,7 @@ class _Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         if len(raw) != length:
             raise ValueError("incomplete_body")
-        return raw, parse_canonical_json_bytes(raw)
+        return raw, json.loads(raw.decode("utf-8"))
 
     def _job(self, ref, *, attempt=False):
         for job in self.server.jobs:
@@ -496,16 +494,16 @@ class _Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             with self.server.lock:
                 if path == "/provider/v1/hello":
-                    expected = prepare_provider_hello(
-                        provider_ref=_PROVIDER_REF, display_name=_DISPLAY_NAME, description=_DESCRIPTION,
-                        analysis_offerings=(ProviderHelloAnalysisOffering(
+                    expected = hello_body(
+                        display_name=_DISPLAY_NAME, description=_DESCRIPTION,
+                        analysis_offerings=(AnalysisOffering(
                             analysis_kind_ref=ANALYSIS_KIND_REF,
                             description=IMPLEMENTATION.hello_description_path.read_text(encoding="utf-8"),
                         ),),
                     )
-                    if expected.canonical_body != raw:
+                    if expected != raw:
                         raise ValueError("hello_offering")
-                    self._send_json({"schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+                    self._send_json({"schema_id": "nmr.provider.hello_response.v1",
                                      "provider_ref": _PROVIDER_REF, "accepted_at": _STARTED_AT})
                     self.server.hello_observed = True
                     return

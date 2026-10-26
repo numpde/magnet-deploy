@@ -98,6 +98,8 @@ def runtime_policy_bytes(raw: bytes, binding, credential: ProviderCredential) ->
     document["server_a"] = {
         "origin": binding.endpoint.api_origin,
         "http_io_timeout_seconds": binding.api["exchange_seconds"],
+        "retirement_seconds": binding.api["retirement_seconds"],
+        "topology": binding.api["topology"],
     }
     if "ca_file" in binding.api:
         document["server_a"]["tls_ca_certificate_path"] = _RUNTIME_CA_PATH

@@ -32,6 +32,7 @@ _ERROR_EVENTS = {
     events.AnalysisOutcomeInvalid,
     events.AnalysisImplementationActivationFailed,
     events.ProcessFailed,
+    events.ProviderHelloFailed,
     events.StartupValidationFailed,
 }
 
@@ -75,7 +76,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
         event_logging = ProviderEventLogging(_destinations=destinations)
 
         status = events.StatusPublishFailed()
-        hello = events.ProviderHelloUnavailable()
+        hello = events.ProviderHelloUnavailable(detail="HTTP 503.")
         event_logging.emit(status)
         event_logging.emit(hello)
 
