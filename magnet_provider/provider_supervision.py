@@ -229,6 +229,11 @@ async def run_with_shutdown_drain(
                 if cancellation is None:
                     cancellation = join_cancellation
         if cancellation is not None:
+            if force_close_error is not None:
+                try:
+                    raise force_close_error
+                except BaseException:
+                    raise cancellation
             raise cancellation
         if force_close_error is not None:
             raise force_close_error

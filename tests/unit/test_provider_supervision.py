@@ -670,6 +670,7 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         allow_operation_to_finish = asyncio.Event()
         operation_joined = asyncio.Event()
         force_close_started = asyncio.Event()
+        force_close_failure = RuntimeError("private force-close failure")
 
         async def operation(_pace: ProviderPace) -> int:
             try:
@@ -686,7 +687,7 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
                 operation_released.set()
-                raise RuntimeError("private force-close failure") from None
+                raise force_close_failure from None
 
         supervising = asyncio.create_task(
             run_with_shutdown_drain(
@@ -706,10 +707,11 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(supervising.done())
         allow_operation_to_finish.set()
 
-        with self.assertRaises(asyncio.CancelledError):
+        with self.assertRaises(asyncio.CancelledError) as raised:
             await supervising
 
         self.assertTrue(operation_joined.is_set())
+        self.assertIs(raised.exception.__context__, force_close_failure)
 
     async def test_stopping_is_not_overwritten_by_draining_operation(self) -> None:
         stop = asyncio.Event()
