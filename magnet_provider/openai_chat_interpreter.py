@@ -118,7 +118,9 @@ class OpenAIChatEndpoints:
         """Prove every scheduled response release has reached a terminal state."""
 
         while self._pending_response_releases:
-            await asyncio.gather(*tuple(self._pending_response_releases))
+            releases = tuple(self._pending_response_releases)
+            await asyncio.gather(*releases)
+            self._pending_response_releases.difference_update(releases)
 
 
 class _OpenAIChatCall:

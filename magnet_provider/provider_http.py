@@ -754,7 +754,9 @@ class ProviderHttpClient:
         """
 
         while self._response_cleanup_tasks:
-            await asyncio.gather(*tuple(self._response_cleanup_tasks))
+            cleanup = tuple(self._response_cleanup_tasks)
+            await asyncio.gather(*cleanup)
+            self._response_cleanup_tasks.difference_update(cleanup)
 
     def _schedule_response_cleanup(
         self,
