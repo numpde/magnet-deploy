@@ -1,18 +1,4 @@
-schema_id = "magnet.provider.process.config.v1-5"
 product_id = "proart"
-
-[signing_identity]
-profile = "run"
-provider_ref = "provider:magnet-pa-a"
-credential_ref = "credential:run-magnet-pa-a-ed25519"
-
-[server_a]
-origin = "https://nmr.dapp32.com"
-http_io_timeout_seconds = 30
-# The localhost deployment modifier mounts its CA at this stable container
-# path. Leave this absent for public certificates verified by the provider
-# image's trust roots.
-# tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"
 
 [shutdown]
 # This exceeds one runner request so normal shutdown can preserve its outcome.
@@ -25,8 +11,9 @@ display_name = "`Magnet` by R.A."
 description = "Proposes candidate molecular structures from a formula and proton or proton/carbon-13 NMR peaks (E01/E02), and predicts proton and carbon-13 NMR properties from molecular SMILES in one shared solvent (G01). Each offering describes its supported inputs and scientific limits."
 publication_interval_seconds = 3600
 
-[attempt_reconciliation]
-poll_interval_seconds = 12
+[delivery]
+exchange_seconds = 30
+retirement_seconds = 5
 
 [implementations.e01]
 # This cadence intentionally governs ordinary operational retries throughout
