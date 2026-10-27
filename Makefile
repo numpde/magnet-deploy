@@ -169,7 +169,7 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
 .PHONY: g01-release/write g01-release/check check/g01-release-inputs
 
 help:
@@ -291,6 +291,8 @@ help:
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'' \
 		'Runner component proof (prebuilt image, networkless runtime):' \
+		'  make runner/test/memory RUNNER=<runner> TARGET=<target>' \
+		'                                Run the composition proof and report its whole-container cgroup peak charged memory.' \
 		'  make runner/test/runtime RUNNER=<runner> TARGET=<target>' \
 		'                                Exercise the prebuilt image through its production process boundary.' \
 		'                                Report provider attach-to-ready time; Docker startup is excluded.' \
@@ -429,6 +431,7 @@ image-build/reconcile:
 	}; \
 	python3 -I -B scripts/selected-image-build.py reconcile "$${IMAGE_BUILD_OPERATION_INPUT}"
 runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
+runner/test/memory: override PROVIDER_DEPLOYMENT_ACTION := runner-memory-check
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
@@ -446,7 +449,7 @@ provider/image/build runner/image/build provider/logs runner/logs:
 # provider proofs exercise HTTPS to a run-local peer and UDS to every runner
 # selected by that product's reviewed deployment targets.
 .PHONY: provider/test/g01-recovery provider/test/g01-start-replay
-runner/test/runtime provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
+runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

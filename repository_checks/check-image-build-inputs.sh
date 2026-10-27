@@ -1327,6 +1327,11 @@ readonly runner_runtime_stdout="$work/runner-runtime.stdout"
 readonly runner_runtime_stderr="$work/runner-runtime.stderr"
 
 run_runner_runtime() {
+    local proof_action=runner-check
+    if [[ "${1:-}" == runner-memory-check ]]; then
+        proof_action=$1
+        shift
+    fi
     : > "$docker_log"
     : > "$runner_check_log"
     : > "$runner_runtime_stdout"
@@ -1354,7 +1359,7 @@ run_runner_runtime() {
         FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider-check\nrunner\n' \
         FAKE_RUNNER_CHECK_LOG="$runner_check_log" \
         "$@" \
-        "$fixture/scripts/provider-deployment.sh" runner-check \
+        "$fixture/scripts/provider-deployment.sh" "$proof_action" \
         > "$runner_runtime_stdout" 2> "$runner_runtime_stderr"
     runner_runtime_status=$?
     set -e
@@ -1382,6 +1387,29 @@ runtime_stop_line=$(first_file_line "$docker_log" 'stop runner')
 runtime_wait_line=$(first_file_line "$docker_log" 'wait aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
 (( runtime_retirement_line < runtime_stop_line && runtime_stop_line < runtime_wait_line )) ||
     fail 'runner runtime proof did not observe child retirement before explicitly stopping and waiting for its SDK supervisor'
+
+run_runner_runtime runner-memory-check \
+    FAKE_DOCKER_LOGS_OUTPUT=$'INFO event=child_started operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pid=17\nINFO event=child_retired operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa returncode=0 reason=exited\n' \
+    FAKE_DOCKER_WAIT_OUTPUT=0 \
+    FAKE_DOCKER_EXEC_OUTPUT=987654321
+[[ "$runner_runtime_status" == 0 && ! -s "$runner_runtime_stderr" && \
+    "$(<"$runner_runtime_stdout")" == *'bytes=987654321'* ]] ||
+    fail 'runner memory proof did not report the kernel byte count'
+memory_retirement_line=$(first_file_line "$docker_log" 'logs --tail 80 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+memory_read_line=$(first_file_line "$docker_log" 'exec aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa cat /sys/fs/cgroup/memory.peak')
+memory_stop_line=$(first_file_line "$docker_log" 'stop runner')
+(( memory_retirement_line < memory_read_line && memory_read_line < memory_stop_line )) ||
+    fail 'runner memory proof did not read the kernel peak after child retirement and before stopping its supervisor'
+
+run_runner_runtime runner-memory-check \
+    FAKE_DOCKER_LOGS_OUTPUT=$'INFO event=child_started operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pid=17\nINFO event=child_retired operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa returncode=0 reason=exited\n' \
+    FAKE_DOCKER_WAIT_OUTPUT=0 \
+    FAKE_DOCKER_EXEC_STATUS=7
+[[ "$runner_runtime_status" == 7 && ! -s "$runner_runtime_stdout" && \
+    "$(<"$runner_runtime_stderr")" == *'memory.peak could not be read after child retirement'* ]] ||
+    fail 'runner memory proof hid the failed kernel read or claimed a measurement'
+assert_file_contains "$docker_log" 'down --volumes --remove-orphans' \
+    'runner memory proof did not clean up after the failed kernel read'
 
 run_runner_runtime FAKE_DOCKER_COMPOSE_RUN_STATUS=7
 mapfile -t runtime_commands < "$docker_log"

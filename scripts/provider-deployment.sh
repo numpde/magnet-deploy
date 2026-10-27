@@ -90,7 +90,7 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    runner-check)
+    runner-check|runner-memory-check)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
@@ -1433,6 +1433,17 @@ run_runner_check() {
     done
     (( retirement_observed )) || fail \
         'Cannot complete runner proof: the successful provider probe was not followed by the latest native child retirement within 30 seconds.'
+    if [[ "$action" == runner-memory-check ]]; then
+        local peak_memory_bytes
+        status=0
+        peak_memory_bytes="$(
+            run_bounded 5s docker exec "$runner_container" cat /sys/fs/cgroup/memory.peak
+        )" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot measure runner cgroup peak memory: Linux cgroup memory.peak could not be read after child retirement.'
+        printf 'Runner cgroup peak memory: RUNNER=%s TARGET=%s bytes=%s image=%s scope=cold-load-and-composition-proof\n' \
+            "$runner" "$target" "$peak_memory_bytes" "$exact_runner_image"
+    fi
     status=0
     run_runner_check_compose 45s stop "$runner_check_service" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
@@ -4004,7 +4015,7 @@ case "$action" in
         run_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
-    runner-check) run_runner_check ;;
+    runner-check|runner-memory-check) run_runner_check ;;
     runner-logs) follow_runner_logs ;;
     status) run_deployment_status ;;
     up) run_deployment_up ;;

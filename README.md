@@ -151,6 +151,14 @@ the container. Host Python is not a supported verification lane. Dependency
 resolution and runner-image construction are explicit networked operations
 documented by `make help`.
 
+With a built runner image, `make runner/test/memory RUNNER=<runner> TARGET=<target>`
+runs the existing composition proof and reads Linux `memory.peak` after child
+retirement, before stopping its supervisor. This measures whole-container
+charged memory, including the worker, supervisor and accounted file cache.
+For E01/E02, the scope includes cold loading and the same authored fixture at
+three result verbosity levels with the production decode policy. It does not
+measure GPU memory or qualify every input and internal protocol limit.
+
 The model-behavior lane receives the interpreter endpoint directory as
 `CONFIG_DIR`; the production provider container mounts it read-only at
 `/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`.
