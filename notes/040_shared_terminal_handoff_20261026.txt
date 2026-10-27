@@ -354,7 +354,7 @@ The original deployment/receipt evidence above qualifies the delivery/API cut.
 The SDK adoption commit is 160d1fa92473752127c5a48b9949ba1009de5e71. Local CPU
 images for E01, E02 and G01 built successfully, and each imports the installed
 provider-core 0.2.3 package. The maintained localhost replacement completed with
-E01 and E02 healthy and product status ready, using the unchanged magnet-fw-a
+E01 and E02 healthy and product status ready, using the unchanged <binding>
 shared delivery binding. The provider image is
 sha256:48f51bc3fecd17aa72a9a7ee9ee69c2a040464e492887ef2b4f2f15218ce20a1;
 its input identity is

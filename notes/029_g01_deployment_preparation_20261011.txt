@@ -1,7 +1,7 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
-Status: the interpreter-enabled ProArt stack is deployed at nmr-dapp32-com;
+Status: the interpreter-enabled ProArt stack is deployed at <deployment>;
 the latest canonical activation/status checks reported healthy and ready.
 E01/E02 use CPU and G01 uses the saved Ada CUDA target. Native private proofs
 passed; OpenAI has bounded interpreter qualification. Qwen remains configured
@@ -384,7 +384,7 @@ original sdist or establish cache-independent reconstruction.
 
 Mode none denies installer RUN networking, sets UV_OFFLINE=1 and avoids forced
 pulls; it does not deny frontend/base source resolution. Large downloads must
-use WLAN wlp10s0, not the USB default route. The maintained rootless path is
+use WLAN <selected-interface>, not the USB default route. The maintained rootless path is
 implemented with offline integration tests and the native CPU proofs below;
 CUDA qualification is still outstanding. Both image-build commands use the existing operator choice:
 IMAGE_BUILD_INTERFACE=system retains normal Docker routing; a host interface
@@ -399,7 +399,7 @@ authorized. Full CUDA installer/image/export/runtime proof remains required.
 
 On this host, select WLAN explicitly for every CPU/CUDA image build that may
 download large dependencies. The CPU qualification command is:
-  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 IMAGE_BUILD_INTERFACE=wlp10s0
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 IMAGE_BUILD_INTERFACE=<selected-interface>
 This command succeeded in the CPU proof recorded below; CUDA remains separate.
 
 The maintained ownership chain is scripts/provider-deployment.sh:
@@ -501,7 +501,7 @@ The unchanged full CUDA lock installation and pip check succeeded. Exporter,
 Docker-loaded image and existing caller resolver agreed on the final identity.
 The builder mounted the same owned cache volume recorded in the CPU proof and
 had no GPU device request. Live outbound proxy sockets carried the kernel
-wlp10s0 device binding; large CUDA dependencies downloaded over WLAN without
+<selected-interface> device binding; large CUDA dependencies downloaded over WLAN without
 changing the host default route. Normal completion removed the builder, service
 cgroup, operation and captured inputs. Earlier individual-wheel staging was
 not a full installation proof; this successful maintained build supersedes it.
@@ -572,7 +572,7 @@ Reasons for this host-specific posture and exact primary references:
 Remaining delivery gates
 ------------------------
 The maintained image builder now selects a local G01 provider package with:
-  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=<selected-interface>
 PRODUCT is a literal command-line choice for image builds and the nominal
 provider proof. Omission still selects default; deployment and interpreter-
 resilience commands remain default-only. Selecting G01 does not activate a
@@ -598,9 +598,9 @@ Local G01 provider-image proof, 12 October:
 The first operation stopped before builder creation after a registry CDN 502
 while acquiring the pinned builder image. Authenticated native retirement,
 cleanup and stop/join receipts recorded no builder; diagnostics/capture remain
-private under state/image-builds/operation.4b0dfc5533c42826967709aa50254781.
+in the private build-operation directory.
 The same public command then succeeded without changing pins, routes or policy,
-and without manual reconciliation (operation 097897359953829446ac79c97111a9c2).
+and without manual reconciliation.
 Full installation/pip check and installed
 inventory comparison passed; exporter, loaded image and caller resolver agreed.
 The unchanged shared cache key recorded above served the retry. The successful
@@ -877,7 +877,7 @@ Final CUDA image/runtime refresh, 12 October:
   Source: e102515f34cb7a166c2cec53ef6abfd145ad5599
   Input: sha256:7b069f302bfe4cbf31544edd4dcfda7ffd9f795d3f60c01ccd8e573531749a91
   Image: sha256:0a42c995afd436c75e4b4a9f7abb8ab71e28cfadfd82570c830c82184bbe75de
-  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 IMAGE_BUILD_INTERFACE=wlp10s0
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 IMAGE_BUILD_INTERFACE=<selected-interface>
 The supported build exited 0. Live Docker inspection confirmed rootlesskit,
 no GPU grant and the same shared BuildKit cache volume as earlier builds. The
 new operation 705ea4d5fe38b27350028d60cbab6522 retired; its builder, service cgroup
@@ -967,7 +967,7 @@ G01 journal-inspection proofs; that runtime gate remains open.
 Public API/catalog/selection authority and scientific qualification are unchanged.
 
 Current G01 provider image and installed-command evidence:
-  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=<selected-interface>
   Source: ce433fe3ec7dffa3ad2b34ebed10edbd614bf33d
   Input: sha256:341e968d901019062f38bee312afdd4df9deeb0d0f465c1294108c4d5b9d8d53
   Image: sha256:b3146be0c7c9c0e7c6b5bd4973bc3eda3ccffeb1ba4fcc5312fe44aaaf96f7e1
@@ -1108,7 +1108,7 @@ not_before is inclusive; optional not_after is exclusive. Select target and,
 for CUDA, gpu_device in deployment.toml [implementations.g01]; binding settings
 are in implementations/g01.toml under the same deployment config directory.
 Ensure an input-matched provider image, building only if absent or its inputs changed:
-  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+  make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=<selected-interface>
 Install the already-issued credential selected by the configured signing identity:
   make provider/credential/install DEPLOYMENT=<name> [NMR_API_V1_DIR=/absolute/issuer-checkout]
 These local commands neither issue credentials nor approve/register an API
@@ -1124,7 +1124,7 @@ checkpoint.pt, config.yaml and artifacts.sha256; require a clean committed sourc
 Whole-checkout cleanliness means no tracked or unignored changes reported by
 git status; ignored private inputs remain allowed and must not be committed.
 For either a new deployment or changed artifacts, ensure the selected runner image:
-  make runner/image/build RUNNER=g_01_nmr_forward TARGET=<selected-target> IMAGE_BUILD_INTERFACE=wlp10s0
+  make runner/image/build RUNNER=g_01_nmr_forward TARGET=<selected-target> IMAGE_BUILD_INTERFACE=<selected-interface>
 An existing image may instead be reused only when its immutable identity and
 component/input/target labels match that committed release. Build provider only
 if its own inputs changed. Named CUDA targets require a reserved gpu_device in
@@ -1205,7 +1205,7 @@ Host recovery-log proof and corrected synthetic fixtures: 11420f1.
 These results supersede earlier fixed-only G01 diagnostic behavior, not the
 scientific or public-activation limits above. See note 030 sections 1 and 2.
 
-Final immutable images, all built using IMAGE_BUILD_INTERFACE=wlp10s0:
+Final immutable images, all built using IMAGE_BUILD_INTERFACE=<selected-interface>:
   CPU runner: sha256:f006b1c12293bf9b9559b3d1490817e2b4827bca671c143b4361c01b2bcb7df0
   CPU inputs: sha256:27f68e988ac0a0d523780ed3777efc94fa6f77870b292dfa7acbbe6a60427c8d
   CUDA runner: sha256:67c2696b53a5bd7a79c2f202ef731eaaf0581be1d35f51cec43d7f55e970468d
@@ -1341,7 +1341,7 @@ Replacement image qualification at 2de1bbb, 12 October 2026
 ---------------------------------------------------------
 Source revision: 2de1bbbebcdbed4e39a826eb4916100bde3868d3.
 Both replacement builds used the maintained runner/image/build command with
-IMAGE_BUILD_INTERFACE=wlp10s0, sequentially through the shared builder lease.
+IMAGE_BUILD_INTERFACE=<selected-interface>, sequentially through the shared builder lease.
 Their immutable image IDs and revision/input labels were independently inspected:
   CPU runner: sha256:7a8b04b8e3e2c33c33ebc3d00f266e58bbc942f3f0edd5e1340e1d0fde1d4bb7
   CPU inputs: sha256:1cb88d4a8103d8679447b8017bd0928bd529953772f0a8db538811807a76a3f5
@@ -1357,7 +1357,7 @@ The first CPU build stopped before builder creation. Skopeo reported Bad Gateway
 while acquiring the pinned builder; the local interface-bound proxy logged a
 device-bound OSError. This does not establish a registry failure or its cause.
 Matching no-builder retirement, cleanup and stop/join receipts remain with the
-failed operation state/image-builds/operation.5f7ba01283fc3bb90bf6708fc57bf349.
+private failed-operation directory.
 One independently reviewed retry with identical inputs and WLAN selection
 succeeded; no route, pin, daemon policy or source change was used to recover.
 
@@ -1399,7 +1399,7 @@ Final make test/unit passed 784 tests in 11.783 seconds. The posture suite
 (195 tests, 56.763 seconds) and private-peer suite (20 tests, 0.165 seconds)
 passed before the final prose-only processor comment correction.
 
-make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=wlp10s0
+make provider/image/build PRODUCT=g01_local IMAGE_BUILD_INTERFACE=<selected-interface>
 built and verified the committed provider through the shared selected builder:
   Provider image: sha256:1217e2032b08f10c36a794470b986e4d9f5695e1448abe38b5a58ac0a5b670a6
   Provider inputs: sha256:a46c71318c699e633a3e25288023aaf5e2561b83d60446280d035ac4001e1948
@@ -1451,7 +1451,7 @@ Two independent source/diff audits found no blockers. These checks include
 scripted frames and prove adaptation/privacy, not new checkpoint inference.
 
 Replacement native proof: provider image built and verified from cb5f64f
-through canonical make provider/image/build PRODUCT=proart over wlp10s0:
+through canonical make provider/image/build PRODUCT=proart over <selected-interface>:
   image sha256:e284b4203bcb34b4cad341e744370636e96ae517ad0e169d7f90657b8cd0c65f
   inputs sha256:929352a8cbb481eeb8d484d6e001708df02831de320826fbc9727cb7a758ab97
 Canonical make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
@@ -1508,7 +1508,7 @@ all eight authored cases without credentials or network access.
 First opt-in live qualification used the existing dapp32 E02 endpoint directory
 with CASE=ethanol__g01_supplied_smiles, MODE=normal, REPEATS=1 and model-output
 capture disabled. The local qwen3.8-flash-next endpoint failed its preliminary
-transport check with HTTP 400. codah-openai-gpt-5-6-luna passed the preliminary
+transport check with HTTP 400. <configured-endpoint> passed the preliminary
 check and supplied-value extraction in one turn. The overall Make lane failed:
 two endpoint checks, one endpoint-check failure, one executed behavior case,
 zero behavior failures and one unexecuted case. This is not qualification of the
@@ -1551,8 +1551,7 @@ dirty-checkout refusal above for G01 runner and ProArt native composition only.
 The subsequent standalone PRODUCT=g01_local WLAN provider image build failed
 before reporting an image success. Its retained worker log records Bad Gateway
 while fetching a Docker Hub CDN image configuration. No new standalone provider
-image or native proof success is claimed. Operation diagnostics remain at:
-  state/image-builds/operation.1d8e637dff11681e089788052b05b2b6
+image or native proof success is claimed. Operation diagnostics remain in the private build-operation directory.
 Its cleanup-complete record exists. Builds/proofs stopped there without a retry,
 manual workaround, endpoint edits or production deployment. The standalone
 native proof and Qwen endpoint qualification remain unresolved. Do not infer a
@@ -1569,7 +1568,7 @@ Authorized WLAN recovery and remaining qualification
 -----------------------------------------------------
 The user authorized one retry of the failed standalone download/build, over
 WLAN only. Canonical make provider/image/build PRODUCT=g01_local with
-IMAGE_BUILD_INTERFACE=wlp10s0 succeeded from source 712830a:
+IMAGE_BUILD_INTERFACE=<selected-interface> succeeded from source 712830a:
   image sha256:91f2bd3f3e93e974d1bfb63260a09fa3a27e5c6fc253bb7bb1cc2386be5535ab
   inputs sha256:a292dd147015cff63e3dd1eac9631b4ecad1a494f1bb50cfadbf7eacb2c83ab3
 No routing/interface fallback or endpoint change was used, and no production
@@ -1615,7 +1614,7 @@ bounded qualification is evidence for that route, not an every-endpoint-green
 gate or a reason to disable Qwen. Focused peer audits found no further concrete
 source/workflow blocker; no backend or shared request policy was changed.
 
-Canonical make provider/deployment/up DEPLOYMENT=nmr-dapp32-com succeeded.
+Canonical make provider/deployment/up DEPLOYMENT=<deployment> succeeded.
 Startup validation passed; all three runner health gates and provider health
 passed. The deployed ProArt provider is:
   image sha256:78653319cc5bb91546b6c10e1d90c736d961ff4de993148510951c50ab334be1
@@ -1693,7 +1692,7 @@ do not freeze the corpus count; corpus inventory has its own proof. No model
 rerun was needed because selection, transport and evaluation remained unchanged.
 
 The worker ran canonical interpreter/model-behavior with IMPLEMENTATION=g01,
-the existing E02 CONFIG_DIR, ENDPOINT=proart-llm-2-gemma-4-12b, MODE=all,
+the existing E02 CONFIG_DIR, ENDPOINT=<configured-endpoint>, MODE=all,
 REPEATS=1 and SHOW_MODEL_OUTPUT=0. Only that endpoint/model gemma-4-12b was checked
 and called. Preflight passed; all eleven normal evaluations passed in one turn:
 four supplied-value submissions and seven input-problem refusals. The existing
@@ -1713,7 +1712,7 @@ Worker-led E01/E02 Gemma-only comparison
 ----------------------------------------
 The user then requested E01/E02 interpreter tests with Gemma. The worker ran
 both canonical interpreter/model-behavior lanes sequentially, with the same
-existing E02 CONFIG_DIR, ENDPOINT=proart-llm-2-gemma-4-12b, MODE=all, REPEATS=1,
+existing E02 CONFIG_DIR, ENDPOINT=<configured-endpoint>, MODE=all, REPEATS=1,
 SHOW_MODEL_OUTPUT=0. Each selected only Gemma and passed preflight. Both Make
 commands exited 2; neither command was rerun. Existing transport retry policy
 was not changed, and no other endpoint, configuration or deployment was changed.
@@ -1745,7 +1744,7 @@ Independent review and canonical test/unit (816 tests),
 check/interpreter-model-behavior and check/runner-selector passed.
 
 The worker reran E01 and then started E02 using the existing E02 CONFIG_DIR,
-ENDPOINT=proart-llm-2-gemma-4-12b, MODE=all, REPEATS=1,
+ENDPOINT=<configured-endpoint>, MODE=all, REPEATS=1,
 CONTINUE_ON_TRANSPORT_FAILURE=1 and SHOW_MODEL_OUTPUT=1. Diagnostics remained
 private tool-session output; no captured prompts or replies were committed.
 Normal and forced-repair evaluations may share a source; evaluation counts
@@ -1798,7 +1797,7 @@ unchanged. These ignored private files were not committed. The loader's .toml
 suffix filter excludes them. Other endpoint configuration was unchanged.
 
 At the user's subsequent request, canonical provider/deployment/up with
-DEPLOYMENT=nmr-dapp32-com and explicit local Docker socket succeeded, followed
+DEPLOYMENT=<deployment> and explicit local Docker socket succeeded, followed
 by a separate canonical provider/deployment/status reporting ready. Startup
 validation passed and the provider became healthy. A fresh private input bundle
 was activated.
@@ -1856,11 +1855,11 @@ twelve normal cases in one turn, including unsupported DMSO refusal with zero
 constructor attempts, and exact-preservation forced repair in two turns with
 one injected rejection. First and final values were checked unchanged. Preflight
 passed, no evaluations were skipped, canonical exit=0. Endpoint was
-codah-openai-gpt-5-6-luna, model gpt-5.6-luna; other endpoints were not called.
+<configured-endpoint>, model gpt-5.6-luna; other endpoints were not called.
 This is authored interpreter qualification, not a
 scientific prediction or public Job proof. No raw prompts/replies were committed.
 
-Canonical provider/image/build PRODUCT=proart IMAGE_BUILD_INTERFACE=wlp10s0
+Canonical provider/image/build PRODUCT=proart IMAGE_BUILD_INTERFACE=<selected-interface>
 failed before reporting any image success. BuildKit bootstrap encountered
 HTTP Bad Gateway while contacting registry-1.docker.io/v2/ for pinned
 moby/buildkit@sha256:946cf909534b789c9b84af75e6d4f8cb23c3b9cb387daec5ba0f4878a3e4647c.
@@ -1875,7 +1874,7 @@ Successful canonical retry and activation (2026-10-13)
 ------------------------------------------------------
 The user authorized retry. Canonical provider/image/build PRODUCT=proart and
 runner/image/build RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 both succeeded
-with IMAGE_BUILD_INTERFACE=wlp10s0. Permission-review timeouts occurred before
+with IMAGE_BUILD_INTERFACE=<selected-interface>. Permission-review timeouts occurred before
 command execution; each used the tool's one permitted retry, not a retry of a
 failed Make operation. No alternative build path was used.
 Both images record source revision d5e6928470427692225686cf2fc85420e4a5b434.
@@ -1893,7 +1892,7 @@ succeeded. The canonical disposable project removed its runner and volume.
 This closes the updated native-proof limitation recorded above, without
 claiming numerical parity, scientific accuracy or training noninterference.
 
-Canonical provider/deployment/up DEPLOYMENT=nmr-dapp32-com then succeeded.
+Canonical provider/deployment/up DEPLOYMENT=<deployment> then succeeded.
 Startup validation passed; separate provider/deployment/status reported ready
 and provider healthy after approximately two minutes. A fresh private input
 bundle was activated.
@@ -1994,7 +1993,7 @@ illegal forwarding for all five kinds and proves received private values are not
 echoed. Publication tests exercise real canonical Attempt-failure serialization.
 
 Canonical runner/image/build RUNNER=g_01_nmr_forward TARGET=cpu-x86_64 with
-IMAGE_BUILD_INTERFACE=wlp10s0 passed the three native worker/checker test modules
+IMAGE_BUILD_INTERFACE=<selected-interface> passed the three native worker/checker test modules
 owned by Dockerfile.runner and produced a verified image:
 sha256:dd2f99a3c908ebe0b9c449821c4b392dc028d192bda064cb7ee12c87b6dad5d3,
 inputs sha256:50dedd5819eb6820fcde9f19ee3a4c9647c4b5ea9b7e8dec855980b8ed802d2f.
@@ -2050,13 +2049,13 @@ No deployment, native-source repin or training action is part of this follow-up.
 
 Requested dapp32 redeployment stopped at G01 build (2026-10-14)
 -------------------------------------------------------------
-Canonical provider/deployment/status initially reported nmr-dapp32-com ready
+Canonical provider/deployment/status initially reported <deployment> ready
 with its previously recorded images and persistent volumes. Saved selectors
 remain PRODUCT=proart, E01/E02 cpu-x86_64 and G01 cuda13-x86_64 on the same Ada
 UUID. Independent review confirmed all three runners consume the changed
 shared supervisor, so the requested update builds all three plus the provider.
 
-With explicit local Docker socket and IMAGE_BUILD_INTERFACE=wlp10s0, canonical
+With explicit local Docker socket and IMAGE_BUILD_INTERFACE=<selected-interface>, canonical
 provider/image/build and E01/E02 runner/image/build succeeded at revision
 cdf32d4bf701c76525667e9a978ad25bc9b90632:
 Provider image sha256:6e40ed5f0620410c6a55abdcc9de359aa1d7bb23e3341ec8dfa48e64734a4f12,
@@ -2067,8 +2066,8 @@ E02 image sha256:a76957d9f6c03b26e1bf18b6db37d48b4bee2f48475dffa0fd3293edf77753d
 inputs sha256:79d4330d2d3ba78d0255b5d73ea7b0ef3b218d934d0b3b5b89a8fb59261703aa.
 
 Canonical G01 CUDA13 runner/image/build failed with Make exit 2 during pinned
-moby/buildkit bootstrap, before source compilation or image success. Diagnostic:
-state/image-builds/operation.1847ed44c1dbb24794a65ba4599d8e44/worker.f7ff4da37ed790d2/002.log.
+moby/buildkit bootstrap, before source compilation or image success.
+The owned build-operation diagnostics recorded the failure.
 The registry-1.docker.io manifest request returned Bad Gateway; proxy.log also
 records a device-bound connection OSError without request contents. These facts
 do not establish a source defect or the underlying registry/routing cause.
@@ -2088,7 +2087,7 @@ revision f924269b89c1a8946b966f320eb76ba749d6844c.
 The provider/E01/E02 images recorded above were reused: the intervening commit
 changed only notes, not their content identities. No alternate build path was used.
 
-Canonical provider/deployment/up DEPLOYMENT=nmr-dapp32-com passed startup
+Canonical provider/deployment/up DEPLOYMENT=<deployment> passed startup
 validation, recreated all four services and reported ready. Separate canonical
 provider/deployment/status confirmed the expected image/input identities,
 provider healthy, all services running, retained runner-session and terminal-

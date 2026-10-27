@@ -128,7 +128,7 @@ complete the following request using the same worker.
 The standard make runner/image/build and make runner/test/runtime lanes passed
 for both cpu-x86_64 images, with fixed release checkpoints. The final runner
 source candidate is 946ab6d73f4c0e8cb8e46f9c6d714c7a3d5ecf88 in the clean
-qualification snapshot /tmp/magnet-opaque-final-hxwv2j67. This satisfies the
+qualification snapshot. This satisfies the
 operator lane's committed-source requirement through a temporary snapshot.
 Exact identities:
 

@@ -63,7 +63,7 @@ upstream-triggered process exits. In particular, current Hello rejection and
 reconciliation protocol-failure paths remain outside this milestone.
 
 All 186 focused installed checks passed: 49 HTTP, 9 pacing, 24 events, 61 lane
-and 43 provider-process checks. Final log: /tmp/magnet-feed-recovery-final.log.
+and 43 provider-process checks.
 make check/image-build-inputs and git diff --check also passed. Independent
 source-aware review found no blocking issue for this bounded milestone and
 retained the pacing-contract caveat for discussion. No broad suite was run.

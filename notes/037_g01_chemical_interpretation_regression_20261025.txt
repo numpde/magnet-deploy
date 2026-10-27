@@ -54,7 +54,7 @@ claims. Scripted checks establish plumbing/expectations, not actual LLM behavior
 
 Actual interpretation used the existing opt-in interpreter/model-behavior target,
 IMPLEMENTATION=g01, MODE=normal, REPEATS=1, SHOW_MODEL_OUTPUT=0 and explicit CASE.
-Selected existing endpoint codah-openai-gpt-5-6-luna/model gpt-5.6-luna, using the
+Selected existing endpoint <configured-endpoint>/model gpt-5.6-luna, using the
 actual G01-configured shared endpoint directory; no endpoint configuration changed.
 All six cases passed in one interpretation turn:
   g01__chloromethane_name / chloromethane_formula / chloromethane_smiles;

@@ -153,8 +153,8 @@ Live interpreter checks
 -----------------------
 Four bounded E01 checks select the existing acetone__clear_prose case
 (no preference, expected medium) and verbosity_low/medium/max reviewed fixture
-cases. The configuration is codah-openai-gpt-5-6-luna, whose configured
-destination is https://api.openai.com/v1. These are credentialed outbound model
+cases. The configuration is <configured-endpoint>, model gpt-5.6-luna, with
+configured destination https://api.openai.com/v1. These are credentialed outbound model
 requests and potentially billable; they use authored public fixture inputs.
 Each maintained invocation first sends a tiny endpoint check, then permits up
 to three fixture interpretation turns with at most two HTTP attempts per turn.

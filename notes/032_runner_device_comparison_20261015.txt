@@ -5,7 +5,7 @@ G01 was faster on CPU for every measured case on ProArt, including a synthetic
 158-atom graph near its configured 160-atom limit. CPU is the better candidate
 for this runner's measured serial workload. This does not select a device for
 E01/E02, establish scientific equivalence, or measure a representative job mix.
-The measurement left nmr-dapp32-com on its saved CUDA target. The subsequent
+The measurement left <deployment> on its saved CUDA target. The subsequent
 authorized CPU deployment is recorded below.
 
 Measured configuration

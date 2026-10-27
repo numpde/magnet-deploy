@@ -3,8 +3,7 @@ Contract projection ownership after the richer NMR API refactor
 Both projections now use API ddd3761be4b1ad64581ca5fa6f730c86afe3e069.
 The prior request/success/signing projection pinned 452d8ff; its candidate diff
 failed because a second local error parser assumed every status had a singular
-inline problem type. Checks-first evidence:
-/tmp/magnet-current-api-projection-diff.log.
+inline problem type. The candidate comparison demonstrated this failure.
 
 Keep request, success, route, signing and size constraints in the existing
 upstream projection. Remove its redundant problem status/type fields and local
@@ -29,8 +28,7 @@ problem_kinds and problem_vocabulary dependencies directly from the same Git
 object; it does not copy their behavior into provider code.
 
 Maintained upstream-contracts/write and no-write check pass, including signing.
-25 contract and 93 repository checks pass:
-/tmp/magnet-projection-consolidation-green.log.
-Candidate comparison /tmp/magnet-current-api-projection-diff-fixed.log reports
+25 contract and 93 repository checks pass.
+The corrected candidate comparison reports
 only the redundant error-field removals; no schemas, limits or descriptions
 changed. Full real API/provider lifecycle acceptance remains separate.

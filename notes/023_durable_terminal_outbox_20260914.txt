@@ -53,9 +53,8 @@ against that bound and are converted to retained records on durable publication.
 This prevents foreseeable logical-capacity exhaustion after computation; it does
 not assert a filesystem free-space guarantee or survive as a start-operation log.
 
-Evidence: /tmp/magnet-outbox-review-red.log and independent receipt cases in
-/tmp/magnet-outbox-receipt-review-red.log; corrected checks in
-/tmp/magnet-outbox-review-green.log: 184 integration and 88 posture checks pass;
+Initial regression and independent receipt cases failed before correction.
+After correction, 184 integration and 88 posture checks pass;
 668 unit checks have only the five previously documented model/interpreter
 baseline failures. Cause/constraint retention and first-send certainty are still
 outstanding review corrections, not implied solved by storage changes.
@@ -80,13 +79,12 @@ hold immutable bytes. Read outages do not reenter terminal delivery. A bound
 snapshot is retained and revalidated but never becomes a terminal receipt.
 
 TerminalReportRetained routes explanations through the existing event logging
-policy. Actual fixture-backed initial output is captured in
-/tmp/magnet-terminal-audience-output.txt. Reopened descriptions preserve the
-cause, IDs, recovery constraint, and observed snapshot. This is provider ops/dev
+policy. Fixture-backed initial output was inspected. Reopened descriptions
+preserve the cause, IDs, recovery constraint, and observed snapshot. This is provider ops/dev
 output evidence, not proof that an explanation reached an end user or that a
 real deployed restart has been exercised.
 
-Verification: /tmp/magnet-outbox-final-validation.log: 672 unit checks with only
+Verification: 672 unit checks with only
 the five documented baseline scientific/interpreter failures; 184 integration,
 88 posture, and 24 contract checks pass. Read-only downstream/real API lifecycle
 acceptance, persistent-volume runtime proof, supported ops resolution commands,
@@ -100,10 +98,9 @@ return emits a retained/unconfirmed explanation, preserves the exact obligation,
 and returns zero only for a requested graceful stop; otherwise it returns one.
 It does not announce recovery or admit lanes. This does not change Hello policy.
 
-Checks-first evidence: /tmp/magnet-startup-unconfirmed-red.log. Corrected 185
-integration and 88 posture checks pass in /tmp/magnet-startup-unconfirmed-green.log.
-Actual event-policy output and repeated 185-test integration success are captured
-in /tmp/magnet-startup-unconfirmed-output.log, including both stop-event cases.
+The startup-return regression failed before correction. Corrected 185
+integration and 88 posture checks pass. Actual event-policy output was inspected,
+including both stop-event cases; the 185-test integration run passed again.
 Confirmed archival rows remain excluded from logical active-slot capacity;
 archive disk retention is a separate outstanding operational concern.
 
@@ -115,13 +112,11 @@ current credentials. Runtime and inspection share retained-command facts; a clos
 presentation document rejects unexpected payload fields. Inspection does not
 resolve held commands or attest user delivery.
 
-Independent root container evidence: /tmp/magnet-restart-proof/result.json and
-verify.sh/probe.py/original.jsonl/replacement.jsonl exercise committed e779a49
-installed provider image, SIGKILL during send (exit137), and replacement container
-with the same named volume. Exact body hash 750ad0... and prior uncertainty
-survive; replacement receipt validates on reopening. This is a controlled API
-adapter proof, not a real API or full provider lifecycle proof. Image build log:
-/tmp/magnet-outbox-provider-image-build.log.
+An independent container experiment exercised the committed e779a49 installed
+provider image, SIGKILL during send (exit137), and replacement container with
+the same named volume. Exact command bytes and prior uncertainty survive;
+replacement receipt validates on reopening. This is a controlled API adapter
+proof, not a real API or full provider lifecycle proof.
 
 Same-status inspection evidence (2026-09-19)
 ------------------------------------------

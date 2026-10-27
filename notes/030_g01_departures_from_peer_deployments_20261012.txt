@@ -2,7 +2,7 @@ G01 departures from the E01/E02 deployment precedent
 ===================================================
 
 Current operational status, 13 October 2026: the interpreter-enabled ProArt
-stack is deployed at nmr-dapp32-com; canonical status reported healthy and ready.
+stack is deployed at <deployment>; canonical status reported healthy and ready.
 Qwen remains configured under the accepted-down decision. Public API discovery,
 selection and execution remain unproved; readiness is not an accepted hello or
 catalog-visibility proof. Precise activation and qualification limits are in
@@ -256,10 +256,9 @@ quality. Failure cleanup publishes raw participant logs only for default; G01
 and ProArt retain private evidence. No shared deployment or runner policy changes.
 The installed suite passed 801 tests (13.611 s), posture 196 (62.861 s), and the
 image-input fixture passed. The first ProArt image build failed fetching pinned
-BuildKit from Docker Hub with HTTP 502; retained diagnostics are under
-state/image-builds/operation.0e17ff73c67776a875e61f808f5b3e78 and its cleanup receipt
-exists. At that checkpoint, no image success or native combined runtime proof
-had been established.
+BuildKit from Docker Hub with HTTP 502; retained diagnostics remain private,
+and its cleanup receipt exists. At that checkpoint, no image success or native
+combined runtime proof had been established.
 
 Native combined qualification: completed 13 October 2026, before 06:12 UTC,
 with clean source b9312a17aae0af2535c4f693b51d7553b89e2858. The maintained
@@ -287,7 +286,7 @@ Qualified immutable images and selected input identities:
   Reviewed private-peer/test image:
     sha256:b66c7f7532e612f59583e5b0cfa032d7a2ecaca894b1f5a6ade8283e68dd1626
 The provider/E01/E02 artifacts were built from a01d4ed4df60e9052e6c51ceb04f3d08448f9cd8
-through IMAGE_BUILD_INTERFACE=wlp10s0 and the shared selected-builder cache.
+through IMAGE_BUILD_INTERFACE=<selected-interface> and the shared selected-builder cache.
 b9312a1 folds source-intent-only fixture docstrings into that local commit; these
 excluded proof-source changes do not change selected provider/runner inputs.
 The local lightweight tag build/proart-20261013-a01d4ed retains the original

@@ -20,7 +20,7 @@ records are not delivery of an explanation to an end user. Actual lifecycle
 recovery, audience action guidance and downstream user presentation still need
 the full refactor's verification; this adapter slice does not establish them.
 
-Checks first: /tmp/magnet-current-fullwire-red.log demonstrated twelve failing
+Checks first: the focused regression run demonstrated twelve failing
 subcases across lost 503 evidence, false rejection certainty, and malformed
 404/409 classification. The five unrelated scientific/interpreter unit failures
 pre-existed this change. Current adapter regressions pass in the maintained
