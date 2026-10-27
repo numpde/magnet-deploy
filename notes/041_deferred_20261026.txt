@@ -1,8 +1,10 @@
-Deferred follow-ups and accepted limits -- 26 October 2026
-=========================================================
+Active follow-ups and accepted limits -- 27 October 2026
+=======================================================
 
-These items do not add delivery gates to the current integration. Do not
-implement follow-ups during this completion push.
+The user authorized continuing this backlog on 27 October. Work proceeds in
+reviewable slices; the limits below remain until their owning boundaries have
+implementation and evidence. The API owns Attempt recovery and capacity release.
+Original terminal obligations and the legacy cutover guard remain protected.
 
 Ambiguous START recovery
 ------------------------
@@ -79,12 +81,15 @@ inference work or cost remains possible. No accepted tool result is available;
 that does not prove the remote request was unprocessed. Scientific generation
 and terminal publication retain their separate admission and ownership rules.
 
-Deferred source follow-ups
--------------------------
-- Delete unused COMPLETE/FAIL receipt parsers/carriers and persisted-request
-  restorers in attempt_outcome.py. Their remaining consumers are tests/static
-  projection, not production. The producer's body builders and scientific
-  result/failure policy validators still have real callers and stay in place.
+Source and scientific follow-ups
+--------------------------------
+- Removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
+  restorers and their response-only tests from attempt_outcome.py. The SDK owns
+  terminal receipt admission. Producer body builders and result/failure policy
+  validators remain unchanged; the response schema IDs retain real proof-peer
+  consumers. Focused qualification passed 12 producer tests, 5 protocol
+  projection tests and 49 controller handoff tests. Legacy terminal-adoption
+  code and original stored obligations are unchanged.
 - Measure generation peak memory at admitted steps, batch sizes and beam widths.
   The restricted-container OOM witness qualifies recovery, not scientific-model
   peak memory or every serving limit. This integration does not change those

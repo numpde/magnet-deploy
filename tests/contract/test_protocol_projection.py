@@ -7,8 +7,6 @@ import stat
 import unittest
 
 from magnet_provider.attempt_outcome import (
-    MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
-    MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
     MAX_CANONICAL_RESULT_BYTES,
     MAX_FAILURE_CODE_CHARS,
     MAX_FAILURE_MESSAGE_CHARS,
@@ -309,25 +307,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             set(attempt_read["properties"]["state"]["enum"]),
             expected_attempt_states,
         )
-
-    def test_response_shapes_match_projected_schemas(self) -> None:
-        response_fields = {
-            "execution_attempt_complete_response.v1.schema.json": (
-                attempt_outcome_contract._COMPLETE_RESPONSE_FIELDS
-            ),
-            "execution_attempt_fail_response.v1.schema.json": (
-                attempt_outcome_contract._FAIL_RESPONSE_FIELDS
-            ),
-        }
-        for filename, expected_fields in response_fields.items():
-            with self.subTest(schema=filename):
-                schema = _projected_schema(filename)
-                self.assertIs(schema["additionalProperties"], False)
-                self.assertEqual(set(schema["required"]), expected_fields)
-                self.assertEqual(set(schema["properties"]), expected_fields)
-
-
-
 
     def test_configured_identity_values_match_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")

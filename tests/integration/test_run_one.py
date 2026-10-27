@@ -39,8 +39,6 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-    AttemptCompleteReceipt,
-    AttemptFailReceipt,
     PreparedAttemptComplete,
     PreparedAttemptFail,
     prepare_attempt_fail,
