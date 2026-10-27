@@ -170,7 +170,7 @@ Completion properties
 Open integration decisions
 --------------------------
 The G01 binding is prepared against the user's tentative peaks_from_mol catalog
-contract. The local API seed at /home/ra/repos/nmr-api-v1 is migration
+contract. The local API seed at nmr-api-v1 is migration
 nmr_api/security/persistence/migrations/0030_seed_peaks_from_mol_analysis_kind.py,
 committed on local main as 654d7933d4ae745bd4abc054ae3383e714eef1e0, based on
 67bfc195d32cc48863015266c5c22a3857b6c7cc. It freezes the name
@@ -210,7 +210,7 @@ ab26679ec41ef4a471518583f017bd204625f2bf by
 models/g_01_nmr_forward/render_magnet_closure.sh. It remains unintegrated into
 active training. The deployment assembly is on topic branch
 g01-runner-deployment-20261011-cMevsc in the main checkout,
-/home/ra/repos/magnet-deploy; the main branch and production are unchanged.
+magnet-deploy; the main branch and production are unchanged.
 Temporary worktrees/probes may disappear; committed topic history remains in
 the owning repositories.
 
@@ -508,7 +508,7 @@ not a full installation proof; this successful maintained build supersedes it.
 No-write remote lock rechecks previously timed out and remain inconclusive;
 build success is not permission to change locked pins or indexes.
 
-  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=<selected-GPU-UUID>
 Two fresh boots of this image passed the same ten-input checkpoint-backed
 binding assertions as CPU. Attachment/readiness took 4.757 and 4.741 seconds,
 not prediction-only timings. Both runs required owner-loss exit status 72 and
@@ -545,7 +545,7 @@ Official BuildKit image identities admitted through native registry tooling:
   Root: sha256:946cf909534b789c9b84af75e6d4f8cb23c3b9cb387daec5ba0f4878a3e4647c
   amd64 child: sha256:f5a131a50b4dd414d1847904603d0f19a28ddd413f43a703c5c657196ca429a0
   Podman/Docker image ID: sha256:6b413ba85e10b089cf15193fad13ffa5f34b70174b208b630218e59f8084f31c
-The retry sources remain private under /tmp/g01-rootless-retry.fJAlEo/:
+The retry sources remain private:
   runtime.sh SHA256: 9fab92a0e5a4ca25ba226fb2b8abf7afbaf9b7857561945cd2fa9e37d3b58fa1
   cleanup-runtime.sh SHA256: afa571a1f63ec608ea81f608be66069abfd78b380380c446e64e5fbb7a4e5298
   context/Dockerfile SHA256: 1ccc92d33f07c371cb47202af0afa770903c67274c2bd6d75e3daff0ee69a298
@@ -885,7 +885,7 @@ and operation directory were removed. Historical failed-operation diagnostics
 were preserved. The host default routes were unchanged.
 
 Two separate supported runtime commands on the selected Ada UUID exited 0:
-  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=<selected-GPU-UUID>
 Each fresh boot passed the ten-input native H/C/joint, rejection, reuse and
 same-execution frame-fidelity assertions, then required runner owner-close 72.
 Attachment/readiness took 4.682 and 4.751 seconds, not prediction-only timings.
@@ -1006,21 +1006,20 @@ stable private proof checkout, keeping the main epoch8 release/training intact.
 This preparation alone did not prove native replacement. The completed manual
 operator proof is recorded below; no maintained named-runtime automation is provided.
 The first native transport preflight observed nmr.localhost resolving to
-172.17.0.1, matching the host's docker0 address. On this Docker 29.6.1 engine,
+the Docker host gateway, matching docker0. On this Docker 29.6.1 engine,
 the separately owned internal-network peer accepted the requested host binding,
 but NetworkSettings.Ports["8443/tcp"] was null: no host port was installed.
 Admission therefore stopped before a TLS client, HTTP exchange or inference.
 The exact ownership-validated peer and both empty owned networks were removed;
-final proof-root label queries found none. The 0700 run-local material remains
-under /tmp/magnet-g01-named-replacement.pLWkWX. No wider network fallback was
-used for that trial.
+final proof-root label queries found none. Run-local material remains private
+with mode 0700. No wider network fallback was used for that trial.
 A separately approved ordinary-bridge experiment then established the route.
 This matches the operator's ordinary Compose project bridge and host-gateway
 overlay, but grants otherwise-unneeded outbound connectivity to the trusted
 fixture; it is not an internal-network or hostile-code isolation claim. Only
 the exact fixture script and generated server TLS directory are mounted
 read-only: the peer receives no provider signing credential or writable source.
-Live image/network/mount/posture admission found 172.17.0.1:32768 -> 8443.
+Live image/network/mount/posture admission found <host-gateway>:<published-port> -> 8443.
 A client on a distinct owned ordinary bridge verified the private CA and
 nmr.localhost hostname with a five-second TLS connection timeout, exit 0.
 Its sole bind was the public CA. No HTTP exchange, API authority, inference,
@@ -1043,7 +1042,7 @@ hashes to ddc7c1c60a7a07185bf11debc2fb84d5e35d39178cd93158c6e040a2b405a817.
 Its paired runs/proart/forward_packing_full_extended-20261008-184129/config.yaml
 hashes to 4c44c7f8542c677fbc48e41cac1c49bfe967c729ede47c95ea959ca82945f829.
 The retention record binds that checkpoint/config pair. A stable private
-checkout at /tmp/magnet-g01-named-replacement.pLWkWX/checkout carried current
+checkout carried current
 operator code through both native artifact revisions. The committed-source
 build contract requires reviewed artifact bytes in local Git objects. The native
 proof below established loading/computation for this witness without weight or
@@ -1222,7 +1221,7 @@ Passed maintained commands:
   make test/unit                                           (784 tests)
   make check/container-posture                             (209 tests)
   make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
-  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=<selected-GPU-UUID>
   make provider/test/runtime PRODUCT=g01_local
   make provider/test/g01-recovery
 The ten-input CPU/CUDA scenarios preserve native/frame fidelity, admitted
@@ -1270,7 +1269,7 @@ scripted checker tests reject generic/private reasons, missing or wrong limits
 Passed maintained commands at 0a164ed:
   make check/container-posture                             (210 tests)
   make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
-  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347
+  make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cuda13-x86_64 GPU_DEVICE=<selected-GPU-UUID>
 CPU readiness took 4.091 seconds; CUDA readiness took 4.653 seconds. The
 admitted CPU/CUDA images and their input IDs listed in the preceding refresh
 were reused unchanged: this probe is excluded from runner image inputs.
@@ -1350,7 +1349,7 @@ Their immutable image IDs and revision/input labels were independently inspected
   CUDA inputs: sha256:f5019db35cf2dee9d7fbc26cd402771b21c4cbe32f60d7856ed9e9d2476a5aa2
 Both runner/test/runtime commands passed the eighteen-request native scenario
 described above. CPU readiness took 4.156 seconds; CUDA readiness took 4.511
-seconds on GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. Ada had 7327 MiB free and
+seconds on <selected-GPU-UUID>. Ada had 7327 MiB free and
 0% utilization immediately before and after the CUDA proof; these snapshots
 are not continuous monitoring or proof of training non-interference.
 
@@ -1378,7 +1377,7 @@ does not establish public API integration or scientific qualification.
 
 Local catalog and packaged offering proof, 13 October 2026
 --------------------------------------------------------
-API source: /home/ra/repos/nmr-api-v1 at
+API source: nmr-api-v1 at
 654d7933d4ae745bd4abc054ae3383e714eef1e0. The three-file slice adds migration
 0030 and extends test_analysis_kind_seed_migration.py and
 test_analysis_kind_discovery_authorization.py. Shared predecessor-schema tests
@@ -1623,12 +1622,11 @@ passed. The deployed ProArt provider is:
   inputs sha256:6c9c563587f90863a5461a3a8a7a3ef9805b6a953f6777a9c47c4dbf62a248ef
   build source f1f4a911e3e0877db47d023c5e176e9ccb399b54
 Later qualification commits change tests/notes, not these immutable inputs.
-The canonical frozen operator bundle is generation-p3zFh3WuXX under the protected
-dapp32 secret bundle directory; no secret values are recorded here.
+The operator input bundle was frozen in protected deployment storage.
 
 Post-activation canonical status reported provider running/healthy and ready.
 E01/E02 retain cpu-x86_64 and G01 retains cuda13-x86_64 on the saved Ada UUID
-GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. All three runner container IDs and image
+<selected-GPU-UUID>. All three runner container IDs and image
 IDs match the pre-activation status, but their uptime reset: the canonical
 workflow restarted runners and replaced the provider. This is not a claim that
 the runners were uninterrupted. The terminal-outbox volume and saved product,
@@ -1709,10 +1707,7 @@ executed=12, behavior_failures=0, unexecuted=0. Qwen/OpenAI were not called and
 their earlier evidence/limits are unchanged. This is bounded authored Gemma
 extraction, refusal and repair evidence, not scientific qualification or a
 production Job/public API workflow proof. No rebuild or redeployment occurred.
-Retained executor references: /root/g01_interpreter_proposal, exec session 96566;
-command chunk cd0dd5, preflight 144a53, forced repair a15386, case outputs 36f45b
-and a681a1, completion 8eb84b (exit 0). These reference the original worker run;
-no model rerun or captured model-response artifact was created for verification.
+No model rerun or captured model-response artifact was created for verification.
 
 Worker-led E01/E02 Gemma-only comparison
 ----------------------------------------
@@ -1738,8 +1733,6 @@ Its first case, acetone__clear_prose normal, failed transport_endpoint_unavailab
 in one turn with no constructor attempts. No E02 forced-repair case ran.
 These classifications do not identify a backend cause; no cause probe or fix
 was attempted. G01's earlier bounded success does not qualify E01/E02.
-Retained executor references: /root/g01_interpreter_proposal; E01 session 24490,
-completion chunk aec034; E02 session 83278, completion chunk cbed15.
 
 Full Gemma comparison and transport investigation (2026-10-13)
 --------------------------------------------------------------
@@ -1771,41 +1764,14 @@ Marker checks cover any assistant turn, including a turn ending in refusal.
 Wrong terminal actions include unavailable outcomes after constructor repair
 exhaustion. Substantive supplied-value failures included altered atom counts,
 omitted supplied boron and choosing a frequency despite conflicting values.
-Forced repair passed two of six evaluations. Retained executor: worker
-/root/g01_interpreter_proposal, E01 session 9503, completion chunk 178f6d.
+Forced repair passed two of six evaluations.
 
-Read-only transport investigation found the following independent evidence.
-Docker maps llama-cpp's container port 18080 directly to host loopback 18002,
-matching the documented llm-2 reverse-tunnel destination. The WebUI socket
-relay is not this TCP route. At inspection, llama-cpp was running/healthy,
-oom=false, restarts=1, started=2026-10-13T14:30:14.37381029Z; those facts do not
-prove uninterrupted historical service. Image identity was
-sha256:d1e3604d1a648f5eb0a24c94000f0af1cdbfffd4ff08b18c6a99679937cf4d5b.
-
-Retained server logs contained nine fixed peg-gemma4 format-parser exceptions
-classified HTTP 500; these are failures to parse generated output, not the
-NMR constructor's validation errors. Tasks 10939 and 11938 were cancelled
-about 25 seconds after launch (14:40:07.681 to 14:40:32.683 UTC and
-14:40:51.085 to 14:41:16.086 UTC), while generation was progressing around
-25 tokens/second. This is consistent with the harness request deadline of
-25 seconds; each turn allows two attempts within 60 seconds. It does not
-identify a particular case without request correlation.
-
-The proart-llm-tunnel user-service journal also recorded broken connections
-at 14:09:35 and 14:10:26 UTC, an SSH connection timeout at 14:09:50 UTC, and
-a remote disconnect at 14:32:37 UTC followed by restart at 14:32:42 UTC.
-The tunnel was active when inspected. These are genuine connection failures,
-but the available harness output lacks per-case UTC timestamps, so no exact
-case-to-event attribution or single cause for all transport failures is claimed.
-Docker lifecycle-event retention did not yield the earlier restart cause.
-
-The client boundary in magnet_provider/openai_chat_interpreter.py deliberately
-collapses HTTP transport exceptions and timeouts into endpoint_unavailable,
-and discards non-200 bodies. HTTP status alone does not identify the emitting
-hop. See proart-llm/tunnel/README.md and tunnel/proart-llm-tunnel.service for the
-route; sanitized Docker port/state metadata and bounded timestamp/category
-log extraction established the observations above. No backend restart,
-configuration change, new model probe or credential enumeration was performed.
+Transport investigation observed backend format-parser failures and connection
+failures. Available evidence lacked per-case request/time correlation, so it did
+not establish a single cause or map individual failures to infrastructure events.
+The client deliberately collapses transport exceptions/timeouts into
+endpoint_unavailable and discards non-200 bodies. HTTP status alone does not
+identify the emitting hop. No backend restart or configuration change was made.
 
 E02 subsequently completed under the same settings: preflight passed;
 executed=39, passed=3, failed=36, unexecuted=0, canonical exit=2.
@@ -1822,8 +1788,6 @@ Transport failures dominate this run, so its overall pass fraction is not a
 clean measure of model interpretation quality. Neither E01 nor E02 passed
 this authored qualification; their results do not overturn G01's separate,
 smaller extraction/refusal qualification or establish scientific model quality.
-Retained E02 executor: /root/g01_interpreter_proposal, session 65349,
-completion chunk fe94eb; completion observed at 2026-10-13 15:01:35 UTC.
 
 Gemma disabled and dapp32 redeployed (2026-10-13)
 ------------------------------------------------
@@ -1836,12 +1800,10 @@ suffix filter excludes them. Other endpoint configuration was unchanged.
 At the user's subsequent request, canonical provider/deployment/up with
 DEPLOYMENT=nmr-dapp32-com and explicit local Docker socket succeeded, followed
 by a separate canonical provider/deployment/status reporting ready. Startup
-validation passed and the provider became healthy. New frozen inputs:
-secrets/deployments/nmr-dapp32-com/bundles/generation-mipgxQJbY5.
+validation passed and the provider became healthy. A fresh private input bundle
+was activated.
 Filename inspection found Gemma only with .toml.disabled in that bundle.
-The provider was recreated as
-85849abe11ba89d6ff3fb2693087cd567b12b5746989a1510b449ec9576a27ba,
-using the unchanged image
+The provider was recreated using the unchanged image
 sha256:78653319cc5bb91546b6c10e1d90c736d961ff4de993148510951c50ab334be1.
 All three runner container IDs and image IDs were retained, but their reported
 uptimes reset; uninterrupted runner operation is not claimed. E01/E02 retained
@@ -1895,16 +1857,14 @@ constructor attempts, and exact-preservation forced repair in two turns with
 one injected rejection. First and final values were checked unchanged. Preflight
 passed, no evaluations were skipped, canonical exit=0. Endpoint was
 codah-openai-gpt-5-6-luna, model gpt-5.6-luna; other endpoints were not called.
-Retained executor: /root/g01_interpreter_proposal, session 18048, command chunk
-bff041, completion fd7440. This is authored interpreter qualification, not a
+This is authored interpreter qualification, not a
 scientific prediction or public Job proof. No raw prompts/replies were committed.
 
 Canonical provider/image/build PRODUCT=proart IMAGE_BUILD_INTERFACE=wlp10s0
 failed before reporting any image success. BuildKit bootstrap encountered
 HTTP Bad Gateway while contacting registry-1.docker.io/v2/ for pinned
 moby/buildkit@sha256:946cf909534b789c9b84af75e6d4f8cb23c3b9cb387daec5ba0f4878a3e4647c.
-Retained operation: state/image-builds/operation.30981faa5c158bf30679074b9070a0f5;
-worker diagnostic: worker.b2ce7c733ca35560/002.log. Canonical Make exited 2.
+Canonical Make exited 2.
 No source-compilation defect or routing cause is inferred from that registry
 response. Per the user's stop-on-canonical-failure instruction, no retry,
 G01 runner build/runtime proof or deployment was attempted. Production remains
@@ -1927,7 +1887,7 @@ sha256:f5019db35cf2dee9d7fbc26cd402771b21c4cbe32f60d7856ed9e9d2476a5aa2;
 the probe source changed, not the pinned inference/checkpoint runtime inputs.
 
 Canonical runner/test/runtime passed for the CUDA target with explicit Ada UUID
-GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. Attachment/readiness took 4.708 seconds;
+<selected-GPU-UUID>. Attachment/readiness took 4.708 seconds;
 repeated shared-solvent H/C prediction, six direct native rejections and reuse
 succeeded. The canonical disposable project removed its runner and volume.
 This closes the updated native-proof limitation recorded above, without
@@ -1935,11 +1895,9 @@ claiming numerical parity, scientific accuracy or training noninterference.
 
 Canonical provider/deployment/up DEPLOYMENT=nmr-dapp32-com then succeeded.
 Startup validation passed; separate provider/deployment/status reported ready
-and provider healthy after approximately two minutes. New frozen bundle:
-secrets/deployments/nmr-dapp32-com/bundles/generation-5bfcdtjUT3.
+and provider healthy after approximately two minutes. A fresh private input
+bundle was activated.
 Gemma appears only as .toml.disabled in each frozen endpoint directory.
-Provider container: aff32ece6ec997449cc911009c1c901327de356cc6f4e7182a86efa0570a28a0.
-G01 container: 6245745d0d372c1cba2e770d6492568b6f29a469b2275f258101d30a8612d3e6.
 E01/E02 retained their previously recorded images and container IDs; uptimes
 reset, so uninterrupted operation is not claimed. E01/E02 retained CPU targets,
 G01 retained CUDA, and runner-session/terminal-outbox volumes remained listed.
@@ -2134,12 +2092,7 @@ Canonical provider/deployment/up DEPLOYMENT=nmr-dapp32-com passed startup
 validation, recreated all four services and reported ready. Separate canonical
 provider/deployment/status confirmed the expected image/input identities,
 provider healthy, all services running, retained runner-session and terminal-
-outbox volumes, and ready. Frozen bundle:
-secrets/deployments/nmr-dapp32-com/bundles/generation-nTx63GIDZU.
-Provider container d74737893227499d3e346a596795fac4981de3f985c14693358b490c728e08ed;
-G01 container 2b63079a0bf0cb876070867ed49bee5d7e8bff256883e66cd0b2e499732d233d;
-E01 container c9e369d4c35a71b807af733dd642ff94ef95e8c11663d612fe310d1928757481;
-E02 container 511543e113f16c3dfac634dd03dbb4b109fbc602add1f0194f4d21fad2ab8b64.
+outbox volumes, and ready. Private inputs were frozen for activation.
 The reviewed supervisor/G01 text changes are now active. CPU/CUDA selectors,
 credentials, checkpoint and operator endpoint configuration were not edited.
 Readiness is not public Job execution or scientific proof; no additional model

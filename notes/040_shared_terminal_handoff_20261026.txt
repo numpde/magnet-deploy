@@ -55,7 +55,7 @@ constraints. The maintained test base installed both locks offline successfully.
 
 Best-practices audit
 --------------------
-Read /home/ra/repos/best-practices/docs/index.html criteria-source on 2026-10-26.
+Read best-practices/docs/index.html criteria-source on 2026-10-26.
 U05/U20: pin the actual consumed release bytes; explicit acquisition is separate
 from ordinary offline checks. No handcrafted generated lock/hash refresh.
 U07/U11/U26: adapter exchange mocks establish byte/identity/retry decisions, not
@@ -298,12 +298,8 @@ durability, and this smoke did not invoke a model or a live API.
 The deployed proof reused the authentic confirmed demo command from note 037,
 read in place from the original read-only ProArt terminal volume. It verified
 the original binding, Job/Attempt, stored digest, 885-byte result fingerprint
-and original result reference before handing off the unchanged command. New
-shared-daemon evidence after 2026-10-26T19:39:25.735511Z reports
- delivery_published, operation complete, replayed true,
- provider:magnet-pa-a,
- execution_attempt:sha256:0953a16e35b10a742b2d143bb68552f6b58e7713f4c6a2013d635919c0966a0b,
- body SHA256 637a40883622ca7f9a4e8ace96f4bf26c3e4046ea8f02c297e88802c5f5ee5db.
+and original result reference before handing off the unchanged command.
+Shared-daemon evidence reported successful complete replay.
 This event follows the SDK-verified API receipt and queue removal. Magnet's
 handoff acknowledgement matched that command digest; its queue row was absent.
 This proves deployed exact replay, not new scientific inference or result
@@ -363,8 +359,7 @@ shared delivery binding. The provider image is
 sha256:48f51bc3fecd17aa72a9a7ee9ee69c2a040464e492887ef2b4f2f15218ce20a1;
 its input identity is
 e5afa649463048e7b8f34f266937f6c9713da3a303d0dec820cc75a8266318af.
-The selected bundle is generation-CFiSaVXJwF; the new provider published an
-accepted Hello at 2026-10-26T22:08:00.335132Z. G01 was built locally but is not
+The new provider published an accepted Hello. G01 was built locally but is not
 selected by that deployment. This qualifies CPU build/startup for that
 replacement. Separate CPU memory observations and their limits are in note 041;
 this record establishes no CUDA qualification.

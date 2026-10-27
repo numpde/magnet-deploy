@@ -11,8 +11,8 @@ authorized CPU deployment is recorded below.
 Measured configuration
 ----------------------
 Date: 2026-10-15. Checkout: 53c2a4acb8b93f8bf71a3e1f978e8f9bfd0555db.
-CPU: AMD Ryzen 9 7900X. GPU: NVIDIA RTX 2000 Ada Generation, UUID
-GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. NVIDIA driver: 580.159.03.
+CPU: AMD Ryzen 9 7900X. GPU: NVIDIA RTX 2000 Ada Generation.
+NVIDIA driver: 580.159.03.
 The other installed GPU was not used.
 Both containers: 4 CPU quota, 4 GiB RAM with swap disabled, OMP_NUM_THREADS=4,
 observed Torch intra-op threads=4, no network, read-only root, non-root image
@@ -93,16 +93,11 @@ probabilities. Numerical closeness is not a scientific acceptance criterion.
 GPU execution may vary at the last bit between fresh boots.
 
 Temporary probes and per-boot receipts, including authored-case outputs, are
-retained on ProArt and copied to the coordinator host at:
-  /tmp/g01-device-comparison.IW6bCIFf/
-  initial: measure.py, cpu-{1,2,3}.json, cuda-{1,2,3}.json
-  size: size/cpu-{1,2,3}.json, size/cuda-{1,2,3}.json
-The size probe is measure-size.py on ProArt and
-/tmp/g01-device-size-measure.py on the coordinator host.
+retained privately by the operators.
 Probe SHA-256 digests:
   initial b9213ae1b969309786f57da7145e676fe66be516c5b429acb79627ec3c8e599b
   size    82907ca8542245432451cd8ab410bd108cf9f829e201621026c7be08a5c14d80
-These temporary paths are not durable artifact storage. Only reviewed
+These private temporary captures are not durable artifact storage. Only reviewed
 aggregate facts belong in this note; raw model outputs are not committed.
 
 Formalization proposal: shared orchestration, runner-owned workloads
@@ -175,9 +170,9 @@ Subsequent authorized CPU deployment, 2026-10-15
 ----------------------------------------------
 Changed only G01's saved target in ProArt's private deployment.toml to
 cpu-x86_64 and removed its gpu_device assignment. The prior configuration is
-retained at /tmp/proart-g01-cpu-target-vclk9r00/deployment.toml on ProArt.
+retained in operator-private storage.
 The normal provider/deployment/up workflow validated startup, gracefully
 stopped the provider, replaced G01 with the measured CPU image above, and
 reported ready with a healthy provider and all three runners running.
-The frozen bundle is generation-ZjmlKVxI9p. E01/E02 retained their CPU images;
+E01/E02 retained their CPU images;
 the provider retained its existing image. Executable revision remains 53c2a4a.

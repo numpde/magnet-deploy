@@ -468,12 +468,12 @@ The user authorized migration steps 1-5: edit the existing dapp32 deployment,
 preserve its installed Magnet credential, preview, activate and inspect status.
 That credential is the permanent shared identity for E01/E02/G01; isolated
 proof copies alone are temporary. The SECS repository's credentials identify
-provider:secs-pa-a and do not substitute for provider:magnet-pa-a.
+the SECS provider and do not substitute for the Magnet provider.
 
 Commit 28121f0 prepared provider.toml for proart, preserving E01/E02 generations,
 windows and policy. The local ignored deployment.toml preserved their CPU
 targets and selected G01 cuda13-x86_64 on the already proven Ada UUID
-GPU-45b76e53-80bd-70cb-dd21-857e4b7f5347. G01 generation g01-proart-20261013
+<selected-GPU-UUID>. G01 generation g01-proart-20261013
 was configured to admit Job creation times from 2026-10-13T07:17:30Z inclusive.
 Additive init created its reviewed binding; preview rendered the existing
 credential mount, provider and all three runner services. These files passed

@@ -95,7 +95,6 @@ Original worker tracebacks remain in the existing runner failure log.
 
 Qualification
 -------------
-Strategy discussed with session 01a135fd-7aa4-7031-b29f-1c8505fbdc6c, then closed.
 Independent source review found no actionable lifecycle or privacy defects.
 
 tests/unit/test_generation_recovery.py uses actual E01/E02 request framing and
@@ -197,8 +196,7 @@ explanation. This limit was recorded separately from the completed worker change
 
 Verification of this worker-diagnostic milestone: all 853 installed unit tests
 passed, then make test passed 1,281 offline checks (201 repository, 853 unit,
-25 contract, 202 integration). Logs: /tmp/magnet-recovery-diagnostic-unit.log
-and /tmp/magnet-recovery-diagnostic-test.log. Independent source-aware review
+25 contract, 202 integration). Independent source-aware review
 covered both backends, the event, rendered private logs, privacy assertions and
 this note. No native image build, deployment, live model request or new OOM run
 is claimed for this diagnostic-only change.
@@ -234,10 +232,9 @@ new production image build, loaded native-model runtime proof, OOM qualification
 or deployment is claimed for this follow-up; earlier image receipts describe
 the earlier source bytes.
 
-Verification: the first I/O draft passed all 854 installed unit tests
-(/tmp/magnet-recovery-io-unit.log). After adding the final owned frame/errno
+Verification: the first I/O draft passed all 854 installed unit tests. After adding the final owned frame/errno
 explanations, make test passed 1,282 checks: 201 repository, 854 unit, 25 contract
-and 202 integration (/tmp/magnet-recovery-io-test.log). Tests retain the exact
+and 202 integration. Tests retain the exact
 original I/O cause, exclude its private message/filename from the authored
 explanation, distinguish the aggregate deadline without inventing a cause, and
 recover through real EOF/truncated private streams with unchanged result bytes.
@@ -254,8 +251,8 @@ It verifies that successful replay retains standard errno/cause details in the
 rendered event, omits both private values, and preserves result bytes and the
 two-execution count. This injected cause is not a native kernel/reset witness.
 Independent source-aware review approved the test. All 55 focused installed
-checks passed (10 recovery, 15 transport, 6 diagnostic, 24 event checks);
-log: /tmp/magnet-recovery-qa-focused.log. A final review found no further issue.
+checks passed (10 recovery, 15 transport, 6 diagnostic, 24 event checks).
+A final review found no further issue.
 
 Log-bound claims are source-qualified: provider and E01/E02 runner Compose
 definitions configure json-file rotation with max-file=3 and max-size=10m.

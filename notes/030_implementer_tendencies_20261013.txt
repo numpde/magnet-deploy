@@ -2,23 +2,10 @@ Implementer tendencies and review corrections
 ===========================================
 Date: 13 October 2026
 
-Authorship and reason for writing
---------------------------------
-Written by the Codex assistant in the user's ra@fw session:
-  01a13169-df02-7b10-97ca-6c8050fc52a1, working from /tmp.
-This assistant inspected the local magnet-deploy checkout and historical logs,
-read and messaged the separate ra@proart supervisor thread ending cc75, and
-wrote this note. The ProArt supervisor and G01 implementer were subjects and
-sources of the review; they did not author this note.
-
-The user asked for the general tendencies of the "vanilla implementer", then
-requested a durable note in magnet-deploy/notes, precise evidence, and this
-attribution. The purpose is to preserve lessons from the G01/E01/E02 comparison
-so future work carries forward the intended capability, useful diagnostics and
-ownership decisions without making the user reconstruct the same history.
-The ra@fw assistant owns the wording and synthesis; independent read-only Codex
-agents reviewed its scope and evidence. The log and commit references below
-separate that synthesis from source facts and ProArt's reported runtime proofs.
+Authorship
+----------
+Codex-authored synthesis of source review and independently reviewed corrections.
+Session transcripts and host access details are not repository evidence.
 
 Purpose
 -------
@@ -74,27 +61,10 @@ Tendencies
 
 Evidence and limits
 -------------------
-Hosts and repositories
-
-- ra@fw: the local audit and this note's authoring host. The inspected checkout
-  is /home/ra/repos/magnet-deploy, remote github.com:numpde/magnet-deploy.git.
-  Every commit named below belongs to that repository, not numpde/magnet or
-  numpde/nmr-api-v1. Log storage on a host does not imply that every command
-  recorded in that log ran on that host.
-- ra@proart: the supervisor's host; its task checkout is also
-  /home/ra/repos/magnet-deploy. Supervisor thread:
-  01a12d9d-9fa0-7661-b87b-347837c8cc75.
-
 Original E01/E02 diagnostic lesson
 
-The raw Codex log inspected on ra@fw is:
-  /home/ra/.codex/sessions/2026/08/23/rollout-2026-08-23T20-42-53-01a02fee-cb76-7711-8966-4dc35752e113.jsonl
-At 2026-08-25T23:24:49.733Z (line 7433), the user supplied findings that long
-input-bearing diagnostics could turn ordinary rejection into runner failure,
-contradictory tests had landed, and exception wrapping duplicated evidence.
-At 2026-08-26T00:01:45.202Z (line 8294), the user discussed rejecting
-speculative exception fallbacks and private input-bearing KeyError causes.
-These messages motivate tendencies 2-4; they are not new runtime measurements.
+Long input-bearing diagnostics could turn ordinary rejection into runner failure.
+Useful bounded rejection evidence and private-cause suppression must both hold.
 
 Related magnet-deploy commits, with Git subject:
   e88e3fd42d975094ea9c483dc6da1d940e14f8b0  Repair rejected E01 model input
@@ -104,7 +74,7 @@ The first two predate the August 25 discussion; 43838ac followed it.
 
 Historical G01 source finding and later corrections
 
-The 12 October audit on ra@fw inspected main at
+The 12 October source audit inspected main at
 f732d801fb31f22496312c84b177dbacf2f9a097 and the published topic ref
 origin/g01-runner-deployment-20261011-cMevsc at
 981cd167a26476b4574bda7be72f325a7d849475.
@@ -116,12 +86,7 @@ In the latter Git tree:
 Retrieve these exact historical files with git show 981cd16:PATH; line numbers
 refer to that tree, not the current checkout or a required /tmp extraction.
 
-The supervisor reported corrections on ra@proart at
-2026-10-12T18:36:10.186Z (line 13062) in:
-  /home/ra/.codex/sessions/2026/10/12/rollout-2026-10-12T02-57-47-01a12d9d-9fa0-7661-b87b-347837c8cc75.jsonl
-The corrected commits were absent from the refs fetched during that local audit.
-They became locally available when origin/main was fetched before publishing
-this note. They are present in the audited ra@fw revision e6c1cc7:
+Later corrections are present in audited revision e6c1cc7:
   c017605984b79c030b33ca0fd747f95916fb9a1f  Carry admitted G01 rejection reasons through failure publication
   e1e7c56f0ec8e37c349dbc1d445f464f693bb5ec  Preserve authored G01 failure reasons across owning boundaries
   11420f1b943b46c2fffc8b9892137bebb6865487  Require operator-visible G01 failure reasons in recovery proof
@@ -130,25 +95,15 @@ forwards bounded rejection text; the privacy and bounded-rejection tests
 require that evidence. Thus the historical
 finding illustrates a repeated lesson, not an asserted current defect.
 Note 029's "Diagnostic/protocol correction refresh, 12 October 2026" records
-runtime proofs. This note revision inspected source and history on ra@fw;
+runtime proofs. This note revision inspected source and history;
 it did not rerun those proofs or independently verify a live deployment.
 
-Completion, priorities and deferred public proof
+Completion and priorities
 
-In the same ra@proart supervisor log:
-- 2026-10-12T18:50:20.180Z, line 13183: the supervisor acknowledged that local
-  deployment proofs did not establish overall public-workflow completion.
-- 2026-10-12T19:37:05.329Z, line 13619: the delivered instruction marked
-  actionable rejection diagnostics IMPORTANT and the wheelhouse question MINOR.
-- 2026-10-12T19:57:03.575Z, line 13648: the delivered instruction deferred
-  live user/project proof and credential discovery pending the earlier work.
-These anchors support tendencies 1 and 6. They do not imply user/project
-identity is unnecessary when the public proof eventually proceeds.
-The discussion and SSH messaging receipts are also recorded on ra@fw in:
-  /home/ra/.codex/sessions/2026/10/12/rollout-2026-10-12T20-39-44-01a13169-df02-7b10-97ca-6c8050fc52a1.jsonl
-The general tendencies were requested there at 2026-10-13T05:07:33.859Z,
-line 921. Tendency 7 is a general review heuristic, not a claim that an agent
-should bypass a legitimate credential or approval boundary.
+Local deployment proof does not establish public-workflow completion. Resolve
+known diagnostic and preparation gaps before seeking credentials or later live
+proof. Routine decisions should follow existing authority; approval boundaries
+remain binding.
 
 Wheelhouse chronology and settled requirement
 
@@ -163,7 +118,7 @@ interface-selected download routing as the requirement. Shared builder commit
 5098b0bcd2216c391183803f2869b5712c63079e owns that routing; it does not prove
 offline reconstruction or an egress firewall.
 2de1bbbebcdbed4e39a826eb4916100bde3868d3 retired the G01-only wheelhouse
-interface. This later settlement is present in the current ra@fw checkout;
+interface. This later settlement is present in the audited checkout;
 its recorded replacement-image proofs were not rerun for this note revision.
 This is the dated example for tendency 5, not an unresolved removal proposal.
 

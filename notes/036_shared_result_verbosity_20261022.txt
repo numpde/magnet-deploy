@@ -92,7 +92,7 @@ checkpoint output at all three field levels, including exact completion-command
 byte encoding. The G01 proof compares all levels of a loaded checkpoint output
 while retaining its existing rejection, reuse and owner-loss proof.
 
-Clean source snapshot: /tmp/magnet-verbosity-qualification-jsbox9h8
+Clean source snapshot retained privately.
 Build/E01/E02/full-provider proof revision:
   d979e66ea7e34eb20ff8ac2819775e006d5432be
 Final G01 checker proof revision:
@@ -140,7 +140,7 @@ passing qualification.
 
 The filtering-slice make test aggregate passed all 1,276 checks in the maintained offline
 containers: 201 repository, 848 unit, 25 contract and 202 integration tests.
-Log: /tmp/magnet-verbosity-verified-test.log. The focused integration lane also
+The focused integration lane also
 passed all 202 checks after updating its scripted submit envelope; its refusal
 envelope and transport/repair assertions remain unchanged. No host Python test
 fallback was used. git diff --check passes. The source-review session's final
@@ -173,9 +173,6 @@ All four endpoint checks passed. Passing cases checked both the requested level
 and the unchanged expected scientific input. These are interpreter checks,
 not new inference Jobs or browser evidence. No live E02/G01 checks ran.
 
-Logs: /tmp/magnet-verbosity-live-acetone__clear_prose.log and
-/tmp/magnet-verbosity-live-verbosity_low.log, verbosity_medium.log and
-verbosity_max.log (each latter name has the same magnet-verbosity-live- prefix).
 The original quiet loop stopped after low failed; the two remaining approved
 quiet cases were subsequently completed once each. These were the original runs.
 
@@ -197,9 +194,8 @@ reached and failed scientific construction three times, whereas the diagnostic
 medium run failed the outer tool shape before construction. The observed nesting
 explains only the later diagnostic failure; it does not establish the cause of
 the original constructor rejections or show that the prompt fix repaired them.
-Logs: /tmp/magnet-verbosity-diagnostic-low.log and
-/tmp/magnet-verbosity-diagnostic-medium.log. These use protected local files;
-captured model arguments and source text are not committed.
+Diagnostic logs remain protected operator-local records; captured model arguments
+and source text are not committed.
 
 The shared prompt and repair message now explicitly require value and verbosity
 as sibling top-level arguments. value contains only scientific input. Protocol
@@ -220,9 +216,8 @@ fields, failure before a response, truncation and raw marker detection.
 
 After this fix, exactly one further run each of low and medium passed in
 1 turn with 1 constructor attempt and 0 constructor rejections, checking the
-requested level and unchanged scientific input:
-  /tmp/magnet-verbosity-fixed-low.log
-  /tmp/magnet-verbosity-fixed-medium.log
+requested level and unchanged scientific input.
+
 Default-medium and max passed before the prompt correction; low and explicit
 medium passed after it. This is not a four-case run on the final prompt, nor
 live E02/G01 qualification. No further model sampling was performed.
@@ -231,18 +226,16 @@ Final transparency qualification
 --------------------------------
 Final clean qualification snapshot revision:
   ff74fe77ee952094668325d6af4b600508e24f20
-Snapshot directory remains /tmp/magnet-verbosity-qualification-jsbox9h8.
 This is an isolated temporary qualification commit, not a root-worktree commit.
 Final make test passed all 1,280 tests: 201 repository, 852 unit, 25 contract and
-202 integration. Log: /tmp/magnet-verbosity-transparency-test.log.
+202 integration.
 
 Fresh provider and G01 builds include the shared prompt/diagnostic changes:
   ProArt provider inputs sha256:4cc985ced245e5d46a1abb1d3f2e9c35598e6d69ff106c017a6d8a5c1c67644e
   ProArt provider image  sha256:a09f9d480ee5f0b1267d5854268e5ea2b224a41d7eb8f246ee429698048a350c
   G01 inputs sha256:c167ebc7170112d34b1da7158f7665b7bc0aae29f415b2a65ea6fe949c74e8c5
   G01 image  sha256:8b624a254c87b3e6e7c86f762a265fbb278c66fcbdbf637062dc9a13b7e8ad42
-Logs: /tmp/magnet-verbosity-transparency-provider-build.log and
-/tmp/magnet-verbosity-transparency-g01-build.log. Both builds passed. E01/E02
+Both builds passed. E01/E02
 worker selected inputs and image identities above remain unchanged; the later
 interpreter/diagnostic changes are provider inputs, not inverse worker inputs.
 
@@ -251,10 +244,6 @@ Final maintained runtime checks all passed from that snapshot:
   make runner/test/runtime RUNNER=e_02_ch_nmrexp TARGET=cpu-x86_64
   make runner/test/runtime RUNNER=g_01_nmr_forward TARGET=cpu-x86_64
   make provider/test/runtime PRODUCT=proart
-Logs: /tmp/magnet-verbosity-transparency-e01-runtime.log,
-/tmp/magnet-verbosity-transparency-e02-runtime.log,
-/tmp/magnet-verbosity-transparency-g01-runtime.log and
-/tmp/magnet-verbosity-transparency-provider-runtime.log.
 Each command exited zero and reported its proved composition with the exact
 image identities above. Disposable proof containers, volumes and networks were
 removed by their maintained cleanup lanes. These are loaded CPU model and fake
@@ -284,75 +273,27 @@ earlier description bytes; they do not claim these revised descriptions were
 built into production images or published. No deployment or live call is part
 of this wording follow-up.
 
-The initial wording passed all 852 installed unit tests
-(/tmp/magnet-verbosity-offering-unit.log). After final phrasing refinements,
+The initial wording passed all 852 installed unit tests. After final phrasing refinements,
 the maintained test image was rebuilt and 27 installed product tests plus 15
 G01 binding tests passed via a temporary make target using the existing Compose
 test runner. These include the complete three-offering hello serialization and
-G01's native description limit. Log: /tmp/magnet-verbosity-offering-final.log.
+G01's native description limit.
 No tests asserting incidental prose were added. git diff --check passes.
 Independent source-aware copy review approved the final preset descriptions
 and clarified that G01 parsing must preserve explicit hydrogens for atom maps.
 
-Local deployment (2026-10-23, Africa/Nairobi)
--------------------------------------------
-The user requested local deployment after QA commit fa322d2. The saved localhost
-deployment selects product default and E01/E02 cpu-x86_64. Its API origin remains
-https://nmr.localhost:10443. All three images were built from committed revision
-fa322d2b5a3ccd288a88b9cd267646e0ba4c12e8 using the maintained make build lane with
-IMAGE_BUILD_INTERFACE=system. Embedded worker suites passed E01 9 and E02 8 tests.
+Deployment qualification (2026-10-23, Africa/Nairobi)
+----------------------------------------------------
+The maintained build/deployment lanes activated E01/E02 verbosity locally and
+E01/E02/G01 on the remote CPU deployment.
+Local source: fa322d2b5a3ccd288a88b9cd267646e0ba4c12e8.
+Remote source: 89c7ff340cf418c532d3874e65c8dadb9a19abe2.
+Embedded worker suites passed E01 9, E02 8 and G01 30 tests.
+Startup readiness and API registration succeeded.
+Container logging was configured with json-file, max-file=3 and max-size=10m.
 
-Deployed identities:
-  provider inputs sha256:d4fceba6a1fcfcad9682fdc87bfe2811859b6e386d1625692afb89354b876ffb
-  provider image  sha256:6c293353f1d61a3c28022a218f4f3b57153feee58cf1bb819df13b7bee0ca8c5
-  E01 inputs sha256:608475cb6bc10e5e5f89842358c37ce8bd9ccbb9fc02b99a1057ce687598b063
-  E01 image  sha256:ed4057f46e97858b147ac64c40398dd40b591e56db1f242e92f6154b99a0207a
-  E02 inputs sha256:afd8fdbb38016035b086bee84719da8a91c305a2c93fbb6dbb06e0720c4e3db2
-  E02 image  sha256:25eba32bd907195f0fcda80bbdbc1f7bdefce318566b78235f1eaa7043831c94
-
-make provider/deployment/up/localhost DEPLOYMENT=localhost with the existing
-edge CA completed its graceful replacement and reported ready. Both runners
-passed startup readiness, the provider became healthy, and maintained status
-confirmed all running image identities above. All three containers had zero
-restarts. The provider logged provider_hello_published with API accepted_at
-2026-10-22T21:42:05.076228Z. Direct inspection of these exact containers confirmed
-json-file logging with max-file=3 and max-size=10m for stdout/stderr retention.
-
-Logs: /tmp/magnet-local-deploy-provider-build.log,
-/tmp/magnet-local-deploy-e01-build.log, /tmp/magnet-local-deploy-e02-build.log,
-and /tmp/magnet-local-deploy-up.log. This deploys E01/E02 verbosity, offering
-help and recovery diagnostics. G01 is outside this saved deployment. No new
-inference Job or live interpreter request was submitted; startup/registration
-does not itself establish a fresh result-filter, OOM or scientific-output proof.
-
-ProArt deployment (2026-10-23, Africa/Nairobi)
---------------------------------------------
-The user requested push/pull/deployment on ra@proart, using CPU. The remote
-checkout was clean, and its existing nmr-dapp32-com deployment already selected
-product proart with E01/E02/G01 cpu-x86_64. The local commits were pushed and the
-remote checkout fast-forwarded to 89c7ff340cf418c532d3874e65c8dadb9a19abe2.
-All four images were built there through make with IMAGE_BUILD_INTERFACE=system;
-embedded worker suites passed E01 9, E02 8 and G01 30 tests.
-
-Exact deployed ProArt image identities:
-  provider sha256:e011de3234ecf34e59526eb2fa45179850b6c7f77809c3d4ced3cd3ea347450a
-  E01 sha256:d98d32193bffd7c414e792f289c3421ecd3c9a93e56256a91bed1d144ea83901
-  E02 sha256:e64324b04b227b389c0ed0d516e82d93224fe9f7468b81d988d4b67c597cbb18
-  G01 sha256:1a85f101e20fff4743b755a79cc2538fdd248c65fe3dee63dbbddc09f793b59b
-Provider inputs: sha256:90828997fc6d538a77bdd087d482c760d93110b15543fc5294fe24d1a94acf79
-G01 inputs: sha256:a74155091fc02f4a156d303d6c08498f9cc9dd02612d15f56f71227312d85af2
-E01/E02 selected input identities match the preceding local deployment record.
-
-make provider/deployment/up DEPLOYMENT=nmr-dapp32-com completed its graceful
-replacement and reported ready. Maintained status verified all four running
-image identities. All three runners passed startup readiness, the provider was
-healthy, and every container had zero restarts. Direct inspection confirmed no
-GPU device requests or additional devices, and json-file logging with three
-10m files per container. The provider's hello was accepted by
-https://nmr.dapp32.com at 2026-10-22T21:48:49.539503Z.
-
-Remote logs: /tmp/magnet-proart-deploy-{provider,e01,e02,g01}-build.log,
-/tmp/magnet-proart-deploy-up.log and /tmp/magnet-proart-deploy-status.log.
-No new inference Job, live interpreter request or production OOM injection was
-part of this deployment. The readiness/registration evidence is separate from
-the earlier inference, field-filter and recovery qualification.
+These observations establish startup/registration and bounded log configuration.
+No fresh inference Job, live interpreter request or production OOM injection was
+part of these deployments. They do not replace the earlier inference, field-filter
+or recovery qualification. Routine host/container/input-bundle snapshots and
+private endpoint/account details are not retained in this design record.
