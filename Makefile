@@ -51,8 +51,8 @@ override PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN := $(origin PROVIDER_CORE_ARTIFACT
 unexport PROVIDER_CORE_ARTIFACTS
 export PROVIDER_CORE_ARTIFACTS_INPUT PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN
 ifneq ($(PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help test-image/base/build,$(MAKECMDGOALS)),)
-$(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build or help)
+ifneq ($(filter-out help test-image/base/build provider/image/build runner/image/build,$(MAKECMDGOALS)),)
+$(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build, provider/image/build, runner/image/build or help)
 endif
 endif
 override DELIVERY_BINDINGS_INPUT := $(value DELIVERY_BINDINGS)
@@ -254,6 +254,7 @@ help:
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
 		'  Provider, test-base and native dependencies install offline from WHEELHOUSE; prepare base/frontend images separately.' \
+		'  These builds also accept PROVIDER_CORE_ARTIFACTS=/absolute/bundle for the exact pinned local SDK wheel.' \
 		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
 		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \

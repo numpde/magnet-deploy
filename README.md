@@ -88,6 +88,12 @@ build-frontend images separately. Provider, test-base and native dependency
 installation then runs offline from WHEELHOUSE; missing or mismatched files
 fail locally. SDK installation refuses conflicting scientific package versions.
 
+Provider, runner and test-base builds may select a qualified local SDK bundle
+with `PROVIDER_CORE_ARTIFACTS=/absolute/bundle`. The selected wheel must match
+the committed release pin and install lock. Other dependencies still come from
+`WHEELHOUSE`; the build does not populate that cache or fall back to its SDK
+copy when the selected bundle is missing or mismatched.
+
 ```sh
 make packages/wheelhouse WHEELHOUSE=cache/wheels NETWORK_INTERFACE=system RUNNER=all TARGET=cpu-x86_64
 make test-image/base/build WHEELHOUSE=cache/wheels

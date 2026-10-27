@@ -151,7 +151,10 @@ make test-image/base/build WHEELHOUSE=/home/ra/Downloads/wheelhouse \
 
 The optional artifact directory selects only the exact pinned SDK wheel.
 Captured version/hash admission remains mandatory; there is no cache fallback
-or download for a missing selected candidate. It is currently a test-base input.
+or download for a missing selected candidate. The same explicit input is also
+supported by provider/image/build and runner/image/build. These builds privately
+capture the pinned wheel with their locked dependencies; they do not add files
+to the shared wheelhouse or require a public SDK release.
 
 Qualification boundaries
 ------------------------
