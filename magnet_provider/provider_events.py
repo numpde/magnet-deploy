@@ -647,6 +647,18 @@ class TerminalHandoffDelayed(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class TerminalHandoffRetry(ProviderEvent):
+    """An owned report awaits another exact handoff, without an intake ACK."""
+
+    EVENT_CODE = "terminal_handoff_retry"
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    retry_interval_seconds: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FatalRun(ProviderEvent):
     EVENT_CODE = "fatal_run"
 
@@ -1004,6 +1016,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     TerminalHandoffFailed,
     TerminalHandoffAccepted,
     TerminalHandoffDelayed,
+    TerminalHandoffRetry,
     FatalRun,
     StatusPublishFailed,
     ShutdownForced,

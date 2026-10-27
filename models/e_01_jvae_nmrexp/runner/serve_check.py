@@ -1,4 +1,8 @@
-"""Exercise the provider-to-runner production composition with one real boot."""
+"""Exercise SDK scientific sessions and runner composition with one real boot.
+
+The acknowledgement is an authored local fixture. No API START, progress update
+or publication occurs; interpretation uses the fixed scripted endpoint below.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 from provider_core.result_verbosity import ResultVerbosity
 
 import asyncio
+from datetime import UTC, datetime
 from hashlib import sha256
 import json
 import math
@@ -18,11 +23,12 @@ from time import monotonic
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
-from magnet_provider.analysis_contract import (
-    AnalysisRequest,
-    AnalysisSucceeded,
-)
-from magnet_provider.attempt_progress import AttemptProgressPhase
+from magnet_provider.analysis_contract import RunAuthority
+from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess
+from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
+from provider_core.attempt_request import start_body
+from provider_core.attempt_response import AttemptAdmission
 from magnet_provider.attempt_outcome import prepare_attempt_complete
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from base64 import b64decode
@@ -40,6 +46,7 @@ from magnet_provider.interpreter import (
     InterpreterEndpoint,
 )
 from provider_core.job_input import VerifiedJobInput
+from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import POLICY_PATH, parse_e01_analysis_failure_policy
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
@@ -155,16 +162,24 @@ async def _check() -> None:
             interpretation_timeout_seconds=30,
             generation_backend=backend,
         )
+        failure_policy = parse_e01_analysis_failure_policy(POLICY_PATH.read_bytes())
         documents = {}
         for verbosity in ResultVerbosity:
-            progress = _RecordingProgress()
-            result = await processor.process(
-                _analysis_request(),
-                progress=progress,
+            acknowledged, instructions, authority = _local_attempt(processor.analysis_kind_ref, failure_policy)
+            session = processor.create_session(
+                authority=authority, report_availability=_report_availability, wait_before_retry=_stop_retry,
             )
-            if type(result) is not AnalysisSucceeded:
+            try:
+                prepared = await session.prepare(acknowledged, instructions, report_condition=_local_condition)
+                if type(prepared) is AnalysisFailure:
+                    result = prepared
+                else:
+                    result = await session.execute(prepared, report_condition=_local_condition)
+            finally:
+                await session.retire()
+            if type(result) is not AnalysisSuccess:
                 raise AssertionError("production composition did not return success")
-            document = json.loads(result.canonical_result)
+            document = json.loads(result.content)
             candidates = document["candidates"]
             assert candidates
             for candidate in candidates:
@@ -178,14 +193,9 @@ async def _check() -> None:
             assert means == sorted(means, reverse=True)
             command = prepare_attempt_complete(
                 execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
-                result_schema_id=result.result_schema_id, canonical_result=result.canonical_result,
+                result_schema_id=result.result_schema_id, canonical_result=result.content,
             )
-            assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.canonical_result
-            if progress.phases != [
-                AttemptProgressPhase.PREPARING,
-                AttemptProgressPhase.RUNNING,
-            ]:
-                raise AssertionError("processor progress phases drifted")
+            assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.content
             assert document["verbosity"] == verbosity.value
             assert ("model_input" in document) == (verbosity is not ResultVerbosity.LOW)
             documents[verbosity] = document
@@ -200,28 +210,39 @@ async def _check() -> None:
         await backend.aclose()
 
 
-def _analysis_request() -> AnalysisRequest:
+def _local_attempt(analysis_kind_ref, failure_policy):
+    """Author one local admission without claiming an API-issued acknowledgement."""
     exact_input = _SOURCE_TEXT.encode("utf-8")
-    return AnalysisRequest(
-        provider_attempt_key="serve-check-succeeded",
-        job_input=VerifiedJobInput(
-            identity=FeedInputFacts(
-                job_ref="job:serve-check",
-                input_schema_id=INPUT_SCHEMA,
-                input_fingerprint="sha256:" + sha256(exact_input).hexdigest(),
-                input_byte_length=len(exact_input),
-            ),
-            specification_bytes=_SOURCE_TEXT.encode("utf-8"),
-        ),
+    facts = FeedInputFacts(
+        job_ref="job:serve-check", input_schema_id=INPUT_SCHEMA,
+        input_fingerprint="sha256:" + sha256(exact_input).hexdigest(), input_byte_length=len(exact_input),
     )
+    instructions = VerifiedJobInput(identity=facts, specification_bytes=exact_input)
+    scope = RecoveryScope("https://serve-check.invalid", "provider:serve-check", "serve-check", "serve-check")
+    pending = StartPending(scope, analysis_kind_ref, facts, start_body(facts.job_ref, "serve-check-succeeded"))
+    admitted_at = datetime(2026, 10, 27, tzinfo=UTC)
+    acknowledged = acknowledge_start(pending, AttemptAdmission(
+        execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
+        job_ref=facts.job_ref, analysis_kind_ref=analysis_kind_ref, provider_ref=scope.provider_ref,
+        state="in_progress", started_at=admitted_at, replayed=False,
+    ))
+    authority = RunAuthority(
+        RunGenerationIdentity(scope.provider_ref, analysis_kind_ref, scope.generation_id, CreatedAtWindow(admitted_at)),
+        tool_owner.RESULT_SCHEMA_ID, tool_owner.MAX_RESULT_BYTES, failure_policy,
+    )
+    return acknowledged, instructions, authority
 
 
-class _RecordingProgress:
-    def __init__(self) -> None:
-        self.phases: list[AttemptProgressPhase] = []
+async def _report_availability(_available: bool) -> bool:
+    return True
 
-    async def report(self, phase: AttemptProgressPhase) -> None:
-        self.phases.append(phase)
+
+async def _stop_retry() -> bool:
+    return False
+
+
+async def _local_condition(_condition_code) -> None:
+    """Observe no API effects in this explicitly local scientific check."""
 
 
 def main() -> None:

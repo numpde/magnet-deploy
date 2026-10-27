@@ -16,7 +16,6 @@ _ALLOWED_PROVIDER_DEPENDENCIES = {
     "magnet_provider.provider_event_logging",
     "magnet_provider.provider_events",
     "magnet_provider.provider_status",
-    "magnet_provider.run_outcome",
 }
 
 

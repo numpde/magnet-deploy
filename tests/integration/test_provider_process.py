@@ -5,6 +5,7 @@ from __future__ import annotations
 from provider_policy_fixture import runtime_policy_for_example
 
 from provider_core.delivery_client import DeliveryEndpoint
+from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 
 import ast
 import asyncio
@@ -46,8 +47,6 @@ from cryptography.hazmat.primitives.serialization import (
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
-    AnalysisOutcome,
-    AnalysisRequest,
     RunAuthority,
 )
 from magnet_provider.attempt_outcome import (
@@ -60,13 +59,12 @@ from magnet_provider.analysis_implementation import (
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.diagnostic_text import core_failure_diagnostic
-from magnet_provider.analysis_lane import ConfiguredAnalysisLane, LaneApis
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
     InvalidAnalysisRuntimeStartupError,
 )
-from magnet_provider.attempt_progress import AttemptProgressReporter
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_IMPLEMENTATION,
@@ -155,7 +153,18 @@ _SIGNING_IDENTITY = ProviderSigningIdentity(
 )
 
 
-class ProviderApiReadCheckTests(unittest.IsolatedAsyncioTestCase):
+class _ProviderProcessTestCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        lifetime_root = self.enterContext(tempfile.TemporaryDirectory())
+        root = Path(lifetime_root)
+        root.chmod(0o700)
+        self.enterContext(patch(
+            "magnet_provider.provider_process._PROVIDER_LIFETIME_ROOT", root,
+        ))
+
+
+class ProviderApiReadCheckTests(_ProviderProcessTestCase):
     async def test_one_read_uses_configured_api_owner_and_retires_without_activation(self):
         from magnet_provider.provider_process import _check_api
 
@@ -252,11 +261,11 @@ class ProviderApiReadCheckTests(unittest.IsolatedAsyncioTestCase):
         check.assert_awaited_once_with(product, Path("/example/provider.toml"), maximum_shutdown_drain_seconds=123.5)
 
 
-class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
+class ProviderStartupInputTests(_ProviderProcessTestCase):
     def test_failed_retirement_diagnostic_reaches_final_renderer_after_later_cleanup(self) -> None:
         events = []
         api = _mock_hello_api(())
-        api.retire.side_effect = OSError(13, "private-retirement-marker")
+        api.retire.side_effect = (OSError(13, "private-retirement-marker"), None)
         reporting_failure = OSError(5, "private-reporting-marker")
         final_logging = ProviderEventLogging.load()
         spec = _process_plan(drain_timeout=330).lanes[0]
@@ -268,7 +277,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ), patch("magnet_provider.provider_process.run_with_shutdown_drain", return_value=0), patch.object(
                 loop, "add_signal_handler",
             ), patch.object(loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove")):
-                return await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
+                with patch("magnet_provider.provider_process.asyncio.sleep", side_effect=_yield_cleanup_retry):
+                    return await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
 
         with patch("magnet_provider.provider_process._run_provider", side_effect=run), patch(
             "magnet_provider.provider_process._configure_process_logging",
@@ -276,7 +286,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             Mock(emit=Mock(side_effect=reporting_failure)), final_logging,
         )), self.assertLogs("magnet_provider", logging.ERROR) as logs:
             self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
-        self.assertEqual(events, ["hello_retire", "intake_retire", "observation_retire", "progress_retire", "signal_remove", "signal_remove"])
+        self.assertEqual(events[-2:], ["signal_remove", "signal_remove"])
+        self.assertGreaterEqual(events.count("hello_retire"), 2)
+        self.assertLess(events.index("hello_retire"), events.index("intake_retire"))
         self.assertIn('"errno": 13', logs.output[0])
         self.assertIn('"errno": 5', logs.output[0])
         self.assertNotIn("private-retirement-marker", logs.output[0])
@@ -328,7 +340,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), self.assertLogs("magnet_provider", logging.ERROR) as logs:
             self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
         self.assertIs(reporting_failure.__context__, failure)
-        self.assertEqual(events, ["hello_retire", "hello_retire", "intake_retire", "observation_retire", "progress_retire", "signal_remove", "signal_remove"])
+        self.assertEqual(events, ["hello_retire", "hello_retire", "intake_retire", "signal_remove", "signal_remove"])
         self.assertIn("OSError", logs.output[-1])
         self.assertIn("ApiFailure", logs.output[-1])
         self.assertIn("request:hello-test", logs.output[-1])
@@ -1183,7 +1195,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 _load_signing_credential(path)
 
 
-class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
     async def test_cancellation_remains_primary_when_hello_retirement_and_reporting_fail(self) -> None:
         for when in ("before_cleanup", "during_cleanup"):
             with self.subTest(when=when):
@@ -1191,10 +1203,15 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 retiring, release = asyncio.Event(), asyncio.Event()
                 api = _mock_hello_api(())
 
+                retirement_calls = 0
+
                 async def retire(**_owner):
+                    nonlocal retirement_calls
+                    retirement_calls += 1
                     retiring.set()
                     await release.wait()
-                    raise OSError(13, "private-retirement-marker")
+                    if retirement_calls == 1:
+                        raise OSError(13, "private-retirement-marker")
 
                 api.retire.side_effect = retire
                 interruption = asyncio.CancelledError("original-caller-cancellation")
@@ -1207,7 +1224,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     return_value=Mock(emit=Mock(side_effect=OSError(5, "private-reporting-marker"))),
                 ), patch.object(loop, "add_signal_handler"), patch.object(
                     loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove"),
-                ):
+                ), patch("magnet_provider.provider_process.asyncio.sleep", side_effect=_yield_cleanup_retry):
                     task = asyncio.create_task(_run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330))
                     await asyncio.wait_for(retiring.wait(), 1)
                     if when == "during_cleanup":
@@ -1220,7 +1237,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 if when == "before_cleanup":
                     self.assertIs(raised.exception, interruption)
                 self.assertEqual(raised.exception.args, ("original-caller-cancellation",))
-                self.assertEqual(events, ["hello_retire", "intake_retire", "observation_retire", "progress_retire", "signal_remove", "signal_remove"])
+                self.assertEqual(events[-2:], ["signal_remove", "signal_remove"])
+                self.assertGreaterEqual(retirement_calls, 2)
+                self.assertLess(events.index("hello_retire"), events.index("intake_retire"))
                 evidence = core_failure_diagnostic(raised.exception)
                 self.assertIn('"errno": 13', evidence)
                 self.assertIn('"errno": 5', evidence)
@@ -1476,9 +1495,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                         )),
                         ("lifecycle", lambda supplied_pace: _run_provider_lifecycle(
                             supplied_pace, configured=configured,
-                            terminal_handoff=sentinel.terminal_handoff,
+                            new_attempt_api=sentinel.new_attempt_api,
+                            new_delivery_client=sentinel.new_delivery_client,
+                            claims=_live_claims(),
                             credential=_signing_credential(),
-                            lane_resources=tuple((service, _mock_lane_apis()) for service in services), status_board=board,
+                            lane_resources=tuple((service, _mock_hello_api(())) for service in services), status_board=board,
                             forced_shutdown=asyncio.Event(),
                         )),
                     ), stop_event=board.stop_event,
@@ -1532,7 +1553,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             services.append(service)
         configured = _process_plan(drain_timeout=330)
         credential = _signing_credential()
-        lane_apis = tuple(_mock_lane_apis() for _service in services)
+        lane_apis = tuple(_mock_hello_api(()) for _service in services)
+        claims = _live_claims()
         status_board = ProviderStatusBoard(
             Path("/unused"), ("first", "second"), asyncio.Event()
         )
@@ -1554,17 +1576,15 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
             first_lane = operations[0][1]
             second_lane = operations[1][1]
-            ownership = first_lane.keywords["attempt_ownership"]
-            self.assertIs(second_lane.keywords["attempt_ownership"], ownership)
-            for lane, apis in zip((first_lane, second_lane), lane_apis, strict=True):
-                self.assertIs(lane.keywords["terminal_handoff"], sentinel.terminal_handoff)
-                self.assertIs(lane.keywords["intake_api"], apis.intake)
-                self.assertIs(lane.keywords["observation_api"], apis.observation)
-                self.assertIs(lane.keywords["progress_api"], apis.progress)
+            for lane, api in zip((first_lane, second_lane), lane_apis, strict=True):
+                self.assertIs(lane.keywords["claims"], claims)
+                self.assertIs(lane.keywords["new_attempt_api"], sentinel.new_attempt_api)
+                self.assertIs(lane.keywords["new_delivery_client"], sentinel.new_delivery_client)
+                self.assertIs(lane.keywords["intake_api"], api)
+                self.assertIs(lane.keywords["credential"], credential)
+                self.assertIs(lane.keywords["forced_shutdown"], forced_shutdown)
                 self.assertIs(lane.keywords["status_board"], status_board)
-            self.assertEqual(len({id(api) for apis in lane_apis for api in (
-                apis.intake, apis.observation, apis.progress,
-            )}), 6)
+            self.assertEqual(len({id(api) for api in lane_apis}), 2)
             return 7
 
         with patch(
@@ -1573,7 +1593,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await _run_provider_lifecycle(
                 pace,
-                terminal_handoff=sentinel.terminal_handoff,
+                new_attempt_api=sentinel.new_attempt_api,
+                new_delivery_client=sentinel.new_delivery_client,
+                claims=claims,
                 configured=configured,
                 credential=credential,
                 lane_resources=tuple(zip(services, lane_apis, strict=True)),
@@ -1746,7 +1768,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, ["signal_remove"])
 
 
-class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
+class ProviderLaneServiceCompositionTests(_ProviderProcessTestCase):
     async def test_activation_failure_closes_published_owner_before_serving(
         self,
     ) -> None:
@@ -1854,12 +1876,16 @@ def _mock_hello_api(outcomes):
     )
 
 
-def _mock_lane_apis():
-    return LaneApis(*(_mock_hello_api(()) for _role in range(3)))
+def _live_claims():
+    return AttemptClaims.live(limits=LiveAttemptLimits(
+        maximum_attempts=4,
+        maximum_control_bytes=4 * 131072,
+        maximum_pending_terminal_bytes=4 * 2097152,
+    ))
 
 
 def _process_api_factory(events, *, hello=None):
-    roles = iter(("hello", "intake", "observation", "progress"))
+    roles = iter(("hello", "intake"))
 
     def construct(*_arguments, **_keywords):
         role = next(roles)
@@ -1950,15 +1976,10 @@ class _TrackedInterruptOwner(_TrackedCloseOwner):
 
 
 class _ExecutionForbiddenProcessor:
-    async def process(
-        self,
-        _request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        del progress
-        raise AssertionError("processor execution was not expected")
+    def create_session(
+        self, *, authority, report_availability, wait_before_retry,
+    ):
+        raise AssertionError("processor session creation was not expected")
 
 
 class _ReadyProcessor(_ExecutionForbiddenProcessor):
@@ -2504,3 +2525,10 @@ def _binding_config_bytes(path: Path, **_kwargs: object) -> bytes:
         ),
     }
     return examples[path.name].read_bytes()
+
+
+_REAL_ASYNCIO_SLEEP = asyncio.sleep
+
+
+async def _yield_cleanup_retry(_seconds):
+    await _REAL_ASYNCIO_SLEEP(0)

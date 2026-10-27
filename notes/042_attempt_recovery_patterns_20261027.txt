@@ -1,0 +1,184 @@
+Attempt recovery: standard patterns and the Magnet decision
+==========================================================
+
+Purpose -- 27 October 2026
+--------------------------
+Research and design guidance for recovering analysis work after lost replies
+and process crashes. This note explains the alternatives; it does not change
+Magnet's execution policy or establish additional runtime qualification.
+
+Later decision -- 27 October 2026
+---------------------------------
+The user subsequently selected live bookkeeping only: report positively observed
+worker crashes, and take no automatic recovery action after a dark supervisor
+death. Note 043 records that implemented policy. The durable-journal proposal
+below remains a researched alternative, not the selected Magnet architecture.
+Its current-source paragraphs describe the earlier pre-adoption snapshot.
+
+Actors and the failure being addressed
+--------------------------------------
+The NMR API server stores requested analyses as Jobs. Magnet is a provider:
+it selects a Job, obtains its inputs, and performs the scientific calculation.
+An Attempt is the API's record of one try at performing a Job.
+
+Before calculating, Magnet sends the API an HTTP command called START. It asks
+the server to register an Attempt under Magnet's provider identity and a
+provider-supplied request key. The server commits the Attempt as in_progress
+and replies with its identity. Magnet then begins the calculation and later
+submits its result or reports failure.
+
+The server can commit START even if Magnet never receives the reply: a
+connection may drop, a request may time out after the commit, or Magnet may
+crash before retaining the acknowledgment. Retrying with the same key avoids
+creating another Attempt. However, an existing active Attempt does not by
+itself prove whether an earlier provider process began the calculation.
+
+In the pre-adoption source snapshot, one call to run_one processed a selected
+Job. Magnet retained the exact START body in memory and retried it at most once
+after a possibly committed failure, when the SDK permitted replay and the retry
+wait permitted continuation. That was not a lifetime retry limit across later
+selections of that Job. An active replay or already finished Attempt caused
+Magnet to skip calculation for that invocation and consider other Jobs, subject
+to API capacity. This describes the historical source, not a claim that recovery after a process
+restart was implemented. Note 043 describes the replacement controller and
+current policy.
+
+The central distinction
+-----------------------
+Creating one Attempt, executing a calculation once, and accepting one result
+are separate guarantees. Standard recovery systems commonly retry execution
+while preventing duplicate committed results. Dataflow explicitly documents
+this distinction; Temporal also documents completed work being retried when a
+worker crashes before reporting completion. [2, 3]
+
+A local record cannot make a calculation and a database update one atomic
+operation. Record entry before calculation, and a crash between those steps
+leaves a record without completed work. Record completion after calculation,
+and a crash between those steps leaves potentially completed work without its
+record. Checkpoints narrow uncertainty; they do not guarantee both eventual
+completion and no repeated calculation across those failures.
+
+Standard patterns and their boundaries
+--------------------------------------
+1. Idempotent requests. Give each intended operation a stable identity and
+   retain it across retries. The receiving service atomically records the key
+   with the mutation and returns the existing operation on repetition. Reusing
+   a key with different parameters must be rejected. Identity retention must
+   cover delayed retries. This solves lost acknowledgments of API mutations;
+   it does not establish the provider's calculation history. [1]
+
+2. Durable execution records. Persist the intended request before sending it,
+   the acknowledged Attempt identity and input fingerprint before execution,
+   and an execution-entry decision before the scientific call. Recovery can
+   then distinguish an owned operation that provably never entered calculation
+   from an uncertain entered operation. A persisted entry marker means the
+   calculation may have begun; it does not prove that it began or finished.
+   This requires exclusive ownership and surviving, trustworthy storage.
+   Missing or corrupt records cannot establish that no work occurred.
+
+   The shared SDK already supplies compact START/admission/entry codecs and
+   SQLite storage with an exclusive checkpoint-directory lock. That lock alone
+   does not prove an earlier calculation process stopped, or prevent it from
+   submitting a late result. Relevant sources are provider_core/attempt_record.py,
+   producer_checkpoint.py and
+   checkpoint_store.py in the provider-core package. These are control records;
+   they do not recreate a live worker or reconstruct a missing scientific
+   result. Integrating their transitions and recovery decisions remains the
+   consumer's responsibility.
+
+3. Temporary work claims, timeouts and retries. A worker claims work for a
+   bounded period, renewing the claim while appropriate. Abandoned work later
+   becomes eligible for another worker. SQS visibility timeouts illustrate
+   this pattern and explicitly allow duplicate delivery. A timed-out worker
+   may still be running, so timeout alone is not proof of retirement. [4]
+
+   When ownership can transfer, fencing protects accepted writes: the receiver
+   checks the current ownership version and rejects obsolete workers. The
+   check and protected write must be coherent at the receiving authority.
+   Fencing does not physically stop an old calculation. etcd documents the
+   need for the protected resource itself to validate ownership versions. [5]
+
+4. Transactional outbox. Save a state change and its outgoing-message
+   obligation in one transaction, then retry delivery. The receiver still
+   needs duplicate-safe acceptance. [6] Magnet submits its exact result or
+   failure command to the shared delivery service. The service's intake
+   acknowledgment establishes that it durably accepted responsibility for
+   delivery, not that the API accepted the result. A producer crash before
+   confirmed intake remains a separate boundary. A checkpoint is not another
+   scientific result store or a receipt proving API publication.
+
+5. Durable workflow engine. Temporal packages persistent execution history,
+   scheduling, timeouts and retries. Application operations still need to be
+   safe when repeated: the engine cannot infer that an external operation
+   succeeded when its worker died before reporting success. [3] Adopting an
+   engine is an architectural option, not a prerequisite for using these
+   patterns with the existing API and SDK.
+
+The policy choice for scientific work
+-------------------------------------
+If calculation may be repeated, recovery can retry abandoned work while the
+API enforces one accepted terminal result for the intended Attempt. That
+guarantee alone does not establish one calculation or one result across every
+Attempt belonging to the Job. Recovery favors eventual completion, subject to
+retry limits and available resources.
+It may repeat expensive computation or external inference requests; stochastic
+calculations may produce different outputs. Those effects require an explicit
+scientific and operational policy, including the treatment of late results.
+
+If calculation must not repeat, recovered work may enter calculation only when
+durable evidence establishes that execution never entered. Previously retained
+results and their delivery may recover without recalculation. Ambiguous entered
+work must remain held for reconciliation or follow the server's terminal/expiry
+policy. This preserves the no-repeat requirement at the cost of some unfinished
+work.
+
+Neither a new checkpoint file nor an API active-state read can establish the
+missing history of a previously used deterministic key. Migration must retain
+that limit for old ambiguous keys and establish trustworthy identity history
+for newly recoverable operations. Automatically choosing a new key on every
+failure would defeat request deduplication.
+
+Earlier recovery recommendation (superseded by the later policy choice)
+---------------------------------------------------------------------
+Reuse the existing SDK checkpoint primitives around START and scientific
+entry, preserving the current conservative execution policy. Specify recovery
+for each persisted state and preserve continuation to other Jobs where the
+existing policy permits it; adopting an SDK class alone proves neither property.
+Keep the API authoritative for Attempt state, terminal serialization, capacity
+and expiry. Preserve the existing shared terminal-delivery owner.
+
+Operate and qualify the API's existing expiry worker separately. Its current
+policy makes in-progress Attempts eligible 24 hours after their server-recorded
+started_at timestamp; eligibility alone does not release capacity. The server
+must persist the expired transition.
+This is an age-based expiry policy, not a claim that renewable work leases are
+already implemented. The development-composition source correction and its
+database tests do not prove deployed operation or live capacity release. See
+nmr-api-v1/notes/178_development_attempt_expiry_20261027.txt. Expiring an Attempt
+also does not by itself guarantee automatic retry or eventual Job completion.
+
+Automatic recalculation is a separate product decision. If it is permitted,
+design recoverable claims, duplicate-safe terminal acceptance and rejection of
+late obsolete results against the API's existing lifecycle and attempt limits.
+Do not silently introduce those semantics through a retry or checkpoint change.
+
+The existing API and SDK provide a bounded route to better recovery. A workflow
+engine migration would need broader orchestration benefits to justify its
+additional operational responsibilities. This is the design recommendation
+from the research, not a completed implementation or a new qualification claim.
+
+Primary references
+-------------------
+[1] Amazon Builders' Library, Making retries safe with idempotent APIs.
+    https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/
+[2] Google Cloud, Exactly-once in Dataflow, especially Side effects.
+    https://docs.cloud.google.com/dataflow/docs/concepts/exactly-once
+[3] Temporal, Activity Definition, Idempotency and Activity retry policy.
+    https://docs.temporal.io/activity-definition
+[4] Amazon SQS, Visibility timeout, especially Handling failures and the
+    at-least-once delivery limitation.
+    https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html
+[5] etcd, executable example of expired leases and ownership-version validation.
+    https://github.com/etcd-io/etcd/blob/main/contrib/lock/README.md
+[6] AWS Prescriptive Guidance, Transactional outbox pattern.
+    https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html

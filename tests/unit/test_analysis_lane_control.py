@@ -8,7 +8,6 @@ import unittest
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_lane_control import (
     SelectedJobControl,
-    TerminalRetryCutoff,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as _events
@@ -87,7 +86,6 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(control.policy, policy)
         self.assertIs(control.pace, pace)
         self.assertIsNone(control.operation_control_error)
-        self.assertIsNone(control.terminal_retry_error)
         self.assertEqual(self.status.calls, [])
         self.pace.assert_not_awaited()
         with self.assertRaises(TypeError):
@@ -103,7 +101,6 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         for injected in (event_logging, status_board, policy, pace):
             self.assertNotIn(repr(injected), representation)
         self.assertNotIn("operation_control_error", representation)
-        self.assertNotIn("terminal_retry_error", representation)
         self.assertNotIn("analysis_retry_count", representation)
         with self.assertRaises(AttributeError):
             control.operation_control_error = RuntimeError("no")  # type: ignore[misc]
@@ -117,45 +114,6 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(field=field), self.assertRaises((TypeError, RuntimeError)):
                 self.control(**{field: value})
 
-    async def test_attempt_observation_availability_events_status_and_failures(self) -> None:
-        with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
-            control = self.control()
-            self.assertTrue(await control.report_attempt_observation_availability(False))
-            self.assertTrue(await control.report_attempt_observation_availability(False))
-            self.assertTrue(await control.report_attempt_observation_availability(True))
-        self.assertEqual([type(call.args[1]) for call in emit.call_args_list], [
-            _events.AttemptObservationUnavailable,
-            _events.AttemptObservationRecovered,
-        ])
-        self.assertEqual(
-            [name for name, _ in self.status.calls], ["attempt", "attempt", "attempt"]
-        )
-        with patch.object(ProviderEventLogging, "emit", side_effect=RuntimeError("event")):
-            failing = self.control()
-            self.assertFalse(await failing.report_attempt_observation_availability(False))
-        self.assertIsNotNone(failing.operation_control_error)
-
-        status_failure = self.control()
-        with patch.object(
-            status_failure.status_board,
-            "set_attempt_observation_available",
-            side_effect=StatusPublishError,
-        ):
-            self.assertFalse(
-                await status_failure.report_attempt_observation_availability(False)
-            )
-        first_error = status_failure.operation_control_error
-        with patch.object(
-            ProviderEventLogging, "emit", side_effect=RuntimeError("later")
-        ):
-            self.assertFalse(
-                await status_failure.report_attempt_observation_availability(True)
-            )
-        self.assertIs(status_failure.operation_control_error, first_error)
-
-        malformed = self.control()
-        self.assertFalse(await malformed.report_attempt_observation_availability(1))  # type: ignore[arg-type]
-        self.assertIsInstance(malformed.operation_control_error, TypeError)
 
     async def test_analysis_availability_preserves_recovery_failure_as_true(self) -> None:
         with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
@@ -180,11 +138,11 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(recovered.operation_control_error)
 
         cancelled = self.control()
-        with patch.object(
-            ProviderEventLogging, "emit", side_effect=asyncio.CancelledError()
-        ):
-            with self.assertRaises(asyncio.CancelledError):
+        cancellation = asyncio.CancelledError("caller stopped reporting")
+        with patch.object(ProviderEventLogging, "emit", side_effect=cancellation):
+            with self.assertRaises(asyncio.CancelledError) as caught:
                 await cancelled.report_analysis_availability(False)
+        self.assertIs(caught.exception, cancellation)
         self.assertIsNone(cancelled.operation_control_error)
 
     async def test_retry_pacing_doubles_clamps_and_retains_failures(self) -> None:
@@ -196,9 +154,6 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             [call.args for call in self.pace.await_args_list],
             [(None, 5.0), (None, 10.0), (None, 12.0)],
         )
-        self.pace.reset_mock()
-        self.assertTrue(await control.wait_before_attempt_observation())
-        self.pace.assert_awaited_once_with(None, 5.0)
 
         failure = self.control(pace=AsyncMock(side_effect=RuntimeError("pace")))
         self.assertFalse(await failure.wait_before_analysis_retry())
@@ -210,45 +165,23 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(pacing_failure.operation_control_error, ProviderPacingError)
         stops = self.control(pace=AsyncMock(return_value=True))
         self.assertFalse(await stops.wait_before_analysis_retry())
-        cancelled = self.control(pace=AsyncMock(side_effect=asyncio.CancelledError()))
-        with self.assertRaises(asyncio.CancelledError):
-            await cancelled.wait_before_attempt_observation()
+        cancellation = asyncio.CancelledError("caller stopped pacing")
+        cancelled = self.control(pace=AsyncMock(side_effect=cancellation))
+        with self.assertRaises(asyncio.CancelledError) as caught:
+            await cancelled.wait_before_analysis_retry()
+        self.assertIs(caught.exception, cancellation)
         self.assertIsNone(cancelled.operation_control_error)
 
-    async def test_start_redelivery_uses_delay_only_pacing_and_retains_failure(
-        self,
-    ) -> None:
-        control = self.control()
-        self.assertTrue(await control.wait_before_start_redelivery(None))
-        self.pace.assert_awaited_once_with(None, 5.0)
 
-        failure = self.control(pace=AsyncMock(side_effect=RuntimeError("pace")))
-        self.assertFalse(await failure.wait_before_start_redelivery(None))
-        self.assertIsInstance(failure.operation_control_error, RuntimeError)
-
-        cancelled = self.control(
-            pace=AsyncMock(side_effect=asyncio.CancelledError())
-        )
-        with self.assertRaises(asyncio.CancelledError):
-            await cancelled.wait_before_start_redelivery(None)
-        self.assertIsNone(cancelled.operation_control_error)
-
-    async def test_terminal_redelivery_deduplicates_and_preserves_cutoff(self) -> None:
-        with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
-            control = self.control()
-            self.assertTrue(await control.wait_before_terminal_redelivery())
-            self.assertTrue(await control.wait_before_terminal_redelivery())
-        emit.assert_not_called()
-        self.assertEqual([name for name, _ in control.status_board.calls], ["terminal"])
-
-        cutoff = self.control(pace=AsyncMock(return_value=True))
-        with self.assertRaises(TerminalRetryCutoff):
-            await cutoff.wait_before_terminal_redelivery()
-        self.assertIsNone(cutoff.terminal_retry_error)
-        replacement = self.control(
-            pace=AsyncMock(side_effect=[RuntimeError("first"), RuntimeError("second")])
-        )
-        self.assertFalse(await replacement.wait_before_terminal_redelivery())
-        first = replacement.terminal_retry_error
-        self.assertFalse(await replacement.wait_before_terminal_redelivery())
-        self.assertIsNot(replacement.terminal_retry_error, first)
+    async def test_first_analysis_control_error_survives_later_reporting_and_pacing_failures(self):
+        control = self.control(pace=AsyncMock(side_effect=RuntimeError("later pacing failure")))
+        first = StatusPublishError()
+        with patch.object(self.status, "set_analysis_available", side_effect=first):
+            self.assertFalse(await control.report_analysis_availability(False))
+        with patch.object(ProviderEventLogging, "emit", side_effect=RuntimeError("later reporting failure")):
+            self.assertTrue(await control.report_analysis_availability(True))
+        self.assertFalse(await control.wait_before_analysis_retry())
+        self.assertIs(control.operation_control_error, first)
+        malformed = self.control()
+        self.assertFalse(await malformed.report_analysis_availability(1))
+        self.assertIsInstance(malformed.operation_control_error, TypeError)

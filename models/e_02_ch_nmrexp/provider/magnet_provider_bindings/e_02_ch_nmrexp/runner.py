@@ -30,12 +30,14 @@ class Runner:
         connection: socket.socket,
         *,
         request_timeout: float,
+        lifecycle=None,
     ) -> None:
         self._session = RunnerSession(
             connection,
             maximum_frame_bytes=MAX_FRAME_BYTES,
             validate_response=validate_runner_response,
             request_timeout=request_timeout,
+            lifecycle=lifecycle,
         )
         self._next_request_id = 1
 

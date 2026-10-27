@@ -22,6 +22,7 @@ _ALLOWED_CONTRACT_DEPENDENCIES = frozenset(
         "magnet_provider.attempt_outcome",
         "magnet_provider.attempt_progress",
         "provider_core.job_input",
+        "provider_core.analysis",
         "magnet_provider.run_generation",
         "magnet_provider.text_provenance",
     }

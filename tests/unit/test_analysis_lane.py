@@ -40,15 +40,8 @@ class _Processor:
     async def ensure_ready(self) -> bool:
         return True
 
-    async def process(
-        self,
-        _request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        del progress
-        raise AssertionError("processor execution was not expected")
+    def create_session(self, *, authority, report_availability, wait_before_retry):
+        raise AssertionError("Lane construction must not create a scientific session.")
 
 
 class RunningAnalysisLaneTests(unittest.TestCase):
@@ -99,7 +92,7 @@ class RunningAnalysisLaneTests(unittest.TestCase):
                 )
 
     def test_rejects_missing_processor_ports_and_kind(self) -> None:
-        for port in ("ensure_ready", "process"):
+        for port in ("ensure_ready", "create_session"):
             processor = _Processor()
             setattr(processor, port, None)
             with self.subTest(port=port), self.assertRaisesRegex(TypeError, port):

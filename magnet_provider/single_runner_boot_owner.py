@@ -11,6 +11,8 @@ import os
 import time
 from typing import Generic, Protocol, TypeVar
 
+from magnet_provider.runner_session import NativeWorkerExited, RunnerRetirementFailed
+
 
 _T = TypeVar("_T")
 _BootT = TypeVar("_BootT", bound="SingleRunnerBoot")
@@ -231,6 +233,11 @@ class SingleRunnerBootOwner(Generic[_BootT]):
                 result = await operation(boot)
                 reusable = _is_reusable(boot)
             except BaseException as operation_error:
+                if isinstance(operation_error, NativeWorkerExited):
+                    # Make this exact boot unusable immediately. Its retained
+                    # cleanup may finish after the Attempt reports the crash.
+                    operation_error.cleanup = self._begin_detach(boot)
+                    raise
                 try:
                     await self._detach(boot)
                 except BaseException as cleanup_error:
@@ -244,11 +251,15 @@ class SingleRunnerBootOwner(Generic[_BootT]):
                         raise
                     # A child CancelledError cannot carry failed-stop evidence:
                     # the selected-Job controller classifies it as a clean stop.
-                    raise RuntimeError(
-                        "Cannot complete runner cleanup after request handling failed or was interrupted; replacement remains blocked."
-                    ) from BaseExceptionGroup(
+                    retirement_error = (
+                        cleanup_error.cause
+                        if isinstance(cleanup_error, RunnerRetirementFailed)
+                        and cleanup_error.cleanup is close_task
+                        else cleanup_error
+                    )
+                    raise RunnerRetirementFailed(operation_error, close_task) from BaseExceptionGroup(
                         "Runner operation and owned retirement failed.",
-                        (operation_error, cleanup_error),
+                        (operation_error, retirement_error),
                     )
                 raise
             if not reusable or self._closed:
@@ -259,6 +270,16 @@ class SingleRunnerBootOwner(Generic[_BootT]):
             active_done.set()
 
     async def _detach(self, boot: _BootT) -> None:
+        close_task = self._begin_detach(boot)
+        cancelled = await _join_future(close_task)
+        try:
+            close_task.result()
+        except BaseException as error:
+            raise RunnerRetirementFailed(error, close_task) from error
+        if cancelled:
+            raise asyncio.CancelledError()
+
+    def _begin_detach(self, boot: _BootT) -> asyncio.Task[None]:
         if self._boot is boot:
             self._boot = None
         close_task = self._boot_close_task
@@ -268,15 +289,7 @@ class SingleRunnerBootOwner(Generic[_BootT]):
             self._boot_close_task = close_task
         elif self._closing_boot is not boot:
             raise RuntimeError("another runner boot is already closing")
-        cancelled = await _join_future(close_task)
-        try:
-            close_task.result()
-        except asyncio.CancelledError as error:
-            raise RuntimeError(
-                "Cannot confirm runner cleanup: its cleanup task was cancelled."
-            ) from error
-        if cancelled:
-            raise asyncio.CancelledError()
+        return close_task
 
     def _forget_closed_boot(self) -> None:
         close_task = self._boot_close_task

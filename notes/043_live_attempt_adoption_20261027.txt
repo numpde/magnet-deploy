@@ -1,0 +1,188 @@
+Live Attempt ownership shared by Magnet and NMRNet
+=================================================
+27 October 2026
+
+Decision and scope
+------------------
+The provider's supervising process keeps the live list of its Attempts in the
+shared provider-core SDK. Each Attempt has one actual controller and scientific
+session. The list is in memory. It is neither a recovery journal nor a history
+cache.
+
+A Job is an analysis requested through the NMR API. START is the provider's
+command asking that API to create an Attempt under a stable request key. A
+scientific worker performs the calculation. The supervising provider process
+owns the worker session and the duty to report its outcome. A separate durable
+delivery service accepts exact final reports and publishes them to the API.
+
+This implements the user's selected policy: report a positively observed worker
+crash; do nothing automatically about a supervisor crash that happened without
+such evidence. It replaces the earlier proposed restart-recovery design. Notes
+041 and 042 retain useful uncertainty and research context; their former journal
+recommendation and references to run_one are superseded by this record.
+
+Order of work
+-------------
+Magnet discovers only Jobs without an earlier Attempt by this provider. It
+verifies the selected input and checks the warm worker before START. These
+checks do not interpret the scientific request or begin calculation.
+
+The SDK reserves live capacity before sending START. After an acknowledged,
+admissible START, the binding's new per-Attempt session prepares the scientific
+input. It retains the original acknowledgement and the same verified input
+object. Calculation consumes that session's exact prepared handle once.
+
+The provider's stable Job key and generation/input identity remain unchanged.
+An existing active START replay does not prove that earlier science never ran.
+Magnet therefore holds that Job without preparation or calculation, including
+when the current process lost the first reply. Other unrelated Jobs may proceed
+within local and API capacity. NMRNet may execute a replay only for its own fresh key and exact pending START
+created in the same live process after selecting a previously unattempted Job.
+That permission does not restore an old process's execution authority.
+
+A live START invocation permits its initial request plus at most one approved
+exact replay within a 90-second decision window. The SDK API client decides route-specific replay permission; the retry delay
+and stop permission must also allow another send. The delay respects
+the existing consumer cadence and Retry-After floor. Deferral keeps cumulative
+uncertainty and the original body; it does not restart another retry campaign.
+Even a fresh 404 or unrecognized 400 is not converted into proof of no commit
+when the SDK cannot establish that fact. Proven quota/key-conflict refusals
+retain their distinct dispositions.
+
+Crashes and cleanup
+-------------------
+A missing scientific reply, EOF, timeout or signal number is insufficient crash
+proof. The binding must observe the original SDK native retirement frame,
+correlated with the current Attempt, scientific phase and actual worker session,
+before deliberately interrupting its channel. A planned close or cancellation
+records interruption first. There is no continuously running short-deadline
+reader that would terminate an otherwise healthy warm worker.
+After an unexpected startup EOF, original-exit observation uses the existing
+retirement allowance independently of the worker-readiness deadline. Reaching
+the readiness deadline must not consume the allowance needed to confirm cleanup.
+
+A positively established unexpected exit becomes the SDK's worker_crashed FAIL,
+subject to current server state and execution permission. Public wording gives
+the phase and verified exit status or signal. SIGKILL alone does not establish
+OOM. Existing selected COMPLETE or FAIL handling remains authoritative. If a server
+stop, deadline or local cutoff removes permission before FAIL is selected, the
+provider does not manufacture a late FAIL. The controller still owns cleanup and
+any previously selected report; unresolved work grants no permission to rerun.
+
+The crash can reach terminal delivery while its original native or interpreter
+cleanup is still owned. The session retains those exact tasks and joins both;
+a failure in one does not prevent joining the other. Cleanup and logging errors
+cannot replace the original crash carrier. A logging failure after confirmed
+native cleanup is a protected diagnostic, not evidence that cleanup failed.
+An old Attempt's retirement cannot close a replacement warm worker.
+
+Ordinary scientific policies remain binding-owned. In E01/E02, a prepared input
+rejected after execution entry is known admission drift without an accepted
+analysis result. It remains unresolved: no caller FAIL, new preparation or
+invented execution history. The former full-repair path was broken by progress
+regression; it was not a working behavior to reproduce silently.
+
+Stopping and lifetime exclusion
+------------------------------
+Ordinary provider stop closes admission. A controller still creating START loses
+permission to send or replay it. An actual SDK executor may finish during the
+existing graceful-drain budget. Forced cutoff withdraws its permission before
+cancelling work. The decision uses the actual public controller operation.
+
+The provider holds the SDK's .checkpoint-owner.lock through its whole live
+lifetime. Production mounts a provider-only, deployment-labelled 64 KiB named
+tmpfs at /run/magnet-provider-lifetime, mode 0700 for UID/GID 65532, with nocopy,
+noexec, nosuid and nodev. The health/status directory stays container-private.
+Startup validation and signed connectivity checks do not acquire this lock.
+
+Physical work_settled is insufficient permission to exit. Every SDK controller
+must be shutdown_ready, and the provider's other API and runtime owners must
+confirm cleanup. Only then are signal handlers removed and the lifetime lock
+released. Passive exclusions can be shutdown-ready; an unacknowledged selected
+report cannot. Permanent unproved cleanup or an unhanded report keeps the
+supervisor and lock alive. There is no timeout that deletes that obligation.
+
+First resource failures remain recorded if later retirement succeeds. Protected
+logging failures are retained independently. After actual settlement permits
+release, those failures still affect the outward result and diagnostics. Caller
+cancellation retains its outward type with independent control/cleanup evidence.
+
+For a held delivery duty, inspect and repair the configured delivery service
+and its storage. For held cleanup, inspect the actual native/interpreter owner.
+This integration adds no force-release, deletion or automatic requeue command.
+Killing a supervisor loses volatile intent; restart is not completion or retry
+authority.
+
+The fence covers supervisors sharing this deployment/root. It is not a lease
+across different deployments, roots or hosts. Abrupt supervisor death releases
+its OS lock and loses volatile state. Restart neither replays START, reconstructs
+science, polls old Attempt records nor infers FAIL. Already queued delivery
+commands remain owned by the durable delivery service. Its delivery-intake ACK proves queued ownership, not API acceptance. Queued
+commands survive delivery-process restart while their durable storage is
+retained; permanent API refusal does not establish eventual publication. API expiry and capacity release remain
+server responsibilities; this integration establishes no new expiry policy.
+
+Bounds and implementation
+-------------------------
+SDK defaults: eight live reservations, 128 KiB encoded control projection per
+reservation, and 2 MiB terminal wire allowance per reservation. NMRNet selects
+two reservations; Magnet selects twice its configured lane count: four for the
+two-lane product, six for the three-lane product. Full capacity causes paced
+backpressure before START. Live obligations are not TTL-evicted.
+
+These are control/report bounds, not whole-process RSS limits. Scientific
+budgets, protected evidence and result-size limits retain their own owners.
+Every concurrent controller gets separate API and delivery exchange owners.
+The lane retains warm scientific resources; each Attempt gets its own session.
+The custom START/execution/observation/terminal controllers are removed.
+
+Installed dependency: qualified local provider-core 0.3.0 candidate, SDK source
+revision d070b0280bb3ab310418f1422c681b24a8374afd. Wheel SHA-256:
+358b8b2de2b9684d66e35f74d568ec5332bb23bad772e15706ce22596a43fda4.
+The matching wheel, sdist, install lock and manifests are in
+/tmp/provider-core-0.3.0-joint-qualified.7xvdXEUp. This is a local candidate;
+no SDK release, provider publication or deployment is asserted.
+
+Prepare the reviewed offline test dependency base without changing the shared
+third-party cache:
+
+make test-image/base/build WHEELHOUSE=/home/ra/Downloads/wheelhouse \
+  PROVIDER_CORE_ARTIFACTS=/tmp/provider-core-0.3.0-joint-qualified.7xvdXEUp
+
+The optional artifact directory selects only the exact pinned SDK wheel.
+Captured version/hash admission remains mandatory; there is no cache fallback
+or download for a missing selected candidate. It is currently a test-base input.
+
+Qualification boundaries
+------------------------
+The SDK candidate passed its installed wheel/sdist gate and matching rebuilt
+contract checks. Magnet's focused installed-container checks cover its sessions,
+actual shared controller composition, feed/process behavior, exact result bytes,
+privacy, cancellation and first-failure retention.
+
+The final maintained container checks passed: 193 repository checks, 683 unit
+tests, 19 contract tests and 121 integration tests (1,016 in total). The separate
+make check/image-build-inputs lane also passed. These results include the
+startup-crash correction and the actual consumer lifetime witnesses below.
+The final integration run completed in 86.826 seconds. No failed earlier
+snapshot is counted as a passing gate.
+
+Two process/finalizer witnesses use real SDK owners and real ProviderLifetime
+locks: a pending original delivery-intake ACK and a verified delivery-intake ACK with
+pending session retirement each keep a second lock acquisition blocked. They complete an actual
+failed settlement pass, then separately hold final runtime cleanup after public
+shutdown readiness becomes true. The successor acquires only after all settle.
+Their delivery transport and cleanup gates are scripted. These witnesses prove
+release ordering, not delivery database persistence, publication or OS reap.
+
+Separate model-free native witnesses use real SDK supervisors and children to
+qualify original exit observation, cleanup ownership, cancellation/timeout/dark
+exit and replacement isolation. A further contained two-container proof checks
+the actual named tmpfs options, simultaneous-owner refusal and acquisition after
+explicit release. Its disposable containers and volume are removed afterward.
+
+These proofs do not establish numerical model accuracy, GPU behavior, operating
+API expiry or deployment of new provider/native images. NMRNet's local adoption
+is c8a7deb (runtime f3924c5); its new opt-in prediction-crash OOM qualifier has
+source/syntax review only and has not been run. Separate release/deployment
+permission and their own qualification remain necessary.

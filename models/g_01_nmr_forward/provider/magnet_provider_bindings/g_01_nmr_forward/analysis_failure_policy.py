@@ -1,11 +1,9 @@
 """Authorize public failures for G01's determinate processor outcomes.
 
-Copy the complete-table admission from E02's sibling analysis_failure_policy.py
-in models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/,
-omitting its local-only option. magnet_provider.controller._run_one_lifecycle
-selects through analysis_contract.AnalysisFailurePolicy.resolve;
-attempt_outcome.prepare_attempt_fail retains that code/message in canonical
-terminal bytes for delivery. Bounded interpreter input-problem explanations,
+The scientific session selects public code/message pairs through
+analysis_contract.AnalysisFailurePolicy.resolve. The shared SDK retains the
+selected failure in exact terminal bytes for delivery.
+Bounded interpreter input-problem explanations,
 reviewed model rejection and worker-owned execution diagnostics may be forwarded;
 provider admission diagnostics are forwarded; result limits use fixed messages.
 """

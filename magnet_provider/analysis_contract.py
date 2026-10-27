@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 import re
 from typing import cast, Protocol, TypeAlias
 
@@ -19,6 +20,7 @@ from magnet_provider.attempt_progress import (
     is_attempt_progress_condition_code,
 )
 from provider_core.job_input import VerifiedJobInput
+from provider_core.analysis import AnalysisSession
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.text_provenance import (
     ModelGeneratedText,
@@ -36,6 +38,10 @@ class AnalysisContractError(ValueError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(f"analysis contract rejected: {reason}")
+
+
+class AnalysisOutcomeUnresolved(RuntimeError):
+    """Science returned no publishable outcome; retain the live Attempt owner."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,12 +190,7 @@ class AnalysisRequest:
 
 
 class ProviderAnalysisProcessor(Protocol):
-    """Run opaque analysis while leaving Job and Attempt effects to its caller.
-
-    The caller passes one immutable admitted request. ``AnalysisUnavailable``
-    is a positive retry-safety claim about that same request inside the current
-    Attempt, not a generic failure result.
-    """
+    """Keep lane readiness separate from each Attempt's scientific session."""
 
     @property
     def analysis_kind_ref(self) -> str: ...
@@ -197,14 +198,12 @@ class ProviderAnalysisProcessor(Protocol):
     async def ensure_ready(self) -> bool:
         """Establish bounded readiness; return false only for unavailability."""
 
-    async def process(
-        self,
-        request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        """Analyze one admitted request while reporting generic phases."""
+    def create_session(
+        self, *, authority: RunAuthority,
+        report_availability: Callable[[bool], Awaitable[bool]],
+        wait_before_retry: Callable[[], Awaitable[bool]],
+    ) -> AnalysisSession:
+        """Construct a resource-free owner before START or interpretation."""
 
 
 def require_provider_analysis_processor(
@@ -215,8 +214,8 @@ def require_provider_analysis_processor(
 
     if not callable(getattr(value, "ensure_ready", None)):
         raise TypeError("processor.ensure_ready must be callable")
-    if not callable(getattr(value, "process", None)):
-        raise TypeError("processor.process must be callable")
+    if not callable(getattr(value, "create_session", None)):
+        raise TypeError("Cannot activate analysis: processor.create_session must be callable.")
     return cast(ProviderAnalysisProcessor, value)
 
 

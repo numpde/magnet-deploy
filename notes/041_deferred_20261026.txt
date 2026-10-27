@@ -6,6 +6,15 @@ reviewable slices; the limits below remain until their owning boundaries have
 implementation and evidence. The API owns Attempt recovery and capacity release.
 Original terminal obligations and the legacy cutover guard remain protected.
 
+Current implementation -- 27 October 2026
+-----------------------------------------
+notes/043_live_attempt_adoption_20261027.txt records the jointly selected and
+implemented live-only ownership design. It supersedes this note's old journal
+recommendation and removed run_one test references. The user chose observed
+crash reporting and no automatic action after a dark supervisor death. The
+uncertainty of old active deterministic-key replays and server-owned expiry
+remain relevant. Earlier test counts below describe their original snapshots.
+
 Ambiguous START recovery
 ------------------------
 

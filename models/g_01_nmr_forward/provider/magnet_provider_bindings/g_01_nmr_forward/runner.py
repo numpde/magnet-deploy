@@ -26,12 +26,13 @@ from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
 class Runner:
     """Lend one ready stream for serial predictions, never replaying a request."""
 
-    def __init__(self, connection: socket.socket, *, request_timeout: float) -> None:
+    def __init__(self, connection: socket.socket, *, request_timeout: float, lifecycle=None) -> None:
         self._session = RunnerSession(
             connection,
             maximum_frame_bytes=MAX_FRAME_BYTES,
             validate_response=validate_predict_response,
             request_timeout=request_timeout,
+            lifecycle=lifecycle,
         )
         self._next_request_id = 1
 

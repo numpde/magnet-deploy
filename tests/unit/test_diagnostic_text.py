@@ -116,3 +116,36 @@ class DiagnosticTextTests(unittest.TestCase):
         self.assertIn("while handling ValueError: field count was 3", exception_diagnostic(error))
         cause.__cause__ = error
         self.assertIn("cyclic", exception_diagnostic(error))
+
+    def test_message_free_groups_keep_independent_causes_without_private_values(self):
+        class HostileError(RuntimeError):
+            def __str__(self):
+                raise AssertionError("Private exception text must not be rendered")
+
+        native = ConnectionResetError("unlabelled-private-input")
+        observer = HostileError("api_key=private-key")
+        group = ExceptionGroup("private-group-text", (native, observer))
+        native.__cause__ = group
+        rendered = exception_diagnostic(group, include_messages=False, maximum_chars=2048)
+        self.assertIn("ConnectionResetError", rendered)
+        self.assertIn("HostileError", rendered)
+        self.assertIn("cyclic", rendered)
+        self.assertNotIn("private", rendered)
+        self.assertNotIn("api_key", rendered)
+        self.assertNotIn(__file__, rendered)
+        wide = ExceptionGroup("private-wide-group", [ValueError("private-value") for _ in range(64)])
+        bounded = exception_diagnostic(wide, include_messages=False, maximum_chars=4096)
+        self.assertLessEqual(bounded.count("ValueError"), 15)
+        self.assertIn("truncated", bounded)
+        self.assertNotIn("private", bounded)
+        self.assertLessEqual(len(bounded), 4096)
+
+    def test_group_messages_use_the_existing_redaction_and_display_bound(self):
+        key = "fixture-unlabelled-private-key"
+        group = ExceptionGroup("native transport and observer failed", (ValueError(key), OSError("api_key=" + key)))
+        rendered = exception_diagnostic(group, secrets=(key,), maximum_chars=256)
+        self.assertIn("ValueError", rendered)
+        self.assertIn("OSError", rendered)
+        self.assertIn("[redacted]", rendered)
+        self.assertNotIn(key, rendered)
+        self.assertLessEqual(len(rendered), 256)

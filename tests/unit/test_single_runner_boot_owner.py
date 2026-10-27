@@ -7,6 +7,7 @@ import threading
 import unittest
 
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider.runner_session import RunnerRetirementFailed
 
 
 class _CloseFailure(BaseException):
@@ -139,7 +140,9 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(RuntimeError) as stopped:
             await owner.use(fail)
-        self.assertIs(type(stopped.exception), RuntimeError)
+        self.assertIs(type(stopped.exception), RunnerRetirementFailed)
+        self.assertIsInstance(stopped.exception.cleanup, asyncio.Task)
+        self.assertTrue(stopped.exception.cleanup.done())
         causes = stopped.exception.__cause__
         self.assertIsInstance(causes, BaseExceptionGroup)
         self.assertEqual(causes.exceptions, (operation_failure, close_failure))
@@ -166,8 +169,10 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
         operation.cancel()
         with self.assertRaises(RuntimeError) as stopped:
             await operation
-        self.assertIs(type(stopped.exception), RuntimeError)
+        self.assertIs(type(stopped.exception), RunnerRetirementFailed)
         self.assertFalse(operation.cancelled())
+        self.assertIsInstance(stopped.exception.cleanup, asyncio.Task)
+        self.assertTrue(stopped.exception.cleanup.done())
         causes = stopped.exception.__cause__
         self.assertIsInstance(causes, BaseExceptionGroup)
         self.assertIsInstance(causes.exceptions[0], asyncio.CancelledError)
@@ -197,8 +202,10 @@ class SingleRunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
         boot.close_release.set()
         with self.assertRaises(RuntimeError) as stopped:
             await operation
-        self.assertIs(type(stopped.exception), RuntimeError)
+        self.assertIs(type(stopped.exception), RunnerRetirementFailed)
         self.assertFalse(operation.cancelled())
+        self.assertIsInstance(stopped.exception.cleanup, asyncio.Task)
+        self.assertTrue(stopped.exception.cleanup.done())
         causes = stopped.exception.__cause__
         self.assertIsInstance(causes, BaseExceptionGroup)
         self.assertEqual(causes.exceptions, (operation_failure, close_failure))

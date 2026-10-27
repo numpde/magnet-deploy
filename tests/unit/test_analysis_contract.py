@@ -49,15 +49,8 @@ class _Processor:
     async def ensure_ready(self) -> bool:
         return True
 
-    async def process(
-        self,
-        request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        del request, progress
-        return AnalysisIndeterminate()
+    def create_session(self, *, authority, report_availability, wait_before_retry):
+        raise AssertionError("Port validation must not construct an analysis session.")
 
 
 class AnalysisValueTests(unittest.TestCase):
@@ -336,18 +329,18 @@ class ProcessorPortTests(unittest.TestCase):
                 type(
                     "NoReady",
                     (),
-                    {"ensure_ready": None, "process": lambda: None},
+                    {"ensure_ready": None, "create_session": lambda: None},
                 )(),
                 "ensure_ready",
             ),
-            (type("NoProcess", (), {"ensure_ready": lambda: None})(), "process"),
+            (type("NoSession", (), {"ensure_ready": lambda: None})(), "create_session"),
             (
                 type(
-                    "BadProcess",
+                    "BadSession",
                     (),
-                    {"ensure_ready": lambda: None, "process": None},
+                    {"ensure_ready": lambda: None, "create_session": None},
                 )(),
-                "process",
+                "create_session",
             ),
         ):
             with self.subTest(port=port), self.assertRaisesRegex(TypeError, port):

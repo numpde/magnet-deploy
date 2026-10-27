@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from functools import partial
 import math
 from typing import cast
@@ -14,6 +15,7 @@ from magnet_provider.canonical_json import (
     JsonValue,
 )
 from magnet_provider.runner_session import (
+    NativeWorkerExited,
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
 )
@@ -68,6 +70,9 @@ class E01UnixRunnerBackend:
     async def ensure_ready(self) -> None:
         try:
             await self._owner.ensure_ready()
+        except NativeWorkerExited as failure:
+            await asyncio.shield(failure.cleanup)
+            raise E01GenerationUnavailable() from failure
         except TimeoutError as error:
             raise E01GenerationUnavailable() from error
 

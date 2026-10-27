@@ -65,6 +65,30 @@ class RunnerRequestIndeterminate(RuntimeError):
         super().__init__(message)
 
 
+class NativeWorkerExited(RuntimeError):
+    """Retain the original native owner and its scientific I/O failure.
+
+    The boot owner attaches its exact cleanup task before this reaches the
+    scientific session. Only that session can bind the fact to an Attempt.
+    """
+
+    def __init__(self, runner, cause):
+        self.runner, self.cause = runner, cause
+        self.cleanup = None
+        self.endpoint_cleanup = None
+        super().__init__("The native worker exited before returning a complete scientific response.")
+
+
+class RunnerRetirementFailed(RuntimeError):
+    """Retain the original request and the exact boot cleanup still in doubt."""
+
+    def __init__(self, cause, cleanup):
+        self.cause, self.cleanup = cause, cleanup
+        super().__init__(
+            "Cannot confirm runner cleanup after request handling ended; replacement remains blocked."
+        )
+
+
 _HEADER = struct.Struct(">I")
 
 
@@ -88,6 +112,7 @@ class RunnerSession:
             [JsonValue, JsonValue], RunnerTerminalOutcome
         ],
         request_timeout: float,
+        lifecycle=None,
     ) -> None:
         if not isinstance(connection, socket.socket) or connection.fileno() < 0:
             raise TypeError("connection must be an open socket")
@@ -104,6 +129,7 @@ class RunnerSession:
         self._maximum_frame_bytes = maximum_frame_bytes
         self._validate_response = validate_response
         self._request_timeout = request_timeout
+        self._lifecycle = lifecycle
         self._executor = ThreadPoolExecutor(
             max_workers=1,
             thread_name_prefix="runner-session",
@@ -215,6 +241,8 @@ class RunnerSession:
 
         if self._retired:
             return
+        if self._lifecycle is not None:
+            self._lifecycle.mark_interruption()
         self._retired = True
         try:
             self._connection.shutdown(socket.SHUT_RDWR)
@@ -290,6 +318,7 @@ class RunnerSession:
                 request_snapshot,
                 maximum_frame_bytes=self._maximum_frame_bytes,
                 validate_response=self._validate_response,
+                lifecycle=self._lifecycle,
             )
         finally:
             # An exchange may close a poisoned stream itself. Cancellation sets
@@ -397,6 +426,7 @@ def _exchange_prepared_runner_request(
     *,
     maximum_frame_bytes: int,
     validate_response: Callable[[JsonValue, JsonValue], RunnerTerminalOutcome],
+    lifecycle=None,
 ) -> tuple[RunnerTerminalOutcome, JsonValue]:
 
     try:
@@ -408,6 +438,24 @@ def _exchange_prepared_runner_request(
             interrupt_fd=None,
         )
     except (RunnerSessionClosed, _RunnerSessionTruncated, OSError) as error:
+        observation_failure = None
+        if lifecycle is not None:
+            unexpected_close = isinstance(error, (RunnerSessionClosed, _RunnerSessionTruncated)) or (
+                isinstance(error, OSError) and error.errno in (errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE)
+            )
+            if unexpected_close:
+                # The original control read is finite and begins only after
+                # unexpected scientific EOF, before any local close or stop.
+                from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
+                try:
+                    lifecycle.observe_retirement(deadline=time.monotonic() + RETIREMENT_SECONDS)
+                except Exception as failure:
+                    observation_failure = failure
+                if lifecycle.original_exit is not None:
+                    lifecycle.mark_interruption()
+                    abandon_runner_socket(connection)
+                    raise NativeWorkerExited(lifecycle, error) from error
+            lifecycle.mark_interruption()
         abandon_runner_socket(connection)
         if isinstance(error, RunnerSessionClosed):
             detail = "Runner connection closed before a complete response"
@@ -419,8 +467,14 @@ def _exchange_prepared_runner_request(
             detail = f"Runner connection failed (errno={error.errno} {errno.errorcode[error.errno]}: {os.strerror(error.errno)})"
         else:
             detail = "Runner connection failed"
-        raise RunnerRequestIndeterminate(f"{detail}; request outcome is unconfirmed.") from error
+        cause = error if observation_failure is None else ExceptionGroup(
+            "Scientific response and original native exit observation failed.",
+            (error, observation_failure),
+        )
+        raise RunnerRequestIndeterminate(f"{detail}; request outcome is unconfirmed.") from cause
     except BaseException:
+        if lifecycle is not None:
+            lifecycle.mark_interruption()
         abandon_runner_socket(connection)
         raise
 
@@ -431,6 +485,8 @@ def _exchange_prepared_runner_request(
     except BaseException:
         # A complete response removes transport ambiguity, but any validation
         # failure still poisons the sequential stream.
+        if lifecycle is not None:
+            lifecycle.mark_interruption()
         abandon_runner_socket(connection)
         raise
     return outcome, response

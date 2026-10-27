@@ -1,0 +1,316 @@
+import asyncio
+from datetime import UTC, datetime
+from hashlib import sha256
+import json
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess, PreparedAnalysis
+from provider_core.attempt_record import AcknowledgedAttempt, LocalExecutionPhase, RecoveryScope, StartPending
+from provider_core.attempt_request import start_body
+from provider_core.attempt_response import AttemptAdmission
+from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA, VerifiedJobInput
+from provider_core.result_verbosity import ResultVerbosity
+
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
+from magnet_provider.analysis_contract import (
+    AnalysisFailed, AnalysisFailurePolicy, AnalysisFailureRule, AnalysisOutcomeUnresolved, RunAuthority,
+)
+from magnet_provider.interpreter import InterpretationResult, InterpreterRetirementError, InterpreterUnavailable, InterpreterUnavailableReason
+from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from magnet_provider.runner_session import NativeWorkerExited, RunnerRetirementFailed
+from magnet_provider.text_provenance import ProviderDiagnosticText
+from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationSucceeded, E01GenerationIndeterminate, E01ModelInputRejected,
+    E01GenerationFailed,
+)
+from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
+from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
+    GenerationSucceeded, GenerationIndeterminate, GenerationInputRejected,
+    GenerationExecutionFailed,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import E01UnixRunnerBackend
+from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import UnixRunnerBackend
+
+
+def _admission(kind):
+    content = b'molecular formula and reported spectra'
+    facts = FeedInputFacts('job:session', INPUT_SCHEMA, 'sha256:' + sha256(content).hexdigest(), len(content))
+    instructions = VerifiedJobInput(facts, content)
+    pending = StartPending(
+        RecoveryScope('https://api.example', 'provider:fixture', kind, 'session-test'),
+        kind, facts, start_body(facts.job_ref, 'session-test-key'),
+    )
+    admission = AttemptAdmission(
+        execution_attempt_ref='execution_attempt:sha256:' + '1' * 64,
+        job_ref=facts.job_ref, analysis_kind_ref=kind, provider_ref='provider:fixture',
+        state='in_progress', started_at=datetime(2026, 10, 27, tzinfo=UTC), replayed=False,
+    )
+    return AcknowledgedAttempt(pending, admission, LocalExecutionPhase.NOT_ENTERED), instructions
+
+
+def _value(label):
+    peak = {'integral': 1.0, 'j_vals': [], 'multiplicity': 's', 'shift_hi': 1.0, 'shift_lo': 1.0}
+    spectrum = {'mhz': 400.0, 'peaks': [peak], 'solvent': 'CDCl3'}
+    if label == 'e01':
+        return Client1HNmrInput.from_json_dict({'atom_counts': {'C': 2, 'H': 6, 'O': 1}, 'nmr': spectrum})
+    return ClientNmrInput.from_json_dict({
+        'atom_inventory': [
+            {'atomic_number': 6, 'isotope': 0, 'formal_charge': 0, 'count': 2},
+            {'atomic_number': 8, 'isotope': 0, 'formal_charge': 0, 'count': 1},
+        ],
+        'nmr': {'1H': spectrum, '13C': {**spectrum, 'mhz': 100.0}},
+    })
+
+
+class _SessionContract:
+    def setUp(self):
+        self.value = _value(self.label)
+        self.interpretation = InterpretationResult(self.value, ResultVerbosity.MEDIUM, 'primary', 'fixture-model', ('primary',))
+        self.backend = Mock(
+            ensure_ready=AsyncMock(), validate_model_input=AsyncMock(return_value=None),
+            generate=AsyncMock(return_value=self.success(b'{"candidates":[]}')), aclose=AsyncMock(),
+        )
+        self.processor = self.processor_type(
+            interpreter_endpoints=(object(),), interpretation_timeout_seconds=1,
+            generation_backend=self.backend,
+        )
+        kind = self.processor.analysis_kind_ref
+        self.authority = RunAuthority(
+            RunGenerationIdentity('provider:fixture', kind, 'session-test', CreatedAtWindow(datetime(2026, 10, 1, tzinfo=UTC))),
+            self.module.RESULT_SCHEMA_ID, self.module.MAX_RESULT_BYTES,
+            AnalysisFailurePolicy((AnalysisFailureRule('runner_execution_failed', AnalysisFailed('execution_failed', 'Reviewed failure')),)),
+        )
+        self.availability, self.retry = AsyncMock(return_value=True), AsyncMock(return_value=True)
+        self.session = self.new_session()
+        self.acknowledged, self.instructions = _admission(kind)
+
+    def new_session(self):
+        return self.processor.create_session(
+            authority=self.authority, report_availability=self.availability, wait_before_retry=self.retry,
+        )
+
+    async def prepare(self):
+        with patch.object(self.module, 'interpret', new=AsyncMock(return_value=self.interpretation)):
+            return await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
+
+    async def test_preparation_retains_exact_candidate_without_generation(self):
+        prepared = await self.prepare()
+        self.assertIs(type(prepared), PreparedAnalysis)
+        self.backend.generate.assert_not_awaited()
+        result = await self.session.execute(prepared, report_condition=AsyncMock())
+        self.assertIs(type(result), AnalysisSuccess)
+        self.assertEqual(result.content, b'{"candidates":[]}')
+        arguments = self.backend.generate.await_args.kwargs
+        self.assertIs(arguments['client_input'], self.value)
+        self.assertIs(arguments['verbosity'], ResultVerbosity.MEDIUM)
+        self.assertEqual(arguments['provider_attempt_key'], 'session-test-key')
+        self.assertEqual(arguments['result_context']['interpretation']['model'], 'fixture-model')
+        with self.assertRaises(RuntimeError):
+            await self.session.execute(prepared, report_condition=AsyncMock())
+        await self.session.retire()
+        self.backend.aclose.assert_not_awaited()
+
+    async def test_foreign_handle_does_not_consume_admitted_input(self):
+        prepared = await self.prepare()
+        with self.assertRaises(RuntimeError):
+            await self.session.execute(PreparedAnalysis(prepared.identity), report_condition=AsyncMock())
+        await self.session.execute(prepared, report_condition=AsyncMock())
+        self.backend.generate.assert_awaited_once()
+        await self.session.retire()
+
+    async def test_preparation_retries_unavailability_then_clears_condition(self):
+        condition = AsyncMock()
+        unavailable = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ('primary',))
+        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=(unavailable, self.interpretation))) as interpret:
+            await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
+        self.assertEqual(interpret.await_count, 2)
+        self.assertEqual([call.args[0] for call in condition.await_args_list], ['interpreter_endpoints_exhausted', None])
+        self.assertEqual([call.args[0] for call in self.availability.await_args_list], [False, True])
+        self.retry.assert_awaited_once()
+        self.backend.generate.assert_not_awaited()
+        await self.session.retire()
+
+    async def test_generation_unknown_never_repeats_science(self):
+        prepared = await self.prepare()
+        self.backend.generate.side_effect = self.indeterminate()
+        with self.assertRaises(AnalysisOutcomeUnresolved):
+            await self.session.execute(prepared, report_condition=AsyncMock())
+        self.backend.generate.assert_awaited_once()
+        self.retry.assert_not_awaited()
+        await self.session.retire()
+
+    async def test_observed_exit_bypasses_actual_backend_generation_retry(self):
+        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1)
+        carrier = NativeWorkerExited(object(), EOFError('original native exit'))
+        with patch.object(backend._owner, 'use', new=AsyncMock(side_effect=carrier)) as use:
+            with self.assertRaises(NativeWorkerExited) as caught:
+                await backend.generate(
+                    client_input=self.value, provider_attempt_key='session-test-key',
+                    result_context={}, maximum_result_bytes=self.module.MAX_RESULT_BYTES,
+                    verbosity=ResultVerbosity.MEDIUM,
+                )
+        self.assertIs(caught.exception, carrier)
+        use.assert_awaited_once()
+        await backend.aclose()
+
+    async def test_validation_exit_bypasses_unavailability_translation(self):
+        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1)
+        carrier = NativeWorkerExited(object(), EOFError('original validation exit'))
+        with patch.object(backend._owner, 'use', new=AsyncMock(side_effect=carrier)) as use:
+            with self.assertRaises(NativeWorkerExited) as caught:
+                await backend.validate_model_input(client_input=self.value)
+        self.assertIs(caught.exception, carrier)
+        use.assert_awaited_once()
+        await backend.aclose()
+
+    async def test_post_entry_admission_drift_does_not_restart_preparation(self):
+        prepared = await self.prepare()
+        self.backend.generate.return_value = self.rejected(ProviderDiagnosticText('private validation evidence'))
+        with self.assertRaises(AnalysisOutcomeUnresolved) as caught:
+            await self.session.execute(prepared, report_condition=AsyncMock())
+        self.assertNotIn('private validation evidence', str(caught.exception))
+        self.backend.generate.assert_awaited_once()
+        self.retry.assert_not_awaited()
+        await self.session.retire()
+
+    async def test_selected_failure_uses_frozen_publication_policy(self):
+        prepared = await self.prepare()
+        self.backend.generate.return_value = self.failed(ProviderDiagnosticText('private runner evidence'))
+        result = await self.session.execute(prepared, report_condition=AsyncMock())
+        self.assertIs(type(result), AnalysisFailure)
+        self.assertEqual((result.code, result.message), ('execution_failed', 'Reviewed failure'))
+        await self.session.retire()
+
+    async def test_native_carrier_binds_original_attempt_before_cleanup_finishes(self):
+        prepared = await self.prepare()
+        native = object()
+        carrier = NativeWorkerExited(native, EOFError('private wire evidence'))
+        carrier.cleanup = asyncio.get_running_loop().create_future()
+        self.backend.generate.side_effect = carrier
+        promoted = RuntimeError('promoted original crash')
+        with patch.object(self.module.ObservedWorkerCrash, 'from_session', side_effect=promoted) as promote:
+            with self.assertRaises(RuntimeError) as caught:
+                await self.session.execute(prepared, report_condition=AsyncMock())
+        self.assertIs(caught.exception, promoted)
+        self.assertIs(promote.call_args.args[0], self.acknowledged)
+        self.assertIs(promote.call_args.kwargs['owner'], self.session)
+        self.assertIs(promote.call_args.kwargs['runner'], native)
+        self.assertEqual(promote.call_args.kwargs['phase'], 'running')
+        self.assertIs(promote.call_args.kwargs['cause'], carrier)
+        retirement = asyncio.create_task(self.session.retire())
+        await asyncio.sleep(0)
+        self.assertFalse(retirement.done())
+        carrier.cleanup.set_result(None)
+        await retirement
+        self.backend.generate.assert_awaited_once()
+
+    async def test_preparing_native_exit_has_preparing_phase(self):
+        carrier = NativeWorkerExited(object(), EOFError('private preparation evidence'))
+        carrier.cleanup = asyncio.get_running_loop().create_future()
+        carrier.cleanup.set_result(None)
+        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=carrier)), patch.object(
+            self.module.ObservedWorkerCrash, 'from_session', side_effect=RuntimeError('promoted'),
+        ) as promote:
+            with self.assertRaises(RuntimeError):
+                await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
+        self.assertEqual(promote.call_args.kwargs['phase'], 'preparing')
+        self.backend.generate.assert_not_awaited()
+        await self.session.retire()
+
+    async def test_native_crash_retirement_joins_both_original_cleanup_tasks(self):
+        prepared = await self.prepare()
+        carrier = NativeWorkerExited(object(), EOFError('original crash'))
+        carrier.cleanup = asyncio.get_running_loop().create_future()
+        carrier.endpoint_cleanup = asyncio.get_running_loop().create_future()
+        self.backend.generate.side_effect = carrier
+        with patch.object(self.module.ObservedWorkerCrash, 'from_session', side_effect=RuntimeError('promoted')):
+            with self.assertRaises(RuntimeError):
+                await self.session.execute(prepared, report_condition=AsyncMock())
+        retirement = asyncio.create_task(self.session.retire())
+        await asyncio.sleep(0)
+        native_error = RuntimeError('native cleanup failed')
+        carrier.cleanup.set_exception(native_error)
+        await asyncio.sleep(0)
+        self.assertFalse(retirement.done())
+        endpoint_error = RuntimeError('endpoint cleanup failed')
+        carrier.endpoint_cleanup.set_exception(endpoint_error)
+        with self.assertRaises(BaseExceptionGroup) as caught:
+            await retirement
+        self.assertEqual(caught.exception.exceptions, (native_error, endpoint_error))
+        self.backend.aclose.assert_not_awaited()
+
+    async def test_unconfirmed_interpreter_cleanup_cannot_retire_successfully(self):
+        failure = InterpreterRetirementError('private cleanup evidence')
+        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=failure)):
+            with self.assertRaises(InterpreterRetirementError) as caught:
+                await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
+        self.assertIs(caught.exception, failure)
+        with self.assertRaises(InterpreterRetirementError) as retired:
+            await self.session.retire()
+        self.assertIs(retired.exception, failure)
+        self.backend.generate.assert_not_awaited()
+        self.backend.aclose.assert_not_awaited()
+
+    async def test_failed_cleanup_remains_failed_without_closing_replacement(self):
+        prepared = await self.prepare()
+        cleanup = asyncio.get_running_loop().create_future()
+        cleanup.set_exception(RuntimeError('original cleanup failed'))
+        carrier = RunnerRetirementFailed(EOFError('wire ended'), cleanup)
+        self.backend.generate.side_effect = carrier
+        with self.assertRaises(RunnerRetirementFailed):
+            await self.session.execute(prepared, report_condition=AsyncMock())
+        with self.assertRaisesRegex(RuntimeError, 'original cleanup failed'):
+            await self.session.retire()
+        self.backend.aclose.assert_not_awaited()
+
+    async def test_retirement_joins_cancelled_phase_and_cannot_close_next_session(self):
+        entered, exited = asyncio.Event(), asyncio.Event()
+
+        async def generate(**_kwargs):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                exited.set()
+
+        self.backend.generate.side_effect = generate
+        prepared = await self.prepare()
+        execution = asyncio.create_task(self.session.execute(prepared, report_condition=AsyncMock()))
+        await entered.wait()
+        await self.session.retire()
+        self.assertTrue(exited.is_set())
+        with self.assertRaises(asyncio.CancelledError):
+            await execution
+        next_session = self.new_session()
+        with patch.object(self.module, 'interpret', new=AsyncMock(return_value=self.interpretation)):
+            next_prepared = await next_session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
+        await self.session.retire()
+        self.backend.generate.side_effect = None
+        await next_session.execute(next_prepared, report_condition=AsyncMock())
+        self.backend.aclose.assert_not_awaited()
+        await next_session.retire()
+
+
+class E01LiveSessionTests(_SessionContract, unittest.IsolatedAsyncioTestCase):
+    label = 'e01'
+    module = e01
+    processor_type = e01.E01AnalysisProcessor
+    success = E01GenerationSucceeded
+    indeterminate = E01GenerationIndeterminate
+    rejected = E01ModelInputRejected
+    failed = E01GenerationFailed
+    backend_type = E01UnixRunnerBackend
+
+
+class E02LiveSessionTests(_SessionContract, unittest.IsolatedAsyncioTestCase):
+    label = 'e02'
+    module = e02
+    processor_type = e02.AnalysisProcessor
+    success = GenerationSucceeded
+    indeterminate = GenerationIndeterminate
+    rejected = GenerationInputRejected
+    failed = GenerationExecutionFailed
+    backend_type = UnixRunnerBackend

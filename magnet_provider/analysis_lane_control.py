@@ -1,10 +1,6 @@
-"""Own deferred process-side control for one selected-Job lifecycle.
+"""Own scientific availability and retry pacing for one selected Job.
 
-The selected-Job owner passes these methods to the focused observation,
-analysis, and terminal-delivery mechanisms.  Some control failures are retained
-instead of raised immediately so an already-started Attempt can first reach the
-safest available lifecycle classification.  The selected-Job owner consumes
-that retained failure; the feed owner never inspects this object.
+Keep the first reporting or pacing failure for the selected-Job controller.
 """
 
 from __future__ import annotations
@@ -26,10 +22,6 @@ from magnet_provider.provider_status import (
 )
 
 
-class TerminalRetryCutoff(RuntimeError):
-    """Forced process cutoff interrupted an active terminal retry."""
-
-
 @dataclass(slots=True, eq=False, kw_only=True)
 class SelectedJobControl:
     """Retain one selection's health, pacing, and deferred control failures."""
@@ -39,17 +31,8 @@ class SelectedJobControl:
     status_board: AnalysisLaneControlStatusBoard = field(repr=False)
     policy: AnalysisLanePolicy = field(repr=False)
     pace: ProviderPace = field(repr=False)
-    _terminal_retry_error: Exception | None = field(
-        init=False, default=None, repr=False
-    )
     _operation_control_error: Exception | None = field(
         init=False, default=None, repr=False
-    )
-    _terminal_redelivery_announced: bool = field(
-        init=False, default=False, repr=False
-    )
-    _attempt_observation_unready: bool = field(
-        init=False, default=False, repr=False
     )
     _analysis_unready: bool = field(init=False, default=False, repr=False)
     _analysis_retry_count: int = field(init=False, default=0, repr=False)
@@ -70,9 +53,6 @@ class SelectedJobControl:
             self.policy.analysis_unavailable_initial_retry_interval_seconds
         )
 
-    @property
-    def terminal_retry_error(self) -> Exception | None:
-        return self._terminal_retry_error
 
     @property
     def operation_control_error(self) -> Exception | None:
@@ -85,29 +65,6 @@ class SelectedJobControl:
         if self._operation_control_error is None:
             self._operation_control_error = error
 
-    async def report_attempt_observation_availability(
-        self, available: bool
-    ) -> bool:
-        try:
-            if type(available) is not bool:
-                raise TypeError("attempt observation availability is invalid")
-            if not available and not self._attempt_observation_unready:
-                self._attempt_observation_unready = True
-                self.event_logging.emit(
-                    _events.AttemptObservationUnavailable()
-                )
-            elif available and self._attempt_observation_unready:
-                self._attempt_observation_unready = False
-                self.event_logging.emit(
-                    _events.AttemptObservationRecovered()
-                )
-            self.status_board.set_attempt_observation_available(
-                self.identity.implementation_ref, available
-            )
-            return True
-        except Exception as error:
-            self._retain_operation_control_error(error)
-            return False
 
     async def report_analysis_availability(self, available: bool) -> bool:
         if type(available) is not bool:
@@ -155,62 +112,4 @@ class SelectedJobControl:
             return not await call_provider_pace(self.pace, None, interval)
         except Exception as error:
             self._retain_operation_control_error(error)
-            return False
-
-    async def wait_before_admission(self) -> bool:
-        return not await call_provider_pace(
-            self.pace,
-            self.status_board.stop_event,
-            self.policy.operational_poll_interval_seconds,
-        )
-
-    async def wait_before_start_redelivery(self, minimum_delay_seconds: float | None) -> bool:
-        try:
-            return not await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-                minimum_delay_seconds=minimum_delay_seconds,
-            )
-        except Exception as error:
-            self._retain_operation_control_error(error)
-            return False
-
-    async def wait_before_attempt_observation(self, minimum_delay_seconds: float | None = None) -> bool:
-        try:
-            # ``None`` makes this a delay rather than a graceful-stop-aware
-            # admission wait.  Once an Attempt has started, graceful drain must
-            # not abandon its ownership campaign.
-            return not await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-                minimum_delay_seconds=minimum_delay_seconds or None,
-            )
-        except Exception as error:
-            self._retain_operation_control_error(error)
-            return False
-
-    def _announce_terminal_redelivery(self) -> None:
-        if self._terminal_redelivery_announced:
-            return
-        self._terminal_redelivery_announced = True
-        self.status_board.set_terminal_redelivery(
-            self.identity.implementation_ref, True
-        )
-
-    async def wait_before_terminal_redelivery(self) -> bool:
-        try:
-            self._announce_terminal_redelivery()
-            if await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            ):
-                raise TerminalRetryCutoff
-            return True
-        except TerminalRetryCutoff:
-            raise
-        except Exception as error:
-            self._terminal_retry_error = error
             return False

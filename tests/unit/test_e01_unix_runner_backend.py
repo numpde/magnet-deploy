@@ -144,7 +144,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             server.start()
             self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
             failure = ValueError("invalid scientific runner construction")
-            def build_runner(_connection):
+            def build_runner(_connection, *, lifecycle):
                 raise failure
             owner = NativeRunnerBootOwner(
                 socket_path=path, role="e_01_jvae_nmrexp", resource_key="fixture E01 runner",

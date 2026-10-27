@@ -13,8 +13,6 @@ from magnet_provider.analysis_implementation import AnalysisImplementationIdenti
 from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_event_logging import ProviderEventLogging
-from magnet_provider.analysis_lane import LaneApis
-from magnet_provider.terminal_handoff import TerminalHandoff
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 
 
@@ -22,8 +20,10 @@ CleanupFailureKey = tuple[str | None, str | None, str]
 
 
 def report_cleanup_failure(
-    failures: set[CleanupFailureKey],
+    failures: dict[CleanupFailureKey, BaseException],
     *,
+    cause: BaseException,
+    diagnostics: dict[CleanupFailureKey, Exception],
     event_logging: ProviderEventLogging,
     operation: str,
     reason: str | None = None,
@@ -36,7 +36,7 @@ def report_cleanup_failure(
     failure_key = (owner_key, resource_name, operation)
     if failure_key in failures:
         return
-    failures.add(failure_key)
+    failures[failure_key] = cause
     try:
         event_logging.emit(
             _events.CleanupFailed(
@@ -55,10 +55,8 @@ def report_cleanup_failure(
                 resource_name=(None if identity is None else resource_name),
             )
         )
-    except Exception:
-        # The recorded key still makes finalization fail. Cleanup-event
-        # publication failure must not strand resources not yet reached.
-        pass
+    except Exception as error:
+        diagnostics.setdefault((owner_key, resource_name, operation + "_event"), error)
 
 
 async def join_cleanup_task(task: asyncio.Task[object]) -> None:
@@ -78,119 +76,68 @@ async def join_cleanup_task(task: asyncio.Task[object]) -> None:
 
 
 async def close_server_and_services(
-    lane_resources: tuple[tuple[AnalysisLaneService, LaneApis], ...],
+    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
     *,
     event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
+    failures: dict[CleanupFailureKey, BaseException],
+    diagnostics: dict[CleanupFailureKey, Exception],
     interrupt_runtime: bool = False,
     hello_api: ProviderAPI | None,
 ) -> tuple[Exception, ...]:
-    """Retire every API owner before interrupting or closing local analysis."""
+    """Retire intake and Hello, then join every runtime and return resource errors."""
 
-    api_failures: list[Exception] = []
+    resource_failures: list[BaseException] = []
     if hello_api is not None:
         try:
             await hello_api.retire(owner=hello_api)
-        except Exception as error:
-            failure = error
+        except (Exception, asyncio.CancelledError) as error:
             key = (None, None, "hello_api_retire")
             if key not in failures:
-                failures.add(key)
+                failures[key] = error
                 try:
                     event_logging.emit(_events.ProviderHelloFailed(detail=core_failure_diagnostic(error)))
-                except Exception as reporting_error:
-                    failure = ExceptionGroup(
-                        "Provider Hello retirement and its diagnostic failed.",
-                        (error, reporting_error),
-                    )
-            api_failures.append(failure)
-    for service, apis in lane_resources:
-        for role, api in (
-            ("intake_api", apis.intake),
-            ("observation_api", apis.observation),
-            ("progress_api", apis.progress),
-        ):
-            try:
-                await api.retire(owner=api)
-            except Exception as error:
-                failure = error
-                identity = service.identity
-                operation = f"{role}_retire"
-                key = (identity.implementation_ref, role, operation)
-                if key not in failures:
-                    failures.add(key)
-                    try:
-                        event_logging.emit(_events.CleanupFailed(
-                            operation=operation, reason=core_failure_diagnostic(error),
-                            implementation_ref=identity.implementation_ref,
-                            analysis_kind_ref=identity.analysis_kind_ref,
-                            resource_name=role,
-                        ))
-                    except Exception as reporting_error:
-                        failure = ExceptionGroup(
-                            "Provider API retirement and its diagnostic failed.",
-                            (error, reporting_error),
-                        )
-                api_failures.append(failure)
-    await _close_analysis_runtimes(
-        tuple(service for service, _api in lane_resources),
-        event_logging=event_logging,
-        failures=failures,
-        interrupt_runtime=interrupt_runtime,
-    )
-    return tuple(api_failures)
-
-
-async def finalize_provider(
-    lane_resources: tuple[tuple[AnalysisLaneService, LaneApis], ...],
-    loop: asyncio.AbstractEventLoop,
-    installed_signal_handlers: tuple[signal.Signals, ...],
-    failures: set[CleanupFailureKey],
-    *,
-    terminal_handoff: TerminalHandoff,
-    hello_api: ProviderAPI | None,
-) -> tuple[Exception, ...]:
-    """Close process-owned resources under one final-cleanup policy snapshot."""
-
-    event_logging = ProviderEventLogging.load()
-    await _attempt_cleanup(
-        terminal_handoff.retire(),
-        event_logging=event_logging,
-        failures=failures,
-        operation="terminal_handoff_retire",
-    )
-    api_failures = await close_server_and_services(
-        lane_resources,
-        event_logging=event_logging,
-        failures=failures,
-        hello_api=hello_api,
-    )
-    _remove_signal_handlers(
-        loop,
-        installed_signal_handlers,
-        event_logging=event_logging,
-        failures=failures,
-    )
-    return api_failures
-
-
-async def _attempt_cleanup(
-    cleanup: Awaitable[None],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
-    operation: str,
-) -> None:
-    """Report a bounded operation fact while allowing later cleanup."""
-
+                except Exception as diagnostic:
+                    diagnostics.setdefault((None, None, "hello_api_retire_event"), diagnostic)
+            resource_failures.append(error)
+    for service, api in lane_resources:
+        try:
+            await api.retire(owner=api)
+        except (Exception, asyncio.CancelledError) as error:
+            identity = service.identity
+            key = (identity.implementation_ref, "intake_api", "intake_api_retire")
+            if key not in failures:
+                failures[key] = error
+                try:
+                    event_logging.emit(_events.CleanupFailed(
+                        operation="intake_api_retire", reason=core_failure_diagnostic(error),
+                        implementation_ref=identity.implementation_ref,
+                        analysis_kind_ref=identity.analysis_kind_ref, resource_name="intake_api",
+                    ))
+                except Exception as diagnostic:
+                    diagnostics.setdefault((identity.implementation_ref, "intake_api", "intake_api_retire_event"), diagnostic)
+            resource_failures.append(error)
     try:
-        await cleanup
-    except Exception:
-        report_cleanup_failure(
-            failures,
+        runtime_failures = await _close_analysis_runtimes(
+            tuple(service for service, _api in lane_resources),
             event_logging=event_logging,
-            operation=operation,
+            failures=failures,
+            diagnostics=diagnostics,
+            interrupt_runtime=interrupt_runtime,
         )
+    except asyncio.CancelledError as cancellation:
+        resource_failures.append(cancellation)
+    else:
+        resource_failures.extend(runtime_failures)
+    cancellation = next((error for error in resource_failures if isinstance(error, asyncio.CancelledError)), None)
+    if cancellation is not None:
+        independent = tuple(error for error in resource_failures if error is not cancellation)
+        if independent and cancellation.__cause__ is None:
+            raise cancellation from BaseExceptionGroup(
+                "Provider resource cleanup was cancelled with independent cleanup failures.",
+                independent,
+            )
+        raise cancellation
+    return tuple(error for error in resource_failures if isinstance(error, Exception))
 
 
 async def _attempt_runtime_cleanup(
@@ -198,27 +145,37 @@ async def _attempt_runtime_cleanup(
     cleanup: Awaitable[None],
     *,
     event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
-) -> None:
+    failures: dict[CleanupFailureKey, BaseException],
+    diagnostics: dict[CleanupFailureKey, Exception],
+) -> Exception | None:
     try:
         await cleanup
     except AnalysisRuntimeCleanupError as error:
         for operation in error.operations:
             report_cleanup_failure(
                 failures,
+                cause=error,
+                diagnostics=diagnostics,
                 event_logging=event_logging,
                 operation=operation,
                 identity=identity,
                 resource_name="runtime",
             )
-    except Exception:
+        return error
+    except (Exception, asyncio.CancelledError) as error:
         report_cleanup_failure(
             failures,
+            cause=error,
+            diagnostics=diagnostics,
             event_logging=event_logging,
             operation="analysis_runtime_close",
             identity=identity,
             resource_name="runtime",
         )
+        if isinstance(error, asyncio.CancelledError):
+            raise
+        return error
+    return None
 
 
 async def _wait_for_cleanup_exit(
@@ -248,14 +205,16 @@ async def _close_analysis_runtimes(
     services: tuple[AnalysisLaneService, ...],
     *,
     event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
+    failures: dict[CleanupFailureKey, BaseException],
+    diagnostics: dict[CleanupFailureKey, Exception],
     interrupt_runtime: bool,
-) -> None:
+) -> tuple[Exception, ...]:
     """Start every child cleanup before waiting for any one child to finish."""
 
+    pending: list[asyncio.Task[Exception | None]] = []
     async with asyncio.TaskGroup() as tasks:
         for service in services:
-            tasks.create_task(
+            pending.append(tasks.create_task(
                 _attempt_runtime_cleanup(
                     service.identity,
                     (
@@ -265,27 +224,53 @@ async def _close_analysis_runtimes(
                     ),
                     event_logging=event_logging,
                     failures=failures,
+                    diagnostics=diagnostics,
                 ),
                 name=(
                     "provider-runtime-cleanup:"
                     f"{service.identity.implementation_ref}"
                 ),
+            ))
+    resource_failures: list[BaseException] = []
+    cancellation: asyncio.CancelledError | None = None
+    for task in pending:
+        try:
+            failure = task.result()
+        except asyncio.CancelledError as error:
+            if cancellation is None:
+                cancellation = error
+            elif error is not cancellation:
+                resource_failures.append(error)
+        else:
+            if failure is not None:
+                resource_failures.append(failure)
+    if cancellation is not None:
+        if resource_failures and cancellation.__cause__ is None:
+            raise cancellation from BaseExceptionGroup(
+                "Provider runtime cleanup was cancelled alongside independent runtime cleanup failures.",
+                resource_failures,
             )
+        raise cancellation
+    return tuple(error for error in resource_failures if isinstance(error, Exception))
 
 
-def _remove_signal_handlers(
+def remove_signal_handlers(
     loop: asyncio.AbstractEventLoop,
     handlers: tuple[signal.Signals, ...],
     *,
     event_logging: ProviderEventLogging,
-    failures: set[CleanupFailureKey],
+    failures: dict[CleanupFailureKey, BaseException],
+    diagnostics: dict[CleanupFailureKey, Exception],
 ) -> None:
+    """Remove handlers after the process owner confirms resource settlement."""
     for handled_signal in reversed(handlers):
         try:
             loop.remove_signal_handler(handled_signal)
-        except Exception:
+        except Exception as error:
             report_cleanup_failure(
                 failures,
+                cause=error,
+                diagnostics=diagnostics,
                 event_logging=event_logging,
                 operation="signal_handler_remove",
             )

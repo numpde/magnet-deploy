@@ -1,9 +1,10 @@
-"""Exercise G01's interpreted handoff with one checkpoint-backed runner boot.
+"""Exercise G01's interpreted SDK session with one warm native runner boot.
 
 Adapt E02's dependency-light probe for shared-solvent H/C prediction requests,
 rejection and reuse. Atom correspondence must remain stable; numerical parity
 and CUDA repeatability are separate proofs, not inferred from valid frames.
-Failure reasons are checked in rendered Attempt-fail command bytes. No command
+Failure reasons are checked in locally encoded Attempt-fail command bytes.
+Acknowledgements below are authored fixtures; no START or terminal API command
 is sent and no API receipt is observed. This probe reads the reviewed in-tree config
 example, not IMPLEMENTATION.prepare's installed absolute operator document,
 and does not run AnalysisLaneService or publish provider hello. An explicitly
@@ -19,6 +20,7 @@ from magnet_provider.openai_chat_interpreter import _interpreter_tools
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 
 import asyncio
+from datetime import UTC, datetime
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -28,10 +30,14 @@ from typing import cast
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 
 from magnet_provider.analysis_contract import (
-    AnalysisFailed, AnalysisFailurePolicy, AnalysisOutcome, AnalysisRequest,
-    AnalysisSucceeded, ClassifiedAnalysisFailure,
+    AnalysisFailurePolicy, ClassifiedAnalysisFailure, RunAuthority,
 )
 from magnet_provider.attempt_outcome import prepare_attempt_fail
+from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess
+from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
+from provider_core.attempt_request import start_body
+from provider_core.attempt_response import AttemptAdmission
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from provider_core.job_input import VerifiedJobInput
@@ -196,28 +202,40 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
 async def _exchange(
     processor: AnalysisProcessor, failure_policy: AnalysisFailurePolicy,
     value: dict[str, JsonValue], *, request_id: int,
-) -> AnalysisOutcome:
-    """Carry structured input through verified Job facts, without API activation."""
+) -> AnalysisSuccess | AnalysisFailure:
+    """Use an authored acknowledgement and verified input without API activation."""
 
     raw = canonical_json_bytes(value)
-    request = AnalysisRequest(
-        provider_attempt_key=f"g01-runtime-check-{request_id}",
-        job_input=VerifiedJobInput(
-            identity=FeedInputFacts(
-                job_ref=f"job:g01-runtime-check-{request_id}",
-                input_schema_id=INPUT_SCHEMA,
-                input_fingerprint="sha256:" + sha256(raw).hexdigest(),
-                input_byte_length=len(raw),
-            ),
-            specification_bytes=raw,
-        ),
+    facts = FeedInputFacts(
+        job_ref=f"job:g01-runtime-check-{request_id}", input_schema_id=INPUT_SCHEMA,
+        input_fingerprint="sha256:" + sha256(raw).hexdigest(), input_byte_length=len(raw),
     )
-    outcome = await processor.process(request, progress=_NoPublicationProgress())
-    if isinstance(outcome, ClassifiedAnalysisFailure):
-        publication = failure_policy.resolve(outcome)
-        if not isinstance(publication, AnalysisFailed):
-            raise AssertionError("Cannot complete G01 binding check: a determinate failure must resolve to a public failure code and message.")
-    return outcome
+    instructions = VerifiedJobInput(identity=facts, specification_bytes=raw)
+    scope = RecoveryScope("https://serve-check.invalid", "provider:serve-check", IMPLEMENTATION_REF, "serve-check")
+    pending = StartPending(
+        scope, processor.analysis_kind_ref, facts,
+        start_body(facts.job_ref, f"g01-runtime-check-{request_id}"),
+    )
+    admitted_at = datetime(2026, 10, 27, tzinfo=UTC)
+    acknowledged = acknowledge_start(pending, AttemptAdmission(
+        execution_attempt_ref=f"execution_attempt:sha256:{request_id:064x}",
+        job_ref=facts.job_ref, analysis_kind_ref=processor.analysis_kind_ref, provider_ref=scope.provider_ref,
+        state="in_progress", started_at=admitted_at, replayed=False,
+    ))
+    authority = RunAuthority(
+        RunGenerationIdentity(scope.provider_ref, processor.analysis_kind_ref, scope.generation_id, CreatedAtWindow(admitted_at)),
+        tool_owner.RESULT_SCHEMA_ID, tool_owner.MAX_RESULT_BYTES, failure_policy,
+    )
+    session = processor.create_session(
+        authority=authority, report_availability=_report_availability, wait_before_retry=_stop_retry,
+    )
+    try:
+        prepared = await session.prepare(acknowledged, instructions, report_condition=_local_condition)
+        if type(prepared) is AnalysisFailure:
+            return prepared
+        return await session.execute(prepared, report_condition=_local_condition)
+    finally:
+        await session.retire()
 
 
 async def _predict(
@@ -227,20 +245,22 @@ async def _predict(
     """Require success without printing returned predictions or diagnostics."""
 
     outcome = await _exchange(processor, failure_policy, value, request_id=request_id)
-    if not isinstance(outcome, AnalysisSucceeded):
+    if type(outcome) is not AnalysisSuccess:
         raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: prediction did not succeed.")
-    document = cast(dict[str, JsonValue], parse_canonical_json_bytes(outcome.canonical_result))
+    document = cast(dict[str, JsonValue], parse_canonical_json_bytes(outcome.content))
     return cast(dict[str, JsonValue], document["prediction"])
 
 
-class _NoPublicationProgress:
-    """Observe no API effects in this explicitly local runtime fixture."""
+async def _report_availability(_available: bool) -> bool:
+    return True
 
-    async def report(self, phase) -> None:
-        """Accept processor phases without publishing an Attempt update."""
 
-    async def report_condition(self, condition_code) -> None:
-        """Accept conditions without contacting the API."""
+async def _stop_retry() -> bool:
+    return False
+
+
+async def _local_condition(_condition_code) -> None:
+    """Observe no API effects in this explicitly local scientific check."""
 
 
 def _require_correspondence(

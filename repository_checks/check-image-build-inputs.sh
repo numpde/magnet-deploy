@@ -781,7 +781,7 @@ mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
     "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/secrets/deployments/test/bundles/generation-"*"/config/implementations/e01.toml"* && \
     "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/provider.signing.private.json"* && \
     "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/implementations/e01"* ]] ||
-    fail 'deployment config did not atomically project its exact committed inputs'
+    fail "deployment config did not atomically project its exact committed inputs: $(<"$config_stderr")"
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
     fail 'successful preview retained its private input staging'
 run_deployment_config FAKE_DELIVERY_MUTATE_DEFINITION=1
@@ -1046,7 +1046,7 @@ run_deployment_up() {
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
         FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\n' \
-        FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\n' \
+        FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-lifetime\nrunner-session-e01\n' \
         FAKE_DOCKER_RUNNING_CONTAINERS="$singleton_running_containers" \
         FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" "$@"
     up_status=$deployment_action_status
@@ -1064,7 +1064,7 @@ assert_file_excludes "$docker_log" ' up -d ' \
     fail 'a retired failed freezer left unpublished inputs'
 
 run_deployment_up \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=''
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-lifetime\n'
 [[ "$up_status" != 0 && \
     "$(<"$up_stderr")" == *'runner-session-e01 volume'* ]] ||
     fail 'Cannot prove incomplete-runner-topology rejection: the fixture did not return its owning diagnostic.' \
@@ -1074,6 +1074,30 @@ assert_file_excludes "$docker_log" ' run --name ' \
 assert_file_excludes "$docker_log" ' stop provider' \
     'topology rejection stopped the incumbent provider'
 
+run_deployment_up \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\n'
+[[ "$up_status" == 2 && \
+    "$(<"$up_stderr")" == *'provider-lifetime volume'* ]] ||
+    fail 'provider replacement accepted a topology without its shared supervisor lifetime volume'
+assert_file_excludes "$docker_log" ' run --name ' \
+    'missing lifetime volume reached provider startup validation'
+assert_file_excludes "$docker_log" ' stop --timeout ' \
+    'missing lifetime volume stopped the incumbent provider'
+
+for lifetime_record in \
+    $'magnet-deploy-provider-test_provider-lifetime\tforeign-project\tprovider-lifetime\ttest' \
+    $'magnet-deploy-provider-test_provider-lifetime\tmagnet-deploy-provider-test\tforeign-volume\ttest' \
+    $'magnet-deploy-provider-test_provider-lifetime\tmagnet-deploy-provider-test\tprovider-lifetime\tforeign-deployment'; do
+    run_deployment_up FAKE_DOCKER_VOLUME_OUTPUT="$lifetime_record"
+    [[ "$up_status" == 2 && \
+        "$(<"$up_stderr")" == *'provider-lifetime is not owned by this deployment'* ]] ||
+        fail 'provider replacement accepted a lifetime volume with foreign ownership facts'
+    assert_file_excludes "$docker_log" ' run --name ' \
+        'foreign lifetime-volume ownership reached provider startup validation'
+    assert_file_excludes "$docker_log" ' stop --timeout ' \
+        'foreign lifetime-volume ownership stopped the incumbent provider'
+done
+
 run_deployment_up FAKE_DOCKER_PS_OUTPUT="$malformed_owned_topology"
 [[ "$up_status" != 0 && "$(<"$up_stderr")" == *'malformed'* ]] ||
     fail 'provider replacement accepted a malformed owned service identity'
@@ -1081,6 +1105,7 @@ assert_file_excludes "$docker_log" ' stop provider' \
     'malformed service ownership stopped the incumbent provider'
 
 run_deployment_up \
+    FAKE_DOCKER_VOLUME_OUTPUT=$'magnet-deploy-provider-test_provider-lifetime\tmagnet-deploy-provider-test\tprovider-lifetime\ttest' \
     FAKE_DOCKER_COMPOSE_RUN_STATUS=7 \
     FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH="$fixture/config/deployments/test/provider.toml"
 mapfile -t input_bundles < <(
@@ -1176,7 +1201,7 @@ run_deployment_up \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_implementation_variables" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_implementation_echo_names" \
     FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\nrunner-other\n' \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\nrunner-session-other\n' \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-lifetime\nrunner-session-e01\nrunner-session-other\n' \
     FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/config/deployments/test/deployment.toml"
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
@@ -1253,7 +1278,7 @@ assert_file_excludes "$docker_log" ' run --name ' \
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$mixed_provider_inventory" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$mixed_implementation_echo_names" \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'runner-session-e01\nrunner-session-embedded_fixture\n'
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-lifetime\nrunner-session-e01\nrunner-session-embedded_fixture\n'
 [[ "$up_status" == 2 && \
     "$(<"$up_stderr")" == *'invented runner-session-embedded_fixture volume'* ]] ||
     fail 'mixed deployment accepted an invented runnerless volume'
@@ -1297,7 +1322,7 @@ run_deployment_up \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nIMAGE_PLATFORM true\n' \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$embedded_binding_env $embedded_secret_env" \
     FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\n' \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT='' \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-lifetime\n' \
     FAKE_DOCKER_RUNNING_CONTAINERS="provider=$provider_container_id" \
     FAKE_DOCKER_CONTAINER_IMAGES="$provider_container_id=$provider_image_id" \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'

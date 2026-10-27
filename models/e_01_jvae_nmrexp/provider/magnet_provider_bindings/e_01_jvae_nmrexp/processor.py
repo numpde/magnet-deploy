@@ -7,7 +7,21 @@ mutations, operational retry pacing, and terminal publication remain generic.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
+from hashlib import sha256
+import json
 from pathlib import Path
+
+from provider_core.analysis import (
+    AnalysisFailure, AnalysisSession, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis,
+)
+from provider_core.attempt_record import ProtectedEvidence
+from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.runner_session import (
+    NativeWorkerExited, RunnerRequestIndeterminate, RunnerRetirementFailed,
+)
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import encode_model_input
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
@@ -15,19 +29,17 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
 )
 
 from magnet_provider.analysis_contract import (
+    AnalysisContractError,
+    AnalysisOutcomeUnresolved,
+    RunAuthority,
     AnalysisIndeterminate,
     AnalysisUnavailable,
-    AnalysisOutcome,
     AnalysisRequest,
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
-from magnet_provider.attempt_progress import (
-    AttemptProgressPhase,
-    AttemptProgressReporter,
-)
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
@@ -54,6 +66,7 @@ from magnet_provider.interpreter import (
     InterpretationRejected,
     InterpreterEndpoint,
     InterpreterProtocolError,
+    InterpreterRetirementError,
     InterpreterUnavailable,
     InterpreterUnavailableReason,
     ReportedInputProblem,
@@ -217,10 +230,8 @@ class E01InterpretationCapability:
 class E01AnalysisProcessor:
     """Apply E01 admission to verified freeform input, then produce an outcome.
 
-    The processor reports generic progress but never performs provider-API
-    mutations. ``AnalysisUnavailable`` means interpretation produced no
-    trustworthy answer before runner execution and therefore authorizes
-    same-request reinvocation.
+    Each session retains its admitted input and executes it once. Preparation
+    owns retry-safe unavailability; the SDK owns Attempt progress and publication.
     """
 
     def __init__(
@@ -253,24 +264,15 @@ class E01AnalysisProcessor:
             return False
         return True
 
-    async def process(
-        self,
-        request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        """Interpret and execute E01 input while reporting generic phases.
+    def create_session(
+        self, *, authority: RunAuthority,
+        report_availability: Callable[[bool], Awaitable[bool]],
+        wait_before_retry: Callable[[], Awaitable[bool]],
+    ) -> AnalysisSession:
+        return _E01Session(self, authority, report_availability, wait_before_retry)
 
-        ``preparing`` covers provider-input validation and interpretation.
-        ``running`` means runner invocation is imminent; it does not claim that
-        model or GPU execution has begun.
-        """
-
-        # Interpretation fallback and its final route belong to one analysis
-        # attempt, so both reuse the policy snapshot taken at this boundary.
+    async def _interpret_request(self, request: AnalysisRequest):
         event_logging = ProviderEventLogging.load()
-        await progress.report(AttemptProgressPhase.PREPARING)
         try:
             source_text = admit_provider_input(
                 request.job_input.specification_text
@@ -341,8 +343,10 @@ class E01AnalysisProcessor:
                 interpretation.attempted_configuration_ids
             ),
         )
+        return interpretation
+
+    async def _generate_interpretation(self, request, interpretation):
         interpreted = interpretation.value
-        await progress.report(AttemptProgressPhase.RUNNING)
         try:
             generation = await self._generation_backend.generate(
                 client_input=interpreted,
@@ -393,6 +397,134 @@ class E01AnalysisProcessor:
                 raise InterpretationCandidateRejected(diagnostic)
             case _:
                 raise RuntimeError("unexpected model-input validation result")
+
+
+class _E01Session:
+    """Retain one admitted interpretation and consume its generation handle once."""
+
+    def __init__(self, processor, authority, report_availability, wait_before_retry):
+        self._processor, self._authority = processor, authority
+        self._report_availability, self._wait_before_retry = report_availability, wait_before_retry
+        self._acknowledged = self._request = self._interpretation = self._prepared = None
+        self._phase_task = self._cleanup = self._endpoint_cleanup = None
+        self._retired = False
+
+    async def prepare(self, acknowledged, instructions, *, report_condition):
+        if self._retired or self._acknowledged is not None:
+            raise RuntimeError("Cannot prepare E01 analysis: this session already accepted work or retired.")
+        self._acknowledged = acknowledged
+        self._request = AnalysisRequest(json.loads(acknowledged.start.body)["provider_attempt_key"], instructions)
+        return await self._run_phase("preparing", self._prepare(report_condition))
+
+    async def _prepare(self, report_condition):
+        unavailable = False
+        condition = None
+        while True:
+            interpretation = await self._processor._interpret_request(self._request)
+            if type(interpretation) is not AnalysisUnavailable:
+                break
+            if not unavailable:
+                if not await self._report_availability(False):
+                    raise AnalysisOutcomeUnresolved("Cannot continue E01 preparation: its availability owner stopped the retry campaign.")
+                unavailable = True
+            if condition != interpretation.kind:
+                condition = interpretation.kind
+                await report_condition(condition)
+            if not await self._wait_before_retry():
+                raise AnalysisOutcomeUnresolved("Cannot continue E01 preparation: its retry wait ended before a verified interpretation returned.")
+        if unavailable:
+            if not await self._report_availability(True):
+                raise AnalysisOutcomeUnresolved("Cannot accept E01 preparation: its availability owner did not permit recovery.")
+            await report_condition(None)
+        if type(interpretation) is ClassifiedAnalysisFailure:
+            return self._public_outcome(interpretation)
+        self._interpretation = interpretation
+        candidate = canonical_json_bytes({
+            "input_fingerprint": self._request.job_input.identity.input_fingerprint,
+            "model_input": encode_model_input(interpretation.value),
+            "verbosity": interpretation.verbosity.value,
+        })
+        self._prepared = PreparedAnalysis(ProtectedEvidence(
+            "magnet.e01.prepared.v1", canonical_json_bytes({"sha256": sha256(candidate).hexdigest()}),
+        ))
+        return self._prepared
+
+    async def execute(self, prepared, *, report_condition):
+        if self._retired or self._prepared is None or prepared is not self._prepared:
+            raise RuntimeError("Cannot execute E01 generation: its original prepared handle is absent, consumed or retired.")
+        self._prepared = None
+        return await self._run_phase("running", self._execute())
+
+    async def _execute(self):
+        outcome = await self._processor._generate_interpretation(self._request, self._interpretation)
+        if type(outcome) is AnalysisUnavailable:
+            raise AnalysisOutcomeUnresolved(
+                "Cannot publish E01 generation: the runner rejected an input admitted during preparation. "
+                "Retain this Attempt without repeating its calculation."
+            )
+        return self._public_outcome(outcome)
+
+    def _public_outcome(self, outcome):
+        evidence = ProtectedEvidence("magnet.e01.outcome.v1", canonical_json_bytes({
+            "input_fingerprint": self._request.job_input.identity.input_fingerprint,
+        }))
+        if type(outcome) is AnalysisSucceeded:
+            if (outcome.result_schema_id != self._authority.result_schema_id
+                    or len(outcome.canonical_result) > self._authority.maximum_result_bytes):
+                raise AnalysisOutcomeUnresolved("Cannot publish E01 generation: it exceeds the schema or byte allowance selected for this Attempt.")
+            return AnalysisSuccess(outcome.result_schema_id, outcome.canonical_result, evidence)
+        if type(outcome) is not ClassifiedAnalysisFailure:
+            raise AnalysisOutcomeUnresolved("Cannot publish E01 analysis: no verified result or reviewed failure was returned.")
+        try:
+            resolved = self._authority.failure_policy.resolve(outcome)
+        except AnalysisContractError as cause:
+            raise AnalysisOutcomeUnresolved("Cannot publish E01 analysis failure: its classification has no matching reviewed publication rule.") from cause
+        if resolved is None:
+            raise AnalysisOutcomeUnresolved("Cannot publish E01 analysis failure: its reviewed policy requires retaining the Attempt.")
+        return AnalysisFailure(resolved.failure_code, resolved.failure_message, evidence)
+
+    async def _run_phase(self, phase, operation):
+        task = asyncio.create_task(operation)
+        self._phase_task = task
+        try:
+            return await asyncio.shield(task)
+        except NativeWorkerExited as cause:
+            self._cleanup = cause.cleanup
+            self._endpoint_cleanup = cause.endpoint_cleanup
+            evidence = ProtectedEvidence("magnet.e01.native_exit.v1", canonical_json_bytes({
+                "input_fingerprint": self._request.job_input.identity.input_fingerprint,
+                "phase": phase,
+            }))
+            raise ObservedWorkerCrash.from_session(
+                self._acknowledged, phase=phase, owner=self, runner=cause.runner,
+                evidence=evidence, cause=cause,
+            ) from cause
+        except RunnerRequestIndeterminate as cause:
+            raise AnalysisOutcomeUnresolved("Cannot establish the E01 generation outcome; retain this Attempt without repeating its calculation.") from cause
+
+    async def retire(self):
+        self._retired = True
+        self._prepared = None
+        task = self._phase_task
+        if task is not None:
+            if not task.done():
+                task.cancel()
+            await asyncio.wait({task})
+            if not task.cancelled():
+                failure = task.exception()
+                if isinstance(failure, InterpreterRetirementError):
+                    raise failure
+                if isinstance(failure, (NativeWorkerExited, RunnerRetirementFailed)):
+                    self._cleanup = failure.cleanup
+                if isinstance(failure, NativeWorkerExited):
+                    self._endpoint_cleanup = failure.endpoint_cleanup
+        cleanup = tuple(task for task in (self._cleanup, self._endpoint_cleanup) if task is not None)
+        results = await asyncio.gather(*(asyncio.shield(task) for task in cleanup), return_exceptions=True)
+        failures = [result for result in results if isinstance(result, BaseException)]
+        if len(failures) == 1:
+            raise failures[0]
+        if failures:
+            raise BaseExceptionGroup("Native worker and interpreter cleanup remain unconfirmed.", failures)
 
 
 def _report_interpreter_route(

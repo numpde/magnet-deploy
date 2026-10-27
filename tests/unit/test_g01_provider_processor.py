@@ -4,11 +4,10 @@ These peers supply synthetic results, not chemistry or checkpoint inference.
 The maintained runtime checker uses the same processor with the real worker.
 """
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 from interpreter_endpoint_fixture import authored_endpoint
 
 import asyncio
-from datetime import UTC, datetime
+from dataclasses import replace
 from hashlib import sha256
 from importlib import metadata
 from importlib.resources import files
@@ -25,24 +24,19 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from magnet_provider.analysis_contract import (
-    AnalysisIndeterminate, AnalysisRequest, AnalysisSucceeded, AnalysisUnavailable, ClassifiedAnalysisFailure,
-)
-from magnet_provider.analysis_execution import (
-    AnalysisExecutionError, AnalysisExecutionFailureReason,
-    execute_analysis_until_available,
-)
-from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
-from provider_core.job_input import VerifiedJobInput
-from magnet_provider.interpreter import InterpreterEndpoint, InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
-from magnet_provider.provider_event_logging import ProviderEventLogging
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess
+from provider_core.attempt_request import start_body
+from provider_core.runner_protocol import LifecycleRejected
+from magnet_provider.analysis_contract import AnalysisOutcomeUnresolved
+from test_g01_embedded_live_sessions import _admission, _authority
+from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import POLICY_PATH, parse_analysis_failure_policy
+from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider.interpreter import InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason
 from provider_core.runner_session import Retirement
 
 from magnet_provider.runner_session import (
     RunnerSessionClosed, RunnerSessionError, abandon_runner_socket,
 )
-from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward import processor
 from magnet_provider import native_runner_boot_owner as native_owner
 from magnet_provider_bindings.g_01_nmr_forward.processor import AnalysisProcessor, UnixRunnerBackend, InterpretationCapability
@@ -59,16 +53,6 @@ _INPUT = {"smiles": "  CCO  ", "solvent": "CDCl3"}
 _MODEL_INPUT = {"smiles": "  CCO  ", "h_solvent": "CDCl3", "c_solvent": "CDCl3"}
 
 
-class _Progress:
-    """Retain local phases without pretending to publish API progress."""
-
-    def __init__(self):
-        self.phases = []
-
-    async def report(self, phase):
-        self.phases.append(phase)
-
-
 class _Lifecycle:
     """Script native confirmation; real supervision is qualified separately."""
 
@@ -76,6 +60,7 @@ class _Lifecycle:
     role = "g_01_nmr_forward"
     operation = "a" * 32
     retirement = None
+    original_exit = None
 
     def __init__(self, connection):
         self.connection = self.science = connection
@@ -87,6 +72,12 @@ class _Lifecycle:
 
     def request_stop(self):
         pass
+
+    def mark_interruption(self):
+        pass
+
+    def observe_retirement(self, *, deadline=None):
+        raise LifecycleRejected("Fixture supplies no original native exit observation.")
 
     def retire(self):
         if self.connection.fileno() != -1:
@@ -167,11 +158,27 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             self.peer_failures.append(error)
 
     async def _process(self, text=None):
-        progress = _Progress()
-        result = await self.analysis.process(
-            _request(json.dumps(_INPUT) if text is None else text), progress=progress,
+        acknowledged, instructions = _admission(self.analysis.analysis_kind_ref, json.dumps(_INPUT) if text is None else text)
+        acknowledged = replace(acknowledged, start=replace(
+            acknowledged.start, body=start_body(instructions.job_ref, "g01-test-attempt"),
+        ))
+        authority = replace(
+            _authority(self.analysis.analysis_kind_ref, processor.RESULT_SCHEMA_ID, "provider_input_rejected"),
+            failure_policy=parse_analysis_failure_policy(POLICY_PATH.read_bytes()),
         )
-        return result, progress.phases
+        self.availability = AsyncMock(return_value=True)
+        self.retry = AsyncMock(return_value=False)
+        self.conditions = AsyncMock()
+        owned = self.analysis.create_session(
+            authority=authority, report_availability=self.availability, wait_before_retry=self.retry,
+        )
+        try:
+            prepared = await owned.prepare(acknowledged, instructions, report_condition=self.conditions)
+            if type(prepared) is AnalysisFailure:
+                return prepared
+            return await owned.execute(prepared, report_condition=self.conditions)
+        finally:
+            await owned.retire()
 
     async def _interpret(self, prompt, _tools):
         """Return authored tool output; this fake does not establish extraction accuracy."""
@@ -194,9 +201,9 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         for solvent in solvents:
             value = {**_INPUT, "solvent": solvent}
             # Ordinary JSON whitespace and member ordering are not a new input restriction.
-            result, phases = await self._process(json.dumps(value, indent=2))
-            self.assertIsInstance(result, AnalysisSucceeded)
-            document = parse_canonical_json_bytes(result.canonical_result)
+            result = await self._process(json.dumps(value, indent=2))
+            self.assertIsInstance(result, AnalysisSuccess)
+            document = parse_canonical_json_bytes(result.content)
             expected = {"smiles": value["smiles"], "h_solvent": solvent, "c_solvent": solvent}
             self.assertEqual(document["model_input"], expected)
             self.assertEqual(self.requests[-1]["model_input"], expected)
@@ -205,7 +212,6 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(document["prediction"], _response(self.requests[-1])["result"])
             self.assertEqual(document["schema_id"], processor.RESULT_SCHEMA_ID)
             self.assertEqual(document["provider_attempt_key"], "g01-test-attempt")
-            self.assertEqual(phases, [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING])
         self.assertEqual([request["request_id"] for request in self.requests], list(range(1, len(solvents) + 1)))
         self.assertEqual(set(self.requests[0]), {"schema_id", "request_id", "model_input"})
 
@@ -213,9 +219,9 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         documents = {}
         for level in ("low", "medium", "max"):
             self.verbosity = level
-            result, _ = await self._process()
-            self.assertIsInstance(result, AnalysisSucceeded)
-            documents[level] = parse_canonical_json_bytes(result.canonical_result)
+            result = await self._process()
+            self.assertIsInstance(result, AnalysisSuccess)
+            documents[level] = parse_canonical_json_bytes(result.content)
         low_keys = {"projected_atom_mapped_cxsmiles", "h_atom_indices", "h_shifts_ppm",
                     "h_multiplicity", "c_atom_indices", "c_shifts_ppm"}
         for level, document in documents.items():
@@ -260,7 +266,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
                     InterpretationCapability().construct_interpretation(json.loads(text))
         self.assertEqual(self.requests, [])
         self.assertTrue(await self.analysis.ensure_ready())
-        self.assertIsInstance((await self._process())[0], AnalysisSucceeded)
+        self.assertIsInstance((await self._process()), AnalysisSuccess)
         self.assertEqual(self.requests[0]["request_id"], 1)
 
     async def test_unsupported_solvent_is_repaired_to_an_input_problem_without_prediction(self):
@@ -280,9 +286,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             interpreter_endpoints=(authored_endpoint("g01-test", "scripted", reply, tool_owner=_G01_TOOLS),),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
-        result, phases = await self._process(json.dumps(self.interpretation_value))
-        self.assertEqual(result.kind, "reported_input_problem")
-        self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+        result = await self._process(json.dumps(self.interpretation_value))
+        self.assertEqual(result.code, "input_rejected")
         self.assertEqual(self.requests, [])
         self.assertEqual(len(prompts), 2)
         feedback = " ".join(message.get("content") or "" for message in prompts[1][3:])
@@ -293,28 +298,26 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         # Empty Job input is already rejected by VerifiedJobInput. Exercise
         # capability admission only with sources that cross that prior boundary.
         for text in ("\x00", "\x01", "\u200b", "x" * 16385):
-            result, phases = await self._process(text)
-            self.assertEqual(result.kind, "provider_input_rejected")
-            self.assertTrue(result.reported_message.startswith("Cannot prepare the prediction request:"))
-            self.assertIn("16385" if len(text) > 16384 else f"U+{ord(text):04X}", result.reported_message)
-            self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+            result = await self._process(text)
+            self.assertEqual(result.code, "input_rejected")
+            self.assertTrue(result.message.startswith("Cannot prepare the prediction request:"))
+            self.assertIn("16385" if len(text) > 16384 else f"U+{ord(text):04X}", result.message)
         self.assertEqual(self.interpreter_sources, [])
         self.assertEqual(self.requests, [])
 
     async def test_freeform_and_json_sources_both_use_the_interpreter(self):
         self.interpretation_value = _INPUT
         for text in ("SMILES: CCO\nSolvent: CDCl3", json.dumps(_INPUT)):
-            self.assertIsInstance((await self._process(text))[0], AnalysisSucceeded)
+            self.assertIsInstance((await self._process(text)), AnalysisSuccess)
         self.assertEqual(self.interpreter_sources, ["SMILES: CCO\nSolvent: CDCl3", json.dumps(_INPUT)])
         self.assertEqual(len(self.requests), 2)
 
     async def test_reported_input_problem_does_not_invoke_prediction(self):
         self.input_problem = "Cannot predict NMR properties: provide explicit SMILES and one shared solvent."
         for text in ("ethanol in CDCl3", "SMILES: CCO", "SMILES: CCO; 1H solvent: CDCl3; 13C solvent: DMSO-d6"):
-            result, phases = await self._process(text)
-            self.assertEqual(result.kind, "reported_input_problem")
-            self.assertEqual(result.reported_message, self.input_problem)
-            self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+            result = await self._process(text)
+            self.assertEqual(result.code, "input_rejected")
+            self.assertEqual(result.message, self.input_problem)
         self.assertEqual(self.requests, [])
 
     async def test_interpreter_unavailability_is_retryable_before_prediction(self):
@@ -328,9 +331,10 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(processor, "interpret", side_effect=InterpreterUnavailable(
                 reason, attempted_configuration_ids=("g01-test",),
             )):
-                result, phases = await self._process()
-            self.assertEqual(result, AnalysisUnavailable(kind))
-            self.assertEqual(phases, [AttemptProgressPhase.PREPARING])
+                with self.assertRaises(AnalysisOutcomeUnresolved):
+                    await self._process()
+            self.assertEqual([call.args[0] for call in self.conditions.await_args_list], [kind])
+            self.retry.assert_awaited_once()
         self.assertEqual(self.requests, [])
 
     async def test_interpreter_route_events_do_not_publish_source_text(self):
@@ -347,14 +351,13 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.reply = lambda request: {
             **_failure(request, session.PREDICT_REJECTED_SCHEMA_ID), "diagnostic": diagnostic,
         }
-        result, _ = await self._process()
-        self.assertEqual(result, ClassifiedAnalysisFailure(
-            "model_input_rejected", ProviderDiagnosticText(diagnostic),
-        ))
+        result = await self._process()
+        self.assertIs(type(result), AnalysisFailure)
+        self.assertEqual((result.code, result.message), ("input_rejected", diagnostic))
         self.assertEqual(self.client.fileno() >= 0, True)
         self.reply = _response
         self.assertTrue(await self.analysis.ensure_ready())
-        self.assertIsInstance((await self._process())[0], AnalysisSucceeded)
+        self.assertIsInstance((await self._process()), AnalysisSuccess)
         self.assertEqual([request["request_id"] for request in self.requests], [1, 2])
 
     async def test_execution_failure_preserves_worker_diagnostic_and_retires_boot(self):
@@ -362,17 +365,16 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.reply = lambda request: {
             **_failure(request, session.PREDICT_FAILED_SCHEMA_ID), "diagnostic": diagnostic,
         }
-        result, _ = await self._process()
-        self.assertEqual(result, ClassifiedAnalysisFailure(
-            "runner_execution_failed", ProviderDiagnosticText(diagnostic),
-        ))
+        result = await self._process()
+        self.assertIs(type(result), AnalysisFailure)
+        self.assertEqual((result.code, result.message), ("runner_execution_failed", diagnostic))
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
     async def test_lost_reply_is_indeterminate_and_never_replayed(self):
         self.reply = lambda request: "close"
-        result, _ = await self._process()
-        self.assertIsInstance(result, AnalysisIndeterminate)
+        with self.assertRaises(AnalysisOutcomeUnresolved):
+            await self._process()
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
@@ -383,47 +385,27 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
-    async def test_wrong_reply_reaches_processor_fault_owner_without_retry(self):
-        """Exercise the framed G01-to-owner join, not native inference or API delivery."""
-
+    async def test_wrong_reply_propagates_without_retry_or_private_response_fields(self):
         def wrong_reply(request):
             response = _response(request)
             response["request_id"] = 91
             response["result"]["projected_atom_mapped_cxsmiles"] = _PRIVATE
             return response
 
-        async def progress_receipt(*args, **kwargs):
-            return SimpleNamespace(updated_at=datetime(2026, 8, 1, tzinfo=UTC))
-
         self.reply = wrong_reply
-        availability, retry = AsyncMock(), AsyncMock()
         with self.assertLogs("magnet_provider", level="DEBUG") as logs:
-            with self.assertRaises(AnalysisExecutionError) as caught:
-                await execute_analysis_until_available(
-                    _request(json.dumps({**_INPUT, "smiles": _PRIVATE})),
-                    event_logging=ProviderEventLogging.load(),
-                    implementation_ref="g01", analysis_kind_ref=self.analysis.analysis_kind_ref,
-                    execution_attempt_ref="execution_attempt:sha256:" + "1" * 64,
-                    progress_api=SimpleNamespace(progress_attempt=progress_receipt),
-                    report_observation_availability=AsyncMock(return_value=True),
-                    wait_before_observation=AsyncMock(return_value=True),
-                    maximum_observation_gap_seconds=45,
-                    analysis_processor=self.analysis,
-                    report_availability=availability, wait_before_retry=retry,
-                )
-        self.assertEqual(caught.exception.reason, AnalysisExecutionFailureReason.PROCESSOR_EXCEPTION)
-        self.assertIsNone(caught.exception.__cause__)
-        self.assertIsNone(caught.exception.__context__)
+            with self.assertRaises(RunnerSessionError) as caught:
+                await self._process(json.dumps({**_INPUT, "smiles": _PRIVATE}))
         self.assertNotIn(_PRIVATE, str(caught.exception) + "\n".join(logs.output))
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
-        availability.assert_not_awaited()
-        retry.assert_not_awaited()
+        self.availability.assert_not_awaited()
+        self.retry.assert_not_awaited()
 
     async def test_timeout_is_indeterminate_and_joins_io_without_replay(self):
         self.reply = lambda request: None
-        result, _ = await self._process()
-        self.assertIsInstance(result, AnalysisIndeterminate)
+        with self.assertRaises(AnalysisOutcomeUnresolved):
+            await self._process()
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
 
@@ -440,25 +422,26 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_filtered_result_fits_cap_without_recomputing_prediction(self):
         self.verbosity = "low"
-        baseline, _ = await self._process()
-        cap = len(baseline.canonical_result)
+        baseline = await self._process()
+        cap = len(baseline.content)
         for level, maximum, succeeds in (("max", cap, False), ("low", cap, True), ("low", cap - 1, False)):
             self.verbosity = level
             before = len(self.requests)
             with patch.object(processor, "MAX_RESULT_BYTES", maximum):
-                result, _ = await self._process()
+                result = await self._process()
             self.assertEqual(len(self.requests), before + 1)
             if succeeds:
-                self.assertIsInstance(result, AnalysisSucceeded)
-                self.assertEqual(result.canonical_result, baseline.canonical_result)
+                self.assertIsInstance(result, AnalysisSuccess)
+                self.assertEqual(result.content, baseline.content)
             else:
-                self.assertEqual(result, ClassifiedAnalysisFailure("result_too_large"))
+                self.assertIs(type(result), AnalysisFailure)
+                self.assertEqual(result.code, "result_too_large")
 
     async def test_exact_provider_cap_and_one_byte_over_have_different_outcomes(self):
-        baseline, _ = await self._process()
-        full = parse_canonical_json_bytes(baseline.canonical_result)
+        baseline = await self._process()
+        full = parse_canonical_json_bytes(baseline.content)
         structure = full["prediction"]["projected_atom_mapped_cxsmiles"]
-        empty_size = len(baseline.canonical_result) - len(structure.encode("utf-8"))
+        empty_size = len(baseline.content) - len(structure.encode("utf-8"))
         for extra in (0, 1):
             padding = "x" * (processor.MAX_RESULT_BYTES - empty_size + extra)
             self.reply = lambda request: {
@@ -466,12 +449,13 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
                     **_response(request)["result"], "projected_atom_mapped_cxsmiles": padding,
                 },
             }
-            result, _ = await self._process()
+            result = await self._process()
             if extra == 0:
-                self.assertIsInstance(result, AnalysisSucceeded)
-                self.assertEqual(len(result.canonical_result), processor.MAX_RESULT_BYTES)
+                self.assertIsInstance(result, AnalysisSuccess)
+                self.assertEqual(len(result.content), processor.MAX_RESULT_BYTES)
             else:
-                self.assertEqual(result, ClassifiedAnalysisFailure("result_too_large"))
+                self.assertIs(type(result), AnalysisFailure)
+                self.assertEqual(result.code, "result_too_large")
         self.assertEqual(len(self.requests), 3)
         self.assertTrue(await self.analysis.ensure_ready())
 
@@ -515,24 +499,6 @@ class G01ProviderInstallationTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
-def _request(text):
-    """Bind synthetic structured text to the same facts as provider input reads."""
-
-    raw = text.encode("utf-8")
-    return AnalysisRequest(
-        provider_attempt_key="g01-test-attempt",
-        job_input=VerifiedJobInput(
-            identity=FeedInputFacts(
-                job_ref="job:g01-test",
-                input_schema_id=INPUT_SCHEMA,
-                input_fingerprint="sha256:" + sha256(raw).hexdigest(),
-                input_byte_length=len(raw),
-            ),
-            specification_bytes=text.encode("utf-8"),
-        ),
-    )
-
-
 def _failure(request, schema_id):
     return {"schema_id": schema_id, "request_id": request["request_id"], "diagnostic": _PRIVATE}
 
@@ -556,7 +522,7 @@ def _response(request):
     }
 
 
-class G01RetirementEventTests(unittest.TestCase):
+class G01RetirementEventTests(unittest.IsolatedAsyncioTestCase):
     def test_confirmed_retirement_reaches_info_sink_after_owner_close(self):
         from magnet_provider import native_runner_boot_owner as binding
 
@@ -601,13 +567,90 @@ class G01RetirementEventTests(unittest.TestCase):
             retirement=Retirement(returncode=0, scratch_released=True),
             retire=Mock(), close=Mock(),
         )
-        with patch.object(binding.ProviderEventLogging, "load", return_value=SimpleNamespace(
-            emit=Mock(side_effect=failure),
-        )):
+        for failing_load in (False, True):
+            with self.subTest(failing_load=failing_load):
+                owner.close.reset_mock()
+                with patch.object(binding.ProviderEventLogging, "load", side_effect=failure if failing_load else None,
+                                  return_value=SimpleNamespace(emit=Mock(side_effect=failure))):
+                    diagnostic = binding._retire_lifecycle(owner)
+                self.assertIs(diagnostic, failure)
+                owner.close.assert_called_once_with()
+
+    def test_native_close_failure_still_propagates_without_logging(self):
+        from magnet_provider import native_runner_boot_owner as binding
+
+        failure = OSError(5, "private-close-cause")
+        owner = self.lifecycle()
+        owner.close.side_effect = failure
+        with patch.object(binding.ProviderEventLogging, "load") as logging_loader:
             with self.assertRaises(OSError) as caught:
                 binding._retire_lifecycle(owner)
         self.assertIs(caught.exception, failure)
-        owner.close.assert_called_once_with()
+        logging_loader.assert_not_called()
+
+    def lifecycle(self):
+        return SimpleNamespace(
+            role="g_01_nmr_forward", operation="c" * 32, control_connected=True, science=object(),
+            retirement=Retirement(returncode=0, scratch_released=True),
+            original_exit=None, observe_retirement=Mock(), retire=Mock(), close=Mock(),
+            connect=Mock(), request_stop=Mock(), mark_interruption=Mock(),
+        )
+
+    def native_owner(self):
+        owner = native_owner.NativeRunnerBootOwner(
+            socket_path="/unused", role="g_01_nmr_forward", resource_key="fixture",
+            startup_timeout=1, maximum_frame_bytes=1024, validate_ready=Mock(), build_runner=Mock(),
+        )
+        self.addAsyncCleanup(owner.aclose)
+        return owner
+
+    async def test_ready_boot_keeps_logging_failure_separate_from_cleanup(self):
+        owner = self.native_owner()
+        failure = OSError(5, "private-ready-sink")
+        runner, lifecycle = SimpleNamespace(aclose=AsyncMock()), self.lifecycle()
+        boot = native_owner._LifecycleBoot(runner, lifecycle, owner)
+        with patch.object(native_owner.ProviderEventLogging, "load", side_effect=failure):
+            self.assertIsNone(await boot.aclose())
+        self.assertIs(owner.retirement_diagnostic, failure)
+        runner.aclose.assert_awaited_once()
+        lifecycle.retire.assert_called_once()
+        lifecycle.close.assert_called_once()
+
+    async def test_opening_cleanup_retains_first_diagnostic_across_operations(self):
+        owner = self.native_owner()
+        first, second = OSError(5, "private-first-sink"), OSError(6, "private-second-sink")
+        for failure in (first, second):
+            lifecycle = self.lifecycle()
+            owner._opening_session = lifecycle
+            with patch.object(native_owner.ProviderEventLogging, "load", side_effect=failure):
+                await owner._settle_opening()
+            self.assertIsNone(owner._opening_session)
+            self.assertIsNone(owner._opening_retirement)
+            self.assertIs(owner.retirement_diagnostic, first)
+            lifecycle.close.assert_called_once()
+
+    async def test_pre_ready_retry_retains_diagnostic_after_opening_is_cleared(self):
+        owner = self.native_owner()
+        first, second = self.lifecycle(), self.lifecycle()
+        failure = OSError(5, "private-pre-ready-sink")
+        runner = SimpleNamespace(aclose=AsyncMock())
+        with (
+            patch.object(owner, "_read_lock_identity", return_value=(1, 2)),
+            patch.object(native_owner, "_check_opening_interrupt"),
+            patch.object(native_owner.select, "select", return_value=([], [], [])),
+            patch.object(native_owner, "LifecycleSession", side_effect=(first, second)),
+            patch.object(native_owner, "admit_ready_runner_stream", side_effect=(RunnerSessionClosed(), object())),
+            patch.object(native_owner, "abandon_runner_socket"),
+            patch.object(owner, "_build_runner", return_value=runner),
+            patch.object(native_owner.ProviderEventLogging, "load", side_effect=failure),
+        ):
+            boot = owner._open_runner_boot(startup_deadline=1, interrupt_fd=0)
+            self.assertIs(owner.retirement_diagnostic, failure)
+            self.assertIsNone(owner._opening_session)
+            await boot.aclose()
+        self.assertIs(owner.retirement_diagnostic, failure)
+        first.close.assert_called_once()
+        second.close.assert_called_once()
 
 
 class G01SdkLifecycleTests(unittest.IsolatedAsyncioTestCase):

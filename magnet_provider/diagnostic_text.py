@@ -104,7 +104,7 @@ def exception_diagnostic(
     maximum_chars: int = MAX_FAILURE_MESSAGE_CHARS,
     include_messages: bool = True,
 ) -> str:
-    """Describe causes, with message-free locations for private-input boundaries.
+    """Describe bounded causes and groups, with message-free private-input locations.
 
     Startup uses include_messages=False because arbitrary parser exceptions
     may quote private configuration not covered by the redaction patterns.
@@ -114,8 +114,15 @@ def exception_diagnostic(
 
     parts: list[str] = []
     seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen and len(seen) < 16:
+    maximum_nodes = 16
+    pending = [("", error)]
+    omitted_members = False
+    while pending and len(seen) < maximum_nodes:
+        relation, current = pending.pop()
+        parts.append(relation)
+        if id(current) in seen:
+            parts.append("[cause chain truncated or cyclic]")
+            continue
         seen.add(id(current))
         if include_messages:
             try:
@@ -146,14 +153,18 @@ def exception_diagnostic(
                 if locations else " (no code location available)"
             )
             parts.append(name + location)
+        if isinstance(current, BaseExceptionGroup):
+            # Read the built-in tuple without invoking a subclass's renderer.
+            members = BaseExceptionGroup.exceptions.__get__(current)
+            omitted_members |= len(members) > maximum_nodes
+            for member in reversed(members[:maximum_nodes]):
+                pending.append(("; group member: ", member))
+        # The original causal chain keeps priority over additional group members.
         if current.__cause__ is not None:
-            parts.append("; caused by ")
-            current = current.__cause__
+            pending.append(("; caused by ", current.__cause__))
         elif current.__context__ is not None and not current.__suppress_context__:
-            parts.append("; while handling ")
-            current = current.__context__
-        else:
-            current = None
-    if current is not None:
+            pending.append(("; while handling ", current.__context__))
+    if pending or omitted_members:
+        parts.append(pending[-1][0] if pending else "; ")
         parts.append("[cause chain truncated or cyclic]")
     return diagnostic_text("".join(parts), secrets=secrets, maximum_chars=maximum_chars)

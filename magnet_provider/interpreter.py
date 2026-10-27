@@ -23,6 +23,7 @@ from provider_core.conversation import (
     ConversationFailed, TextCorrection, ToolConversation, ToolFinished, ToolRejected,
 )
 from magnet_provider.diagnostic_text import core_failure_diagnostic
+from magnet_provider.runner_session import NativeWorkerExited
 
 import magnet_provider.provider_events as _events
 from magnet_provider.failure_message import is_failure_message
@@ -282,19 +283,26 @@ async def _run_endpoint_conversation(endpoint, prompt, correction, dispatch):
     operation = None
     try:
         return await conversation.run(prompt, context.tools, dispatch)
+    except NativeWorkerExited as error:
+        operation = error
+        # Preserve the positive native fact before independent endpoint cleanup.
+        # The scientific session retains and joins both exact cleanup owners.
+        error.endpoint_cleanup = asyncio.create_task(conversation.retire())
+        raise
     except BaseException as error:
         operation = error
         raise
     finally:
-        try:
-            await conversation.retire()
-        except BaseException as cleanup:
-            if context.retirement_confirmed:
-                if isinstance(operation, asyncio.CancelledError):
-                    raise operation from cleanup
-                if isinstance(cleanup, asyncio.CancelledError):
-                    raise
-            raise InterpreterRetirementError(core_failure_diagnostic(cleanup, maximum_chars=4096, secrets=context.secrets)) from cleanup
+        if not isinstance(operation, NativeWorkerExited):
+            try:
+                await conversation.retire()
+            except BaseException as cleanup:
+                if context.retirement_confirmed:
+                    if isinstance(operation, asyncio.CancelledError):
+                        raise operation from cleanup
+                    if isinstance(cleanup, asyncio.CancelledError):
+                        raise
+                raise InterpreterRetirementError(core_failure_diagnostic(cleanup, maximum_chars=4096, secrets=context.secrets)) from cleanup
 
 
 async def interpret(

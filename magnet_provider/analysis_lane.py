@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from provider_core.api import ProviderAPI
 
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
@@ -67,12 +66,3 @@ class RunningAnalysisLane:
     @property
     def identity(self) -> AnalysisImplementationIdentity:
         return self.configured.implementation.identity
-
-
-@dataclass(frozen=True, slots=True)
-class LaneApis:
-    """Independent exchange owners for serial intake, observation and progress."""
-
-    intake: ProviderAPI
-    observation: ProviderAPI
-    progress: ProviderAPI

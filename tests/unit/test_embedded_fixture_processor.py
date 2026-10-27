@@ -1,93 +1,41 @@
-"""Prove deterministic execution through the real generic processor port."""
+"""Exercise exact embedded product bytes through the installed SDK session port."""
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
-
-from hashlib import sha256
+from unittest.mock import AsyncMock
 import unittest
 
-from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.analysis_contract import (
-    AnalysisRequest,
-    AnalysisSucceeded,
-    ClassifiedAnalysisFailure,
-)
-from provider_core.job_input import VerifiedJobInput
-from magnet_provider_bindings.embedded_fixture.analysis_failure_policy import (
-    EmbeddedFixtureFailureKind,
-)
-from magnet_provider_bindings.embedded_fixture.binding_config_v1 import (
-    EmbeddedFixtureBindingConfig,
-)
-from magnet_provider_bindings.embedded_fixture.processor import (
-    EmbeddedFixtureProcessor,
-)
-
-
-class _Progress:
-    def __init__(self) -> None:
-        self.phases: list[AttemptProgressPhase] = []
-
-    async def report(self, phase: AttemptProgressPhase, /) -> None:
-        self.phases.append(phase)
-
-    async def report_condition(self, _condition_code: str | None, /) -> None:
-        raise AssertionError("fixture processor must not report conditions")
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess
+from magnet_provider_bindings.embedded_fixture.binding_config_v1 import EmbeddedFixtureBindingConfig
+from magnet_provider_bindings.embedded_fixture.processor import EmbeddedFixtureProcessor
+from test_g01_embedded_live_sessions import _admission, _authority
 
 
 class EmbeddedFixtureProcessorTests(unittest.IsolatedAsyncioTestCase):
-    async def test_ready_processor_returns_exact_canonical_result(self) -> None:
-        processor = EmbeddedFixtureProcessor(
-            EmbeddedFixtureBindingConfig("configured result")
+    def session(self, processor):
+        return processor.create_session(
+            authority=_authority(processor.analysis_kind_ref, "magnet.embedded_fixture.result.v1", "blank_input"),
+            report_availability=AsyncMock(return_value=True), wait_before_retry=AsyncMock(return_value=True),
         )
-        progress = _Progress()
 
+    async def test_ready_processor_returns_exact_canonical_result(self):
+        processor = EmbeddedFixtureProcessor(EmbeddedFixtureBindingConfig("configured result"))
+        session = self.session(processor)
+        acknowledged, instructions = _admission(processor.analysis_kind_ref, "fixture input")
         self.assertTrue(await processor.ensure_ready())
-        outcome = await processor.process(
-            _request("fixture input"), progress=progress
-        )
-
-        self.assertIs(type(outcome), AnalysisSucceeded)
+        prepared = await session.prepare(acknowledged, instructions, report_condition=AsyncMock())
+        outcome = await session.execute(prepared, report_condition=AsyncMock())
+        await session.retire()
+        self.assertIs(type(outcome), AnalysisSuccess)
         self.assertEqual(outcome.result_schema_id, "magnet.embedded_fixture.result.v1")
-        self.assertEqual(
-            outcome.canonical_result,
-            b'{"job_ref":"job:embedded-fixture",'
-            b'"result_text":"configured result",'
-            b'"schema_id":"magnet.embedded_fixture.result.v1"}',
-        )
-        self.assertEqual(
-            progress.phases,
-            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
-        )
+        self.assertEqual(outcome.content, (
+            b'{"job_ref":"job:session","result_text":"configured result",'
+            b'"schema_id":"magnet.embedded_fixture.result.v1"}'
+        ))
 
-    async def test_blank_input_uses_the_declared_failure(self) -> None:
+    async def test_blank_input_uses_the_declared_failure(self):
         processor = EmbeddedFixtureProcessor(EmbeddedFixtureBindingConfig("result"))
-        progress = _Progress()
-
-        outcome = await processor.process(_request("   "), progress=progress)
-
-        self.assertEqual(
-            outcome,
-            ClassifiedAnalysisFailure(
-                EmbeddedFixtureFailureKind.BLANK_INPUT.value
-            ),
-        )
-        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
-
-def _request(text: str) -> AnalysisRequest:
-    exact = text.encode("utf-8")
-    return AnalysisRequest(
-        provider_attempt_key="embedded-fixture-attempt",
-        job_input=VerifiedJobInput(
-            identity=FeedInputFacts(
-                job_ref="job:embedded-fixture",
-                input_schema_id=INPUT_SCHEMA,
-                input_fingerprint="sha256:" + sha256(exact).hexdigest(),
-                input_byte_length=len(exact),
-            ),
-            specification_bytes=text.encode("utf-8"),
-        ),
-    )
-
-
-if __name__ == "__main__":
-    unittest.main()
+        session = self.session(processor)
+        acknowledged, instructions = _admission(processor.analysis_kind_ref, "   ")
+        outcome = await session.prepare(acknowledged, instructions, report_condition=AsyncMock())
+        await session.retire()
+        self.assertIs(type(outcome), AnalysisFailure)
+        self.assertEqual((outcome.code, outcome.message), ("input_rejected", "Reviewed failure"))

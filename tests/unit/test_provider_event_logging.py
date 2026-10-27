@@ -15,6 +15,7 @@ _DEBUG_EVENTS = {events.ProviderEndpointProblemDiagnostic}
 _WARNING_EVENTS = {
     events.ProviderHelloRejected,
     events.TerminalHandoffDelayed,
+    events.TerminalHandoffRetry,
     events.InterpreterEndpointFailed,
     events.ProgressUnconfirmed,
     events.CleanupFailed,

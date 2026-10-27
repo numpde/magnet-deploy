@@ -12,6 +12,7 @@ import time
 from unittest.mock import patch
 
 from provider_core.runner_session import Retirement, RunnerStartupStopped, RunnerStartupUnavailable
+from provider_core.runner_protocol import LifecycleRejected
 import magnet_provider.native_runner_boot_owner as native_owner
 
 
@@ -20,6 +21,8 @@ def scripted_native_sessions():
     sessions = []
 
     class Session:
+        original_exit = None
+
         def __init__(self, path, *, role, expected_lock_identity, startup_seconds, retirement_seconds):
             self.path, self.role = path, role
             self.operation = format(len(sessions) + 1, "032x")
@@ -56,6 +59,12 @@ def scripted_native_sessions():
 
         def request_stop(self):
             self.stopping.set()
+
+        def mark_interruption(self):
+            pass
+
+        def observe_retirement(self, *, deadline=None):
+            raise LifecycleRejected('Fixture supplies no original native exit observation.')
 
         def retire(self):
             if self.science is not None and self.science.fileno() != -1:

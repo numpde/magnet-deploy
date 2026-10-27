@@ -1,8 +1,6 @@
-"""Own process-side hold projection and its stop-wait campaign."""
+"""Report a reached Job feed page limit and wait for the provider to stop."""
 
 from __future__ import annotations
-
-from typing import TypeAlias
 
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.provider_event_logging import ProviderEventLogging
@@ -13,55 +11,31 @@ from magnet_provider.provider_status import (
     ProviderHoldStatus,
     require_analysis_lane_hold_status_board,
 )
-import magnet_provider.run_outcome as _run_outcome
-
-
-AnalysisLaneHoldOutcome: TypeAlias = (
-    _job_feed.JobFeedPageBudgetReached
-    | _run_outcome.StartConflict
-    | _run_outcome.ReconciliationEvidence
-)
 
 
 def report_analysis_lane_hold(
-    outcome: AnalysisLaneHoldOutcome,
+    outcome: _job_feed.JobFeedPageBudgetReached,
     /,
     *,
     identity: AnalysisImplementationIdentity,
     event_logging: ProviderEventLogging,
 ) -> ProviderHoldStatus:
     if type(identity) is not AnalysisImplementationIdentity:
-        raise TypeError("analysis implementation identity is invalid")
+        raise TypeError("Cannot hold the analysis lane: a configured implementation identity is required.")
     if type(event_logging) is not ProviderEventLogging:
-        raise TypeError("provider event logging is invalid")
-    if not _is_analysis_lane_hold_outcome(outcome):
-        raise TypeError("analysis lane hold outcome is invalid")
+        raise TypeError("Cannot report the feed limit: provider event logging is required.")
+    if type(outcome) is not _job_feed.JobFeedPageBudgetReached:
+        raise TypeError("Cannot hold the analysis lane: its Job feed page limit must have been reached.")
 
-    match outcome:
-        case _job_feed.JobFeedPageBudgetReached(
-            has_provider_execution_attempt=has_provider_execution_attempt
-        ):
-            event_logging.emit(
-                _events.FeedCapacityReached(
-                    has_provider_execution_attempt=has_provider_execution_attempt
-                )
-            )
-            return ProviderHoldStatus.FEED_CAPACITY
-        case _run_outcome.StartConflict(provider_attempt_key=provider_attempt_key):
-            event_logging.emit(
-                _events.AttemptConflict(
-                    provider_attempt_key=provider_attempt_key
-                )
-            )
-            return ProviderHoldStatus.ATTEMPT_CONFLICT
-        case _:
-            event_logging.emit(_reconciliation_required_event(outcome, identity))
-            return ProviderHoldStatus.RECONCILIATION
+    event_logging.emit(_events.FeedCapacityReached(
+        has_provider_execution_attempt=outcome.has_provider_execution_attempt,
+    ))
+    return ProviderHoldStatus.FEED_CAPACITY
 
 
 async def hold_analysis_lane(
     status_board: AnalysisLaneHoldStatusBoard,
-    outcome: AnalysisLaneHoldOutcome,
+    outcome: _job_feed.JobFeedPageBudgetReached,
     /,
     *,
     identity: AnalysisImplementationIdentity,
@@ -79,25 +53,3 @@ async def hold_analysis_lane(
     )
     await status_board.stop_event.wait()
     return 1
-
-
-def _is_analysis_lane_hold_outcome(value: object, /) -> bool:
-    return type(value) in {
-        _job_feed.JobFeedPageBudgetReached,
-        _run_outcome.StartConflict,
-    } or _run_outcome.is_reconciliation_evidence(value)
-
-
-def _reconciliation_required_event(
-    outcome: _run_outcome.AttemptStateContradiction,
-    identity: AnalysisImplementationIdentity,
-) -> _events.ReconciliationRequired:
-    return _events.ReconciliationRequired(
-        provider_attempt_key=outcome.provider_attempt_key,
-        reconciliation_stage="attempt_observation",
-        reconciliation_evidence="required",
-        execution_attempt_ref=outcome.execution_attempt_ref,
-        reconciliation_reason=outcome.reason,
-        implementation_ref=identity.implementation_ref,
-        analysis_kind_ref=identity.analysis_kind_ref,
-    )

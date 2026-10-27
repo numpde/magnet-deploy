@@ -981,6 +981,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             valid = status(
                 FAKE_DOCKER_PS_OUTPUT="\n".join(rows),
                 FAKE_DOCKER_VOLUME_OUTPUT=(
+                    f"{project}_provider-lifetime\t{project}\t{deployment}\n"
                     f"magnet-deploy-provider-{deployment}_runner-session-e01\t"
                     f"magnet-deploy-provider-{deployment}\t{deployment}"
                 ),
@@ -1061,6 +1062,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             provider_only = status(
                 FAKE_DOCKER_PS_OUTPUT=provider_only_row,
+                FAKE_DOCKER_VOLUME_OUTPUT=f"{project}_provider-lifetime\t{project}\t{deployment}",
                 FAKE_DOCKER_EXEC_OUTPUT="ready\n",
             )
             provider_only_commands = docker_log.read_text().splitlines()
@@ -1071,6 +1073,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "\n".join(rows)
             + "\nprovider lifecycle note: 1 Compose one-off container record(s) "
             "shown above; excluded from durable service state\n"
+            f"volume={project}_provider-lifetime\tdeployment={deployment}\n"
             f"volume=magnet-deploy-provider-{deployment}_runner-session-e01\t"
             f"deployment={deployment}\nready\n",
         )
@@ -1125,6 +1128,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         assert_observation_commands(invented_embedded_commands, 1)
         self.assertEqual(provider_only.returncode, 0, provider_only.stderr)
         self.assertIn("service=provider", provider_only.stdout)
+        self.assertIn(f"volume={project}_provider-lifetime\tdeployment={deployment}\n", provider_only.stdout)
         self.assertNotIn("service=runner-", provider_only.stdout)
         self.assertTrue(provider_only.stdout.endswith("ready\n"))
         assert_observation_commands(provider_only_commands, 3)
@@ -1798,6 +1802,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "mem_limit: 256m",
             "memswap_limit: 256m",
             "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
+            "source: provider-lifetime",
+            "target: /run/magnet-provider-lifetime",
+            "nocopy: true",
+            "type: tmpfs",
+            "device: tmpfs",
+            f"size=64k,uid={provider_uid},gid={provider_uid},mode=0700,noexec,nosuid,nodev",
+            'io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"',
             f"uid={provider_uid},gid={provider_uid}",
             "/run/config/magnet-provider/provider.toml",
             "/run/secrets/magnet-provider/provider.signing.private.json",

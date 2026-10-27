@@ -36,6 +36,11 @@ class _TupleSubclass(tuple):
 
 
 _EVENT_CASES = (
+    (events.TerminalHandoffRetry(
+        provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
+        retry_interval_seconds="1.5", detail="Intake is unavailable.",
+    ), "provider_event='terminal_handoff_retry'; provider_attempt_key='attempt-key'; "
+       "execution_attempt_ref='execution:one'; retry_interval_seconds='1.5'; detail='Intake is unavailable.'"),
     *tuple(
         (event_type(
             provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",

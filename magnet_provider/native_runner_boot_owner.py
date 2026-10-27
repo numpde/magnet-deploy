@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import errno
 import os
 import select
 import socket
@@ -24,7 +25,8 @@ from magnet_provider.owner_session_endpoint import open_owner_session_directory
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_events import RunnerChildRetirementConfirmed
 from magnet_provider.runner_session import (
-    RunnerSessionClosed, abandon_runner_socket, admit_ready_runner_stream,
+    NativeWorkerExited, RunnerSessionClosed, _RunnerSessionTruncated,
+    abandon_runner_socket, admit_ready_runner_stream,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 
@@ -37,6 +39,7 @@ _ResultT = TypeVar("_ResultT")
 class _LifecycleBoot(Generic[_RunnerT]):
     runner: _RunnerT
     lifecycle: LifecycleSession
+    owner: NativeRunnerBootOwner[_RunnerT]
 
     @property
     def is_reusable(self) -> bool:
@@ -52,7 +55,8 @@ class _LifecycleBoot(Generic[_RunnerT]):
         except BaseException as error:
             failures.append(error)
         try:
-            await asyncio.to_thread(_retire_lifecycle, self.lifecycle)
+            diagnostic = await asyncio.to_thread(_retire_lifecycle, self.lifecycle)
+            self.owner._retain_retirement_diagnostic(diagnostic)
         except BaseException as error:
             failures.append(error)
         if failures:
@@ -69,7 +73,7 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
     def __init__(
         self, *, socket_path: str, role: str, resource_key: str,
         startup_timeout: float, maximum_frame_bytes: int,
-        validate_ready: Callable, build_runner: Callable[[socket.socket], _RunnerT],
+        validate_ready: Callable, build_runner: Callable[..., _RunnerT],
     ) -> None:
         self._socket_path = socket_path
         self._role = role
@@ -79,6 +83,7 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
         self._opening_session = None
         self._opening_retirement = None
         self._opening_no_effect = None
+        self._retirement_diagnostic: Exception | None = None
         self._preparing = False
         self._owner = SingleRunnerBootOwner[_LifecycleBoot[_RunnerT]](
             resource_key=resource_key, startup_timeout=startup_timeout,
@@ -89,6 +94,15 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
     def is_closed(self) -> bool:
         return self._owner.is_closed
 
+    @property
+    def retirement_diagnostic(self) -> Exception | None:
+        """Return the first protected logging failure after native retire and close."""
+        return self._retirement_diagnostic
+
+    def _retain_retirement_diagnostic(self, diagnostic: Exception | None) -> None:
+        if self._retirement_diagnostic is None and diagnostic is not None:
+            self._retirement_diagnostic = diagnostic
+
     async def ensure_ready(self) -> None:
         if self._preparing:
             raise RuntimeError("Cannot attach a native runner: attachment is already in progress.")
@@ -97,6 +111,9 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
             await self._settle_opening()
             try:
                 await self._owner.ensure_ready()
+            except NativeWorkerExited as failure:
+                failure.cleanup = self._begin_opening_retirement()
+                raise
             except BaseException as opening_error:
                 try:
                     await self._settle_opening()
@@ -121,15 +138,23 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
         if session is not None:
             session.request_stop()
 
-    async def _settle_opening(self) -> None:
-        session = self._opening_session
-        if session is None:
-            return
+    def _begin_opening_retirement(self):
         if self._opening_retirement is None:
-            self._opening_retirement = asyncio.create_task(asyncio.to_thread(
-                _retire_lifecycle, session, startup_no_effect=self._opening_no_effect,
+            self._opening_retirement = asyncio.create_task(self._retire_opening(
+                self._opening_session, self._opening_no_effect,
             ))
-        await _join_owned_cleanup(self._opening_retirement)
+        return self._opening_retirement
+
+    async def _retire_opening(self, session, startup_no_effect):
+        diagnostic = await asyncio.to_thread(
+            _retire_lifecycle, session, startup_no_effect=startup_no_effect,
+        )
+        self._retain_retirement_diagnostic(diagnostic)
+
+    async def _settle_opening(self) -> None:
+        if self._opening_session is None:
+            return
+        await _join_owned_cleanup(self._begin_opening_retirement())
         self._clear_opening()
 
     def _clear_opening(self) -> None:
@@ -174,8 +199,30 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
                     maximum_frame_bytes=self._maximum_frame_bytes,
                     validate_ready=self._validate_ready, interrupt_fd=interrupt_fd,
                 )
-                runner = self._build_runner(connection)
+                runner = self._build_runner(connection, lifecycle=session)
             except BaseException as opening_error:
+                unexpected_close = isinstance(opening_error, (RunnerSessionClosed, _RunnerSessionTruncated)) or (
+                    isinstance(opening_error, OSError)
+                    and opening_error.errno in (errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE)
+                )
+                if unexpected_close:
+                    # Observe the original child before a local close or stop
+                    # could become the cause of its exit. Timeout and requested
+                    # interruption deliberately do not enter this path.
+                    try:
+                        session.observe_retirement(
+                            deadline=time.monotonic() + runner_lifecycle.RETIREMENT_SECONDS,
+                        )
+                    except Exception:
+                        # The SDK retains any failed original read. Retirement
+                        # must still settle it; this cannot certify a crash.
+                        pass
+                    if session.original_exit is not None:
+                        session.mark_interruption()
+                        if session.science is not None:
+                            abandon_runner_socket(session.science)
+                        raise NativeWorkerExited(session, opening_error) from opening_error
+                session.mark_interruption()
                 if session.science is not None:
                     abandon_runner_socket(session.science)
                 try:
@@ -188,12 +235,12 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
                 if isinstance(opening_error, RunnerSessionClosed):
                     # Preserve pre-READY acquisition retry within this original
                     # budget, only after the old child and scratch have retired.
-                    _retire_lifecycle(session)
+                    self._retain_retirement_diagnostic(_retire_lifecycle(session))
                     self._clear_opening()
                     continue
                 raise
             self._clear_opening()
-            return _LifecycleBoot(runner, session)
+            return _LifecycleBoot(runner, session, self)
 
     def _read_lock_identity(self, startup_deadline, interrupt_fd):
         parent, _name = open_owner_session_directory(self._socket_path)
@@ -230,11 +277,15 @@ def _retire_lifecycle(session, *, startup_no_effect=None):
         return
     session.retire()
     session.close()
-    ProviderEventLogging.load().emit(RunnerChildRetirementConfirmed(
+    event = RunnerChildRetirementConfirmed(
         runner_role=session.role, operation=session.operation,
         returncode=session.retirement.returncode,
         scratch_released=session.retirement.scratch_released,
-    ))
+    )
+    try:
+        ProviderEventLogging.load().emit(event)
+    except Exception as diagnostic:
+        return diagnostic
 
 
 async def _join_owned_cleanup(task):

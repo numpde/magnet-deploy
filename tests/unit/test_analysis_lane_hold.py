@@ -11,19 +11,10 @@ from magnet_provider.job_feed import JobFeedPageBudgetReached
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_status import ProviderHoldStatus
-from magnet_provider.run_outcome import (
-    AttemptStateContradiction,
-    CompleteDeliveryUncertainty,
-    ReconciliationEvidence,
-    StartConflict,
-    TerminalDeliveryEvidenceReason,
-)
+
 
 
 _IDENTITY = AnalysisImplementationIdentity("fixture", "fixture_analysis")
-_ATTEMPT_KEY = "magnet-provider.v1:" + "1" * 64
-_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
-_COMMAND_SHA = "sha256:" + "3" * 64
 
 
 def _fields(event: object) -> dict[str, object]:
@@ -46,7 +37,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.event_logging = ProviderEventLogging.load()
 
-    def test_non_reconciliation_hold_mapping_is_exact(self) -> None:
+    def test_feed_budget_hold_preserves_its_observation(self) -> None:
         cases = (
             (
                 JobFeedPageBudgetReached(has_provider_execution_attempt=True),
@@ -59,12 +50,6 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 _events.FeedCapacityReached,
                 ProviderHoldStatus.FEED_CAPACITY,
                 {"has_provider_execution_attempt": False},
-            ),
-            (
-                StartConflict(_ATTEMPT_KEY),
-                _events.AttemptConflict,
-                ProviderHoldStatus.ATTEMPT_CONFLICT,
-                {"provider_attempt_key": _ATTEMPT_KEY},
             ),
         )
         for outcome, event_type, status, expected in cases:
@@ -82,42 +67,15 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(type(event), event_type)
                 self.assertEqual(_fields(event), expected)
 
-    def test_every_reconciliation_carrier_projects_exactly(self) -> None:
-        cases = self._reconciliation_cases()
-        for outcome, expected in cases:
-            with self.subTest(carrier=type(outcome).__name__):
-                with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:
-                    status = lane_hold.report_analysis_lane_hold(
-                        outcome,
-                        identity=_IDENTITY,
-                        event_logging=self.event_logging,
-                    )
-                self.assertIs(status, ProviderHoldStatus.RECONCILIATION)
-                event = emit.call_args.args[1]
-                self.assertIs(type(event), _events.ReconciliationRequired)
-                self.assertEqual(_fields(event), expected)
 
     def test_foreign_hold_outcomes_fail_before_emission(self) -> None:
         class Lookalike:
             pass
 
-        class Derived(AttemptStateContradiction):
+        class Derived(JobFeedPageBudgetReached):
             pass
 
-        uncertainty = CompleteDeliveryUncertainty(
-            reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
-            provider_attempt_key=_ATTEMPT_KEY,
-            execution_attempt_ref=_ATTEMPT_REF,
-            terminal_command_sha256=_COMMAND_SHA,
-        )
-        invalid_outcomes = (
-            uncertainty,
-            Lookalike(),
-            Derived(
-                provider_attempt_key=_ATTEMPT_KEY,
-                execution_attempt_ref=_ATTEMPT_REF,
-            ),
-        )
+        invalid_outcomes = (Lookalike(), object(), Derived(has_provider_execution_attempt=False))
         for outcome in invalid_outcomes:
             with self.subTest(outcome=type(outcome).__name__), patch.object(
                 ProviderEventLogging,
@@ -125,7 +83,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
                 autospec=True,
             ) as emit, self.assertRaisesRegex(
                 TypeError,
-                "hold outcome is invalid",
+                "feed page limit",
             ):
                 lane_hold.report_analysis_lane_hold(
                     outcome,  # type: ignore[arg-type]
@@ -153,14 +111,14 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 await lane_hold.hold_analysis_lane(
                     status,
-                    StartConflict(_ATTEMPT_KEY),
+                    JobFeedPageBudgetReached(has_provider_execution_attempt=False),
                     identity=_IDENTITY,
                     event_logging=self.event_logging,
                 ),
                 1,
             )
         self.assertEqual(order, ["event", "status"])
-        self.assertEqual(status.calls[0][1][1], ProviderHoldStatus.ATTEMPT_CONFLICT)
+        self.assertEqual(status.calls[0][1][1], ProviderHoldStatus.FEED_CAPACITY)
 
     async def test_blocking_hold_validates_before_effects_and_preserves_failures(self) -> None:
         malformed_status = object()
@@ -168,7 +126,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(TypeError):
                 await lane_hold.hold_analysis_lane(
                     malformed_status,
-                    StartConflict(_ATTEMPT_KEY),
+                    JobFeedPageBudgetReached(has_provider_execution_attempt=False),
                     identity=_IDENTITY,
                     event_logging=self.event_logging,
                 )
@@ -181,7 +139,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await lane_hold.hold_analysis_lane(
                     status,
-                    StartConflict(_ATTEMPT_KEY),
+                    JobFeedPageBudgetReached(has_provider_execution_attempt=False),
                     identity=_IDENTITY,
                     event_logging=self.event_logging,
                 )
@@ -196,7 +154,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await lane_hold.hold_analysis_lane(
                     status,
-                    StartConflict(_ATTEMPT_KEY),
+                    JobFeedPageBudgetReached(has_provider_execution_attempt=False),
                     identity=_IDENTITY,
                     event_logging=self.event_logging,
                 )
@@ -208,7 +166,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 await lane_hold.hold_analysis_lane(
                     stopped,
-                    StartConflict(_ATTEMPT_KEY),
+                    JobFeedPageBudgetReached(has_provider_execution_attempt=False),
                     identity=_IDENTITY,
                     event_logging=self.event_logging,
                 ),
@@ -225,7 +183,7 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(
             lane_hold.hold_analysis_lane(
                 status,
-                StartConflict(_ATTEMPT_KEY),
+                JobFeedPageBudgetReached(has_provider_execution_attempt=False),
                 identity=_IDENTITY,
                 event_logging=self.event_logging,
             )
@@ -234,44 +192,3 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-
-    @staticmethod
-    def _reconciliation_cases() -> tuple[tuple[ReconciliationEvidence, dict[str, object]], ...]:
-        return (
-            (
-                AttemptStateContradiction(
-                    provider_attempt_key=_ATTEMPT_KEY,
-                    execution_attempt_ref=_ATTEMPT_REF,
-                ),
-                {
-                    "provider_attempt_key": _ATTEMPT_KEY,
-                    "reconciliation_stage": "attempt_observation",
-                    "reconciliation_evidence": "required",
-                    "execution_attempt_ref": _ATTEMPT_REF,
-                    "terminal_command_sha256": None,
-                    "reconciliation_reason": "attempt_not_found",
-                    "protocol_failure_reason": None,
-                    "implementation_ref": _IDENTITY.implementation_ref,
-                    "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
-                },
-            ),
-            (
-                AttemptStateContradiction(
-                    provider_attempt_key=_ATTEMPT_KEY,
-                    execution_attempt_ref=_ATTEMPT_REF,
-                    attempt_state="succeeded",
-                    job_state="open",
-                ),
-                {
-                    "provider_attempt_key": _ATTEMPT_KEY,
-                    "reconciliation_stage": "attempt_observation",
-                    "reconciliation_evidence": "required",
-                    "execution_attempt_ref": _ATTEMPT_REF,
-                    "terminal_command_sha256": None,
-                    "reconciliation_reason": "attempt_succeeded_job_open",
-                    "protocol_failure_reason": None,
-                    "implementation_ref": _IDENTITY.implementation_ref,
-                    "analysis_kind_ref": _IDENTITY.analysis_kind_ref,
-                },
-            ),
-        )

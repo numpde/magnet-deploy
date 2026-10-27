@@ -17,8 +17,10 @@ import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
-import magnet_provider.attempt_ownership as _attempt_ownership
-from magnet_provider.terminal_handoff import TerminalHandoff
+from provider_core.controller import AttemptController
+from provider_core.delivery_client import DeliveryClient
+from provider_core.ownership import AttemptClaims
+from collections.abc import Callable
 import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_contract import AnalysisFailurePolicy, RunAuthority
 from magnet_provider.analysis_implementation import (
@@ -103,6 +105,7 @@ class AnalysisLaneService:
         repr=False,
     )
     _activation_started: bool = field(init=False, default=False, repr=False)
+    current_controller: AttemptController | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
         if type(self.configured) is not ConfiguredAnalysisLane:
@@ -165,13 +168,12 @@ class AnalysisLaneService:
         pace: ProviderPace,
         *,
         credential: ProviderCredential,
-        observation_api: ProviderAPI,
-        progress_api: ProviderAPI,
+        new_attempt_api: Callable[[], ProviderAPI],
+        new_delivery_client: Callable[[], DeliveryClient],
         intake_api: ProviderAPI,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
-        attempt_ownership: _attempt_ownership.ProviderAttemptOwnership,
-        terminal_handoff: TerminalHandoff,
+        claims: AttemptClaims,
     ) -> int:
         """Activate and serve this lane using the shared terminal handoff."""
 
@@ -184,15 +186,18 @@ class AnalysisLaneService:
             return 0
         return await _admit_serially(
             lane=self.activate(credential),
-            observation_api=observation_api,
-            progress_api=progress_api,
+            new_attempt_api=new_attempt_api,
+            new_delivery_client=new_delivery_client,
             intake_api=intake_api,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
-            attempt_ownership=attempt_ownership,
-            terminal_handoff=terminal_handoff,
+            claims=claims,
+            retain_controller=self._retain_controller,
         )
+
+    def _retain_controller(self, controller: AttemptController) -> None:
+        self.current_controller = controller
 
     async def interrupt(self) -> None:
         if self._runtime_owner is not None:
@@ -318,14 +323,14 @@ def _report_implementation_activation_failure(
 async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
-    observation_api: ProviderAPI,
-    progress_api: ProviderAPI,
+    new_attempt_api: Callable[[], ProviderAPI],
+    new_delivery_client: Callable[[], DeliveryClient],
     intake_api: ProviderAPI,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
-    attempt_ownership: _attempt_ownership.ProviderAttemptOwnership,
-    terminal_handoff: TerminalHandoff,
+    claims: AttemptClaims,
+    retain_controller: Callable[[AttemptController], None],
 ) -> int:
     """Traverse the feed while delegating each selection as one closed unit."""
 
@@ -432,14 +437,14 @@ async def _admit_serially(
                         disposition = await _controller.run_selected_job(
                             feed_outcome,
                             lane=lane,
-                            observation_api=observation_api,
-                            progress_api=progress_api,
+                            new_attempt_api=new_attempt_api,
+                            new_delivery_client=new_delivery_client,
                             intake_api=intake_api,
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
                             pace=pace,
-                            attempt_ownership=attempt_ownership,
-                            terminal_handoff=terminal_handoff,
+                            claims=claims,
+                            retain_controller=retain_controller,
                         )
 
                         match disposition:

@@ -707,6 +707,8 @@ require_selected_compose_topology() {
         60s "$project" "$composition" config --volumes)" ||
         exit_external_failure "$?" \
         'Cannot begin provider replacement: Docker Compose could not list the selected volumes. No existing provider was stopped.'
+    compose_inventory_contains "$volumes" provider-lifetime || fail \
+        'Cannot begin provider replacement: the selected Compose topology has no provider-lifetime volume for shared supervisor ownership. No existing provider was stopped.'
     visit_runner_backed_implementations require_runner_compose_topology \
         "$services" "$volumes" || return
     visit_provider_implementations reject_invented_runner_topology \
@@ -2778,7 +2780,9 @@ require_deployment_resource_ownership() {
         [[ -n "$row" ]] || continue
         IFS=$'\t' read -r volume_name volume_project logical \
             observed_volume_deployment extra <<< "$row"
-        if [[ "$volume_name" == "${project}_${logical}" ]] && \
+        if [[ "$volume_name" == "${project}_provider-lifetime" ]]; then
+            expected=provider-lifetime
+        elif [[ "$volume_name" == "${project}_${logical}" ]] && \
             { product_declares_runner_volume "$logical" || [[ "$logical" == terminal-outbox ]]; }; then
             expected=$logical
         else

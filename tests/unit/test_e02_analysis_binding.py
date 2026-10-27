@@ -28,7 +28,6 @@ from magnet_provider.analysis_contract import (
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.attempt_outcome import prepare_attempt_fail
-from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.interpreter import (
     InterpretationResult,
@@ -130,17 +129,6 @@ class _Backend:
 
     async def aclose(self) -> None:
         return None
-
-
-class _Progress:
-    def __init__(self) -> None:
-        self.phases: list[AttemptProgressPhase] = []
-
-    async def report(self, phase: AttemptProgressPhase, /) -> None:
-        self.phases.append(phase)
-
-    async def report_condition(self, _condition_code: str | None, /) -> None:
-        raise AssertionError("condition reporting was not expected")
 
 
 class SourceTextAdmissionTests(unittest.TestCase):
@@ -384,7 +372,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def test_admission_reason_reaches_terminal_bytes_before_interpretation(self):
         backend = _Backend(sentinel.unused)
         with patch(f"{_MODULE}.interpret", new=AsyncMock()) as interpret:
-            outcome = await _processor(backend).process(_request("source\rtext"), progress=_Progress())
+            outcome = await _processor(backend)._interpret_request(_request("source\rtext"))
         interpret.assert_not_awaited()
         self.assertEqual(backend.calls, [])
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
@@ -405,7 +393,6 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         model_input = _client_input()
         generation = GenerationSucceeded(b'{"candidates":[{"log_probability":-2.5,"future_field":true}]}')
         backend = _Backend(generation)
-        progress = _Progress()
         interpretation = InterpretationResult(
             value=model_input,
             verbosity=ResultVerbosity.MEDIUM,
@@ -418,10 +405,10 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
             f"{_MODULE}.interpret",
             new=AsyncMock(return_value=interpretation),
         ):
-            outcome = await _processor(backend).process(
-                _request(),
-                progress=progress,
-            )
+            processor = _processor(backend)
+            request = _request()
+            admitted = await processor._interpret_request(request)
+            outcome = await processor._generate_interpretation(request, admitted)
 
         self.assertIs(type(outcome), AnalysisSucceeded)
         self.assertIs(outcome.canonical_result, generation.canonical_result)
@@ -435,10 +422,6 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
             },
         })
         self.assertEqual(backend.calls, [(model_input, "e02-test-attempt")])
-        self.assertEqual(
-            progress.phases,
-            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
-        )
 
     async def test_generation_terminal_vocabulary_maps_without_retry_policy(
         self,
@@ -477,10 +460,10 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 f"{_MODULE}.interpret",
                 new=AsyncMock(return_value=interpretation),
             ):
-                outcome = await _processor(_Backend(generation)).process(
-                    _request(),
-                    progress=_Progress(),
-                )
+                processor = _processor(_Backend(generation))
+                request = _request()
+                admitted = await processor._interpret_request(request)
+                outcome = await processor._generate_interpretation(request, admitted)
             self.assertEqual(outcome, expected)
 
     async def test_exhausted_model_input_repair_never_starts_generation(
@@ -508,11 +491,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 },
             }]}
 
-        progress = _Progress()
-        outcome = await _processor(backend, endpoint=endpoint).process(
-            _request(),
-            progress=progress,
-        )
+        outcome = await _processor(backend, endpoint=endpoint)._interpret_request(_request())
 
         self.assertEqual(
             outcome,
@@ -521,7 +500,6 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(prompts), 3)
         self.assertEqual(backend.validated, [_client_input()] * 3)
         self.assertEqual(backend.calls, [])
-        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
         repair_messages = prompts[-1][3:]
         self.assertEqual(
             [message["role"] for message in repair_messages],

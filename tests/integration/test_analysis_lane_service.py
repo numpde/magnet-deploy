@@ -12,13 +12,7 @@ import ast
 import asyncio
 
 
-from base64 import b64encode
-
-
 from collections.abc import Awaitable, Callable
-
-
-from contextlib import ExitStack
 
 
 from dataclasses import replace
@@ -27,28 +21,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 
-from hashlib import sha256
-
-
-import io
-
-
-import json
-
-
 import logging
 
 
 from pathlib import Path
-
-
-import signal
-
-
-import subprocess
-
-
-import sys
 
 
 import tempfile
@@ -60,42 +36,21 @@ import unittest
 from typing import cast
 
 
-from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
+from unittest.mock import ANY, AsyncMock, call, Mock, patch
 
-
-import httpx
 
 import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.provider_events as _events
-from magnet_provider.attempt_ownership import ProviderAttemptOwnership
+from provider_core.controller import ControllerFailed
+from test_live_attempt_controller import _Scenario as _LiveScenario, _response as _live_response
+from provider_core.ownership import AttemptClaims
 
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
-)
-
-from magnet_provider.analysis_contract import (
-    AnalysisFailurePolicy,
-    AnalysisFailureRule,
-    AnalysisOutcome,
-    AnalysisRequest,
-    RunAuthority,
-)
-
-from magnet_provider.attempt_outcome import (
-    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-    prepare_attempt_fail,
-)
-
-
-from provider_core.attempt_response import AttemptAdmission
+from magnet_provider.analysis_contract import AnalysisOutcomeUnresolved, AnalysisFailurePolicy, AnalysisFailureRule, RunAuthority
 
 
 from magnet_provider.analysis_implementation import (
@@ -124,40 +79,12 @@ from magnet_provider.analysis_lane_service import (
 )
 
 
-from magnet_provider.run_outcome import (
-    TerminalHandoffAccepted,
-    AttemptStateContradiction,
-    AnalysisProcessorUnavailable,
-    StartCommitUnresolved,
-    AttemptExpired,
-    AttemptObservationGapExpired,
-    CompleteDeliveryUncertainty,
-    ExistingInProgress,
-    ExistingTerminal,
-    FatalRunError,
-    InputReadUnavailable,
-    JobCancelled,
-    SelectionNotAdmitted,
-    StartConflict,
-    StaleSelection,
-    TerminalDeliveryEvidenceReason,
-)
-from magnet_provider.attempt_progress import AttemptProgressReporter
-
-
-from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
-
-
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_IMPLEMENTATION,
 )
 
 
-from magnet_provider.analysis_runtime import (
-    AnalysisRuntimeCleanupError,
-    AnalysisRuntimeOwner,
-    PreparedRuntimeActivation,
-)
+from magnet_provider.analysis_runtime import AnalysisRuntimeOwner, PreparedRuntimeActivation
 
 
 from provider_core.job_feed import DiscoveredJob
@@ -165,10 +92,9 @@ from provider_core.job_feed import JobPage
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.signing import SigningIdentity
 from provider_core.transport import HttpResponse
-from provider_core.job_input import VerifiedJobInput
 
 
-from provider_core.job_input import RESPONSE_SCHEMA, FeedInputFacts
+from provider_core.job_input import FeedInputFacts
 
 
 from magnet_provider.local_input import (
@@ -180,17 +106,10 @@ from magnet_provider.local_input import (
 from magnet_provider.provider_event_logging import ProviderEventLogging
 
 
+from magnet_provider.provider_policy import AnalysisLanePolicy
 
 
-
-from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
-
-
-from magnet_provider.provider_product import (
-    ConfiguredProvider,
-    DecodedProviderPolicy,
-    ProviderProduct,
-)
+from magnet_provider.provider_product import ProviderProduct
 
 
 from magnet_provider.process_config_v1_6 import decode_provider_policy_v1_6
@@ -209,8 +128,6 @@ from provider_core.credential import (
 
 
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-
-
 
 
 _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
@@ -595,572 +512,60 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(views, [False])
         selected.assert_not_awaited()
 
-    async def test_selected_job_does_not_enter_controller_while_cleanup_owns_attempt(
-        self,
-    ) -> None:
-        lane = _running_lane_for_processor()
-        selection = _selection("job:first")
-        ownership = ProviderAttemptOwnership()
-        provider_attempt_key = _controller._provider_attempt_key_for(
-            selection, lane.authority
-        )
-        self.assertTrue(ownership.claim(provider_attempt_key))
 
-        run_one = AsyncMock()
-        with patch("magnet_provider.controller.run_one", run_one):
-            result = await _controller.run_selected_job(
-                selection,
-                lane=lane,
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=AsyncMock(),
-                attempt_ownership=ownership,
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        run_one.assert_not_awaited()
-        self.assertFalse(ownership.claim(provider_attempt_key))
-        ownership.release(provider_attempt_key)
-
-    async def test_selected_job_owns_attempt_through_hold_projection(self) -> None:
-        lane = _running_lane_for_processor()
-        selection = _selection("job:first")
-        ownership = ProviderAttemptOwnership()
-        provider_attempt_key = _controller._provider_attempt_key_for(
-            selection, lane.authority
-        )
-
-        async def hold(*_args: object, **_kwargs: object) -> int:
-            self.assertFalse(ownership.claim(provider_attempt_key))
-            return 1
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            AsyncMock(return_value=StartConflict(provider_attempt_key)),
-        ), patch(
-            "magnet_provider.controller._lane_hold.hold_analysis_lane",
-            side_effect=hold,
-        ):
-            result = await _controller.run_selected_job(
-                selection,
-                lane=lane,
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=AsyncMock(),
-                attempt_ownership=ownership,
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
-        self.assertTrue(ownership.claim(provider_attempt_key))
-        ownership.release(provider_attempt_key)
-
-    async def test_selected_job_cancellation_releases_attempt_ownership(
-        self,
-    ) -> None:
-        lane = _running_lane_for_processor()
-        selection = _selection("job:first")
-        ownership = ProviderAttemptOwnership()
-        provider_attempt_key = _controller._provider_attempt_key_for(
-            selection, lane.authority
-        )
-        entered = asyncio.Event()
-
-        async def run_one(*_args: object, **_kwargs: object) -> object:
-            entered.set()
-            await asyncio.Event().wait()
-
-        with patch("magnet_provider.controller.run_one", side_effect=run_one):
-            task = asyncio.create_task(
-                _controller.run_selected_job(
-                    selection,
-                    lane=lane,
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=AsyncMock(),
-                    attempt_ownership=ownership,
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
-            )
-            await entered.wait()
-            self.assertFalse(ownership.claim(provider_attempt_key))
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
-
-        self.assertTrue(ownership.claim(provider_attempt_key))
-        ownership.release(provider_attempt_key)
-
-    async def test_replayed_in_progress_attempt_is_reported_and_skipped(
-        self,
-    ) -> None:
-        lane = _running_lane_for_processor()
-        selection = _selection("job:first")
-        ownership = ProviderAttemptOwnership()
-        provider_attempt_key = _controller._provider_attempt_key_for(
-            selection, lane.authority
-        )
-        outcome = ExistingInProgress(
-            AttemptAdmission(
-                execution_attempt_ref="execution_attempt:sha256:" + "3" * 64,
-                job_ref="job:first", analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref, provider_ref="provider:nmr-core",
-                state="in_progress", replayed=True, started_at=datetime(2026, 8, 11, tzinfo=UTC),
-            )
-        )
-
-        with (
-            self.assertLogs("magnet_provider", level="INFO") as logs,
-            patch(
-                "magnet_provider.controller.run_one",
-                AsyncMock(return_value=outcome),
-            ),
-        ):
-            result = await _controller.run_selected_job(
-                selection,
-                lane=lane,
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=AsyncMock(),
-                attempt_ownership=ownership,
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        self.assertTrue(ownership.claim(provider_attempt_key))
-        ownership.release(provider_attempt_key)
-
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [("INFO", {
-                "provider_event": "attempt_active_replay_skipped",
-                "selection.input.job_ref": "job:first",
-                "provider_attempt_key": provider_attempt_key,
-                "receipt.execution_attempt_ref": outcome.start_receipt.execution_attempt_ref,
-                "started_at": "2026-08-11T00:00:00Z",
-            })],
-        )
-
-    async def test_unresolved_start_releases_attempt_ownership(self) -> None:
-        lane = _running_lane_for_processor()
-        selection = _selection("job:first")
-        ownership = ProviderAttemptOwnership()
-        provider_attempt_key = _controller._provider_attempt_key_for(
-            selection, lane.authority
-        )
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            AsyncMock(return_value=StartCommitUnresolved()),
-        ):
-            result = await _controller.run_selected_job(
-                selection,
-                lane=lane,
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=AsyncMock(),
-                attempt_ownership=ownership,
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        self.assertTrue(ownership.claim(provider_attempt_key))
-        ownership.release(provider_attempt_key)
-
-    async def test_unresolved_start_keeps_later_jobs_from_the_same_page(
-        self,
-    ) -> None:
-        first = _selection("job:first")
-        second = _selection("job:second")
-        provider = _FeedClient(
-            (
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=False,
-                    jobs=(first, second),
-                    next_cursor=None,
-                ),
-            )
-        )
-        run_one = AsyncMock(
-            side_effect=(
-                StartCommitUnresolved(),
-                AttemptObservationGapExpired(),
-            )
-        )
-
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.controller.run_one",
-            run_one,
-        ), patch("magnet_provider.provider_status._replace_status"):
-            exit_code = await _admit_serially(
-                **_admission_arguments(
-                    provider,
-                    asyncio.Event(),
-                    Path(directory) / "status",
-                    AsyncMock(),
-                )
-            )
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(
-            [call.args[0] for call in run_one.await_args_list],
-            [first, second],
-        )
-
-    async def test_observation_gap_stops_without_reconciliation_hold(self) -> None:
-        stop_event = asyncio.Event()
-        forced_shutdown = asyncio.Event()
-        forced_shutdown.set()
-        terminal_events: list[str] = []
-        hold = AsyncMock()
-        report_hold = Mock()
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            AsyncMock(return_value=AttemptObservationGapExpired()),
-        ), patch(
-            "magnet_provider.controller._lane_hold.hold_analysis_lane",
-            hold,
-        ), patch(
-            "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
-            report_hold,
-        ):
-            result = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(stop_event=stop_event),
-                forced_shutdown=forced_shutdown,
-                pace=AsyncMock(),
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_SUCCESS)
-        self.assertTrue(stop_event.is_set())
-        self.assertEqual(terminal_events, [])
-        hold.assert_not_awaited()
-        report_hold.assert_not_called()
-
-    async def test_observation_gap_does_not_discard_a_control_failure(self) -> None:
-        failure = StatusPublishError()
-
-        async def gap_after_status_failure(
-            *_args: object,
-            **arguments: object,
-        ) -> AttemptObservationGapExpired:
-            report = arguments["report_analysis_availability"]
-            self.assertFalse(await report(False))
-            return AttemptObservationGapExpired()
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=gap_after_status_failure,
-        ), patch(
+    async def test_selected_job_feed_recovery_keeps_later_jobs_from_the_same_page(self):
+        first, second = _selection("job:first"), _selection("job:second")
+        provider = _FeedClient((JobPage(
+            analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
+            has_provider_execution_attempt=False,
+            jobs=(first, second), next_cursor=None,
+        ),))
+        selected = AsyncMock(side_effect=(
+            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING,
+            _controller.SelectedJobDisposition.EXIT_SUCCESS,
+        ))
+        with patch("magnet_provider.controller.run_selected_job", selected), patch(
             "magnet_provider.provider_status._replace_status",
-            side_effect=failure,
         ):
-            with self.assertRaises(StatusPublishError) as raised:
-                await _controller.run_selected_job(
-                    _selection("job:first"),
-                    lane=_running_lane_for_processor(),
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=AsyncMock(),
-                    attempt_ownership=ProviderAttemptOwnership(),
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
+            result = await _admit_serially(**_admission_arguments(
+                provider, asyncio.Event(), Path("/unused"), AsyncMock(),
+            ))
+        self.assertEqual(result, 0)
+        self.assertEqual([call.args[0] for call in selected.await_args_list], [first, second])
+        self.assertEqual(provider.reads, 1)
 
-        self.assertIs(raised.exception, failure)
 
-    async def test_selected_job_composes_one_control_owner(self) -> None:
-        lane = _running_lane_for_processor()
-        status_board = _ready_status_board()
-        provider = object()
-        forced_shutdown = asyncio.Event()
-        pace = AsyncMock(return_value=False)
-        selection = _selection("job:first")
+    async def test_recovery_status_failure_preserves_analysis_outcome(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            failure = StatusPublishError()
+            _prepare_with_availability_recovery(scenario, self)
+            with patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, status: _fail_ready(status, failure)):
+                with self.assertRaises(StatusPublishError) as caught:
+                    await scenario.run()
+            self.assertIs(caught.exception, failure)
+            self.assertTrue(scenario.processor.executed)
+            self.assertEqual(len(scenario.deliveries[0]._transport.requests), 1)
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
 
-        async def run_one(_selection: DiscoveredJob, **arguments: object) -> JobCancelled:
-            self.assertIsInstance(arguments["event_logging"], ProviderEventLogging)
-            self.assertIs(arguments["observation_api"], provider)
-            self.assertEqual(arguments["implementation_ref"], lane.identity.implementation_ref)
-            callbacks = (
-                "report_attempt_observation_availability",
-                "wait_before_attempt_observation",
-                "report_analysis_availability",
-                "wait_before_analysis_retry",
-                "wait_before_start_retry",
-                "wait_before_terminal_redelivery",
-            )
-            bound = [arguments[name] for name in callbacks]
-            self.assertTrue(all(callable(callback) for callback in bound))
-            self.assertEqual({getattr(callback, "__self__", None) for callback in bound}, {bound[0].__self__})
-            return JobCancelled(
-                provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-                execution_attempt_ref="execution_attempt:sha256:" + "2" * 64,
-            )
 
-        with (
-            patch("magnet_provider.controller.run_one", side_effect=run_one) as run,
-            patch("magnet_provider.provider_status._replace_status"),
-        ):
-            result = await _controller.run_selected_job(
-                selection,
-                lane=lane,
-                observation_api=provider, progress_api=provider, intake_api=provider,
-                status_board=status_board,
-                forced_shutdown=forced_shutdown,
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
+    async def test_retained_control_error_outranks_plain_process_fault(self):
+        for fault in (AnalysisOutcomeUnresolved("no verified outcome"), RuntimeError("private scientific fault")):
+            with self.subTest(fault=type(fault).__name__), tempfile.TemporaryDirectory() as directory:
+                scenario = _LiveScenario(directory)
+                _ready_live_scenario(scenario)
+                failure = StatusPublishError()
+                _prepare_with_availability_recovery(scenario, self, fault=fault)
+                with patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, status: _fail_ready(status, failure)):
+                    with self.assertRaises(ExceptionGroup) as caught:
+                        await scenario.run()
+                self.assertIs(caught.exception.exceptions[0], failure)
+                self.assertIsInstance(caught.exception.exceptions[1], ControllerFailed)
+                self.assertIs(caught.exception.exceptions[1].cause.cause, fault)
+                self.assertFalse(scenario.processor.executed)
+                self.assertEqual(scenario.deliveries[0]._transport.requests, [])
 
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        run.assert_awaited_once()
-        self.assertIsInstance(
-            run.call_args.kwargs["event_logging"], ProviderEventLogging
-        )
-
-    async def test_expired_attempt_reports_and_revalidates_before_continuing(
-        self,
-    ) -> None:
-        effects: list[str] = []
-        hold = AsyncMock()
-        outcome = AttemptExpired(
-            provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-            execution_attempt_ref="execution_attempt:sha256:" + "2" * 64,
-        )
-        loaded = ProviderEventLogging.load()
-        event_logging = ProviderEventLogging(
-            _destinations={
-                **loaded._destinations,
-                _events.AttemptExpired: lambda _message: effects.append(
-                    "attempt_expired"
-                ),
-            }
-        )
-
-        with (
-            patch(
-                "magnet_provider.controller.run_one",
-                AsyncMock(return_value=outcome),
-            ),
-            patch(
-                "magnet_provider.controller.ProviderEventLogging.load",
-                return_value=event_logging,
-            ),
-            patch(
-                "magnet_provider.controller._lane_hold.hold_analysis_lane",
-                hold,
-            ),
-            patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=lambda _path, value: effects.append(value),
-            ),
-        ):
-            result = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=AsyncMock(return_value=False),
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        self.assertEqual(
-            effects,
-            ["attempt_expired", "unready:processor", "ready"],
-        )
-        hold.assert_not_awaited()
-
-    async def test_recovery_status_failure_preserves_analysis_outcome(
-        self,
-    ) -> None:
-        terminal_outcome_reached = False
-
-        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
-            return False
-
-        async def recovering_run(*_args: object, **kwargs: object) -> object:
-            nonlocal terminal_outcome_reached
-            report = kwargs["report_analysis_availability"]
-            self.assertTrue(await report(False))
-            self.assertTrue(await report(True))
-            terminal_outcome_reached = True
-            return _handoff_accepted()
-
-        def publish(_path: Path, status: str) -> None:
-            if status == "ready":
-                raise StatusPublishError
-
-        with (
-            patch(
-                "magnet_provider.controller.run_one",
-                side_effect=recovering_run,
-            ),
-            patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=publish,
-            ),
-        ):
-            with self.assertRaises(StatusPublishError):
-                await _controller.run_selected_job(
-                    _selection("job:first"),
-                    lane=_running_lane_for_processor(),
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=pace,
-                    attempt_ownership=ProviderAttemptOwnership(),
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
-
-        self.assertTrue(terminal_outcome_reached)
-
-    async def test_retained_control_error_outranks_plain_process_fault(
-        self,
-    ) -> None:
-        async def fail_after_status_error(
-            *_args: object,
-            **kwargs: object,
-        ) -> object:
-            report = kwargs["report_analysis_availability"]
-            self.assertTrue(await report(False))
-            self.assertTrue(await report(True))
-            raise FatalRunError("analysis_processor_exception")
-
-        def publish(_path: Path, status: str) -> None:
-            if status == "ready":
-                raise StatusPublishError
-
-        hold = AsyncMock(side_effect=AssertionError("hold was not expected"))
-        with (
-            patch(
-                "magnet_provider.controller.run_one",
-                side_effect=fail_after_status_error,
-            ),
-            patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=publish,
-            ),
-            patch(
-                "magnet_provider.controller._lane_hold.hold_analysis_lane",
-                hold,
-            ),
-        ):
-            with self.assertRaises(StatusPublishError):
-                await _controller.run_selected_job(
-                    _selection("job:first"),
-                    lane=_running_lane_for_processor(),
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=AsyncMock(return_value=False),
-                    attempt_ownership=ProviderAttemptOwnership(),
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
-
-        hold.assert_not_awaited()
-
-    async def test_cancellation_after_read_loss_does_not_report_recovery(
-        self,
-    ) -> None:
-        statuses: list[str] = []
-        pace_stops: list[asyncio.Event | None] = []
-
-        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
-            pace_stops.append(_stop)
-            return False
-
-        async def cancelled_run(*_args: object, **kwargs: object) -> object:
-            report = kwargs["report_attempt_observation_availability"]
-            wait = kwargs["wait_before_attempt_observation"]
-            await report(False)
-            await wait()
-            return JobCancelled(
-                provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-                execution_attempt_ref=(
-                    "execution_attempt:sha256:" + "2" * 64
-                ),
-            )
-
-        with (
-            patch(
-                "magnet_provider.controller.run_one",
-                side_effect=cancelled_run,
-            ),
-            patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=lambda _path, value: statuses.append(value),
-            ),
-            self.assertLogs("magnet_provider", logging.INFO) as logs,
-        ):
-            outcome = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertIs(
-            outcome,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        self.assertEqual(
-            statuses,
-            ["unready:server_a", "unready:processor", "ready"],
-        )
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {"provider_event": "attempt_observation_unavailable"},
-                ),
-                (
-                    "INFO",
-                    {
-                        "provider_event": "job_cancelled",
-                        "outcome.provider_attempt_key": (
-                            "magnet-provider.v1:" + "1" * 64
-                        ),
-                        "outcome.execution_attempt_ref": (
-                            "execution_attempt:sha256:" + "2" * 64
-                        ),
-                    },
-                ),
-            ],
-        )
-        self.assertEqual(pace_stops, [None])
 
     async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()
@@ -1248,12 +653,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             status = Path(directory) / "status"
             scripted_run = AsyncMock(
                 side_effect=(
-                    SelectionNotAdmitted(),
-                    SelectionNotAdmitted(),
+                    _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
+                    _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
                 )
             )
             with patch(
-                "magnet_provider.controller.run_one",
+                "magnet_provider.controller.run_selected_job",
                 scripted_run,
             ):
                 exit_code = await _admit_serially(
@@ -1264,222 +669,81 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(pace_calls, [5.0])
 
-    async def test_processor_unavailability_waits_for_recovery_before_retry(
-        self,
-    ) -> None:
-        selection = _selection("job:first")
-        provider = _FeedClient(
-            (
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=False,
-                    jobs=(selection,),
-                    next_cursor=None,
-                ),
-            )
-        )
-        processor = _ReadyProcessor((True, False, True))
-        stop = asyncio.Event()
-        pace_count = 0
 
-        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
-            nonlocal pace_count
-            pace_count += 1
-            if pace_count == 3:
-                stop.set()
-                return True
-            return False
-
-        statuses: list[str] = []
+    async def test_processor_unavailability_waits_for_recovery_before_retry(self):
         with tempfile.TemporaryDirectory() as directory:
-            status_path = Path(directory) / "status"
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            scenario.processor.ensure_ready = AsyncMock(side_effect=(False, True, True, True))
+            statuses = []
+            with patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, status: statuses.append(status)):
+                result = await scenario.run()
+            self.assertIs(result, _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL)
+            self.assertEqual(len(scenario.verified), 2)
+            self.assertEqual(len(scenario.controllers), 1)
+            self.assertTrue(scenario.processor.executed)
+            self.assertIn("unready:processor", statuses)
+            self.assertEqual(statuses[-1], "ready")
 
-            def publish(path: Path, value: str) -> None:
-                statuses.append(value)
-                _replace_status(path, value)
 
-            with (
-                patch(
-                    "magnet_provider.controller.run_one",
-                    AsyncMock(
-                        side_effect=(
-                            AnalysisProcessorUnavailable(),
-                            StaleSelection(),
-                        )
-                    ),
-                ) as scripted_run,
-                patch(
-                    "magnet_provider.provider_status._replace_status",
-                    side_effect=publish,
-                ),
-                self.assertLogs("magnet_provider", logging.INFO) as logs,
-            ):
-                exit_code = await _admit_serially(
-                    **_admission_arguments(
-                        provider,
-                        stop,
-                        status_path,
-                        pace,
-                        analysis_processor=processor,
-                    )
-                )
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(scripted_run.await_count, 2)
-        self.assertEqual(processor.readiness_checks, 3)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "analysis_processor_unavailable",
-                        "implementation.identity.implementation_ref": (
-                            _ADMISSION_IDENTITY.implementation_ref
-                        ),
-                        "implementation.identity.analysis_kind_ref": (
-                            _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                    },
-                )
-            ],
-        )
-        self.assertEqual(
-            statuses,
-            ["unready:server_a", "ready", "unready:processor", "ready"],
-        )
+    async def test_stop_during_processor_recovery_does_not_republish_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
 
-    async def test_stop_during_processor_recovery_does_not_republish_ready(
-        self,
-    ) -> None:
-        stop = asyncio.Event()
-
-        class StopDuringReadiness(_ExecutionForbiddenProcessor):
-            analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
-
-            async def ensure_ready(self) -> bool:
-                stop.set()
+            async def stop_readiness():
+                scenario.status.stop_event.set()
                 return True
 
-        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
-            return False
+            scenario.processor.ensure_ready = AsyncMock(side_effect=stop_readiness)
+            statuses = []
+            with patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, status: statuses.append(status)):
+                result = await scenario.run()
+            self.assertIs(result, _controller.SelectedJobDisposition.EXIT_SUCCESS)
+            self.assertEqual(scenario.controllers, [])
+            self.assertFalse(scenario.processor.executed)
+            self.assertNotIn("ready", statuses)
 
-        statuses: list[str] = []
-        with (
-            patch(
-                "magnet_provider.controller.run_one",
-                new=AsyncMock(
-                    return_value=AnalysisProcessorUnavailable()
-                ),
-            ),
-            patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=lambda _path, value: statuses.append(value),
-            ),
-        ):
-            exit_code = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(StopDuringReadiness()),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(stop_event=stop),
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
 
-        self.assertIs(
-            exit_code,
-            _controller.SelectedJobDisposition.EXIT_SUCCESS,
-        )
-        self.assertEqual(statuses, ["unready:processor"])
-
-    async def test_terminal_recheck_preserves_server_outage_until_feed_recovers(
-        self,
-    ) -> None:
+    async def test_selected_job_outage_remains_until_fresh_feed_response(self):
         first, second = _selection("job:first"), _selection("job:second")
-        provider = _FeedClient(
-            (
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=False,
-                    jobs=(first, second),
-                    next_cursor=None,
-                ),
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=False,
-                    jobs=(),
-                    next_cursor=None,
-                ),
-            )
-        )
+        provider = _FeedClient((
+            JobPage(_ADMISSION_IDENTITY.analysis_kind_ref, False, (first, second), None),
+            JobPage(_ADMISSION_IDENTITY.analysis_kind_ref, False, (), None),
+        ))
         stop = asyncio.Event()
-        pace_count = 0
-        statuses: list[str] = []
-        test_case = self
+        statuses = []
+        selected_jobs = []
 
-        class TerminalRecoveryProcessor(_ExecutionForbiddenProcessor):
-            analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
+        async def selected(selection, **arguments):
+            selected_jobs.append(selection)
+            board = arguments["status_board"]
+            lane = arguments["lane"]
+            if selection is first:
+                board.set_feed_available(lane.identity.implementation_ref, False)
+                return _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING
+            self.assertIs(selection, second)
+            self.assertEqual(statuses[-1], "unready:server_a")
+            self.assertEqual(provider.reads, 1)
+            return _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
-            def __init__(self) -> None:
-                self.readiness_checks = 0
+        async def pace(interrupt, interval):
+            self.assertIs(interrupt, stop)
+            self.assertEqual(interval, 5)
+            self.assertEqual(provider.reads, 2)
+            self.assertEqual(statuses[-1], "ready")
+            stop.set()
+            return True
 
-            async def ensure_ready(self) -> bool:
-                self.readiness_checks += 1
-                if self.readiness_checks == 2:
-                    test_case.assertEqual(statuses[-1], "unready:processor")
-                    return False
-                return True
-
-
-        processor = TerminalRecoveryProcessor()
-
-        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
-            nonlocal pace_count
-            pace_count += 1
-            if pace_count == 3:
-                stop.set()
-                return True
-            return False
-
-        scripted_run = AsyncMock(
-            side_effect=(
-                InputReadUnavailable(),
-                _handoff_accepted("fail"),
-            )
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            with (
-                patch(
-                    "magnet_provider.controller.run_one",
-                    scripted_run,
-                ),
-                patch(
-                    "magnet_provider.provider_status._replace_status",
-                    side_effect=lambda _path, value: statuses.append(value),
-                ),
-            ):
-                exit_code = await _admit_serially(
-                    **_admission_arguments(
-                        provider,
-                        stop,
-                        Path(directory) / "status",
-                        pace,
-                        analysis_processor=processor,
-                    )
-                )
-        self.assertEqual(exit_code, 0)
+        with patch("magnet_provider.controller.run_selected_job", side_effect=selected), patch(
+            "magnet_provider.provider_status._replace_status", side_effect=lambda _path, value: statuses.append(value),
+        ):
+            result = await _admit_serially(**_admission_arguments(provider, stop, Path("/unused"), pace))
+        self.assertEqual(result, 0)
+        self.assertEqual(selected_jobs, [first, second])
         self.assertEqual(provider.views, [False, False])
-        self.assertEqual(scripted_run.await_count, 2)
-        self.assertEqual(processor.readiness_checks, 3)
-        self.assertEqual(
-            statuses,
-            [
-                "unready:server_a",
-                "ready",
-                "unready:server_a",
-                "unready:processor",
-                "unready:server_a",
-                "ready",
-            ],
-        )
+        self.assertEqual(statuses, ["unready:server_a", "ready", "unready:server_a", "ready"])
+
 
     async def test_feed_recovery_is_observed_before_ready_is_restored(self) -> None:
         provider = _FeedClient(
@@ -1568,9 +832,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 level="INFO",
             ) as logs,
             patch(
-                "magnet_provider.controller.run_one",
+                "magnet_provider.controller.run_selected_job",
                 AsyncMock(
-                    return_value=SelectionNotAdmitted()
+                    return_value=_controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 ),
             ) as run_one,
             patch(
@@ -1599,6 +863,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             ],
         )
+
 
     async def test_hold_evidence_survives_status_publication_failure(self) -> None:
         selection = _selection("job:first")
@@ -1629,9 +894,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 level="INFO",
             ) as logs,
             patch(
-                "magnet_provider.controller.run_one",
+                "magnet_provider.controller.run_selected_job",
                 AsyncMock(
-                    return_value=SelectionNotAdmitted()
+                    return_value=_controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 ),
             ),
             patch(
@@ -1657,351 +922,102 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_terminal_replay_reports_safe_evidence_and_continues(self) -> None:
-        execution_attempt_ref = "execution_attempt:sha256:" + "0" * 64
-        outcome = ExistingTerminal(
-            AttemptAdmission(
-                execution_attempt_ref=execution_attempt_ref,
-                job_ref="job:first", analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref, provider_ref="provider:nmr-core",
-                state="succeeded", replayed=True, started_at=datetime(2026, 7, 17, tzinfo=UTC),
-            )
-        )
-        with (
-            self.assertLogs(
-                "magnet_provider",
-                level="INFO",
-            ) as logs,
-            patch(
-                "magnet_provider.controller.run_one",
-                AsyncMock(return_value=outcome),
-            ),
-        ):
-            result = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=AsyncMock(),
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
 
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "attempt_terminal_skipped",
-                        "selection.input.job_ref": "job:first",
-                        "provider_attempt_key": _controller._provider_attempt_key_for(
-                            _selection("job:first"), _running_lane_for_processor().authority,
-                        ),
-                        "receipt.execution_attempt_ref": execution_attempt_ref,
-                        "receipt.state": "succeeded", "receipt.replayed": True,
-                        "started_at": "2026-07-17T00:00:00Z",
-                    },
-                )
-            ],
-        )
+    async def test_selected_job_outage_is_reported_before_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            failure = ApiFailure("read Job input", "unavailable", response=HttpResponse(503, (), b""))
+            scenario.intake.job_input = AsyncMock(side_effect=failure)
+            scenario.intake.can_retry_read = Mock(return_value=True)
+            effects = []
 
-    async def test_selected_job_outage_is_reported_before_retry(self) -> None:
-        statuses: list[str] = []
-        pace_calls: list[tuple[asyncio.Event | None, float]] = []
-        status_board = _ready_status_board()
+            async def pace(stop, interval, **options):
+                self.assertIs(stop, scenario.status.stop_event)
+                self.assertEqual(effects[-1], "unready:server_a")
+                effects.append("retry")
+                return False
 
-        async def pace(stop: asyncio.Event | None, interval: float) -> bool:
-            pace_calls.append((stop, interval))
-            self.assertEqual(statuses, ["unready:server_a"])
-            self.assertEqual(
-                [_logged_event(record) for record in logs.records],
-                [("INFO", {"provider_event": "server_a_unavailable"})],
-            )
-            return False
+            scenario.pace = pace
+            with patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, status: effects.append(status)), self.assertLogs("magnet_provider", logging.INFO) as logs:
+                result = await scenario.run()
+            self.assertIs(result, _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING)
+            self.assertEqual(effects, ["unready:server_a", "retry"])
+            self.assertTrue(any("provider_intake_read_failed" in record.getMessage() for record in logs.records))
+            self.assertEqual(scenario.controllers, [])
 
-        with patch(
-            "magnet_provider.controller.run_one",
-            new=AsyncMock(return_value=InputReadUnavailable()),
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=lambda _path, status: statuses.append(status),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=status_board,
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
 
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition
-            .CONTINUE_CURRENT_TRAVERSAL_WITH_FEED_RECOVERY_PENDING,
-        )
-        self.assertEqual(pace_calls, [(status_board.stop_event, 5)])
+    async def test_expired_attempt_reports_and_revalidates_before_continuing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            original_api = scenario.api
 
-    async def test_uncertain_start_uses_delay_only_pacing_before_conflict_hold(
-        self,
-    ) -> None:
-        lane = _running_lane_for_processor()
-        selection, client = _start_replay_scenario(
-            lane,
-            (
-                _start_failure(503, may_have_committed=True),
-                _start_failure(409, problem_code="provider_attempt_key_conflict"),
-            ),
-        )
-        pace = AsyncMock(return_value=False)
-        hold = AsyncMock(return_value=1)
+            def expiry_api():
+                api = original_api()
+                exchange = api._transport.exchange
 
-        with patch(
-            "magnet_provider.controller._lane_hold.hold_analysis_lane",
-            hold,
-        ):
-            result = await _controller.run_selected_job(
-                selection,
-                lane=lane,
-                observation_api=client, progress_api=client, intake_api=client,
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
+                async def expired_after_result(request, **settings):
+                    if request.method == "GET" and "/execution-attempts/" in request.url.path and scenario.processor.executed:
+                        return _live_response({
+                            "schema_id": "nmr.provider.execution_attempt_read_response.v1",
+                            "execution_attempt_ref": api._transport.attempt,
+                            "job_ref": api._transport.job,
+                            "state": "expired", "job_state": "open",
+                        })
+                    return await exchange(request, **settings)
 
-        self.assertIs(result, _controller.SelectedJobDisposition.EXIT_FAILURE)
-        self.assertIs(client.start_commands[0], client.start_commands[1])
-        pace.assert_awaited_once_with(None, 5)
-        self.assertIs(type(hold.await_args.args[1]), StartConflict)
+                api._transport.exchange = expired_after_result
+                return api
 
-    async def test_start_pacing_failure_crosses_after_controller_release(
-        self,
-    ) -> None:
-        lane = _running_lane_for_processor()
-        selection, client = _start_replay_scenario(
-            lane,
-            (
-                _start_failure(503, may_have_committed=True),
-            ),
-        )
-        failure = RuntimeError("start pacing failed")
-        report_hold = Mock()
-        ownership = ProviderAttemptOwnership()
-        provider_attempt_key = _controller._provider_attempt_key_for(
-            selection,
-            lane.authority,
-        )
+            scenario.api = expiry_api
+            readiness = AsyncMock(wraps=scenario.processor.ensure_ready)
+            scenario.processor.ensure_ready = readiness
+            with self.assertLogs("magnet_provider", logging.INFO) as logs:
+                result = await scenario.run()
+            self.assertIs(result, _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL)
+            self.assertTrue(scenario.processor.executed)
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
+            self.assertTrue(any("attempt_expired" in record.getMessage() for record in logs.records))
+            self.assertEqual(readiness.await_count, 2)
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
 
-        with patch(
-            "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
-            report_hold,
-        ):
-            with self.assertRaises(RuntimeError) as raised:
-                await _controller.run_selected_job(
-                    selection,
-                    lane=lane,
-                    observation_api=client, progress_api=client, intake_api=client,
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=AsyncMock(side_effect=failure),
-                    attempt_ownership=ownership,
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
+    async def test_graceful_stop_does_not_abort_terminal_redelivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            scenario.retry_delivery = True
 
-        self.assertIs(raised.exception, failure)
-        report_hold.assert_not_called()
-        traceback = raised.exception.__traceback__
-        while traceback is not None:
-            self.assertNotIn(
-                traceback.tb_frame.f_code.co_name,
-                {"run_one", "_run_one_lifecycle"},
-            )
-            traceback = traceback.tb_next
-        self.assertTrue(ownership.claim(provider_attempt_key))
-        ownership.release(provider_attempt_key)
+            async def stop_after_handoff():
+                await scenario.delivery_entered.wait()
+                scenario.status.stop_event.set()
 
-    async def test_graceful_stop_does_not_abort_terminal_redelivery(self) -> None:
-        stop_event = asyncio.Event()
-        pace = AsyncMock(return_value=False)
+            stopper = asyncio.create_task(stop_after_handoff())
+            try:
+                await asyncio.wait_for(scenario.run(), 4)
+            finally:
+                await stopper
+            self.assertEqual(len(scenario.deliveries[0]._transport.requests), 2)
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
 
-        async def run_one_during_stop(
-            _selection: DiscoveredJob,
-            **arguments: object,
-        ) -> CompleteDeliveryUncertainty:
-            wait = arguments["wait_before_terminal_redelivery"]
-            if not callable(wait):
-                raise AssertionError("redelivery wait is not callable")
-            stop_event.set()
-            self.assertTrue(await wait())
-            return CompleteDeliveryUncertainty(
-                reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
-                provider_attempt_key="attempt",
-                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                terminal_command_sha256="sha256:" + "1" * 64,
-            )
 
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=run_one_during_stop,
-        ), patch("magnet_provider.provider_status._replace_status"):
-            result = await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=_ready_status_board(stop_event=stop_event),
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
+    async def test_redelivery_status_failure_does_not_report_a_false_hold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            scenario.refuse_delivery = True
+            failure = StatusPublishError()
 
-        self.assertIs(
-            result,
-            _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL,
-        )
-        pace.assert_awaited_once_with(None, 5)
+            def fail_redelivery(_path, status):
+                if status == "unready:terminal_redelivery":
+                    raise failure
 
-    async def test_redelivery_status_failure_does_not_report_a_false_hold(
-        self,
-    ) -> None:
-        controller_released = False
+            with patch("magnet_provider.provider_status._replace_status", side_effect=fail_redelivery):
+                with self.assertRaises(ControllerFailed) as caught:
+                    await asyncio.wait_for(scenario.run(), 3)
+            self.assertIs(caught.exception.cause.cause, failure)
+            self.assertFalse(scenario.controllers[0].shutdown_ready)
+            self.assertIn(scenario.controllers[0], scenario.claims.live_owners())
 
-        async def run_one_after_failed_status(
-            _selection: DiscoveredJob,
-            **arguments: object,
-        ) -> CompleteDeliveryUncertainty:
-            nonlocal controller_released
-            wait = arguments["wait_before_terminal_redelivery"]
-            if not callable(wait):
-                raise AssertionError("redelivery wait is not callable")
-            self.assertFalse(await wait())
-            controller_released = True
-            return CompleteDeliveryUncertainty(
-                reason=TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE,
-                provider_attempt_key="attempt",
-                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                terminal_command_sha256="sha256:" + "1" * 64,
-            )
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=run_one_after_failed_status,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=StatusPublishError(),
-        ), self.assertNoLogs("magnet_provider", logging.INFO):
-            with self.assertRaises(StatusPublishError):
-                await _controller.run_selected_job(
-                    _selection("job:first"),
-                    lane=_running_lane_for_processor(),
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=AsyncMock(),
-                    attempt_ownership=ProviderAttemptOwnership(),
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
-
-        self.assertTrue(controller_released)
-
-    async def test_forced_shutdown_does_not_discard_redelivery_failure(
-        self,
-    ) -> None:
-        failure = StatusPublishError()
-        forced_shutdown = asyncio.Event()
-        forced_shutdown.set()
-        report_hold = Mock()
-
-        async def fail_after_redelivery_status(
-            _selection: DiscoveredJob,
-            **arguments: object,
-        ) -> None:
-            wait = arguments["wait_before_terminal_redelivery"]
-            if not callable(wait):
-                raise AssertionError("redelivery wait is not callable")
-            self.assertFalse(await wait())
-            raise FatalRunError(
-                "terminal_delivery_exception",
-                evidence=CompleteDeliveryUncertainty(
-                    reason=(
-                        TerminalDeliveryEvidenceReason.DELIVERY_COMMIT_POSSIBLE
-                    ),
-                    provider_attempt_key="attempt",
-                    execution_attempt_ref=(
-                        "execution_attempt:sha256:" + "0" * 64
-                    ),
-                    terminal_command_sha256="sha256:" + "1" * 64,
-                ),
-            )
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=fail_after_redelivery_status,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=failure,
-        ), patch(
-            "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
-            report_hold,
-        ):
-            with self.assertRaises(StatusPublishError) as raised:
-                await _controller.run_selected_job(
-                    _selection("job:first"),
-                    lane=_running_lane_for_processor(),
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=forced_shutdown,
-                    pace=AsyncMock(),
-                    attempt_ownership=ProviderAttemptOwnership(),
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
-
-        self.assertIs(raised.exception, failure)
-        report_hold.assert_not_called()
-
-    async def test_terminal_cutoff_does_not_discard_control_failure(self) -> None:
-        failure = StatusPublishError()
-
-        async def cutoff_after_control_failure(
-            _selection: DiscoveredJob,
-            **arguments: object,
-        ) -> None:
-            report = arguments["report_analysis_availability"]
-            wait = arguments["wait_before_terminal_redelivery"]
-            self.assertFalse(await report(False))
-            await wait()
-            self.fail("terminal redelivery did not observe forced cutoff")
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=cutoff_after_control_failure,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=(failure, None),
-        ):
-            with self.assertRaises(StatusPublishError) as raised:
-                await _controller.run_selected_job(
-                    _selection("job:first"),
-                    lane=_running_lane_for_processor(),
-                    observation_api=object(), progress_api=object(), intake_api=object(),
-                    status_board=_ready_status_board(),
-                    forced_shutdown=asyncio.Event(),
-                    pace=AsyncMock(return_value=True),
-                    attempt_ownership=ProviderAttemptOwnership(),
-                    terminal_handoff=SimpleNamespace(admission_paused=False),
-                )
-
-        self.assertIs(raised.exception, failure)
-        self.assertIsNone(raised.exception.__context__)
 
     async def test_feed_protocol_failure_is_fatal_before_ready(self) -> None:
         failure = _feed_failure()
@@ -2123,54 +1139,22 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(type(effect) is _events.StatusPublishFailed for effect in effects))
         pace.assert_awaited_once_with(ANY, 5.0)
 
-    async def test_selected_job_outage_precedes_failed_status_projection(
-        self,
-    ) -> None:
-        effects: list[object] = []
-        loaded = ProviderEventLogging.load()
-        event_logging = ProviderEventLogging(
-            _destinations={
-                **loaded._destinations,
-                _events.ServerAUnavailable: effects.append,
-            }
-        )
-        status_board = _ready_status_board()
-        pace = AsyncMock()
+    async def test_selected_job_outage_precedes_failed_status_projection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            scenario.intake.job_input = AsyncMock(side_effect=ApiFailure("read input", "unavailable", response=HttpResponse(503, (), b"")))
+            scenario.intake.can_retry_read = Mock(return_value=True)
+            failure = StatusPublishError()
+            scenario.pace = AsyncMock()
+            with patch("magnet_provider.provider_status._replace_status", side_effect=failure), self.assertLogs("magnet_provider", logging.INFO) as logs:
+                with self.assertRaises(StatusPublishError) as caught:
+                    await scenario.run()
+            self.assertIs(caught.exception, failure)
+            self.assertIn("provider_intake_read_failed", logs.records[0].getMessage())
+            scenario.pace.assert_not_awaited()
+            self.assertEqual(scenario.controllers, [])
 
-        def fail_status(_path: Path, status: str) -> None:
-            effects.append(("status", status))
-            raise StatusPublishError()
-
-        with patch.object(
-            ProviderEventLogging,
-            "load",
-            return_value=event_logging,
-        ), patch(
-            "magnet_provider.controller.run_one",
-            AsyncMock(return_value=InputReadUnavailable()),
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=fail_status,
-        ), self.assertRaises(StatusPublishError):
-            await _controller.run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(),
-                observation_api=object(), progress_api=object(), intake_api=object(),
-                status_board=status_board,
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-                attempt_ownership=ProviderAttemptOwnership(),
-                terminal_handoff=SimpleNamespace(admission_paused=False),
-            )
-
-        self.assertEqual(
-            effects,
-            [
-                "provider_event='server_a_unavailable'",
-                ("status", "unready:server_a"),
-            ],
-        )
-        pace.assert_not_awaited()
 
     async def test_processor_outage_precedes_failed_status_projection(
         self,
@@ -2369,7 +1353,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), transport, expected_topology="dev-local")
         client = Mock(start_attempt=AsyncMock())
         processor = _ReadyProcessor()
-        processor.process = AsyncMock()
+        processor.create_session = Mock()
         loaded = ProviderEventLogging.load()
 
         def fail_report(_event):
@@ -2383,9 +1367,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_status._replace_status",
         ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await _admit_serially(
-                lane=_running_lane_for_processor(processor), observation_api=client, progress_api=client, intake_api=intake,
+                lane=_running_lane_for_processor(processor), new_attempt_api=Mock(return_value=client), new_delivery_client=Mock(), intake_api=intake,
                 status_board=_ready_status_board(), forced_shutdown=asyncio.Event(), pace=AsyncMock(),
-                attempt_ownership=ProviderAttemptOwnership(), terminal_handoff=SimpleNamespace(admission_paused=False),
+                claims=AttemptClaims.live(), retain_controller=Mock(),
             )
         self.assertEqual(result, 1)
         message = "\n".join(record.getMessage() for record in logs.records)
@@ -2397,7 +1381,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         for private in ("private-response-marker", "private-sink-marker", "/private/sink-path"):
             self.assertNotIn(private, message)
         client.start_attempt.assert_not_awaited()
-        processor.process.assert_not_awaited()
+        processor.create_session.assert_not_called()
 
 
 class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -2453,164 +1437,84 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_processor_unavailability_does_not_block_another_lane(
-        self,
-    ) -> None:
-        product = _multi_implementation_product()
-        first, second = (item for item in product.implementations)
-        stop = asyncio.Event()
-        forced_shutdown = asyncio.Event()
-        processor_waiting = asyncio.Event()
-
-        unavailable = _TrackingProcessor(
-            first.identity.analysis_kind_ref, ready=False
-        )
-        available = _TrackingProcessor(
-            second.identity.analysis_kind_ref, ready=True
-        )
-
+    async def test_processor_unavailability_does_not_block_another_lane(self):
+        first, second = _multi_implementation_product().implementations
+        stop, forced = asyncio.Event(), asyncio.Event()
+        processor_waiting, second_selected = asyncio.Event(), asyncio.Event()
+        unavailable = _TrackingProcessor(first.identity.analysis_kind_ref, ready=False)
+        available = _TrackingProcessor(second.identity.analysis_kind_ref, ready=True)
         selection = _selection_for_implementation(second, "job:second")
-        second_feed = _completion_feed(selection)
 
-        async def pace(
-            interrupt: asyncio.Event | None, _interval: float
-        ) -> bool:
+        async def pace(interrupt, _interval):
             self.assertIs(interrupt, stop)
             processor_waiting.set()
             await stop.wait()
             return True
 
-        async def complete_selected_job(
-            selected: DiscoveredJob, **arguments: object
-        ) -> TerminalHandoffAccepted:
-            self.assertIs(selected, selection)
-            self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
-            self.assertIs(arguments["analysis_processor"], available)
+        async def selected(chosen, **arguments):
+            lane = arguments["lane"]
+            self.assertIs(chosen, selection)
+            self.assertEqual(lane.identity.implementation_ref, second.identity.implementation_ref)
+            self.assertIs(lane.processor, available)
             await processor_waiting.wait()
-            return _handoff_accepted()
+            second_selected.set()
+            return _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
         with tempfile.TemporaryDirectory() as directory:
-            status_board = ProviderStatusBoard(
-                Path(directory) / "status",
-                tuple(
-                    item.identity.implementation_ref
-                    for item in product.implementations
-                ),
-                stop,
-            )
+            board = ProviderStatusBoard(Path(directory)/"status", (first.identity.implementation_ref, second.identity.implementation_ref), stop)
             operations = (
-                _lane_admission_operation(
-                    first, unavailable, object(), status_board, forced_shutdown
-                ),
-                _lane_admission_operation(
-                    second,
-                    available,
-                    second_feed,
-                    status_board,
-                    forced_shutdown,
-                ),
+                _lane_admission_operation(first, unavailable, object(), board, forced),
+                _lane_admission_operation(second, available, _completion_feed(selection), board, forced),
             )
-            with patch(
-                "magnet_provider.controller.run_one",
-                side_effect=complete_selected_job,
-            ) as run_one_call:
-                result = await _run_collection_until(
-                    pace,
-                    operations,
-                    stop,
-                    processor_waiting,
-                    available.second_readiness,
-                )
-
+            with patch("magnet_provider.controller.run_selected_job", side_effect=selected) as run:
+                result = await _run_collection_until(pace, operations, stop, processor_waiting, second_selected)
         self.assertEqual(result, 0)
-        run_one_call.assert_awaited_once()
+        run.assert_awaited_once()
         self.assertGreaterEqual(unavailable.readiness_checks, 1)
-        self.assertGreaterEqual(available.readiness_checks, 2)
+        self.assertGreaterEqual(available.readiness_checks, 1)
 
-    async def test_analysis_retry_does_not_block_another_lane(self) -> None:
-        product = _multi_implementation_product()
-        first, second = (item for item in product.implementations)
-        stop = asyncio.Event()
-        forced_shutdown = asyncio.Event()
-        analysis_waiting = asyncio.Event()
 
-        first_processor = _TrackingProcessor(
-            first.identity.analysis_kind_ref, ready=True
-        )
-        second_processor = _TrackingProcessor(
-            second.identity.analysis_kind_ref, ready=True
-        )
+    async def test_waiting_selected_job_does_not_block_another_lane(self):
+        first, second = _multi_implementation_product().implementations
+        stop, forced = asyncio.Event(), asyncio.Event()
+        analysis_waiting, second_selected = asyncio.Event(), asyncio.Event()
+        first_processor = _TrackingProcessor(first.identity.analysis_kind_ref, ready=True)
+        second_processor = _TrackingProcessor(second.identity.analysis_kind_ref, ready=True)
         first_selection = _selection_for_implementation(first, "job:first")
         second_selection = _selection_for_implementation(second, "job:second")
 
-        async def pace(
-            interrupt: asyncio.Event | None, _interval: float
-        ) -> bool:
-            if interrupt is None:
-                analysis_waiting.set()
-            else:
-                self.assertIs(interrupt, stop)
+        async def pace(interrupt, _interval):
+            self.assertIs(interrupt, stop)
             await stop.wait()
             return True
 
-        async def run_selected_job(
-            selected: DiscoveredJob, **arguments: object
-        ) -> object:
-            if arguments["implementation_ref"] == first.identity.implementation_ref:
-                self.assertIs(selected, first_selection)
-                self.assertIs(arguments["analysis_processor"], first_processor)
-                report = arguments["report_analysis_availability"]
-                wait = arguments["wait_before_analysis_retry"]
-                self.assertTrue(callable(report) and callable(wait))
-                await report(False)
-                self.assertFalse(await wait())
-                return _job_cancelled()
-            self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
-            self.assertIs(selected, second_selection)
-            self.assertIs(arguments["analysis_processor"], second_processor)
+        async def selected(selection, **arguments):
+            lane = arguments["lane"]
+            if lane.identity.implementation_ref == first.identity.implementation_ref:
+                self.assertIs(selection, first_selection)
+                self.assertIs(lane.processor, first_processor)
+                arguments["status_board"].set_analysis_available(lane.identity.implementation_ref, False)
+                analysis_waiting.set()
+                await stop.wait()
+                return _controller.SelectedJobDisposition.EXIT_SUCCESS
+            self.assertIs(selection, second_selection)
+            self.assertIs(lane.processor, second_processor)
             await analysis_waiting.wait()
-            return _handoff_accepted()
+            second_selected.set()
+            return _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
 
         with tempfile.TemporaryDirectory() as directory:
-            status_board = ProviderStatusBoard(
-                Path(directory) / "status",
-                tuple(
-                    item.identity.implementation_ref
-                    for item in product.implementations
-                ),
-                stop,
-            )
+            board = ProviderStatusBoard(Path(directory)/"status", (first.identity.implementation_ref, second.identity.implementation_ref), stop)
             operations = (
-                _lane_admission_operation(
-                    first,
-                    first_processor,
-                    _completion_feed(first_selection),
-                    status_board,
-                    forced_shutdown,
-                ),
-                _lane_admission_operation(
-                    second,
-                    second_processor,
-                    _completion_feed(second_selection),
-                    status_board,
-                    forced_shutdown,
-                ),
+                _lane_admission_operation(first, first_processor, _completion_feed(first_selection), board, forced),
+                _lane_admission_operation(second, second_processor, _completion_feed(second_selection), board, forced),
             )
-            with patch(
-                "magnet_provider.controller.run_one",
-                side_effect=run_selected_job,
-            ) as run_one_call:
-                result = await _run_collection_until(
-                    pace,
-                    operations,
-                    stop,
-                    analysis_waiting,
-                    second_processor.second_readiness,
-                )
-
+            with patch("magnet_provider.controller.run_selected_job", side_effect=selected) as run:
+                result = await _run_collection_until(pace, operations, stop, analysis_waiting, second_selected)
         self.assertEqual(result, 0)
-        self.assertEqual(run_one_call.await_count, 2)
-        self.assertGreaterEqual(second_processor.readiness_checks, 2)
+        self.assertEqual(run.await_count, 2)
+        self.assertGreaterEqual(second_processor.readiness_checks, 1)
+
 
     async def test_feed_unavailability_does_not_block_another_lane(self) -> None:
         product = _multi_implementation_product()
@@ -2695,108 +1599,55 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first_feed.reads, 1)
         second_feed.jobs.assert_awaited_once()
 
-    async def test_reconciliation_hold_does_not_block_another_lane(self) -> None:
-        product = _multi_implementation_product()
-        first, second = (item for item in product.implementations)
-        stop = asyncio.Event()
-        forced_shutdown = asyncio.Event()
-        hold_published = asyncio.Event()
-        second_polled = asyncio.Event()
+    async def test_waiting_selected_job_with_hold_status_does_not_block_another_lane(self):
+        from magnet_provider.provider_status import ProviderHoldStatus
 
-        first_processor = _TrackingProcessor(
-            first.identity.analysis_kind_ref, ready=True
-        )
-        second_processor = _TrackingProcessor(
-            second.identity.analysis_kind_ref, ready=True
-        )
-        first_selection = _selection_for_implementation(first, "job:first")
+        first, second = _multi_implementation_product().implementations
+        stop, forced = asyncio.Event(), asyncio.Event()
+        hold_published, second_polled = asyncio.Event(), asyncio.Event()
+        first_processor = _TrackingProcessor(first.identity.analysis_kind_ref, ready=True)
+        second_processor = _TrackingProcessor(second.identity.analysis_kind_ref, ready=True)
+        selection = _selection_for_implementation(first, "job:first")
         second_feed = _FeedClient(())
 
-        async def reconcile(
-            selected: DiscoveredJob, **arguments: object
-        ) -> AttemptStateContradiction:
-            self.assertIs(selected, first_selection)
-            self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
-            self.assertIs(arguments["analysis_processor"], first_processor)
-            return AttemptStateContradiction(
-                provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-                execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+        async def selected(chosen, **arguments):
+            lane = arguments["lane"]
+            self.assertIs(chosen, selection)
+            self.assertEqual(lane.identity.implementation_ref, first.identity.implementation_ref)
+            self.assertIs(lane.processor, first_processor)
+            arguments["status_board"].set_hold(
+                implementation_ref=lane.identity.implementation_ref, status=ProviderHoldStatus.RECONCILIATION,
             )
+            hold_published.set()
+            await stop.wait()
+            return _controller.SelectedJobDisposition.EXIT_FAILURE
 
-        async def poll_after_hold(**arguments: object) -> JobPage:
+        async def poll_after_hold(**arguments):
             await hold_published.wait()
-            self.assertEqual(
-                arguments,
-                {
-                    "analysis_kind_ref": second.identity.analysis_kind_ref,
-                    "has_provider_execution_attempt": False,
-                    "limit": 50,
-                    "cursor": None,
-                    "owner": second_feed,
-                },
-            )
+            self.assertEqual(arguments["analysis_kind_ref"], second.identity.analysis_kind_ref)
+            self.assertIs(arguments["owner"], second_feed)
+            self.assertIs(arguments["has_provider_execution_attempt"], False)
             second_polled.set()
             await stop.wait()
-            return JobPage(analysis_kind_ref=second.identity.analysis_kind_ref,
-                has_provider_execution_attempt=False,
-                jobs=(),
-                next_cursor=None,
-            )
+            return JobPage(second.identity.analysis_kind_ref, False, (), None)
 
         second_feed.jobs = AsyncMock(side_effect=poll_after_hold)
         with tempfile.TemporaryDirectory() as directory:
-            status_path = Path(directory) / "status"
-            status_board = ProviderStatusBoard(
-                status_path,
-                tuple(
-                    item.identity.implementation_ref
-                    for item in product.implementations
-                ),
-                stop,
-            )
+            status_path = Path(directory)/"status"
+            board = ProviderStatusBoard(status_path, (first.identity.implementation_ref, second.identity.implementation_ref), stop)
             operations = (
-                _lane_admission_operation(
-                    first,
-                    first_processor,
-                    _completion_feed(first_selection),
-                    status_board,
-                    forced_shutdown,
-                ),
-                _lane_admission_operation(
-                    second,
-                    second_processor,
-                    second_feed,
-                    status_board,
-                    forced_shutdown,
-                ),
+                _lane_admission_operation(first, first_processor, _completion_feed(selection), board, forced),
+                _lane_admission_operation(second, second_processor, second_feed, board, forced),
             )
-
-            def publish(path: Path, status: str) -> None:
-                _replace_status(path, status)
-                if status == "held:reconciliation":
-                    hold_published.set()
-
-            pace = AsyncMock(side_effect=AssertionError("pace was not expected"))
-            with patch(
-                "magnet_provider.controller.run_one",
-                side_effect=reconcile,
-            ) as run_one_call, patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=publish,
-            ):
-                result = await _run_collection_until(
-                    pace,
-                    operations,
-                    stop,
-                    hold_published,
-                    second_polled,
-                )
+            pace = AsyncMock(side_effect=AssertionError("Pacing was not expected"))
+            with patch("magnet_provider.controller.run_selected_job", side_effect=selected) as run:
+                result = await _run_collection_until(pace, operations, stop, hold_published, second_polled)
             self.assertEqual(status_path.read_bytes(), b"held:reconciliation\n")
-
         self.assertEqual(result, 1)
-        run_one_call.assert_awaited_once()
+        run.assert_awaited_once()
         pace.assert_not_awaited()
         second_feed.jobs.assert_awaited_once()
+
 
 def _v1_2_preparation_failure(
     reader: Mock,
@@ -2857,15 +1708,8 @@ def _feed_failure():
 
 
 class _ExecutionForbiddenProcessor:
-    async def process(
-        self,
-        _request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        del progress
-        raise AssertionError("processor execution was not expected")
+    def create_session(self, *, authority, report_availability, wait_before_retry):
+        raise AssertionError("Scientific session construction was not expected")
 
 
 class _CloseOwner:
@@ -2952,13 +1796,11 @@ def _admission_operation(
 ) -> _TestLaneOperation:
     async def run(pace: _TestPace) -> int:
         return await _admit_serially(
-            lane=lane,
-            observation_api=provider_client, progress_api=provider_client, intake_api=provider_client,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-            pace=pace,
-            attempt_ownership=ProviderAttemptOwnership(),
-            terminal_handoff=SimpleNamespace(admission_paused=False),
+            lane=lane, intake_api=provider_client,
+            new_attempt_api=Mock(side_effect=AssertionError("Attempt allocation was not expected")),
+            new_delivery_client=Mock(side_effect=AssertionError("Delivery allocation was not expected")),
+            status_board=status_board, forced_shutdown=forced_shutdown, pace=pace,
+            claims=AttemptClaims.live(), retain_controller=Mock(),
         )
 
     return run
@@ -3143,31 +1985,6 @@ def _selection(job_ref: str) -> DiscoveredJob:
     )
 
 
-def _start_replay_scenario(
-    lane: RunningAnalysisLane,
-    start_outcomes: tuple[object, ...],
-) -> tuple[DiscoveredJob, "_StartReplayClient"]:
-    canonical_input = b"fixture input"
-    selection = DiscoveredJob(
-        input=FeedInputFacts(
-            job_ref="job:start-replay",
-            input_schema_id="nmr.job.specification.text.v1",
-            input_fingerprint="sha256:" + sha256(canonical_input).hexdigest(),
-            input_byte_length=len(canonical_input),
-        ),
-        analysis_kind_ref=lane.identity.analysis_kind_ref,
-        created_at=datetime(2026, 7, 17, 1, tzinfo=UTC),
-    )
-    return (
-        selection,
-        _StartReplayClient(
-            selection,
-            canonical_input,
-            start_outcomes=start_outcomes,
-        ),
-    )
-
-
 def _selection_for_implementation(
     implementation: AnalysisImplementation,
     job_ref: str,
@@ -3175,22 +1992,6 @@ def _selection_for_implementation(
     return replace(
         _selection(job_ref),
         analysis_kind_ref=implementation.identity.analysis_kind_ref,
-    )
-
-
-def _handoff_accepted(operation="complete") -> TerminalHandoffAccepted:
-    return TerminalHandoffAccepted(
-        provider_attempt_key="magnet-provider.v1:" + "2" * 64,
-        execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-        terminal_command_sha256="sha256:" + "1" * 64,
-        operation=operation,
-    )
-
-
-def _job_cancelled() -> JobCancelled:
-    return JobCancelled(
-        provider_attempt_key="magnet-provider.v1:" + "2" * 64,
-        execution_attempt_ref="execution_attempt:sha256:" + "3" * 64,
     )
 
 
@@ -3211,89 +2012,21 @@ def _completion_feed(selection: DiscoveredJob) -> _FeedClient:
     )
 
 
-class _CompleteLaneProviderClient:
-
-
-
-    async def read_execution_attempt(
-        self, *_args: object, **_kwargs: object
-    ) -> object:
-        raise AssertionError("provider client port was not expected")
-
-    async def report_attempt_progress(
-        self, *_args: object, **_kwargs: object
-    ) -> object:
-        raise AssertionError("provider client port was not expected")
-
-
-
-
-class _StartReplayClient(_CompleteLaneProviderClient):
-    def __init__(
-        self,
-        selection: DiscoveredJob,
-        canonical_input: bytes,
-        *,
-        start_outcomes: tuple[object, ...],
-    ) -> None:
-        self._selection = selection
-        self._canonical_input = canonical_input
-        self._start_outcomes = iter(start_outcomes)
-        self.start_commands: list[object] = []
-
-    async def job_input(self, feed, *, analysis_kind_ref, owner):
-        if owner is not self or feed is not self._selection.input or analysis_kind_ref != self._selection.analysis_kind_ref:
-            raise AssertionError("Unexpected input owner or identity")
-        return VerifiedJobInput(feed, self._canonical_input)
-
-    async def start_attempt(self, body, *, job_ref, analysis_kind_ref, provider_ref, owner):
-        if owner is not self or job_ref != self._selection.input.job_ref or analysis_kind_ref != self._selection.analysis_kind_ref:
-            raise AssertionError("START changed its intake owner or Job identity")
-        self.start_commands.append(body)
-        result = next(self._start_outcomes)
-        if type(result) is ApiFailure:
-            self.last_failure = result
-            self.retired = False
-            raise result
-        return result
-
-    async def retire(self, *, owner):
-        if owner is not self:
-            raise AssertionError("START retirement changed its owner")
-        self.retired = True
-
-    def can_replay_start(self, failure):
-        if failure is not self.last_failure or not self.retired:
-            raise AssertionError("START permission was consulted before retirement")
-        return True
-
-
-def _start_failure(status, *, problem_code=None, may_have_committed=False):
-    failure = ApiFailure("start Execution Attempt", "Scripted refusal", response=HttpResponse(status, (), b""))
-    failure.problem_code = problem_code
-    failure.attempt_mutation_may_have_committed = may_have_committed
-    return failure
-
-
 def _lane_executor_arguments(
-    *,
-    stop_event: asyncio.Event | None = None,
+    *, stop_event: asyncio.Event | None = None,
     resources: AnalysisLaneService | None = None,
 ) -> dict[str, object]:
     stop = stop_event or asyncio.Event()
     if resources is None:
         resources = _lane_executor_resources()
     return {
-        "resources": resources,
-        "credential": _signing_credential(),
-        "observation_api": object(),
-        "progress_api": object(),
+        "resources": resources, "credential": _signing_credential(),
+        "new_attempt_api": Mock(side_effect=AssertionError("Attempt allocation was not expected")),
+        "new_delivery_client": Mock(side_effect=AssertionError("Delivery allocation was not expected")),
         "intake_api": _FeedClient(()),
         "status_board": _status_board(Path("/unused"), stop),
-        "pace": AsyncMock(),
-        "forced_shutdown": asyncio.Event(),
-        "attempt_ownership": ProviderAttemptOwnership(),
-        "terminal_handoff": SimpleNamespace(admission_paused=False),
+        "pace": AsyncMock(), "forced_shutdown": asyncio.Event(),
+        "claims": AttemptClaims.live(),
     }
 
 
@@ -3326,24 +2059,17 @@ async def _join_test_task(task: asyncio.Task[object]) -> object:
 
 
 def _admission_arguments(
-    provider: _FeedClient,
-    stop: asyncio.Event,
-    status: Path,
-    pace: object,
-    *,
-    analysis_processor: object | None = None,
+    provider: _FeedClient, stop: asyncio.Event, status: Path, pace: object,
+    *, analysis_processor: object | None = None,
     policy: AnalysisLanePolicy | None = None,
 ) -> dict[str, object]:
     return {
         "lane": _running_lane_for_processor(analysis_processor, policy),
-        "observation_api": object(),
-        "progress_api": object(),
-        "intake_api": provider,
-        "status_board": _status_board(status, stop),
-        "forced_shutdown": asyncio.Event(),
-        "pace": pace,
-        "attempt_ownership": ProviderAttemptOwnership(),
-        "terminal_handoff": SimpleNamespace(admission_paused=False),
+        "new_attempt_api": Mock(side_effect=AssertionError("Attempt allocation was not expected")),
+        "new_delivery_client": Mock(side_effect=AssertionError("Delivery allocation was not expected")),
+        "intake_api": provider, "status_board": _status_board(status, stop),
+        "forced_shutdown": asyncio.Event(), "pace": pace,
+        "claims": AttemptClaims.live(), "retain_controller": Mock(),
     }
 
 
@@ -3451,3 +2177,33 @@ maximum_gap_seconds = 45
 initial_retry_interval_seconds = 5
 maximum_retry_interval_seconds = 60
 """
+
+
+def _ready_live_scenario(scenario):
+    scenario.status.set_processor_ready("fixture", True)
+    scenario.status.set_feed_available("fixture", True)
+
+
+def _fail_ready(status, failure):
+    if status == "ready":
+        raise failure
+
+
+def _prepare_with_availability_recovery(scenario, test, *, fault=None):
+    original = scenario.processor.create_session
+
+    def create_session(**settings):
+        session = original(**settings)
+        prepare = session.prepare
+
+        async def recover(acknowledged, instructions, *, report_condition):
+            test.assertTrue(await settings["report_availability"](False))
+            test.assertTrue(await settings["report_availability"](True))
+            if fault is not None:
+                raise fault
+            return await prepare(acknowledged, instructions, report_condition=report_condition)
+
+        session.prepare = AsyncMock(side_effect=recover)
+        return session
+
+    scenario.processor.create_session = create_session

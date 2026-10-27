@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.analysis import AnalysisSession, AnalysisSuccess, PreparedAnalysis
+from provider_core.attempt_record import (
+    AcknowledgedAttempt, ProtectedEvidence, RecoveryScope, StartPending,
+    acknowledge_start,
+)
+from provider_core.attempt_request import start_body
+from provider_core.attempt_response import AttemptAdmission
 
 from provider_core.delivery_client import DeliveryEndpoint
 
@@ -23,9 +30,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
-    AnalysisRequest,
-    AnalysisSucceeded,
+    RunAuthority,
 )
+from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
@@ -37,7 +44,6 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
 )
-from magnet_provider.attempt_progress import AttemptProgressPhase
 from provider_core.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
@@ -152,41 +158,75 @@ def _unix_input(value: object) -> _UnixSessionInput:
     )
 
 
-class _Progress:
-    def __init__(self) -> None:
-        self.phases: list[AttemptProgressPhase] = []
-
-    async def report(self, phase: AttemptProgressPhase, /) -> None:
-        self.phases.append(phase)
-
-    async def report_condition(self, _condition_code: str | None, /) -> None:
-        raise AssertionError("fixture processors must not report conditions")
-
-
 class _Processor:
     def __init__(
         self,
         analysis_kind_ref: str,
-        result_schema_id: str,
         ensure_ready: Callable[[], Awaitable[None]],
+        owner: SingleRunnerBootOwner[_Boot],
     ) -> None:
         self.analysis_kind_ref = analysis_kind_ref
-        self._result_schema_id = result_schema_id
         self._ensure_ready = ensure_ready
+        self._owner = owner
 
     async def ensure_ready(self) -> bool:
         await self._ensure_ready()
         return True
 
-    async def process(
-        self, _request: AnalysisRequest, /, *, progress: _Progress
-    ) -> AnalysisSucceeded:
-        return AnalysisSucceeded(self._result_schema_id, b"{}")
+    def create_session(
+        self, *, authority: RunAuthority,
+        report_availability: Callable[[bool], Awaitable[bool]],
+        wait_before_retry: Callable[[], Awaitable[bool]],
+    ) -> AnalysisSession:
+        return _UnixSession(self._owner, authority)
+
+
+class _UnixSession:
+    def __init__(self, owner, authority):
+        self._owner, self._authority = owner, authority
+        self._acknowledged = self._instructions = self._prepared = None
+        self._retired = False
+
+    async def prepare(self, acknowledged, instructions, *, report_condition):
+        if self._retired or self._acknowledged is not None:
+            raise AssertionError("fixture session cannot prepare twice or after retirement")
+        if acknowledged.start.input != instructions.identity:
+            raise AssertionError("fixture preparation changed the admitted input")
+        self._acknowledged, self._instructions = acknowledged, instructions
+        self._evidence = ProtectedEvidence(
+            "fixture.unix.prepared.v1",
+            canonical_json_bytes({
+                "input_fingerprint": instructions.identity.input_fingerprint,
+                "generation_id": self._authority.generation.generation_id,
+            }),
+        )
+        self._prepared = PreparedAnalysis(self._evidence)
+        return self._prepared
+
+    async def execute(self, prepared, *, report_condition):
+        if self._retired or prepared is not self._prepared or self._prepared is None:
+            raise AssertionError("fixture execution requires its original unused handle")
+        self._prepared = None
+        content = await self._owner.use(lambda boot: boot.analyze(
+            self._acknowledged, self._instructions, self._authority,
+        ))
+        return AnalysisSuccess(self._authority.result_schema_id, content, self._evidence)
+
+    async def retire(self):
+        self._retired = True
+        self._prepared = None
 
 
 class _Boot:
     def __init__(self) -> None:
         self.closed = False
+        self.calls = []
+
+    async def analyze(self, acknowledged, instructions, authority):
+        if self.closed:
+            raise AssertionError("fixture scientific worker is closed")
+        self.calls.append((acknowledged, instructions, authority))
+        return b"{}"
 
     @property
     def is_reusable(self) -> bool:
@@ -216,8 +256,8 @@ class _UnixRuntime:
         )
         return _Processor(
             _UNIX_IDENTITY.analysis_kind_ref,
-            _UNIX_IMPLEMENTATION.result_schema_id,
             self._ready,
+            self.owner,
         )
 
     async def _ready(self) -> None:
@@ -383,7 +423,6 @@ async def _exercise(
     lanes: tuple[RunningAnalysisLane, ...],
     services: tuple[AnalysisLaneService, ...],
 ) -> None:
-    request = _analysis_request()
     expected_results = (
         b"{}",
         b'{"job_ref":"job:heterogeneous-fixture",'
@@ -396,17 +435,44 @@ async def _exercise(
         ready = await lane.processor.ensure_ready()
         if ready is not True:
             raise AssertionError("fixture implementation did not become ready")
-        progress = _Progress()
-        result = await lane.processor.process(request, progress=progress)
-        if result.result_schema_id != lane.authority.result_schema_id:
-            raise AssertionError("fixture result schema drifted from its authority")
-        if result.canonical_result != expected:
-            raise AssertionError("fixture implementation returned an unexpected result")
-        if type(lane.runtime_owner) is EmbeddedFixtureRuntime and progress.phases != [
-            AttemptProgressPhase.PREPARING,
-            AttemptProgressPhase.RUNNING,
-        ]:
-            raise AssertionError("embedded fixture did not report generic progress")
+        instructions = _analysis_input()
+        acknowledged = _acknowledged(lane, instructions)
+
+        async def report_condition(_condition):
+            raise AssertionError("fixture sessions must not report conditions")
+
+        async def unexpected_recovery(*_arguments):
+            raise AssertionError("fixture sessions must not need recovery")
+
+        session = lane.processor.create_session(
+            authority=lane.authority,
+            report_availability=unexpected_recovery,
+            wait_before_retry=unexpected_recovery,
+        )
+        try:
+            prepared = await session.prepare(
+                acknowledged, instructions, report_condition=report_condition,
+            )
+            if type(prepared) is not PreparedAnalysis:
+                raise AssertionError("fixture preparation did not return the SDK handle")
+            result = await session.execute(prepared, report_condition=report_condition)
+            if type(result) is not AnalysisSuccess:
+                raise AssertionError("fixture execution did not return SDK success")
+            if result.result_schema_id != lane.authority.result_schema_id:
+                raise AssertionError("fixture result schema drifted from its authority")
+            if result.content != expected:
+                raise AssertionError("fixture implementation returned an unexpected result")
+            if type(lane.runtime_owner) is _UnixRuntime:
+                calls = lane.runtime_owner.boot.calls
+                if len(calls) != 1 or any(actual is not original for actual, original in zip(
+                    calls[0], (acknowledged, instructions, lane.authority), strict=True,
+                )):
+                    raise AssertionError("Unix scientific work lost its original Attempt, input or authority")
+        finally:
+            if await session.retire() is not None:
+                raise AssertionError("fixture session retirement did not confirm cleanup")
+        if type(lane.runtime_owner) is _UnixRuntime and lane.runtime_owner.boot.closed:
+            raise AssertionError("Attempt retirement closed the lane's reusable worker")
         await service.interrupt()
 
 
@@ -425,21 +491,39 @@ def _assert_runtime_inputs(
     return unix, embedded
 
 
-def _analysis_request() -> AnalysisRequest:
-    source = "heterogeneous runnerless composition"
-    exact = source.encode("utf-8")
-    return AnalysisRequest(
-        provider_attempt_key="heterogeneous-fixture-attempt",
-        job_input=VerifiedJobInput(
-            identity=FeedInputFacts(
-                job_ref="job:heterogeneous-fixture",
-                input_schema_id=INPUT_SCHEMA,
-                input_fingerprint="sha256:" + sha256(exact).hexdigest(),
-                input_byte_length=len(exact),
-            ),
-            specification_bytes=source.encode("utf-8"),
+def _analysis_input() -> VerifiedJobInput:
+    exact = b"heterogeneous runnerless composition"
+    return VerifiedJobInput(
+        identity=FeedInputFacts(
+            job_ref="job:heterogeneous-fixture",
+            input_schema_id=INPUT_SCHEMA,
+            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+            input_byte_length=len(exact),
         ),
+        specification_bytes=exact,
     )
+
+
+def _acknowledged(lane, instructions) -> AcknowledgedAttempt:
+    generation = lane.authority.generation
+    pending = StartPending(
+        RecoveryScope(
+            _SHARED_POLICY.server_a_origin, generation.provider_ref,
+            lane.identity.implementation_ref, generation.generation_id,
+        ),
+        lane.identity.analysis_kind_ref, instructions.identity,
+        start_body(instructions.job_ref, "heterogeneous-fixture-attempt"),
+    )
+    return acknowledge_start(pending, AttemptAdmission(
+        execution_attempt_ref="execution_attempt:sha256:" + sha256(
+            lane.identity.implementation_ref.encode("utf-8")
+        ).hexdigest(),
+        job_ref=instructions.job_ref,
+        analysis_kind_ref=lane.identity.analysis_kind_ref,
+        provider_ref=generation.provider_ref,
+        state="in_progress", started_at=datetime(2026, 7, 17, tzinfo=UTC),
+        replayed=False,
+    ))
 
 
 async def _close_services(

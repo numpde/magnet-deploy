@@ -17,8 +17,10 @@ import signal
 import sys
 
 
-import magnet_provider.attempt_ownership as _attempt_ownership
-from magnet_provider.terminal_handoff import TerminalHandoff
+from provider_core.ownership import AttemptClaims, LiveAttemptLimits
+from provider_core.lifetime import ProviderLifetime
+from provider_core.controller import ControllerFailed
+from provider_core.execution import AttemptExecutor, ExecutionFailed, ExecutionRefused, ExecutionStopped, ObservationGapExpired
 from provider_core.delivery_client import DeliveryClient
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import core_failure_diagnostic
@@ -44,10 +46,9 @@ from magnet_provider.provider_event_logging import (
 from magnet_provider.provider_cleanup import (
     CleanupFailureKey,
     close_server_and_services,
-    finalize_provider,
+    remove_signal_handlers,
     join_cleanup_task,
 )
-from magnet_provider.analysis_lane import LaneApis
 
 from magnet_provider.provider_policy import (
     ProviderSharedPolicy,
@@ -87,6 +88,7 @@ _LOG_FORMAT = "%(levelname)s %(message)s"
 # A corrected API catalog should become visible without waiting for the hourly
 # directory heartbeat. This caps only retries of a verified rejected hello.
 _HELLO_REJECTION_RETRY_MAX_SECONDS = 60
+_PROVIDER_LIFETIME_ROOT = Path("/run/magnet-provider-lifetime")
 
 
 class _StartupValidationError(RuntimeError):
@@ -200,14 +202,15 @@ async def _run_provider_lifecycle(
     *,
     configured: ConfiguredProvider,
     credential: ProviderCredential,
-    terminal_handoff: TerminalHandoff,
-    lane_resources: tuple[tuple[AnalysisLaneService, LaneApis], ...],
+    new_attempt_api,
+    new_delivery_client,
+    claims: AttemptClaims,
+    lane_resources: tuple[tuple[AnalysisLaneService, ProviderAPI], ...],
     status_board: ProviderStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
     """Run lanes with process-local ownership and one shared outbox intake."""
 
-    attempt_ownership = _attempt_ownership.ProviderAttemptOwnership()
     return await run_process_operations(
         pace,
         operations=tuple(
@@ -216,16 +219,15 @@ async def _run_provider_lifecycle(
                 partial(
                     service.run,
                     credential=credential,
-                    intake_api=apis.intake,
-                    observation_api=apis.observation,
-                    progress_api=apis.progress,
-                    terminal_handoff=terminal_handoff,
+                    intake_api=intake_api,
+                    new_attempt_api=new_attempt_api,
+                    new_delivery_client=new_delivery_client,
+                    claims=claims,
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
-                    attempt_ownership=attempt_ownership,
                 ),
             )
-            for service, apis in lane_resources
+            for service, intake_api in lane_resources
         ),
         stop_event=status_board.stop_event,
     )
@@ -249,13 +251,25 @@ async def _run_provider(
     server_https = _load_server_https_settings(configured.shared)
     api_settings = _prepare_api_settings(configured.shared, credential, server_https)
     delivery = configured.shared.delivery
-    terminal_handoff = TerminalHandoff(DeliveryClient(
-        delivery.endpoint,
-        exchange_seconds=delivery.exchange_seconds,
-        retirement_seconds=delivery.retirement_seconds,
+    def new_attempt_api():
+        return ProviderAPI(
+            api_settings.identity, api_settings.http.new_transport(),
+            expected_topology=api_settings.expected_topology,
+        )
+
+    def new_delivery_client():
+        return DeliveryClient(delivery.endpoint, exchange_seconds=delivery.exchange_seconds,
+                              retirement_seconds=delivery.retirement_seconds)
+
+    maximum_attempts = 2 * len(configured.lanes)
+    claims = AttemptClaims.live(limits=LiveAttemptLimits(
+        maximum_attempts=maximum_attempts,
+        maximum_control_bytes=maximum_attempts * 131072,
+        maximum_pending_terminal_bytes=maximum_attempts * 2097152,
     ))
+    lifetime = ProviderLifetime(_PROVIDER_LIFETIME_ROOT)
     hello_api: ProviderAPI | None = None
-    lane_resources: list[tuple[AnalysisLaneService, LaneApis]] = []
+    lane_resources: list[tuple[AnalysisLaneService, ProviderAPI]] = []
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
         STATUS_PATH,
@@ -269,12 +283,13 @@ async def _run_provider(
     installed_signal_handlers: list[signal.Signals] = []
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup failure is recorded once and publication is attempted once.
-    cleanup_failures: set[CleanupFailureKey] = set()
-    api_cleanup_failures: list[Exception] = []
+    cleanup_failures: dict[CleanupFailureKey, BaseException] = {}
+    cleanup_diagnostics: dict[CleanupFailureKey, Exception] = {}
     cancellation: asyncio.CancelledError | None = None
     forced_shutdown = asyncio.Event()
 
     try:
+        lifetime.open()
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
@@ -284,14 +299,8 @@ async def _run_provider(
         )
         for spec in configured.lanes:
             service = AnalysisLaneService(spec)
-            apis = LaneApis(*(
-                ProviderAPI(
-                    api_settings.identity, api_settings.http.new_transport(),
-                    expected_topology=api_settings.expected_topology,
-                )
-                for _role in range(3)
-            ))
-            lane_resources.append((service, apis))
+            intake_api = new_attempt_api()
+            lane_resources.append((service, intake_api))
         operations = (
             (
                 "provider-lifecycle",
@@ -302,7 +311,9 @@ async def _run_provider(
                     lane_resources=tuple(lane_resources),
                     status_board=status_board,
                     forced_shutdown=forced_shutdown,
-                    terminal_handoff=terminal_handoff,
+                    new_attempt_api=new_attempt_api,
+                    new_delivery_client=new_delivery_client,
+                    claims=claims,
                 ),
             ),
             (
@@ -329,6 +340,7 @@ async def _run_provider(
                     tuple(lane_resources),
                     event_logging=event_logging,
                     failures=cleanup_failures,
+                    diagnostics=cleanup_diagnostics,
                     interrupt_runtime=True,
                     hello_api=hello_api,
                 ),
@@ -338,7 +350,7 @@ async def _run_provider(
                 await join_cleanup_task(cleanup)
             finally:
                 if not cleanup.cancelled() and cleanup.exception() is None:
-                    api_cleanup_failures.extend(cleanup.result())
+                    cleanup.result()
 
         try:
             exit_code = await run_with_shutdown_drain(
@@ -365,13 +377,9 @@ async def _run_provider(
         # cancellation waits for owned cleanup; Docker's outer stop fence owns
         # hard preemption if a cleanup operation never returns.
         finalizer = asyncio.create_task(
-            finalize_provider(
-                tuple(lane_resources),
-                loop,
-                tuple(installed_signal_handlers),
-                cleanup_failures,
-                terminal_handoff=terminal_handoff,
-                hello_api=hello_api,
+            _finish_provider_lifetime(
+                lifetime, claims, tuple(lane_resources), hello_api, loop,
+                tuple(installed_signal_handlers), cleanup_failures, cleanup_diagnostics,
             ),
             name="provider-final-cleanup",
         )
@@ -380,25 +388,106 @@ async def _run_provider(
         except asyncio.CancelledError as error:
             if cancellation is None:
                 cancellation = error
-        for failure in finalizer.result():
-            if all(failure is not previous for previous in api_cleanup_failures):
-                api_cleanup_failures.append(failure)
-        if api_cleanup_failures:
-            cleanup_failure = api_cleanup_failures[0] if len(api_cleanup_failures) == 1 else ExceptionGroup(
-                "Provider API retirement failed during forced or final cleanup.",
-                api_cleanup_failures,
+        retained = finalizer.result()
+        if cancellation is None:
+            cancellation = next((failure for failure in retained
+                                 if isinstance(failure, asyncio.CancelledError)), None)
+        independent = [failure for failure in retained if failure is not cancellation]
+        if cancellation is not None and cancellation.__cause__ is not None:
+            cause = cancellation.__cause__
+            if all(cause is not failure for failure in independent):
+                independent.insert(0, cause)
+        if independent:
+            failure = independent[0] if len(independent) == 1 else BaseExceptionGroup(
+                "Provider cleanup retained independent resource or diagnostic failures.", independent,
             )
-            try:
-                raise cleanup_failure
-            except BaseException:
-                if cancellation is not None:
-                    raise cancellation
-                raise
+            if cancellation is not None:
+                raise cancellation from failure
+            raise failure
         if cancellation is not None:
             raise cancellation
     if cleanup_failures:
         return 1
     return exit_code
+
+
+def _owned_attempts(claims, lane_resources):
+    # The SDK registry retains accepted owners; the lane additionally keeps a
+    # controller refused before claiming capacity. These are the actual owners.
+    return tuple(dict.fromkeys((
+        *claims.live_owners(),
+        *(service.current_controller for service, _api in lane_resources
+          if service.current_controller is not None),
+    )))
+
+
+async def _settle_attempts(claims, lane_resources, failures):
+    for controller in _owned_attempts(claims, lane_resources):
+        if controller.shutdown_ready:
+            continue
+        try:
+            if not controller.work_settled:
+                try:
+                    await controller.settle()
+                except ControllerFailed as error:
+                    if not controller.shutdown_ready:
+                        failures.setdefault(controller, error)
+            operation = controller.operation
+            if isinstance(operation, AttemptExecutor) and operation.work_settled:
+                failure = operation.last_failure
+                if (failure is not None and failure.outcome is not None
+                        and isinstance(failure.cause, (ExecutionStopped, ObservationGapExpired, asyncio.CancelledError))):
+                    try:
+                        await operation.retain_suppressed_disposition()
+                    except ExecutionRefused:
+                        # A selected exact report is never a suppression candidate.
+                        continue
+                    try:
+                        await controller.settle()
+                    except ControllerFailed as error:
+                        if not controller.shutdown_ready:
+                            failures.setdefault(controller, error)
+        except (Exception, asyncio.CancelledError) as error:
+            failures.setdefault(controller, error)
+    return all(owner.shutdown_ready for owner in _owned_attempts(claims, lane_resources))
+
+
+async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
+                                    loop, installed_signal_handlers, cleanup_failures, cleanup_diagnostics):
+    """Keep the lifetime until original work and terminal duties permit exit.
+
+    First failures survive later successful retirement. They affect the outward
+    diagnostic after release, while only current ownership proves when to unlock.
+    """
+    logging = ProviderEventLogging.load()
+    owner_failures = {}
+    unexpected_cleanup = None
+    while True:
+        owners_ready = await _settle_attempts(claims, lane_resources, owner_failures)
+        try:
+            resource_failures = await close_server_and_services(
+                lane_resources, event_logging=logging, failures=cleanup_failures,
+                diagnostics=cleanup_diagnostics, hello_api=hello_api,
+            )
+        except (Exception, asyncio.CancelledError) as error:
+            if unexpected_cleanup is None:
+                unexpected_cleanup = error
+            resource_failures = (error,)
+        if owners_ready and not resource_failures:
+            remove_signal_handlers(loop, installed_signal_handlers, event_logging=logging,
+                                   failures=cleanup_failures, diagnostics=cleanup_diagnostics)
+            lifetime.close()
+            retained = []
+            observed = (*owner_failures.values(), *cleanup_failures.values(), *cleanup_diagnostics.values())
+            if unexpected_cleanup is not None:
+                observed = (unexpected_cleanup, *observed)
+            for failure in observed:
+                if all(failure is not earlier for earlier in retained):
+                    retained.append(failure)
+            return tuple(retained)
+        # Waiting does not expire an obligation or dispatch a recovery action.
+        # Retained owners reobserve only their original cleanup and I/O.
+        await asyncio.sleep(10)
 
 
 async def _check_api(

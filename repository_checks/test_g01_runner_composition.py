@@ -47,6 +47,7 @@ class _Lifecycle:
     role = "g_01_nmr_forward"
     operation = "a" * 32
     retirement = None
+    original_exit = None
 
     def __init__(self, connection):
         self.connection = self.science = connection
@@ -58,6 +59,13 @@ class _Lifecycle:
 
     def request_stop(self):
         pass
+
+    def mark_interruption(self):
+        pass
+
+    def observe_retirement(self, *, deadline):
+        from provider_core.runner_protocol import LifecycleRejected
+        raise LifecycleRejected("This authored fixture supplies no original native exit observation.")
 
     def retire(self):
         self.retire_calls += 1
