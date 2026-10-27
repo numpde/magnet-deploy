@@ -50,8 +50,11 @@ retirement failure preserves successful readiness and the separate retry path.
 
 Qualification: all 219 final repository checks passed, including the 26 focused
 retirement tests. The recorded-Engine
-deployment proof passes. The actual local target completes with zero obsolete
-images after the preceding one-off cleanup. ProArt retains older selected-build
+deployment proof passes. The committed target removed one newly obsolete local
+test image; the local deployment remained ready. Both checkouts received the
+mechanism through normal Git delivery, without a provider restart.
+ProArt retains older selected-build
 operation records, including unresolved records. Its cleanup must refuse until
 the existing build owner resolves those obligations; this mechanism neither
-deletes their evidence nor treats missing processes as retirement proof.
+deletes their evidence nor treats missing processes as retirement proof. Its
+actual target returned the expected refusal, and its deployment remained ready.
