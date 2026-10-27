@@ -340,9 +340,13 @@ This does not measure generation memory at all admitted serving limits.
 Native images install the full released SDK closure offline and reject an
 installed-version conflict before pip. All six CPU/CUDA target locks were
 regenerated through the maintained writer. Only SDK-overlapping operational pins
-changed; unchanged versions retain their exact hash sets. General dependencies
-come from PyPI; each target grants only its Torch wheel catalog through emitted
-find-links. No scientific version or artifact changed.
+changed; unchanged versions retain their exact hash sets. The subsequent offline
+wheelhouse correction removes emitted acquisition URLs at the six generators;
+resolver configurations retain their PyPI and target Torch sources. Locks now
+carry only exact pins and hashes. Native dependency installation consumes the
+selected wheelhouse with networking and installer caches disabled, including the
+pinned build backend and sole Antlr source exception. No scientific pin or
+allowed artifact hash changes in that correction.
 
 Status and phase ownership remain explicit. The SDK publishes native process
 liveness. Magnet retains multi-lane readiness, holds and failure precedence;

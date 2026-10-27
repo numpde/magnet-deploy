@@ -96,9 +96,9 @@ write_fixture provider/process.py $'PROVIDER=1\n'
 mkdir "$work/wheelhouse"
 printf '%s\n' 'synthetic core wheel' > "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl"
 write_fixture pyproject.toml $'[project]\nname="fixture-core"\ndependencies=["provider-core==0.2.0"]\n'
-write_fixture requirements.lock $'fixture-dependency==1.0\n'
-write_fixture provider-core-install.lock $'provider-core==0.2.0\n'
 core_digest="$(sha256sum < "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl")"
+write_fixture requirements.lock $'fixture-dependency==1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
+write_fixture provider-core-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 lock_digest="$(sha256sum < "$fixture/provider-core-install.lock")"
 write_fixture provider-core-release.json \
     "{\"version\":\"0.2.0\",\"wheel_sha256\":\"${core_digest%% *}\",\"install_lock_sha256\":\"${lock_digest%% *}\"}"
@@ -119,11 +119,12 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nprovider-core-install.lock\nprovider-core-release.json\nshared/protocol.py\n'
-write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
+    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-install.lock\nprovider-core-release.json\nshared/protocol.py\n'
+write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
+write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
     $'services:\n  runner: {}\n'
-write_fixture models/test_runner/runner/targets/cuda/requirements.lock $'cuda==1\n'
+write_fixture models/test_runner/runner/targets/cuda/requirements.lock $'cuda==1 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
     $'services:\n  runner: {}\n'
 write_fixture models/other_runner/runner/Dockerfile.runner $'FROM scratch\n'
@@ -1453,6 +1454,7 @@ captured_cpu_id="$(
 printf '%s\n' \
     models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     models/test_runner/runner/Dockerfile.runner \
+    models/test_runner/runner/build-requirements.lock \
     models/test_runner/runner/common.py \
     models/test_runner/runner/targets/cpu/requirements.lock \
     provider-core-install.lock \
@@ -1474,6 +1476,7 @@ git -C "$fixture" cat-file blob \
         "$work/context/models/test_runner/runner/targets/cpu/requirements.lock" ||
     fail 'runner context did not preserve the captured Git bytes and mode'
 git -C "$fixture" restore -- \
+    models/test_runner/runner/build-requirements.lock \
     models/test_runner/runner/common.py \
     models/test_runner/runner/targets/cpu/requirements.lock
 
@@ -1511,7 +1514,7 @@ changed_cuda_id=$(input_id "$revision" runner test_runner cuda)
     "$changed_cpu_id" != "$cpu_id" && "$changed_cuda_id" != "$cuda_id" ]] ||
     fail 'shared input change did not alter every owning component ID'
 
-write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==2\n'
+write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==2 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 revision=$(commit_fixture cpu-lock)
 cpu_after_lock_id=$(input_id "$revision" runner test_runner cpu)
 [[ "$cpu_after_lock_id" != "$changed_cpu_id" && \
@@ -1544,7 +1547,7 @@ mkdir "$work/executable-context"
     fail 'platform did not affect runner input identity'
 
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nmodels/test_runner/runner/targets/\nshared/protocol.py\n'
+    $'models/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nmodels/test_runner/runner/targets/\nshared/protocol.py\n'
 revision=$(commit_fixture target-tree)
 if input_id "$revision" runner test_runner cpu >/dev/null 2>&1; then
     fail 'runner common manifest admitted the target tree'

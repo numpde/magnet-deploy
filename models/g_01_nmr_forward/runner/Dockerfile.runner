@@ -2,7 +2,6 @@
 # Adapt E02's immutable component build to G01's native prediction worker. The
 # runtime image contains model code, verified artifact manifests, and the
 # private-session worker; it needs no network access after construction.
-FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
 # CUDA user-space libraries belong to the selected lock; the host contributes
 # only the device and compatible driver. Both targets therefore share one base.
 FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
@@ -16,35 +15,34 @@ RUN printf '%s\n' "$RUNNER_TARGET" | grep -Eq '^[a-z0-9][a-z0-9_-]*$'
 COPY models/g_01_nmr_forward/runner/build-requirements.lock /tmp/build-requirements.lock
 COPY models/g_01_nmr_forward/runner/targets/${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock
 
-# The generated target lock owns package indexes as well as exact hashes. The
-# installer must not recreate a target-to-index mapping beside that authority.
+# The generated target lock contains exact pins and hashes. Acquisition
+# sources belong to the resolver; this install consumes the frozen local grant.
 # Antlr 4.9.3 is the lock's sole sdist; its exact build backend is installed
 # first so the source exception cannot fetch an unconstrained backend.
-# Share disposable installer state across runners and targets; each selected
-# lock still owns dependencies and hashes. Retain E01's historical cache ID to
-# reuse its warm artifacts without migrating uv internals. The cache lock
-# serializes installers; it does not establish trust in cached contents.
-# Daemon GC owns its lifetime.
-RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
-    --mount=type=cache,id=magnet-deploy-e01-runner-uv,target=/root/.cache/uv,sharing=locked \
-    export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
-    uv pip install \
-        --system \
+# Require every dependency from the frozen grant, without installer caches
+# or preinstalled packages satisfying an absent artifact.
+RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/wheels,ro \
+    python -m pip --isolated install \
+        --no-cache-dir \
+        --ignore-installed \
+        --no-index \
+        --find-links=/tmp/wheels \
         --no-deps \
         --require-hashes \
         --only-binary=:all: \
-        --no-python-downloads \
         -r /tmp/build-requirements.lock \
-    && uv pip install \
-        --system \
+    && python -m pip --isolated install \
+        --no-cache-dir \
+        --ignore-installed \
+        --no-index \
+        --find-links=/tmp/wheels \
         --no-deps \
         --require-hashes \
         --only-binary=:all: \
         --no-binary=antlr4-python3-runtime \
-        --no-build-isolation-package=antlr4-python3-runtime \
-        --no-python-downloads \
+        --no-build-isolation \
         -r /tmp/requirements.lock \
-    && uv pip check --system \
+    && python -m pip check \
     && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
 
 # The same interpreter owns science and SDK imports. Refuse conflicting pins

@@ -998,7 +998,7 @@ build_captured_image() {
     fi
     if [[ "$component" == runner ]]; then
         python3 -B -P "$repo_root/scripts/stage-wheels.py" native \
-            "$image_build_context" "$wheelhouse" || return
+            "$image_build_context" "$wheelhouse" "$runner" "$target" || return
         read_runner_identity runner_ref runner_contract \
             "$image_build_context" "$runner"
         [[ "$runner_ref" == "$runner" ]] ||

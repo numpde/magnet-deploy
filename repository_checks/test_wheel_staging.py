@@ -25,9 +25,14 @@ class WheelStagingTests(unittest.TestCase):
         self.cache.mkdir()
         self.core = self.cache / "provider_core-0.2.0-py3-none-any.whl"
         self.core.write_bytes(b"synthetic wheel bytes")
-        lock = b"provider-core==0.2.0\n"
+        lock = (
+            "provider-core==0.2.0 \\\n    --hash=sha256:"
+            + sha256(self.core.read_bytes()).hexdigest() + "\n"
+        ).encode()
         (self.context / "provider-core-install.lock").write_bytes(lock)
-        (self.context / "requirements.lock").write_bytes(b"selected-dependency==1.0\n")
+        (self.context / "requirements.lock").write_text(
+            "selected-dependency==1.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+        )
         (self.context / "pyproject.toml").write_text(
             '[project]\ndependencies = ["provider-core==0.2.0"]\n'
         )
@@ -60,15 +65,61 @@ class WheelStagingTests(unittest.TestCase):
             _HELPER["verify_release"](self.context)
         self.assertFalse((self.context / ".wheelhouse").exists())
 
-    def test_native_stages_only_sdk_closure_without_provider_project_inputs(self):
+    def _native_inputs(self):
         (self.context / "pyproject.toml").unlink()
         (self.context / "requirements.lock").unlink()
-        (self.cache / "unrelated_model-9.0-py3-none-any.whl").write_bytes(b"unrelated")
-        _HELPER["stage"](self.context, self.cache, native=True)
+        directory = self.context / "models" / "selected_runner" / "runner"
+        target = directory / "targets" / "cpu-x86_64"
+        target.mkdir(parents=True)
+        (directory / "build-requirements.lock").write_text(
+            "setuptools==78.1.0 \\\n    --hash=sha256:" + "b" * 64 + "\n"
+        )
+        self.archive = self.cache / "antlr4-python3-runtime-4.9.3.tar.gz"
+        self.archive.write_bytes(b"locked scientific source archive")
+        (target / "requirements.lock").write_text(
+            "antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:"
+            + sha256(self.archive.read_bytes()).hexdigest()
+            + "\ntorch==2.12.0+cpu \\\n    --hash=sha256:" + "c" * 64 + "\n"
+        )
+
+    def test_native_stages_selected_target_and_build_candidates_plus_source(self):
+        self._native_inputs()
+        selected = (
+            "setuptools-78.1.0-py3-none-any.whl",
+            "torch-2.12.0+cpu-cp312-cp312-manylinux_2_28_x86_64.whl",
+        )
+        for name in selected:
+            (self.cache / name).write_bytes(b"installer owns wheel hash and tag admission")
+        for name in (
+            "torch-2.12.0+cu130-cp312-cp312-manylinux_2_28_x86_64.whl",
+            "unrelated_model-9.0-py3-none-any.whl",
+        ):
+            (self.cache / name).symlink_to(self.root / "missing")
+        _HELPER["stage"](
+            self.context, self.cache, runner="selected_runner", target="cpu-x86_64",
+        )
         self.assertEqual(
             {path.name for path in (self.context / ".wheelhouse").iterdir()},
-            {self.core.name},
+            {self.core.name, self.archive.name, *selected},
         )
+
+    def test_native_source_must_match_its_captured_pin(self):
+        self._native_inputs()
+        self.archive.write_bytes(b"changed source bytes")
+        with self.assertRaises(_HELPER["WheelStagingRefused"]):
+            _HELPER["stage"](
+                self.context, self.cache, runner="selected_runner", target="cpu-x86_64",
+            )
+
+    def test_dependency_reader_rejects_non_pin_inputs(self):
+        for declaration in (
+            "--index-url https://example.invalid", "-r other.lock",
+            "package @ https://example.invalid/wheel.whl", "package==1; python_version>'3'",
+        ):
+            with self.subTest(declaration=declaration), self.assertRaises(
+                _HELPER["WheelStagingRefused"],
+            ):
+                _HELPER["requirements"](declaration.encode())
 
 
 class NativeSdkInstallationTests(unittest.TestCase):
