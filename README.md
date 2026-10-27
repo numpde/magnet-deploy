@@ -81,8 +81,9 @@ selected environment keeps its own locks, Python image and package catalogs;
 common provider/test dependencies are prepared independently. Cached files are
 reused, new files are added, and conflicting existing bytes are preserved.
 
-The checked-in shared release pin and install lock govern its exact GitHub
-wheel; owned packages do not fall back to PyPI. Prepare the declared Python and
+The shared SDK uses the exact GitHub wheel identified by the checked-in release
+pin and install lock, or its verified cached copy. Scientific packages use their
+selected target's declared package catalogs. Prepare the declared Python and
 build-frontend images separately. Provider, test-base and native dependency
 installation then runs offline from WHEELHOUSE; missing or mismatched files
 fail locally. SDK installation refuses conflicting scientific package versions.
