@@ -183,8 +183,32 @@ exit and replacement isolation. A further contained two-container proof checks
 the actual named tmpfs options, simultaneous-owner refusal and acquisition after
 explicit release. Its disposable containers and volume are removed afterward.
 
-These proofs do not establish numerical model accuracy, GPU behavior, operating
-API expiry or deployment of new provider/native images. NMRNet's local adoption
-is c8a7deb (runtime f3924c5); its new opt-in prediction-crash OOM qualifier has
-source/syntax review only and has not been run. Separate release/deployment
-permission and their own qualification remain necessary.
+These contained proofs do not establish numerical model accuracy, GPU behavior
+or operating API expiry. NMRNet's runtime adoption is f3924c5, with receiving
+qualification at c8a7deb. Its opt-in prediction-crash OOM qualifier has
+source/syntax review only and has not been run.
+
+Live CPU deployment qualification -- 27 October 2026
+---------------------------------------------------
+The existing two-lane and three-lane CPU deployments passed the maintained
+replacement path from Magnet source a22efb59574e22c13648edee66d76a51e5865f8f.
+Each host pulled committed Git source, acquired the published SDK through its
+normal package interface, and built offline from its own wheelhouse. The remote
+builds consumed no copied source bundle, candidate artifact bundle or image.
+Upstream offering-description commit a2724b3 is included.
+
+Both provider processes were ready and healthy, with accepted Hello events.
+Runtime inspection confirmed the selected images, installed provider-core
+0.3.0 throughout, unchanged CPU device grants, zero restarts and no OOM flag
+at verification. Each live provider's lifetime mount had the intended kernel
+flags and ownership, and an independent lock acquisition was refused.
+
+Shared delivery and both API proxies passed their normal 0.3.0 upgrade on each
+host, retaining the existing queue, IPC, routes, identities and binding
+definitions. Both shared images passed 34 deployment checks. The NMRNet owner
+also qualified both receiving deployments at ef49954, including a final fenced
+empty-checkpoint check before retiring only obsolete empty SQLite files.
+
+This extends qualification to CPU build, startup, registration and ownership.
+No scientific Job, live failure-injection campaign, numerical comparison or
+GPU campaign was added to the rollout.
