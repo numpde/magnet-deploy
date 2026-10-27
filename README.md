@@ -158,8 +158,7 @@ Unlabelled historical test images and images with unfamiliar aliases are kept.
 Use one canonical checkout for this image family on the selected Docker engine.
 Cooperating builds, image-using proofs and deployments hold a shared checkout
 directory lock; retirement holds it exclusively. Direct Engine commands and
-other checkouts do not participate. Retained selected-build operations must be
-reconciled by their existing owner before images can be retired.
+other checkouts do not participate.
 
 For NVIDIA driver, Container Toolkit, or host kernel upgrades, follow the
 [host GPU upgrade procedure](notes/004_runner_declaration_and_target_locks_20260714.txt).

@@ -23,7 +23,7 @@ def routing(interface):
         return
     ready = Path("/tmp/proxy-port")
     proxy = subprocess.Popen([
-        sys.executable, "-I", "/input/image-build-proxy.py", "--interface", interface,
+        sys.executable, "-I", "/input/wheelhouse-proxy.py", "--interface", interface,
         "--ready-file", str(ready),
     ])
     try:

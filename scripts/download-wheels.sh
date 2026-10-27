@@ -118,7 +118,7 @@ for selection in common "${selected_pairs[@]}"; do
     printf 'Preparing %s.\n' "$label"
     cp provider-core-install.lock provider-core-release.json "$inputs/"
     cp scripts/download-wheels.py "$inputs/"
-    cp scripts/image-build-proxy.py "$inputs/"
+    cp scripts/wheelhouse-proxy.py "$inputs/"
     image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$python_declaration")
     [[ "$image" =~ ^docker.io/library/python:[a-zA-Z0-9.-]+@sha256:[0-9a-f]{64}$ ]] || {
         printf '%s\n' 'Cannot download packages: the selected Dockerfile must name one Python base image by SHA-256 digest.' >&2

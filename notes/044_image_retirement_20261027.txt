@@ -19,8 +19,7 @@ Cooperating builds, image-using proofs and deployment selection hold a shared
 lock on the checkout directory. Retirement holds the directory exclusively.
 The descriptor is independent of deployment and secret-directory locks. Raw
 Engine operations, ordinary source edits and other checkouts do not participate
-in that coordination. Retained selected-build operations or fences require
-their existing owner's reconciliation before retirement can proceed.
+in that coordination.
 
 Removal requires positive ownership labels. Runtime aliases must match the
 canonical content-selected reference; extra or unfamiliar tags and digest
@@ -48,13 +47,10 @@ arguments. The existing recorded-Engine deployment proof also checks that the
 post-up owner can acquire the released image/deployment/secret locks and that a
 retirement failure preserves successful readiness and the separate retry path.
 
-Qualification: all 219 final repository checks passed, including the 26 focused
-retirement tests. The recorded-Engine
-deployment proof passes. The committed target removed one newly obsolete local
-test image; the local deployment remained ready. Both checkouts received the
-mechanism through normal Git delivery, without a provider restart.
-ProArt retains older selected-build
-operation records, including unresolved records. Its cleanup must refuse until
-the existing build owner resolves those obligations; this mechanism neither
-deletes their evidence nor treats missing processes as retirement proof. Its
-actual target returned the expected refusal, and its deployment remained ready.
+The earlier interface-selected image builder is completely retired at the
+user's direction. Its owner, reconciliation command, state and tests are
+removed; image retirement no longer consults its records. Normal image builds
+use Docker directly and coordinate with retirement through the shared checkout
+lock. Wheel acquisition retains its interface proxy under wheelhouse-specific
+naming because that has a live consumer. No compatibility or migration path
+for the removed builder remains.

@@ -2,7 +2,7 @@
 
 No listener, DNS server, interface traffic or installer runs in this offline
 lane. Device-binding calls, deadline accounting and disclosure are observable;
-real routing and maintained build lifecycle require separate live proof.
+real routing and maintained acquisition lifecycle require separate live proof.
 """
 
 from contextlib import redirect_stderr, redirect_stdout
@@ -17,7 +17,7 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 
-_SPEC = spec_from_file_location("image_build_proxy", "/reviewed-root/scripts/image-build-proxy.py")
+_SPEC = spec_from_file_location("wheelhouse_proxy", "/reviewed-root/scripts/wheelhouse-proxy.py")
 _PROXY = module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_PROXY)
 _PRIVATE = "private-request-query-or-header-marker"
@@ -363,7 +363,7 @@ def _server_without_listener():
 
 
 def _run_main(server, ready):
-    with patch.object(_PROXY, "ProxyServer") as factory, patch.object(_PROXY, "require_interface"), patch.object(_PROXY.sys, "argv", ["image-build-proxy.py", "--interface", "eth0", "--ready-file", str(ready)]):
+    with patch.object(_PROXY, "ProxyServer") as factory, patch.object(_PROXY, "require_interface"), patch.object(_PROXY.sys, "argv", ["wheelhouse-proxy.py", "--interface", "eth0", "--ready-file", str(ready)]):
         factory.return_value.__enter__.return_value = server
         _PROXY.main()
 

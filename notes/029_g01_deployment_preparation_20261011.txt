@@ -1,6 +1,11 @@
 G01 deployment preparation: goal and working method
 ==================================================
 
+Historical record: the interface-selected image builder and its reconciliation
+command were removed on 27 October 2026. Build commands below describe past
+qualification, not current operator instructions. Current image builds consume
+WHEELHOUSE offline; README.md describes acquisition and deployment today.
+
 Status: the interpreter-enabled ProArt stack is deployed at <deployment>;
 the latest canonical activation/status checks reported healthy and ready.
 E01/E02 use CPU and G01 uses the saved Ada CUDA target. Native private proofs

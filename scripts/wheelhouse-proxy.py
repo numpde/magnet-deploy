@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Route build HTTP/CONNECT traffic through one explicitly selected interface.
+"""Route package acquisition HTTP/CONNECT traffic through one explicitly selected interface.
 
 Copy-and-edit nmrpeak-repro@7e25717ae9d4b8ad91c2340c374d3fc9cc534441,
 docker/bound_http_proxy.py (SHA256 5cdac67879cb511832dc86b7cd81e38980252f9c12a084d3c274c270a36910b2).
 Its _query_ipv4 and connect_bound bind DNS and TCP; neither falls back to the
 default route. This IPv4-only loopback proxy is cooperative routing, not an
 egress firewall: clients can bypass it. No request contents appear in logs.
-The selected build owner must bound this process's lifetime and resources.
+The wheel acquisition container owns this process's lifetime and resources.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _remaining(deadline: float, operation: str) -> float:
 
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise TimeoutError(f"Cannot complete build-proxy {operation}: its deadline elapsed.")
+        raise TimeoutError(f"Cannot complete wheelhouse-proxy {operation}: its deadline elapsed.")
     return remaining
 
 
@@ -55,12 +55,12 @@ def receive_headers(client: socket.socket) -> tuple[bytes, bytes]:
         chunk = client.recv(8192)
         _remaining(deadline, "header read")
         if not chunk:
-            raise ConnectionError("Cannot read build-proxy headers: the client closed before completing them.")
+            raise ConnectionError("Cannot read wheelhouse-proxy headers: the client closed before completing them.")
         data.extend(chunk)
         delimiter = data.find(b"\r\n\r\n")
         header_bytes = delimiter + 4 if delimiter >= 0 else len(data)
         if header_bytes > MAX_HEADER_BYTES:
-            raise ValueError("Cannot read build-proxy headers: the header section exceeds 65536 bytes.")
+            raise ValueError("Cannot read wheelhouse-proxy headers: the header section exceeds 65536 bytes.")
         if delimiter >= 0:
             return bytes(data[:header_bytes]), bytes(data[header_bytes:])
 
@@ -74,18 +74,18 @@ def parse_destination(header: bytes) -> tuple[str, str, int, bytes]:
     if method == "CONNECT":
         host, separator, port_text = target.rpartition(":")
         if not separator or not host:
-            raise ValueError("Cannot route build-proxy CONNECT: the target must be host:port.")
+            raise ValueError("Cannot route wheelhouse-proxy CONNECT: the target must be host:port.")
         port = int(port_text)
         if not 1 <= port <= 65535:
-            raise ValueError("Cannot route build-proxy CONNECT: the port must be 1 through 65535.")
+            raise ValueError("Cannot route wheelhouse-proxy CONNECT: the port must be 1 through 65535.")
         return method, host, port, header
 
     parsed = urlsplit(target)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Cannot route build-proxy request: an absolute HTTP or HTTPS URL is required.")
+        raise ValueError("Cannot route wheelhouse-proxy request: an absolute HTTP or HTTPS URL is required.")
     port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
     if not 1 <= port <= 65535:
-        raise ValueError("Cannot route build-proxy request: the port must be 1 through 65535.")
+        raise ValueError("Cannot route wheelhouse-proxy request: the port must be 1 through 65535.")
     path = parsed.path or "/"
     if parsed.query:
         path += "?" + parsed.query
@@ -98,7 +98,7 @@ def _dns_name(name: str) -> bytes:
 
     labels = name.rstrip(".").encode("idna").split(b".")
     if len(name.encode("idna")) > 253 or not labels or any(not label or len(label) > 63 for label in labels):
-        raise ValueError("Cannot resolve build-proxy destination: require a DNS name of at most 253 bytes with labels of 1 through 63 bytes.")
+        raise ValueError("Cannot resolve wheelhouse-proxy destination: require a DNS name of at most 253 bytes with labels of 1 through 63 bytes.")
     return b"".join(bytes((len(label),)) + label for label in labels) + b"\0"
 
 
@@ -159,7 +159,7 @@ def _dns_servers() -> tuple[str, ...]:
                     servers.append(str(address))
         if servers:
             return tuple(dict.fromkeys(servers))
-    raise OSError("Cannot resolve build-proxy destination: no non-loopback IPv4 DNS server is configured.")
+    raise OSError("Cannot resolve wheelhouse-proxy destination: no non-loopback IPv4 DNS server is configured.")
 
 
 def _query_ipv4(
@@ -249,7 +249,7 @@ def resolve_ipv4_bound(host: str, interface: str, *, deadline: float) -> tuple[s
             errors.append(f"{server}: response contains no IPv4 address for {host}")
         except (OSError, UnicodeError, ValueError) as error:
             errors.append(f"{server}: {error}")
-    raise OSError("Cannot resolve build-proxy destination on the selected interface: " + "; ".join(errors))
+    raise OSError("Cannot resolve wheelhouse-proxy destination on the selected interface: " + "; ".join(errors))
 
 
 def connect_bound(host: str, port: int, interface: str) -> socket.socket:
@@ -270,7 +270,7 @@ def connect_bound(host: str, port: int, interface: str) -> socket.socket:
         except OSError as error:
             last_error = error
             outbound.close()
-    raise last_error or OSError("Cannot connect build-proxy destination: DNS returned no IPv4 address.")
+    raise last_error or OSError("Cannot connect wheelhouse-proxy destination: DNS returned no IPv4 address.")
 
 def relay(left: socket.socket, right: socket.socket) -> None:
     """Preserve TCP half-closes within the 120-second forwarding inactivity budget."""
@@ -280,7 +280,7 @@ def relay(left: socket.socket, right: socket.socket) -> None:
     while readers:
         readable, _, _ = select.select(readers, (), (), _remaining(deadline, "relay"))
         if not readable:
-            raise TimeoutError("Cannot continue build-proxy relay: no forwarding completed within 120 seconds.")
+            raise TimeoutError("Cannot continue wheelhouse-proxy relay: no forwarding completed within 120 seconds.")
         for source in readable:
             destination = right if source is left else left
             source.settimeout(_remaining(deadline, "relay read"))
@@ -332,7 +332,7 @@ class ProxyHandler(socketserver.BaseRequestHandler):
             # Parser/OS exception text can quote private headers or URL queries.
             # Report only the fixed phase and built-in exception classification.
             print(
-                f"Cannot forward build-proxy request: {phase} failed "
+                f"Cannot forward wheelhouse-proxy request: {phase} failed "
                 f"({type(error).__name__}); request contents are not logged.",
                 file=sys.stderr, flush=True,
             )
@@ -367,18 +367,18 @@ class ProxyServer(socketserver.ThreadingTCPServer):
     def handle_error(self, request, client_address) -> None:
         """Do not let socketserver's default traceback reveal request state."""
 
-        print("Cannot serve build-proxy request: its worker failed; request contents are not logged.", file=sys.stderr, flush=True)
+        print("Cannot serve wheelhouse-proxy request: its worker failed; request contents are not logged.", file=sys.stderr, flush=True)
 
 
 def require_interface(interface: str) -> None:
     """Accept one native Linux interface name, never a filesystem selector."""
 
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}", interface):
-        raise ValueError("Cannot start build proxy: require an ASCII interface name of 1 through 15 bytes, without paths or whitespace.")
+        raise ValueError("Cannot start wheelhouse proxy: require an ASCII interface name of 1 through 15 bytes, without paths or whitespace.")
     try:
         socket.if_nametoindex(interface)
     except OSError:
-        raise ValueError("Cannot start build proxy: the selected network interface does not exist.") from None
+        raise ValueError("Cannot start wheelhouse proxy: the selected network interface does not exist.") from None
 
 def main() -> None:
     """Publish an exclusive readiness file for the operation-owned listener."""
@@ -407,7 +407,7 @@ def main() -> None:
             finally:
                 Path(temporary).unlink()
         except OSError:
-            raise SystemExit("Cannot start build proxy: a new readiness file could not be created.") from None
+            raise SystemExit("Cannot start wheelhouse proxy: a new readiness file could not be created.") from None
         server.serve_forever()
 
 if __name__ == "__main__":

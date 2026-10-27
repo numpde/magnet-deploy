@@ -119,16 +119,6 @@ def retire(root):
     def docker(description, *arguments):
         return run(["docker", *arguments], description)
 
-    build_state = root / "state" / "image-builds"
-    for directory in (root / "state", build_state):
-        if directory.exists() or directory.is_symlink():
-            require_directory(directory)
-    if build_state.exists():
-        for entry in build_state.iterdir():
-            if entry.name.startswith(("operation.", "cache.")):
-                require_directory(entry)
-            if entry.name.startswith("operation.") or (entry.name.startswith("cache.") and ((entry / "fence.json").exists() or (entry / "fence.json").is_symlink())):
-                raise RetirementRefused("A retained selected-image build needs its owner's reconciliation; resolve that operation before retiring images.")
     test_base = run([str(root / "scripts/test-base-image.sh")], "Current test-base selection").strip()
     if not re.fullmatch(r"magnet-deploy/python-test-base:[0-9a-f]{64}", test_base):
         raise RetirementRefused("The current test-base identity is incomplete; retain existing images.")

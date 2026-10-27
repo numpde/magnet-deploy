@@ -6,10 +6,6 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-ifneq ($(origin IMAGE_BUILD_INTERFACE),undefined)
-$(error Cannot use IMAGE_BUILD_INTERFACE: packages/wheelhouse uses NETWORK_INTERFACE; image builds consume prepared inputs offline)
-endif
-
 ifneq ($(origin RUNNER_WHEELHOUSE),undefined)
 $(error Cannot use RUNNER_WHEELHOUSE: the G01-only wheel input was removed; image builds use locked dependencies and the shared download cache)
 endif
@@ -69,13 +65,6 @@ override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override NETWORK_INTERFACE_INPUT := $(value NETWORK_INTERFACE)
 override NETWORK_INTERFACE_INPUT_ORIGIN := $(origin NETWORK_INTERFACE)
-override IMAGE_BUILD_OPERATION_INPUT := $(value OPERATION)
-override IMAGE_BUILD_OPERATION_INPUT_ORIGIN := $(origin OPERATION)
-ifneq ($(IMAGE_BUILD_OPERATION_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help image-build/reconcile,$(MAKECMDGOALS)),)
-$(error Cannot use OPERATION: select image-build/reconcile or help)
-endif
-endif
 ifneq ($(NETWORK_INTERFACE_INPUT_ORIGIN),undefined)
 ifneq ($(filter-out help packages/wheelhouse,$(MAKECMDGOALS)),)
 $(error Cannot use NETWORK_INTERFACE: select packages/wheelhouse or help; image builds consume WHEELHOUSE offline)
@@ -150,7 +139,7 @@ export CLIENT_CREDENTIAL_INPUT CLIENT_CREDENTIAL_INPUT_ORIGIN OUTPUT_INPUT OUTPU
 export API_CLIENT_IMAGE_INPUT API_CLIENT_IMAGE_INPUT_ORIGIN G01_RUNNER_IMAGE_INPUT G01_RUNNER_IMAGE_INPUT_ORIGIN
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK NETWORK_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK NETWORK_INTERFACE GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
@@ -158,7 +147,6 @@ export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
 unexport DELIVERY_BINDINGS DELIVERY_BINDING
 export DELIVERY_BINDINGS_INPUT DELIVERY_BINDINGS_INPUT_ORIGIN DELIVERY_BINDING_INPUT DELIVERY_BINDING_INPUT_ORIGIN
 export NETWORK_INTERFACE_INPUT NETWORK_INTERFACE_INPUT_ORIGIN
-export IMAGE_BUILD_OPERATION_INPUT IMAGE_BUILD_OPERATION_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
@@ -256,10 +244,6 @@ help:
 		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
 		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \
-		'  make image-build/reconcile OPERATION=/absolute/checkout/state/image-builds/operation.<nonce>' \
-		'                                Retire a failed reservation after rechecking its exact existing unit and engine.' \
-		'                                Retains capture/logs; does not rebuild or verify the failed image.' \
-		'                                Refuses active, missing or foreign units and unresolved container journal states.' \
 		'  make provider/deployment/config DEPLOYMENT=<name> DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name>' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
 		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
@@ -452,12 +436,6 @@ runner/lock/write runner/lock/check runner/lock/upgrade:
 
 provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
 runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
-.PHONY: image-build/reconcile
-image-build/reconcile:
-	@[[ "$${IMAGE_BUILD_OPERATION_INPUT_ORIGIN:-}" == 'command line' && -n "$${IMAGE_BUILD_OPERATION_INPUT:-}" ]] || { \
-		printf '%s\n' 'Cannot reconcile an image-build reservation: set OPERATION to its absolute directory on the make command line.' >&2; exit 2; \
-	}; \
-	python3 -I -B scripts/selected-image-build.py reconcile "$${IMAGE_BUILD_OPERATION_INPUT}"
 runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
 runner/test/memory: override PROVIDER_DEPLOYMENT_ACTION := runner-memory-check
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
@@ -657,7 +635,7 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi; \
-	for input in WHEELHOUSE RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE NETWORK_INTERFACE OPERATION PRODUCT; do \
+	for input in WHEELHOUSE RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK NETWORK_INTERFACE PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		goal=provider/image/build; \
@@ -675,7 +653,7 @@ check/runner-selector:
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
 			printf '%s\n' 'A restricted operation input missed validation on an unrelated public goal.' >&2; exit 2; \
 		fi; \
-		if [[ "$$input" == RUNNER_WHEELHOUSE || "$$input" == RUNNER_BUILD_NETWORK || "$$input" == IMAGE_BUILD_INTERFACE ]]; then \
+		if [[ "$$input" == RUNNER_WHEELHOUSE || "$$input" == RUNNER_BUILD_NETWORK ]]; then \
 			for retired_goal in help runner/image/build; do \
 				if $(MAKE) --no-print-directory "$$retired_goal" "$$literal" >/dev/null 2> "$$diagnostic"; then \
 					printf '%s\n' 'A retired build input was silently accepted.' >&2; exit 2; \
@@ -693,14 +671,6 @@ check/runner-selector:
 		$(MAKE) --no-print-directory help "$$literal" >/dev/null 2> "$$tmp/help.stderr"; \
 		if [[ -e "$$tmp/expanded" || -s "$$tmp/help.stderr" ]]; then \
 			printf '%s\n' 'An operation input changed help rendering or evaluated Make syntax.' >&2; exit 2; \
-		fi; \
-		if [[ "$$input" == OPERATION ]]; then \
-			if $(MAKE) --no-print-directory image-build/reconcile "$$literal" >/dev/null 2> "$$diagnostic"; then \
-				printf '%s\n' 'An invalid operation path unexpectedly reconciled a build.' >&2; exit 2; \
-			fi; \
-			if [[ -e "$$tmp/expanded" ]] || ! grep -Fq 'Cannot complete the selected image-build operation' "$$diagnostic"; then \
-				printf '%s\n' 'Reconciliation evaluated Make syntax or missed operation-path admission.' >&2; exit 2; \
-			fi; \
 		fi; \
 	done; \
 	if $(MAKE) --no-print-directory packages/wheelhouse RUNNER=not_a_declared_runner > /dev/null 2> "$$diagnostic"; then \
