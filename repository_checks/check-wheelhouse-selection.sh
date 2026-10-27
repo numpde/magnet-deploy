@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_root=$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+fixture="$work/repo"
+mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/containers/provider" "$work/bin"
+cp "$source_root/Makefile" "$source_root/requirements.lock" \
+    "$source_root/provider-core-install.lock" "$source_root/provider-core-release.json" "$fixture/"
+cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
+cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
+for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py image-build-proxy.py; do
+    cp "$source_root/scripts/$name" "$fixture/scripts/"
+done
+
+# The fake records declarations and emits one authored publication artifact.
+# It never runs Python, resolves packages or starts an Engine container.
+cat > "$work/bin/docker" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1 $2" == '--context default' ]]
+shift 2
+action=$1
+shift
+case "$action" in
+    create)
+        for argument in "$@"; do
+            if [[ "$argument" == type=bind,src=*,dst=/input,readonly ]]; then
+                inputs=${argument#type=bind,src=}
+                inputs=${inputs%,dst=/input,readonly}
+            fi
+            if [[ "$argument" == type=bind,src=*,dst=/stage ]]; then
+                stage=${argument#type=bind,src=}
+                stage=${stage%,dst=/stage}
+            fi
+        done
+        printf '%s\n' authored-publication-bytes > "$stage/probe-1.0-py3-none-any.whl"
+        printf '%s %s\n' "${!#}" "$(head -1 "$inputs/requirements.lock")" >> "$SELECTION_LOG"
+        printf '%064d\n' "$(wc -l < "$SELECTION_LOG")"
+        ;;
+    start|rm) ;;
+    wait) printf '0\n' ;;
+    *) printf 'Unexpected Docker action in selection witness: %s\n' "$action" >&2; exit 2 ;;
+esac
+SH
+chmod 0755 "$work/bin/docker"
+export PATH="$work/bin:$PATH" SELECTION_LOG="$work/selection.log"
+export SHELL=/bin/bash
+: > "$SELECTION_LOG"
+
+declare_pair() {
+    local runner=$1 target=$2 directory="$fixture/models/$1/runner"
+    mkdir -p "$directory/targets/$target"
+    printf '[project]\nname = "%s"\n' "$runner" > "$directory/pyproject.toml"
+    cp "$source_root/models/e_01_jvae_nmrexp/runner/build-requirements.lock" "$directory/"
+    cp "$source_root/models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/Dockerfile.lock" \
+        "$source_root/models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/Dockerfile.lock.dockerignore" \
+        "$directory/targets/$target/"
+    printf '# selection: %s/%s\n' "$runner" "$target" > "$directory/targets/$target/requirements.lock"
+}
+
+declare_pair first_runner cpu-x86_64
+inventory_before=$(sha256sum "$fixture/scripts/list-runner-targets.sh")
+[[ "$($fixture/scripts/list-runner-targets.sh)" == 'RUNNER=first_runner TARGET=cpu-x86_64' ]]
+declare_pair newly_declared added-target
+[[ "$(sha256sum "$fixture/scripts/list-runner-targets.sh")" == "$inventory_before" ]]
+
+# Exercise the existing real TTY prompts: all runners, then all eligible targets.
+printf -v command '%q ' make --no-print-directory -C "$fixture" packages/wheelhouse \
+    WHEELHOUSE=cache NETWORK_INTERFACE=system
+printf '1\n1\n' | timeout 20s script --quiet --return --command "$command" /dev/null > "$work/menu.log"
+grep -Fq 'Select RUNNER:' "$work/menu.log"
+grep -Fq 'newly_declared' "$work/menu.log"
+grep -Fq 'Select TARGET:' "$work/menu.log"
+grep -Fq 'added-target' "$work/menu.log"
+[[ $(wc -l < "$SELECTION_LOG") == 3 ]]
+grep -q '^common ' "$SELECTION_LOG"
+grep -Fxq 'native # selection: first_runner/cpu-x86_64' "$SELECTION_LOG"
+grep -Fxq 'native # selection: newly_declared/added-target' "$SELECTION_LOG"
+[[ "$(<"$fixture/cache/probe-1.0-py3-none-any.whl")" == authored-publication-bytes ]]
+
+: > "$SELECTION_LOG"
+if make --no-print-directory -C "$fixture" packages/wheelhouse \
+    RUNNER=first_runner TARGET=added-target WHEELHOUSE=unsupported NETWORK_INTERFACE=system \
+    > "$work/unsupported.log" 2>&1; then
+    printf '%s\n' 'An undeclared runner/target combination reached wheelhouse population.' >&2
+    exit 2
+fi
+grep -Fq 'Cannot populate WHEELHOUSE' "$work/unsupported.log"
+[[ ! -s "$SELECTION_LOG" && ! -e "$fixture/unsupported" ]]
+if make --no-print-directory -C "$fixture" packages/wheelhouse \
+    RUNNER=all TARGET=all WHEELHOUSE=/ NETWORK_INTERFACE=system > "$work/root.log" 2>&1; then
+    printf '%s\n' 'Filesystem-root WHEELHOUSE reached wheel download preparation.' >&2
+    exit 2
+fi
+grep -Fq 'Cannot use the filesystem root' "$work/root.log"
+[[ ! -s "$SELECTION_LOG" ]]
+for kind in directory directory-symlink; do
+    pool="$fixture/conflict-$kind"
+    outside="$work/outside-$kind"
+    mkdir -p "$pool" "$outside"
+    if [[ "$kind" == directory ]]; then
+        mkdir "$pool/probe-1.0-py3-none-any.whl"
+    else
+        ln -s "$outside" "$pool/probe-1.0-py3-none-any.whl"
+    fi
+    if make --no-print-directory -C "$fixture" packages/wheelhouse \
+        RUNNER=all TARGET=all WHEELHOUSE="$pool" NETWORK_INTERFACE=system > "$work/$kind.log" 2>&1; then
+        printf '%s\n' 'A non-regular pool destination was accepted for publication.' >&2
+        exit 2
+    fi
+    grep -Fq 'Cannot publish package probe-1.0-py3-none-any.whl' "$work/$kind.log"
+    [[ ! -e "$pool/probe-1.0-py3-none-any.whl/probe-1.0-py3-none-any.whl" ]]
+    [[ ! -e "$outside/probe-1.0-py3-none-any.whl" ]]
+done
+printf '%s\n' 'Wheelhouse choices discover new declarations and reject unsupported pairs before effects.'

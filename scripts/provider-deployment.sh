@@ -34,13 +34,8 @@ if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]
 fi
 readonly provider_product_selection
 
-if [[ -n "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN:-}" && "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN}" != undefined ]]; then
-    [[ "$action" == runner-build ]] || fail \
-        'Cannot use IMAGE_BUILD_INTERFACE: runner/image/build uses routing selection; provider/image/build installs from WHEELHOUSE offline.'
-    [[ "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN}" == 'command line' ]] || fail \
-        'Cannot use IMAGE_BUILD_INTERFACE from ambient or file-based configuration: supply it explicitly on the make command line.'
-    [[ "${IMAGE_BUILD_INTERFACE_INPUT:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || fail \
-        'Cannot begin the image build: set IMAGE_BUILD_INTERFACE=system for normal routing, or name one interface using 1-15 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. No build was started.'
+if [[ -n "${NETWORK_INTERFACE_INPUT_ORIGIN:-}" && "${NETWORK_INTERFACE_INPUT_ORIGIN}" != undefined ]]; then
+    fail 'Cannot use NETWORK_INTERFACE here: packages/wheelhouse owns acquisition routing; image builds consume prepared inputs offline.'
 fi
 
 reject_command_line_input() {
@@ -898,26 +893,6 @@ cleanup_image_build_context() {
     exit "$primary_status"
 }
 
-# Use the existing terminal/explicit-input choice before capture or build
-# effects. Interface names come from this host, not a shared routing default.
-resolve_image_build_interface() {
-    local -n interface_output=$1
-    local -a choices=(system)
-    local path name
-    for path in /sys/class/net/*; do
-        [[ -e "$path" ]] || continue
-        name=${path##*/}
-        [[ "$name" == system || "$name" == lo ]] || choices+=("$name")
-    done
-    resolve_operator_input interface_output IMAGE_BUILD_INTERFACE \
-        "${IMAGE_BUILD_INTERFACE_INPUT_ORIGIN:-undefined}" "${IMAGE_BUILD_INTERFACE_INPUT:-}" "${choices[@]}" || return
-    [[ "$interface_output" == system || \
-        ( "$interface_output" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ && -e "/sys/class/net/$interface_output" ) ]] || {
-        operator_input_error 'Cannot begin the image build: choose system routing or an available network interface. No build was started.'
-        return
-    }
-}
-
 # An already-admitted Git revision crosses this boundary only as a verified
 # local image identity. Private capture state is removed before success is
 # reported; failures preserve whether Docker may have changed the local tag.
@@ -927,15 +902,9 @@ build_captured_image() {
     shift 3
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] ||
         fail 'captured image build received a malformed Git revision'
-    local build_interface=system wheelhouse=''
-    if [[ "$component" == runner ]]; then
-        resolve_image_build_interface build_interface || exit $?
-    fi
+    local wheelhouse=''
     if [[ "$component" == provider || "$component" == runner ]]; then
-        resolve_operator_input wheelhouse WHEELHOUSE \
-            "${WHEELHOUSE_INPUT_ORIGIN:-undefined}" "${WHEELHOUSE_INPUT:-}" || exit $?
-        [[ "$wheelhouse" == /* ]] || fail \
-            "Cannot build the $component image: WHEELHOUSE must be an absolute directory. No image build was started."
+        resolve_wheelhouse_input wheelhouse || exit $?
     fi
 
     local deadline dockerfile rerun runner='' target=''
@@ -952,7 +921,7 @@ build_captured_image() {
                 'provider captured image build accepts no component coordinates'
             deadline=10m
             dockerfile=containers/provider/Dockerfile
-            rerun="Rerun: make provider/image/build PRODUCT=$provider_product_selection WHEELHOUSE=$wheelhouse"
+            printf -v rerun 'Rerun: make provider/image/build PRODUCT=%s WHEELHOUSE=%q' "$provider_product_selection" "$wheelhouse"
             provider_contract_inventory="$(render_provider_contract_inventory)"
             materialize_arguments+=("$provider_product_selection")
             component_build_arguments=(
@@ -967,7 +936,7 @@ build_captured_image() {
             target=$2
             deadline=6h
             dockerfile="models/$runner/runner/Dockerfile.runner"
-            rerun="Rerun: make runner/image/build RUNNER=$runner TARGET=$target IMAGE_BUILD_INTERFACE=$build_interface WHEELHOUSE=$wheelhouse"
+            printf -v rerun 'Rerun: make runner/image/build RUNNER=%s TARGET=%s WHEELHOUSE=%q' "$runner" "$target" "$wheelhouse"
             materialize_arguments+=("$runner" "$target")
             ;;
         *) fail "unknown captured image component: $component" ;;
@@ -1023,42 +992,13 @@ build_captured_image() {
         "Cannot begin $component image build: the local image reference could not be derived. No Docker image build was started."
 
     local -a captured_build_arguments=(
-        --pull --platform "$image_platform"
+        --pull=false --network none --platform "$image_platform"
         "${component_build_arguments[@]}"
         --build-arg "SOURCE_REVISION=$revision" --build-arg "IMAGE_INPUT_ID=$input_id"
         --file "$image_build_context/$dockerfile" --tag "$image_reference" "$image_build_context"
     )
-    if [[ "$component" == provider ]]; then
-        captured_build_arguments=(--pull=false --network none "${captured_build_arguments[@]:1}")
-    fi
-    local selected_operation='' exported_image_id=''
     status=0
-    if [[ "$build_interface" != system ]]; then
-        local selected_builder="$repo_root/scripts/selected-image-build.py"
-        require_source_file "$selected_builder"
-        # prepare cannot launch a service. Until it returns, this caller still
-        # owns capture cleanup; afterward the operation owns it through join.
-        selected_operation="$(python3 -I -B "$selected_builder" prepare \
-            --checkout "$repo_root" --capture "$image_build_context" \
-            --interface "$build_interface" --deadline "$deadline" \
-            -- "${captured_build_arguments[@]}")" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot prepare the interface-selected image build. No build service was launched.'
-        [[ "$selected_operation" == "$repo_root/state/image-builds/operation."* && \
-            "${selected_operation##*/}" =~ ^operation\.[0-9a-f]{32}$ ]] || fail \
-            'Cannot admit the prepared build operation: its owned path is invalid. No build service was launched.'
-        image_build_context=''
-        # Only Docker is wrapped; ordinary shell utilities retain their PATH.
-        # The wrapper itself execs Docker in the frozen credential-free env.
-        export PATH="$selected_operation/caller-bin:$PATH"
-        exported_image_id="$(python3 -I -B "$selected_operation/helper.py" launch "$selected_operation")" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            "Cannot complete the selected $component image build. Operation and captured inputs remain at $selected_operation; no image success was reported."
-        [[ "$exported_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
-            'Cannot admit the selected image build: its exporter identity is invalid. Operation files and captured inputs remain.'
-    else
-        run_bounded "$deadline" docker build "${captured_build_arguments[@]}" || status=$?
-    fi
+    run_bounded "$deadline" docker build "${captured_build_arguments[@]}" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot complete $component image build: Docker did not finish successfully within outer deadline $deadline for $image_reference." \
         'The inputs-tagged image or build cache may exist locally, but its final identity was not verified.' \
@@ -1076,8 +1016,6 @@ build_captured_image() {
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot confirm the completed $component image build: Docker reported success, but the content-selected tag did not yield its expected identity." \
         "The local tag may have changed: $image_reference"
-    [[ -z "$exported_image_id" || "$image_id" == "$exported_image_id" ]] || fail \
-        'Cannot admit the selected image: the existing tag resolver returned a different immutable ID from the exporter. The tag may have changed; operation files and captured inputs remain.'
     if [[ "$component" == provider ]]; then
         require_provider_contract_inventory \
             "$image_id" "$provider_contract_inventory"
@@ -1087,14 +1025,7 @@ build_captured_image() {
     image_build_context=''
     trap - EXIT
     status=0
-    if [[ -n "$selected_operation" ]]; then
-        completed_context=$selected_operation
-        python3 -I -B "$selected_operation/helper.py" finish "$selected_operation" || status=$?
-        (( status == 0 )) || exit_external_failure "$status" \
-            "The $component image was built and verified, but disposal of the selected operation did not finish: $selected_operation. The helper diagnostic identifies the disposal phase; no rebuild is required."
-    else
-        rm -rf -- "$completed_context" || status=$?
-    fi
+    rm -rf -- "$completed_context" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         "The $component image was built and verified, but its captured build context could not be removed and may remain: $completed_context"
     printf 'built and verified %s image=%s revision=%s inputs=%s\n' \

@@ -8,6 +8,36 @@ operator_input_error() {
     return 2
 }
 
+resolve_wheelhouse_input() {
+    local -n wheelhouse_output=$1
+    local wheelhouse_value=''
+    resolve_operator_input wheelhouse_value WHEELHOUSE \
+        "${WHEELHOUSE_INPUT_ORIGIN:-undefined}" "${WHEELHOUSE_INPUT:-}" || return
+    [[ -n "$wheelhouse_value" ]] || {
+        operator_input_error 'Cannot select WHEELHOUSE: supply a cache directory path.'
+        return
+    }
+    wheelhouse_output=$(realpath -m -- "$wheelhouse_value")
+}
+
+resolve_network_interface() {
+    local -n network_output=$1
+    local -a network_choices=(system)
+    local network_path network_name
+    for network_path in /sys/class/net/*; do
+        [[ -e "$network_path" ]] || continue
+        network_name=${network_path##*/}
+        [[ "$network_name" == system || "$network_name" == lo ]] || network_choices+=("$network_name")
+    done
+    resolve_operator_input network_output NETWORK_INTERFACE \
+        "${NETWORK_INTERFACE_INPUT_ORIGIN:-undefined}" "${NETWORK_INTERFACE_INPUT:-}" "${network_choices[@]}" || return
+    [[ "$network_output" == system || \
+        ( "$network_output" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ && -e "/sys/class/net/$network_output" ) ]] || {
+        operator_input_error 'Cannot select network routing: choose system or an available host interface.'
+        return
+    }
+}
+
 validate_deployment_name() {
     [[ $# -eq 1 ]] || return 2
     [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {

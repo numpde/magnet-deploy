@@ -6,11 +6,15 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
+ifneq ($(origin IMAGE_BUILD_INTERFACE),undefined)
+$(error Cannot use IMAGE_BUILD_INTERFACE: packages/wheelhouse uses NETWORK_INTERFACE; image builds consume prepared inputs offline)
+endif
+
 ifneq ($(origin RUNNER_WHEELHOUSE),undefined)
 $(error Cannot use RUNNER_WHEELHOUSE: the G01-only wheel input was removed; image builds use locked dependencies and the shared download cache)
 endif
 ifneq ($(origin RUNNER_BUILD_NETWORK),undefined)
-$(error Cannot use RUNNER_BUILD_NETWORK: the G01-only offline build mode was removed; use IMAGE_BUILD_INTERFACE to choose build routing)
+$(error Cannot use RUNNER_BUILD_NETWORK: packages/wheelhouse uses NETWORK_INTERFACE for acquisition; image builds consume prepared inputs offline)
 endif
 
 override DOCKER_COMPOSE := docker compose
@@ -38,8 +42,8 @@ override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
 unexport WHEELHOUSE
 export WHEELHOUSE_INPUT WHEELHOUSE_INPUT_ORIGIN
 ifneq ($(WHEELHOUSE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/image/build runner/image/build test-image/base/build,$(MAKECMDGOALS)),)
-$(error Cannot use WHEELHOUSE: select provider/image/build, runner/image/build, test-image/base/build or help)
+ifneq ($(filter-out help packages/wheelhouse provider/image/build runner/image/build test-image/base/build,$(MAKECMDGOALS)),)
+$(error Cannot use WHEELHOUSE: select packages/wheelhouse, provider/image/build, runner/image/build, test-image/base/build or help)
 endif
 endif
 override DELIVERY_BINDINGS_INPUT := $(value DELIVERY_BINDINGS)
@@ -55,8 +59,8 @@ override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
 override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
-override IMAGE_BUILD_INTERFACE_INPUT := $(value IMAGE_BUILD_INTERFACE)
-override IMAGE_BUILD_INTERFACE_INPUT_ORIGIN := $(origin IMAGE_BUILD_INTERFACE)
+override NETWORK_INTERFACE_INPUT := $(value NETWORK_INTERFACE)
+override NETWORK_INTERFACE_INPUT_ORIGIN := $(origin NETWORK_INTERFACE)
 override IMAGE_BUILD_OPERATION_INPUT := $(value OPERATION)
 override IMAGE_BUILD_OPERATION_INPUT_ORIGIN := $(origin OPERATION)
 ifneq ($(IMAGE_BUILD_OPERATION_INPUT_ORIGIN),undefined)
@@ -64,9 +68,9 @@ ifneq ($(filter-out help image-build/reconcile,$(MAKECMDGOALS)),)
 $(error Cannot use OPERATION: select image-build/reconcile or help)
 endif
 endif
-ifneq ($(IMAGE_BUILD_INTERFACE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help runner/image/build,$(MAKECMDGOALS)),)
-$(error Cannot use IMAGE_BUILD_INTERFACE: select runner/image/build or help; provider/image/build installs from WHEELHOUSE offline)
+ifneq ($(NETWORK_INTERFACE_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help packages/wheelhouse,$(MAKECMDGOALS)),)
+$(error Cannot use NETWORK_INTERFACE: select packages/wheelhouse or help; image builds consume WHEELHOUSE offline)
 endif
 endif
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
@@ -138,14 +142,14 @@ export CLIENT_CREDENTIAL_INPUT CLIENT_CREDENTIAL_INPUT_ORIGIN OUTPUT_INPUT OUTPU
 export API_CLIENT_IMAGE_INPUT API_CLIENT_IMAGE_INPUT_ORIGIN G01_RUNNER_IMAGE_INPUT G01_RUNNER_IMAGE_INPUT_ORIGIN
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK NETWORK_INTERFACE OPERATION GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
 unexport DELIVERY_BINDINGS DELIVERY_BINDING
 export DELIVERY_BINDINGS_INPUT DELIVERY_BINDINGS_INPUT_ORIGIN DELIVERY_BINDING_INPUT DELIVERY_BINDING_INPUT_ORIGIN
-export IMAGE_BUILD_INTERFACE_INPUT IMAGE_BUILD_INTERFACE_INPUT_ORIGIN
+export NETWORK_INTERFACE_INPUT NETWORK_INTERFACE_INPUT_ORIGIN
 export IMAGE_BUILD_OPERATION_INPUT IMAGE_BUILD_OPERATION_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN
@@ -224,7 +228,11 @@ help:
 		'  make provider/deployment/list List initialized deployments.' \
 		'  First deployment: initialize, select shared delivery, edit scientific policy and targets, build images, then run up.' \
 		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
-		'  make provider/image/build WHEELHOUSE=/absolute/wheelhouse' \
+		'  make packages/wheelhouse WHEELHOUSE=<directory> NETWORK_INTERFACE=<interface> RUNNER=<runner|all> TARGET=<target|all>' \
+		'                                Choose a runner or all, then a target or all; omitted choices prompt interactively.' \
+		'                                Includes common provider/test dependencies and each selected declared pair independently.' \
+		'                                The additive pool is shared across targets; relative paths use the current directory.' \
+		'  make provider/image/build WHEELHOUSE=<directory>' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT=default (also used when omitted), g01_local or proart selects its package.' \
 		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
@@ -232,15 +240,13 @@ help:
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
 		'                                Config, up, status and runner logs read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
-		'  make runner/image/build RUNNER=<runner> TARGET=<target> WHEELHOUSE=/absolute/wheelhouse' \
+		'  make runner/image/build RUNNER=<runner> TARGET=<target> WHEELHOUSE=<directory>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'  Provider, test-base and native SDK dependencies install offline from WHEELHOUSE.' \
-		'  If IMAGE_BUILD_INTERFACE is omitted, runner builds prompt once: choose system or a host interface.' \
-		'  Unattended runner builds require IMAGE_BUILD_INTERFACE=system or IMAGE_BUILD_INTERFACE=<interface>.' \
-		'  A named interface routes cooperative build HTTP/DNS through that device; it is not an egress firewall.' \
-		'  Named-interface builds require private state/image-build.toml with schema_id="magnet.image-build.v1"' \
-		'  and apparmor_profile naming an existing host-loaded AppArmor profile for rootless BuildKit.' \
+		'  Provider, test-base and native dependencies install offline from WHEELHOUSE; prepare base/frontend images separately.' \
+		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
+		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
+		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \
 		'  make image-build/reconcile OPERATION=/absolute/checkout/state/image-builds/operation.<nonce>' \
 		'                                Retire a failed reservation after rechecking its exact existing unit and engine.' \
 		'                                Retains capture/logs; does not rebuild or verify the failed image.' \
@@ -378,13 +384,16 @@ help:
 runner/list:
 	@scripts/list-runner-targets.sh
 
+.PHONY: packages/wheelhouse
+packages/wheelhouse:
+	@bash scripts/download-wheels.sh
+
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
 test-image/base/build:
 	@$(NON_ROOT_GUARD); \
 	source scripts/operator-input.sh; \
-	resolve_operator_input wheelhouse WHEELHOUSE "$(WHEELHOUSE_INPUT_ORIGIN)" "$$WHEELHOUSE_INPUT"; \
-	[[ "$$wheelhouse" == /* ]] || { printf '%s\n' 'Cannot prepare test dependencies: WHEELHOUSE must be an absolute directory.' >&2; exit 2; }; \
+	resolve_wheelhouse_input wheelhouse; \
 	context="$$(mktemp -d)"; trap 'rm -rf -- "$$context"' EXIT; \
 	cp pyproject.toml requirements.lock provider-core-install.lock provider-core-release.json "$$context/"; \
 	cp containers/test/Dockerfile.base "$$context/Dockerfile"; \
@@ -570,6 +579,9 @@ g01-release/write:
 	@models/g_01_nmr_forward/render_release.sh --write
 
 check/container-posture: override TEST_SUITE := repository
+.PHONY: check/wheelhouse
+check/wheelhouse: check/test-image
+	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheel_download.py
 .PHONY: check/g01-provider-peer
 check/g01-provider-peer: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/unit --pattern test_g01_provider_process_fixture.py
@@ -623,11 +635,11 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi; \
-	for input in WHEELHOUSE RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE OPERATION PRODUCT; do \
+	for input in WHEELHOUSE RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK IMAGE_BUILD_INTERFACE NETWORK_INTERFACE OPERATION PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		goal=provider/image/build; \
-		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot prepare test dependencies'; fi; \
+		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot stage wheels'; fi; \
 		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
 		if $(MAKE) --no-print-directory "$$goal" "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid operation input unexpectedly reached provider image preparation.' >&2; exit 2; \
@@ -641,7 +653,7 @@ check/runner-selector:
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
 			printf '%s\n' 'A restricted operation input missed validation on an unrelated public goal.' >&2; exit 2; \
 		fi; \
-		if [[ "$$input" == RUNNER_WHEELHOUSE || "$$input" == RUNNER_BUILD_NETWORK ]]; then \
+		if [[ "$$input" == RUNNER_WHEELHOUSE || "$$input" == RUNNER_BUILD_NETWORK || "$$input" == IMAGE_BUILD_INTERFACE ]]; then \
 			for retired_goal in help runner/image/build; do \
 				if $(MAKE) --no-print-directory "$$retired_goal" "$$literal" >/dev/null 2> "$$diagnostic"; then \
 					printf '%s\n' 'A retired build input was silently accepted.' >&2; exit 2; \
@@ -669,6 +681,17 @@ check/runner-selector:
 			fi; \
 		fi; \
 	done; \
+	if $(MAKE) --no-print-directory packages/wheelhouse RUNNER=not_a_declared_runner > /dev/null 2> "$$diagnostic"; then \
+		printf '%s\n' 'Wheelhouse population unexpectedly accepted an undeclared RUNNER.' >&2; exit 2; \
+	fi; \
+	grep -Fq 'Cannot select package runners' "$$diagnostic"; \
+	if $(MAKE) --no-print-directory packages/wheelhouse \
+		RUNNER=all 'TARGET=$$(shell touch '"$$tmp"'/expanded)' > /dev/null 2> "$$diagnostic"; then \
+		printf '%s\n' 'Wheelhouse population unexpectedly accepted an undeclared TARGET.' >&2; exit 2; \
+	fi; \
+	if [[ -e "$$tmp/expanded" ]] || ! grep -Fq 'Cannot populate WHEELHOUSE' "$$diagnostic"; then \
+		printf '%s\n' 'Wheelhouse TARGET was evaluated or missed inventory admission.' >&2; exit 2; \
+	fi; \
 	for proof in provider/test/g01-recovery provider/test/g01-start-replay; do \
 		if $(MAKE) --no-print-directory "$$proof" PRODUCT=g01_local > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'A fixed G01 proof unexpectedly accepted PRODUCT.' >&2; exit 2; \
@@ -676,7 +699,8 @@ check/runner-selector:
 		if ! grep -Fq 'Cannot use PRODUCT' "$$diagnostic"; then \
 			printf '%s\n' 'A fixed G01 proof missed product-input admission.' >&2; exit 2; \
 		fi; \
-	done
+	done; \
+	bash repository_checks/check-wheelhouse-selection.sh
 
 check/interpreter-model-behavior:
 	@repository_checks/check-interpreter-model-behavior.sh

@@ -136,6 +136,7 @@ COPY --chown=65532:65532 config/provider.toml.example /reviewed-root/config/prov
 RUN python -P /test-suites/repository/verify_test_image_build_context.py
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
 COPY --chown=65532:65532 scripts/stage-wheels.py /reviewed-root/scripts/stage-wheels.py
+COPY --chown=65532:65532 scripts/download-wheels.py /reviewed-root/scripts/download-wheels.py
 COPY --chown=65532:65532 scripts/install-native-sdk.py /reviewed-root/scripts/install-native-sdk.py
 COPY --chown=65532:65532 provider-core-release.json provider-core-install.lock /reviewed-root/
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh

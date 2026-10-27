@@ -24,7 +24,7 @@ mkdir -p "$fixture/scripts" "$git_template" "$test_tools"
 mkdir -m 0700 "$work/runtime"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
-export IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT=''
+export NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT=''
 export PRODUCT_INPUT_ORIGIN=undefined PRODUCT_INPUT=''
 for script in \
     image-build-inputs.sh \
@@ -431,7 +431,7 @@ run_provider_build() {
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
-        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN=undefined IMAGE_BUILD_INTERFACE_INPUT='' \
+        NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT='' \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$provider_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
@@ -511,7 +511,7 @@ run_provider_build WHEELHOUSE_INPUT_ORIGIN=undefined WHEELHOUSE_INPUT=''
     "$(<"$build_stderr")" == *'must be set on the make command line'* ]] ||
     fail 'an unattended provider build silently selected a cache'
 
-run_provider_build IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system
+run_provider_build NETWORK_INTERFACE_INPUT_ORIGIN='command line' NETWORK_INTERFACE_INPUT=system
 [[ "$build_status" == 2 && ! -s "$docker_log" ]] ||
     fail 'offline provider build accepted a network-route input'
 
@@ -600,7 +600,7 @@ run_runner_build() {
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
-        IMAGE_BUILD_INTERFACE_INPUT_ORIGIN='command line' IMAGE_BUILD_INTERFACE_INPUT=system \
+        NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT='' \
         RUNNER_INPUT=test_runner \
         RUNNER_INPUT_ORIGIN='command line' \
         TARGET_INPUT=cpu \
@@ -624,7 +624,7 @@ mapfile -t build_commands < "$docker_log"
 [[ "$runner_build_status" == 0 && ! -s "$runner_stderr" && \
     "$(<"$runner_check_log")" == '--target cpu' && \
     ${#build_commands[@]} -eq 2 && \
-    "${build_commands[0]}" == *"build --pull --platform linux/amd64"* && \
+    "${build_commands[0]}" == *"build --pull=false --network none --platform linux/amd64"* && \
     "${build_commands[0]}" == *"--build-arg RUNNER_TARGET=cpu"* && \
     "${build_commands[0]}" == *"--build-arg RUNNER_REF=test_runner"* && \
     "${build_commands[0]}" == *"--build-arg RUNNER_CONTRACT_ID=fixture.test-runner.v1"* && \

@@ -74,23 +74,30 @@ and TLS trust; successful input freezing does not establish API reachability.
 
 ### Build and inspect
 
-Prepare the released shared wheel and its dependencies in an explicit common
-wheelhouse, following the shared service's acquisition instructions. The
-checked-in release pin and install lock identify the consumed release. Provider
-and test-base dependency installation run offline; missing or mismatched wheels
-fail locally. Native runner images use the same wheelhouse for the full shared
-SDK closure. Their scientific dependencies retain the selected target lock and
-network interface; SDK installation refuses conflicting installed versions.
+Prepare dependencies in an explicit common wheelhouse. The acquisition command
+offers declared runners or `all`, then their supported targets or `all`, using
+the existing inventory. Supply both selectors in unattended commands. Each
+selected environment keeps its own locks, Python image and package catalogs;
+common provider/test dependencies are prepared independently. Cached files are
+reused, new files are added, and conflicting existing bytes are preserved.
+
+The checked-in shared release pin and install lock govern its exact GitHub
+wheel; owned packages do not fall back to PyPI. Prepare the declared Python and
+build-frontend images separately. Provider, test-base and native dependency
+installation then runs offline from WHEELHOUSE; missing or mismatched files
+fail locally. SDK installation refuses conflicting scientific package versions.
 
 ```sh
-make test-image/base/build WHEELHOUSE=/absolute/wheelhouse
-make provider/image/build WHEELHOUSE=/absolute/wheelhouse
-make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64 WHEELHOUSE=/absolute/wheelhouse
+make packages/wheelhouse WHEELHOUSE=cache/wheels NETWORK_INTERFACE=system RUNNER=all TARGET=cpu-x86_64
+make test-image/base/build WHEELHOUSE=cache/wheels
+make provider/image/build WHEELHOUSE=cache/wheels
+make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64 WHEELHOUSE=cache/wheels
 ```
 
 Build capture requires a clean committed checkout. Provider and runner images
 have independent input identities; a matching image can be reused across
-unrelated commits. Runner builds retain their explicit network-interface choice.
+unrelated commits. Image builds use `--pull=false --network none` and do not
+request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
 
 Select the same shared definition and binding for preview and startup:
 
@@ -148,8 +155,8 @@ make test
 The command rebuilds current source in the reviewed CPU test image and runs
 without network access, credentials, OpenAI, a GPU, or a Docker socket inside
 the container. Host Python is not a supported verification lane. Dependency
-resolution and runner-image construction are explicit networked operations
-documented by `make help`.
+resolution and package acquisition are explicit networked operations documented
+by `make help`. Image construction consumes the prepared dependencies offline.
 
 With a built runner image, `make runner/test/memory RUNNER=<runner> TARGET=<target>`
 runs the existing composition proof and reads Linux `memory.peak` after child
