@@ -6,13 +6,6 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-ifneq ($(origin RUNNER_WHEELHOUSE),undefined)
-$(error Cannot use RUNNER_WHEELHOUSE: the G01-only wheel input was removed; image builds use locked dependencies and the shared download cache)
-endif
-ifneq ($(origin RUNNER_BUILD_NETWORK),undefined)
-$(error Cannot use RUNNER_BUILD_NETWORK: packages/wheelhouse uses NETWORK_INTERFACE for acquisition; image builds consume prepared inputs offline)
-endif
-
 override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
@@ -80,8 +73,6 @@ override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
 override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
 override INTERPRETER_REPEATS_INPUT_ORIGIN := $(origin REPEATS)
-override INTERPRETER_MOLECULE_INPUT := $(value MOLECULE)
-override INTERPRETER_MOLECULE_INPUT_ORIGIN := $(origin MOLECULE)
 override INTERPRETER_CASE_INPUT := $(value CASE)
 override INTERPRETER_CASE_INPUT_ORIGIN := $(origin CASE)
 override INTERPRETER_ENDPOINT_INPUT := $(value ENDPOINT)
@@ -139,7 +130,7 @@ export CLIENT_CREDENTIAL_INPUT CLIENT_CREDENTIAL_INPUT_ORIGIN OUTPUT_INPUT OUTPU
 export API_CLIENT_IMAGE_INPUT API_CLIENT_IMAGE_INPUT_ORIGIN G01_RUNNER_IMAGE_INPUT G01_RUNNER_IMAGE_INPUT_ORIGIN
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK NETWORK_INTERFACE GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET PRODUCT READER_PRODUCT NETWORK_INTERFACE GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
@@ -150,7 +141,7 @@ export NETWORK_INTERFACE_INPUT NETWORK_INTERFACE_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
-export INTERPRETER_MOLECULE_INPUT INTERPRETER_MOLECULE_INPUT_ORIGIN INTERPRETER_CASE_INPUT INTERPRETER_CASE_INPUT_ORIGIN
+export INTERPRETER_CASE_INPUT INTERPRETER_CASE_INPUT_ORIGIN
 export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN
 export INTERPRETER_LIST_INPUT INTERPRETER_LIST_INPUT_ORIGIN
 export INTERPRETER_ENDPOINT_INPUT INTERPRETER_ENDPOINT_INPUT_ORIGIN
@@ -256,7 +247,7 @@ help:
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
 		'                                The shared outbox owns terminal publication after durable local acknowledgment.' \
-		'                                After readiness, prunes superseded frozen inputs; legacy terminal state remains preserved.' \
+		'                                After readiness, prunes superseded frozen inputs.' \
 		'                                Retained runner volumes are not removed.' \
 		'  make provider/deployment/status DEPLOYMENT=<name>' \
 		'                                Show provider identity, each implementation runner, checkout, retained volumes, then lifecycle.' \
@@ -635,7 +626,7 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]]; then \
 		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi; \
-	for input in WHEELHOUSE RUNNER_WHEELHOUSE RUNNER_BUILD_NETWORK NETWORK_INTERFACE PRODUCT; do \
+	for input in WHEELHOUSE NETWORK_INTERFACE PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		goal=provider/image/build; \
@@ -652,21 +643,6 @@ check/runner-selector:
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
 			printf '%s\n' 'A restricted operation input missed validation on an unrelated public goal.' >&2; exit 2; \
-		fi; \
-		if [[ "$$input" == RUNNER_WHEELHOUSE || "$$input" == RUNNER_BUILD_NETWORK ]]; then \
-			for retired_goal in help runner/image/build; do \
-				if $(MAKE) --no-print-directory "$$retired_goal" "$$literal" >/dev/null 2> "$$diagnostic"; then \
-					printf '%s\n' 'A retired build input was silently accepted.' >&2; exit 2; \
-				fi; \
-				if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
-					printf '%s\n' 'A retired build input was evaluated or missed early rejection.' >&2; exit 2; \
-				fi; \
-				if env "$$input=" $(MAKE) --no-print-directory "$$retired_goal" >/dev/null 2> "$$diagnostic"; then \
-					printf '%s\n' 'An empty retired ambient build input was silently accepted.' >&2; exit 2; \
-				fi; \
-				grep -Fq "Cannot use $$input" "$$diagnostic"; \
-			done; \
-			continue; \
 		fi; \
 		$(MAKE) --no-print-directory help "$$literal" >/dev/null 2> "$$tmp/help.stderr"; \
 		if [[ -e "$$tmp/expanded" || -s "$$tmp/help.stderr" ]]; then \
@@ -779,9 +755,6 @@ interpreter/model-behavior:
 	fi; \
 	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
 		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
-	fi; \
-	if [[ "$${INTERPRETER_MOLECULE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'MOLECULE has been retired; select an E01 scenario with CASE=<molecule>__<case>.' >&2; exit 2; \
 	fi; \
 	if [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" == 'command line' && ! "$$case_id" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
 		printf '%s\n' 'CASE must be a scenario ID.' >&2; exit 2; \

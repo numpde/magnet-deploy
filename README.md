@@ -243,12 +243,6 @@ unresolved. The provider does not infer failure from a missing queue row or
 synthesize an orphan FAIL. API expiry remains server-owned; this work does not
 qualify production expiry maintenance.
 
-Before adopting shared delivery, replacement checks the old private terminal
-volume offline and read-only. Unresolved or unrecognized state refuses startup
-and preserves the volume. Closed history may remain; it is never imported,
-republished or deleted by this cutover. Recover unresolved old obligations with
-the previous owning revision before adopting the new producer.
-
 See `notes/040_shared_terminal_handoff_20261026.txt` for the current boundary and
 qualification limits. Older journal/reconciliation notes record displaced
 implementations and do not define current commands.

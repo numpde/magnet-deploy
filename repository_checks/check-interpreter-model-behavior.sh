@@ -8,7 +8,7 @@ mkdir -p "$temporary_root/bin" "$temporary_root/interpreter-config"
 cp "$repo_root/repository_checks/fixtures/fake-interpreter-lane-docker.sh" \
     "$temporary_root/bin/docker"
 chmod 755 "$temporary_root/bin/docker"
-unset IMPLEMENTATION MODE MOLECULE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
+unset IMPLEMENTATION MODE CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE REPEATS SHOW_MODEL_OUTPUT LIST REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
 
 docker_log="$temporary_root/docker.log"
 diagnostic="$temporary_root/diagnostic"
@@ -145,7 +145,7 @@ fi
 grep -Fq 'IMPLEMENTATION must be set on the make command line.' "$diagnostic"
 [[ ! -s "$docker_log" ]]
 
-for rejected in 'IMPLEMENTATION=' 'IMPLEMENTATION=e02 MOLECULE=' \
+for rejected in 'IMPLEMENTATION=' \
     'ENDPOINT=' 'ENDPOINT=../escape' \
     'CONTINUE_ON_TRANSPORT_FAILURE=' 'CONTINUE_ON_TRANSPORT_FAILURE=2' \
     'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \

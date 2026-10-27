@@ -1161,7 +1161,6 @@ chmod 0400 "$external_sentinel"
 ln -s "$external_sentinel" "$stale_stage"
 run_deployment_up \
     FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
-    FAKE_DOCKER_VOLUME_OUTPUT=$'magnet-deploy-provider-test_provider-state\tmagnet-deploy-provider-test\tprovider-state\ttest' \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
@@ -1175,9 +1174,6 @@ mapfile -t input_bundles < <(
     fail 'healthy provider replacement retained superseded input generations'
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
-assert_file_contains "$docker_log" \
-    'volume rm magnet-deploy-provider-test_provider-state' \
-    'healthy replacement did not remove the obsolete provider-state volume'
 provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout 600 provider')
 runner_reconciliation_line=$(first_file_line "$docker_log" \
     'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01')
@@ -1186,7 +1182,6 @@ runner_reconciliation_line=$(first_file_line "$docker_log" \
 
 run_deployment_up \
     FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
-    FAKE_DOCKER_VOLUME_OUTPUT=$'magnet-deploy-provider-test_provider-state\tmagnet-deploy-provider-test\tprovider-state\ttest' \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning' \
     FAKE_IMAGE_RETIRE_STATUS=7
 [[ "$up_status" == 0 ]] || fail 'image-retirement failure changed successful deployment status'

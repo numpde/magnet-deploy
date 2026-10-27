@@ -2792,7 +2792,7 @@ require_deployment_resource_ownership() {
         if [[ "$volume_name" == "${project}_provider-lifetime" ]]; then
             expected=provider-lifetime
         elif [[ "$volume_name" == "${project}_${logical}" ]] && \
-            { product_declares_runner_volume "$logical" || [[ "$logical" == terminal-outbox ]]; }; then
+            { product_declares_runner_volume "$logical"; }; then
             expected=$logical
         else
             continue
@@ -2804,91 +2804,6 @@ require_deployment_resource_ownership() {
                 "Cannot begin provider replacement: retained volume $volume_name is not owned by this deployment." \
                 'No existing provider was stopped.'
     done <<< "$snapshot"
-}
-
-require_legacy_terminal_adoption() {
-    local deployment=$1 project=$2 image=$3 bundle=$4
-    local volume="${project}_terminal-outbox" inventory candidate found=0 status=0
-    inventory="$(run_bounded 60s docker volume ls \
-        --filter "name=$volume" --format '{{.Name}}')" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot adopt shared delivery: Docker could not inspect the legacy volume. The provider is stopped; no replacement was started.'
-    while IFS= read -r candidate; do
-        [[ "$candidate" != "$volume" ]] || found=1
-    done <<< "$inventory"
-    (( found )) || return 0
-
-    local users
-    status=0
-    users="$(run_bounded 60s docker ps -q --filter "volume=$volume")" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot adopt shared delivery: Docker could not confirm exclusive access to the legacy volume. The provider is stopped; its volume is unchanged.'
-    [[ -z "$users" ]] || fail \
-        'Cannot adopt shared delivery: a running container still uses the legacy terminal volume. No replacement was started; preserve the volume and inspect its owner.'
-
-    local origin provider_ref validator="$project-startup-validation"
-    read_toml_string origin "$bundle/config/provider.toml" server_a origin || return
-    read_toml_string provider_ref "$bundle/config/provider.toml" signing_identity provider_ref || return
-    status=0
-    run_bounded 60s docker run --pull never --rm --name "$validator" \
-        --label "com.docker.compose.project=$project" \
-        --label com.docker.compose.service=provider \
-        --label com.docker.compose.oneoff=True \
-        --label "com.docker.compose.project.working_dir=$repo_root" \
-        --label "io.magnet.deployment=$deployment" \
-        --label "io.magnet.operation=$provider_validation_operation" \
-        --network none --read-only --user 65532:65532 \
-        --cap-drop ALL --security-opt no-new-privileges:true \
-        --pids-limit 32 --memory 64m --memory-swap 64m --cpus 0.5 \
-        --mount "type=volume,src=$volume,dst=/run/legacy-terminal,readonly" \
-        --entrypoint python "$image" \
-        -I -B -m magnet_provider.legacy_terminal_adoption \
-        /run/legacy-terminal "$origin|$provider_ref" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Shared-delivery adoption did not complete. The provider remains stopped; no runner replacement or new provider startup was requested.' \
-        'The legacy volume is unchanged. Recover unresolved reports with the previous provider revision; do not delete the volume or rerun science.' \
-        'If the read-only checker timed out, rerun the same make provider/deployment/up command to reconcile it before using the previous revision recovery tools.' \
-        "Inspect the stopped provider and retained volumes with: make provider/deployment/status DEPLOYMENT=$deployment"
-    local remaining
-    status=0
-    remaining="$(run_bounded 60s docker ps -aq --no-trunc \
-        --filter "name=^/${validator}$")" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot finish shared-delivery adoption: Docker could not confirm read-only checker retirement. The provider remains stopped and the legacy volume is unchanged.'
-    [[ -z "$remaining" ]] || fail \
-        'Cannot finish shared-delivery adoption: retirement of the read-only checker is unconfirmed. The provider remains stopped and the legacy volume is unchanged; rerun the same deployment operation to reconcile its validator.'
-}
-
-remove_obsolete_provider_state_volume() {
-    local deployment=$1 project=$2
-    local volume_name="${project}_provider-state" record status=0
-    record="$(
-        run_bounded 60s docker volume ls \
-            --filter "name=$volume_name" \
-            --format '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}\t{{.Label "io.magnet.deployment"}}'
-    )" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Provider replacement reached healthy readiness, but Docker could not inspect the obsolete provider-state volume.' \
-        'The new provider is serving and does not use that volume.'
-    [[ -n "$record" ]] || return 0
-
-    local observed_name observed_project logical observed_deployment extra
-    IFS=$'\t' read -r observed_name observed_project logical \
-        observed_deployment extra <<< "$record"
-    [[ "$record" != *$'\n'* && \
-        "$observed_name" == "$volume_name" && \
-        "$observed_project" == "$project" && \
-        "$logical" == provider-state && \
-        "$observed_deployment" == "$deployment" && \
-        -z "${extra:-}" ]] || fail \
-            'Provider replacement reached healthy readiness, but the obsolete provider-state volume did not carry this deployment ownership receipt.' \
-            'The new provider is serving and the untrusted volume was not removed.'
-
-    status=0
-    run_bounded 60s docker volume rm "$volume_name" >/dev/null || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Provider replacement reached healthy readiness, but the obsolete provider-state volume could not be removed.' \
-        'The new provider is serving and does not use that volume.'
 }
 
 # A timed-out Compose client can leave its still-running --rm validator behind.
@@ -3283,9 +3198,6 @@ run_deployment_up() (
     stop_provider_and_require_stable_stop \
         "$deployment" "$project" "$composition_snapshot"
 
-    require_legacy_terminal_adoption \
-        "$deployment" "$project" "$provider_image_id" "$bundle_directory"
-
     reconcile_selected_runners \
         "$project" "$composition_snapshot" runner_images "$deployment"
 
@@ -3302,7 +3214,6 @@ run_deployment_up() (
         "$project" "$composition_snapshot" provider "$provider_image_id" \
         'Provider startup reported healthy readiness and exact runners were verified; the deployment may already be serving jobs.' \
         "$deployment"
-    remove_obsolete_provider_state_volume "$deployment" "$project"
     status=0
     prune_superseded_input_bundles \
         "$secret_directory" "$bundle_directory" || status=$?
