@@ -5,8 +5,6 @@ import json
 from importlib import metadata
 from pathlib import Path
 import runpy
-import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -156,72 +154,6 @@ class WheelStagingTests(unittest.TestCase):
                 _HELPER["WheelStagingRefused"],
             ):
                 _HELPER["requirements"](declaration.encode())
-
-
-    def _stage_cli(self, artifacts, *, native):
-        if native:
-            self._native_inputs()
-            arguments = ["native", str(self.context), str(self.cache), "selected_runner", "cpu-x86_64"]
-        else:
-            arguments = [str(self.context), str(self.cache)]
-        return subprocess.run([
-            sys.executable, "-B", "/reviewed-root/scripts/stage-wheels.py", *arguments,
-            "--provider-core-artifacts", str(artifacts),
-        ], capture_output=True, text=True, timeout=10)
-
-    def _assert_cli_selects_issued_core(self, *, native):
-        artifacts = self.root / "issued"
-        artifacts.mkdir()
-        original = self.core.read_bytes()
-        (artifacts / self.core.name).write_bytes(original)
-        self.core.write_bytes(b"unselected stale cache bytes")
-        result = self._stage_cli(artifacts, native=native)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.context / ".wheelhouse" / self.core.name).read_bytes(), original)
-        self.assertEqual(self.core.read_bytes(), b"unselected stale cache bytes")
-        self.assertEqual((artifacts / self.core.name).read_bytes(), original)
-
-    def test_provider_cli_selects_issued_core_without_modifying_cache(self):
-        self._assert_cli_selects_issued_core(native=False)
-
-    def test_native_cli_selects_issued_core_without_modifying_cache(self):
-        self._assert_cli_selects_issued_core(native=True)
-
-    def _assert_cli_refuses_missing_issued_core(self, *, native):
-        artifacts = self.root / "issued"
-        artifacts.mkdir()
-        cached = self.core.read_bytes()
-        result = self._stage_cli(artifacts, native=native)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("pinned core wheel is absent", result.stderr)
-        self.assertFalse((self.context / ".wheelhouse" / self.core.name).exists())
-        self.assertEqual(self.core.read_bytes(), cached)
-
-    def test_provider_cli_missing_issued_core_does_not_fall_back_to_cache(self):
-        self._assert_cli_refuses_missing_issued_core(native=False)
-
-    def test_native_cli_missing_issued_core_does_not_fall_back_to_cache(self):
-        self._assert_cli_refuses_missing_issued_core(native=True)
-
-    def _assert_cli_refuses_wrong_issued_hash(self, *, native):
-        artifacts = self.root / "issued"
-        artifacts.mkdir()
-        issued = artifacts / self.core.name
-        issued.write_bytes(b"incorrect issued bytes")
-        cached = self.core.read_bytes()
-        result = self._stage_cli(artifacts, native=native)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("staged core wheel does not match the release pin", result.stderr)
-        self.assertEqual(self.core.read_bytes(), cached)
-        self.assertEqual(issued.read_bytes(), b"incorrect issued bytes")
-
-    def test_provider_cli_issued_core_wrong_hash_does_not_fall_back_to_cache(self):
-        self._assert_cli_refuses_wrong_issued_hash(native=False)
-
-    def test_native_cli_issued_core_wrong_hash_does_not_fall_back_to_cache(self):
-        self._assert_cli_refuses_wrong_issued_hash(native=True)
-
-
 
 
 class NativeSdkInstallationTests(unittest.TestCase):

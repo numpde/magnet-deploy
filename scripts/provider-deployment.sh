@@ -904,15 +904,9 @@ build_captured_image() {
     shift 3
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] ||
         fail 'captured image build received a malformed Git revision'
-    local wheelhouse='' core_artifacts=''
-    local -a core_artifact_args=()
+    local wheelhouse=''
     if [[ "$component" == provider || "$component" == runner ]]; then
         resolve_wheelhouse_input wheelhouse || exit $?
-        if [[ "${PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN:-undefined}" != undefined ]]; then
-            resolve_operator_input core_artifacts PROVIDER_CORE_ARTIFACTS \
-                "$PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN" "$PROVIDER_CORE_ARTIFACTS_INPUT" || return
-            core_artifact_args=(--provider-core-artifacts "$core_artifacts")
-        fi
     fi
 
     local deadline dockerfile rerun runner='' target=''
@@ -949,9 +943,6 @@ build_captured_image() {
             ;;
         *) fail "unknown captured image component: $component" ;;
     esac
-    if [[ -n "$core_artifacts" ]]; then
-        printf -v rerun '%s PROVIDER_CORE_ARTIFACTS=%q' "$rerun" "$core_artifacts"
-    fi
 
     local status=0
     image_build_context="$(mktemp -d)" || status=$?
@@ -974,11 +965,11 @@ build_captured_image() {
         "Cannot begin $component image build: input capture returned a malformed identity. No Docker image build was started."
     if [[ "$component" == provider ]]; then
         python3 -B -P "$repo_root/scripts/stage-wheels.py" \
-            "$image_build_context" "$wheelhouse" "${core_artifact_args[@]}" || return
+            "$image_build_context" "$wheelhouse" || return
     fi
     if [[ "$component" == runner ]]; then
         python3 -B -P "$repo_root/scripts/stage-wheels.py" native \
-            "$image_build_context" "$wheelhouse" "$runner" "$target" "${core_artifact_args[@]}" || return
+            "$image_build_context" "$wheelhouse" "$runner" "$target" || return
         read_runner_identity runner_ref runner_contract \
             "$image_build_context" "$runner"
         [[ "$runner_ref" == "$runner" ]] ||

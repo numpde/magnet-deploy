@@ -142,11 +142,6 @@ if __name__ == "__main__":
             print(verify_release(Path(sys.argv[2]))[0]["version"])
         elif len(sys.argv) == 6 and sys.argv[1] == "native":
             stage(Path(sys.argv[2]), Path(sys.argv[3]), runner=sys.argv[4], target=sys.argv[5])
-        elif len(sys.argv) == 8 and sys.argv[1] == "native" and sys.argv[6] == "--provider-core-artifacts":
-            stage(
-                Path(sys.argv[2]), Path(sys.argv[3]), runner=sys.argv[4], target=sys.argv[5],
-                provider_core_artifacts=Path(sys.argv[7]),
-            )
         elif len(sys.argv) == 3:
             stage(Path(sys.argv[1]), Path(sys.argv[2]))
         elif len(sys.argv) == 5 and sys.argv[3] == "--provider-core-artifacts":
