@@ -35,13 +35,19 @@ to another recovery worker. It can continue consuming API capacity. Other Jobs
 can proceed only while API admission capacity remains available; skipping alone
 does not guarantee continuing service after enough such Attempts accumulate.
 
-Attempt expiry belongs to the API. An operating expiry mechanism has not been
-verified for the actual local deployment; configured expiry ages or maintenance
-intervals do not establish automatic capacity release. This change does not
-promise automatic retry or eventual completion for the skipped Job. Executing
-after an active replay would first require authoritative campaign ownership
-evidence from the API or another separately designed execution-ownership
-mechanism. That evidence alone would not guarantee eventual completion.
+Attempt expiry belongs to the API. At 04:45 UTC on 27 October, the API owner
+observed no expiry worker in the local deployment, including stopped containers;
+the local inventory had zero live, due or expired Attempts. A dev-composition
+source fix exists in the API checkout but is not deployed. This snapshot does
+not prove operating expiry or automatic capacity release. This change does not
+promise automatic retry or eventual completion for the skipped Job. The API's existing recovery contract permits future never-started recovery with
+exclusive durable evidence written before the first START and scientific entry.
+Magnet currently lacks that journal. Creating a checkpoint now cannot establish
+the history of an old deterministic key; those ambiguous keys remain skipped.
+Existing SDK checkpoint mechanics are available, but adopting their classes is
+not proof of historical ownership or a drop-in replacement for continuation to
+other Jobs. No API wire change is implied, and this recovery remains unqualified
+in Magnet. Durable ownership evidence alone would not guarantee completion.
 
 Evidence and superseded behavior
 -------------------------------
@@ -90,12 +96,41 @@ Source and scientific follow-ups
   consumers. Focused qualification passed 12 producer tests, 5 protocol
   projection tests and 49 controller handoff tests. Legacy terminal-adoption
   code and original stored obligations are unchanged.
-- Measure generation peak memory at admitted steps, batch sizes and beam widths.
-  The restricted-container OOM witness qualifies recovery, not scientific-model
-  peak memory or every serving limit. This integration does not change those
-  model limits or establish that missing measurement.
+- The first CPU memory observations are recorded below. Every internal protocol
+  limit and all admitted scientific inputs remain unqualified; the restricted
+  OOM witness separately qualifies recovery. Neither measurement changes model
+  limits or establishes GPU memory behavior.
 
 - Retire the legacy terminal-adoption reader, deployment hook and schema tests
   when the supported upgrade/rollback window no longer needs to protect old
   unresolved reports. The current cutover still needs this guard; original
   legacy terminal volumes remain preserved.
+
+CPU cgroup memory observations -- 27 October 2026
+------------------------------------------------
+The maintained runner/test/memory target passed for one existing authored fixture
+per model, serially. Source/harness commit: 656f8ec. E01 and E02 each retain their
+production decode policy: maximum 96 new tokens, 100 sampled return sequences,
+one beam and cache enabled. The fixture is executed at all three result
+verbosity levels with stable provider key serve-check-succeeded; this varies
+field selection, not scientific settings. E01's fixture is serve-check-input.json;
+E02's is serve_check.py::_model_input. No OpenAI request or API Job was created.
+
+E01: 695271424 bytes (663.1 MiB), image
+ sha256:402df366e68d983093e38c07a0497c918edc0ecf05c9973e2621db95500060ff.
+E02: 729280512 bytes (695.5 MiB), image
+ sha256:3f5b983c6f16a8d6300af2af777652c55c5b9cb5b2732f9a59a3b2ae47c1a886.
+
+The Linux memory.peak counter was read after acknowledged native child
+retirement and before explicit supervisor stop. It measures whole-container
+charged memory, including the worker, supervisor and accounted file cache.
+Both proofs include cold worker/model loading and complete successful generation;
+all disposable containers and volumes were removed afterward. Shared host caches
+were not evicted, and background activity was not controlled.
+
+Host: AMD Ryzen 5 7640U, x86_64, 6 cores/12 threads; Linux 7.0.0-38-generic;
+Docker 29.9.2. Each runner's configured limits were 4 CPU cores, 4 GiB RAM,
+4 GiB RAM-plus-swap (no additional swap), OMP_NUM_THREADS=4, network disabled.
+These are observations for the exact fixtures and images above, not model RSS,
+all-input/worst-case bounds, the wider 256-token/100-beam internal protocol,
+GPU allocation measurements or qualification of future rebuilt images.
