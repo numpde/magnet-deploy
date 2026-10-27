@@ -1,13 +1,19 @@
-Predicts proton and carbon-13 shifts (ppm). In development.
+**¹H and ¹³C NMR prediction (in development)**
 
-Supply SMILES or an unambiguous molecule name/formula, and one shared solvent:
-CDCl3, DMSO-d6, CD3OD, CD3COCD3, CD2Cl2, C6D6, CD3CN, D2O, THF-d8, PhMe-d8, DMF-d7, pyridine-d5, C2D2Cl4, CF3CO2D, CD3CO2D.
-Aliases must preserve deuteration. Different solvents need separate jobs.
-Graph-based: no conformer generation or averaging; requested conformer counts are not applied.
-Requires carbon and unlabelled or 1H-labelled hydrogen; at most 160 atoms including H. No proton predictions for deuterium/tritium. Frequency unused.
+Predicts chemical shifts (ppm), ¹H multiplicities and candidate J values (Hz)
+from a molecular structure.
 
-Eligible H get multiplicities, eight J candidates (Hz, largest first) and probabilities for 0–8 reported J values. Partners unassigned; candidates are not established couplings. Calibration unverified. Predictions are not measurements or simulated spectra.
+**Provide:** the molecule as SMILES and one solvent for both ¹H and ¹³C:
+CDCl3, DMSO-d6, CD3OD, CD3COCD3, CD2Cl2, C6D6, CD3CN, D2O, THF-d8, PhMe-d8,
+DMF-d7, pyridine-d5, C2D2Cl4, CF3CO2D, CD3CO2D. Specify solvent deuteration;
+different solvents need separate jobs. The molecule must contain carbon and
+¹H, with at most 160 atoms including hydrogens.
 
-Zero-based index i maps to atom-map i+1 in CXSMILES, not input indices. Keep explicit H when parsing.
+Predictions use the molecular graph and solvent. No conformer generation or
+averaging is performed; spectrometer frequency is not needed.
 
-verbosity: low | medium | max (default medium).
+**Results:** an atom-labelled structure links the predictions to individual
+atoms.
+
+**Detail:** add `verbosity: low` for shifts and multiplicities; `medium`
+(default) adds candidate J values; `max` returns all fields.
