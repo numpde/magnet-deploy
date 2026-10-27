@@ -335,10 +335,6 @@ async def _admit_serially(
     awaiting_feed_recovery = True
     next_feed_retry_interval: float | None = None
 
-    # Prior-attempt Jobs get one complete traversal before the lane switches to
-    # the never-attempted view.  This is feed policy only; selected-Job lifecycle
-    # state never leaks back into this loop.
-    has_provider_execution_attempt = True
     first_traversal = True
 
     while not stop_event.is_set():
@@ -357,7 +353,7 @@ async def _admit_serially(
 
             traversal = _job_feed.traverse_job_feed(
                 lane.authority.generation,
-                has_provider_execution_attempt=has_provider_execution_attempt,
+                has_provider_execution_attempt=False,
                 page_limit=policy.feed_page_size,
                 maximum_pages=policy.feed_maximum_pages,
                 intake_api=intake_api,
@@ -419,9 +415,6 @@ async def _admit_serially(
                             # already read.  Those candidates remain valid to
                             # consume, but exhaustion starts a fresh traversal so
                             # only new Server A evidence can restore readiness.
-                            break
-                        if has_provider_execution_attempt:
-                            has_provider_execution_attempt = False
                             break
                         if await call_provider_pace(pace, stop_event, poll_interval):
                             return 0

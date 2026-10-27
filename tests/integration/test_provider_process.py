@@ -1229,7 +1229,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_feed_refusals_preserve_provider_runner_and_independent_hello_until_recovery_or_stop(self) -> None:
         scenarios = (
-            ("recover", ("network", 429, 503, 401, 403, "success", 401, "success"), [5, 150, 20, 40, 60, 5, 5]),
+            ("recover", ("network", 429, 503, 401, 403, "success", 401, "success"), [5, 150, 20, 40, 60, 5, 5, 5]),
             ("persistent", (401,) * 8, [5, 10, 20, 40, 60, 60, 60, 60]),
         )
         for name, script, expected_waits in scenarios:
@@ -1264,6 +1264,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                             "provider_ref": credential.provider_ref, "accepted_at": "2026-07-29T00:00:00Z"})
                     self.assertEqual(request.method, "GET")
                     self.assertEqual(request.url.path, "/provider/v1/jobs")
+                    self.assertEqual(request.url.params["has_provider_execution_attempt"], "false")
                     captured.append(request)
                     last_step = next(steps)
                     if last_step == "network":

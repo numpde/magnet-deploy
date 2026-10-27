@@ -559,6 +559,42 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_startup_discovers_only_never_attempted_jobs(self) -> None:
+        previous_job = _selection("job:previously-attempted")
+        views: list[bool] = []
+        intake = SimpleNamespace()
+
+        async def jobs(
+            *, analysis_kind_ref, has_provider_execution_attempt,
+            limit, cursor, owner,
+        ):
+            self.assertIs(owner, intake)
+            views.append(has_provider_execution_attempt)
+            return JobPage(
+                analysis_kind_ref=analysis_kind_ref,
+                has_provider_execution_attempt=has_provider_execution_attempt,
+                jobs=(previous_job,) if has_provider_execution_attempt else (),
+                next_cursor=None,
+            )
+
+        intake.jobs = jobs
+        selected = AsyncMock(
+            return_value=_controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
+        )
+        with patch(
+            "magnet_provider.controller.run_selected_job", selected
+        ), patch("magnet_provider.provider_status._replace_status"):
+            result = await _admit_serially(
+                **_admission_arguments(
+                    intake, asyncio.Event(), Path("/unused"),
+                    AsyncMock(return_value=True),
+                )
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(views, [False])
+        selected.assert_not_awaited()
+
     async def test_selected_job_does_not_enter_controller_while_cleanup_owns_attempt(
         self,
     ) -> None:
@@ -753,7 +789,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
+                    has_provider_execution_attempt=False,
                     jobs=(first, second),
                     next_cursor=None,
                 ),
@@ -1148,7 +1184,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     _FeedClient(
                         (
                             JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                                has_provider_execution_attempt=True,
+                                has_provider_execution_attempt=False,
                                 jobs=(),
                                 next_cursor=None,
                             ),
@@ -1169,7 +1205,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_admission_forwards_the_exact_running_lane(self) -> None:
         page = JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-            has_provider_execution_attempt=True,
+            has_provider_execution_attempt=False,
             jobs=(_selection("job:first"),),
             next_cursor=None,
         )
@@ -1194,13 +1230,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
-                    jobs=(first, second),
-                    next_cursor=None,
-                ),
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
-                    jobs=(),
+                    jobs=(first, second),
                     next_cursor=None,
                 ),
             )
@@ -1229,7 +1260,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     **_admission_arguments(provider, stop, status, pace)
                 )
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.views, [True, False])
+        self.assertEqual(provider.views, [False])
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(pace_calls, [5.0])
 
@@ -1240,13 +1271,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
-                    jobs=(selection,),
-                    next_cursor=None,
-                ),
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
-                    jobs=(),
+                    jobs=(selection,),
                     next_cursor=None,
                 ),
             )
@@ -1373,13 +1399,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
+                    has_provider_execution_attempt=False,
                     jobs=(first, second),
-                    next_cursor=None,
-                ),
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
-                    jobs=(),
                     next_cursor=None,
                 ),
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
@@ -1445,7 +1466,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.views, [True, True, False])
+        self.assertEqual(provider.views, [False, False])
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(processor.readiness_checks, 3)
         self.assertEqual(
@@ -1464,11 +1485,6 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 _feed_failure(),
-                JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
-                    jobs=(),
-                    next_cursor=None,
-                ),
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                     has_provider_execution_attempt=False,
                     jobs=(),
@@ -1510,7 +1526,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.views, [True, True, False])
+        self.assertEqual(provider.views, [False, False])
         self.assertEqual(statuses, ["unready:server_a", "ready"])
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
@@ -1525,7 +1541,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
+                    has_provider_execution_attempt=False,
                     jobs=(selection,),
                     next_cursor="page_two",
                 ),
@@ -1578,7 +1594,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "feed_capacity_reached",
-                        "has_provider_execution_attempt": True,
+                        "has_provider_execution_attempt": False,
                     },
                 )
             ],
@@ -1589,7 +1605,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
+                    has_provider_execution_attempt=False,
                     jobs=(selection,),
                     next_cursor="page_two",
                 ),
@@ -1634,7 +1650,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "feed_capacity_reached",
-                        "has_provider_execution_attempt": True,
+                        "has_provider_execution_attempt": False,
                     },
                 ),
                 ("INFO", {"provider_event": "status_publish_failed", "detail": ANY}),
@@ -2060,7 +2076,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         provider = _FeedClient(
             (
                 JobPage(analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-                    has_provider_execution_attempt=True,
+                    has_provider_execution_attempt=False,
                     jobs=(),
                     next_cursor=None,
                 ),
@@ -2105,7 +2121,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertLess(effects.index(outage), failed_status_index)
         self.assertTrue(any(type(effect) is _events.StatusPublishFailed for effect in effects))
-        pace.assert_not_awaited()
+        pace.assert_awaited_once_with(ANY, 5.0)
 
     async def test_selected_job_outage_precedes_failed_status_projection(
         self,
@@ -2214,7 +2230,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 _events.JobFeedInvalid: second_invalid,
             }
         )
-        provider = _FeedClient((_feed_failure(), JobPage(_ADMISSION_IDENTITY.analysis_kind_ref, True, (_selection("job:z"), _selection("job:a")), None)))
+        provider = _FeedClient((_feed_failure(), JobPage(_ADMISSION_IDENTITY.analysis_kind_ref, False, (_selection("job:z"), _selection("job:a")), None)))
 
         with patch(
             "magnet_provider.analysis_lane_service.ProviderEventLogging.load",
@@ -2318,7 +2334,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         page = canonical_json_bytes({
             "schema_id": "nmr.provider.jobs.list.response.v1",
             "analysis_kind_ref": selection.analysis_kind_ref,
-            "has_provider_execution_attempt": True, "next_cursor": None,
+            "has_provider_execution_attempt": False, "next_cursor": None,
             "jobs": [{"job_ref": facts.job_ref, "analysis_kind_ref": selection.analysis_kind_ref,
                       "created_at": "2026-07-17T01:00:00Z", "input_schema_id": facts.input_schema_id,
                       "input_fingerprint": facts.input_fingerprint, "input_byte_length": facts.input_byte_length}],
@@ -2627,7 +2643,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 arguments,
                 {
                     "analysis_kind_ref": second.identity.analysis_kind_ref,
-                    "has_provider_execution_attempt": True,
+                    "has_provider_execution_attempt": False,
                     "limit": 50,
                     "cursor": None,
                     "owner": second_feed,
@@ -2636,7 +2652,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             second_polled.set()
             await stop.wait()
             return JobPage(analysis_kind_ref=second.identity.analysis_kind_ref,
-                has_provider_execution_attempt=True,
+                has_provider_execution_attempt=False,
                 jobs=(),
                 next_cursor=None,
             )
@@ -2713,7 +2729,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 arguments,
                 {
                     "analysis_kind_ref": second.identity.analysis_kind_ref,
-                    "has_provider_execution_attempt": True,
+                    "has_provider_execution_attempt": False,
                     "limit": 50,
                     "cursor": None,
                     "owner": second_feed,
@@ -2722,7 +2738,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             second_polled.set()
             await stop.wait()
             return JobPage(analysis_kind_ref=second.identity.analysis_kind_ref,
-                has_provider_execution_attempt=True,
+                has_provider_execution_attempt=False,
                 jobs=(),
                 next_cursor=None,
             )
@@ -3182,7 +3198,7 @@ def _completion_feed(selection: DiscoveredJob) -> _FeedClient:
     return _FeedClient(
         (
             JobPage(analysis_kind_ref=selection.analysis_kind_ref,
-                has_provider_execution_attempt=True,
+                has_provider_execution_attempt=False,
                 jobs=(selection,),
                 next_cursor=None,
             ),
