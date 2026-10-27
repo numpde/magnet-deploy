@@ -1,20 +1,22 @@
-Proposes ranked candidate molecular structures from a molecular formula and
-unassigned one-dimensional proton and carbon-13 NMR spectra.
+**Structure candidates from ¹H and ¹³C NMR**
 
-Provide free-form text containing the molecular formula or atom counts
-(preferably omit ordinary hydrogens, represented implicitly) and
-both proton and carbon-13 peak lists. Solvent, spectrometer frequency, chemical
-shift, integral, multiplicity and J couplings may be omitted when unavailable.
+Proposes ranked molecular structures as SMILES from a molecular formula and
+unassigned 1D ¹H and ¹³C peak lists.
 
-Both spectra must have at least one peak. Generation uses fixed settings.
-Results report summed natural-log token probabilities, counting the first end
-token if emitted. Ranking uses sum/token count; scores do not measure chemical
-correctness.
+**Provide:** free-form text with the formula or atom counts and both peak
+lists, each with at least one peak. Include shifts or ranges (ppm), integrals,
+multiplicities, J couplings (Hz), solvent and frequency (MHz) for each
+spectrum when known; missing values are allowed. The formula's ordinary
+hydrogen count is omitted from model input. Preserve isotope and charge
+information.
 
-Request verbosity: low | medium | max. Low includes structures and scores;
-medium (default) adds parsed NMR input;
-max includes all fields, including tokens.
+**Results:** candidates ranked by mean token log-probability. Reported scores
+sum natural-log token probabilities, including the first end-token if emitted;
+they are not probabilities of chemical correctness. Generation settings are
+fixed.
 
-Trained on a subset of experimental data from NMRExp
-(CC BY 4.0):
-https://doi.org/10.1038/s41597-025-06245-5
+**Detail:** add `verbosity: low` for structures and scores; `medium` (default)
+adds parsed input; `max` also includes tokens.
+
+Trained on a subset of [NMRExp](https://doi.org/10.1038/s41597-025-06245-5)
+(CC BY 4.0).
