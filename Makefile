@@ -46,6 +46,15 @@ ifneq ($(filter-out help packages/wheelhouse provider/image/build runner/image/b
 $(error Cannot use WHEELHOUSE: select packages/wheelhouse, provider/image/build, runner/image/build, test-image/base/build or help)
 endif
 endif
+override PROVIDER_CORE_ARTIFACTS_INPUT := $(value PROVIDER_CORE_ARTIFACTS)
+override PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN := $(origin PROVIDER_CORE_ARTIFACTS)
+unexport PROVIDER_CORE_ARTIFACTS
+export PROVIDER_CORE_ARTIFACTS_INPUT PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN
+ifneq ($(PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN),undefined)
+ifneq ($(filter-out help test-image/base/build,$(MAKECMDGOALS)),)
+$(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build or help)
+endif
+endif
 override DELIVERY_BINDINGS_INPUT := $(value DELIVERY_BINDINGS)
 override DELIVERY_BINDINGS_INPUT_ORIGIN := $(origin DELIVERY_BINDINGS)
 override DELIVERY_BINDING_INPUT := $(value DELIVERY_BINDING)
@@ -186,8 +195,9 @@ help:
 		'                                Test and check lanes do not write the checkout.' \
 		'                                Production-image runtime proofs and external-service checks remain opt-in.' \
 		'  make test-image/base/build WHEELHOUSE=/absolute/wheelhouse' \
+		'    Optional PROVIDER_CORE_ARTIFACTS=/absolute/bundle selects a locally qualified SDK wheel; its captured pin and hash must match.' \
 		'                                Prepare the exact offline dependency base after lock/base changes.' \
-		'                                This explicit preparation is networked; make test itself is not.' \
+		'                                Dependencies install offline; prepare the base image and wheelhouse beforehand.' \
 		'  make check/test-image         Rebuild the current checkout test/probe image from that prepared base.' \
 		'                                Networkless; fails with the base-build command when its exact base is absent.' \
 		'' \
@@ -394,10 +404,16 @@ test-image/base/build:
 	@$(NON_ROOT_GUARD); \
 	source scripts/operator-input.sh; \
 	resolve_wheelhouse_input wheelhouse; \
+	core_artifact_args=(); \
+	if [[ "$${PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN}" != undefined ]]; then \
+		resolve_operator_input core_artifacts PROVIDER_CORE_ARTIFACTS \
+			"$${PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN}" "$${PROVIDER_CORE_ARTIFACTS_INPUT}"; \
+		core_artifact_args=(--provider-core-artifacts "$$core_artifacts"); \
+	fi; \
 	context="$$(mktemp -d)"; trap 'rm -rf -- "$$context"' EXIT; \
 	cp pyproject.toml requirements.lock provider-core-install.lock provider-core-release.json "$$context/"; \
 	cp containers/test/Dockerfile.base "$$context/Dockerfile"; \
-	python3 -B -P scripts/stage-wheels.py "$$context" "$$wheelhouse"; \
+	python3 -B -P scripts/stage-wheels.py "$$context" "$$wheelhouse" "$${core_artifact_args[@]}"; \
 	docker build --pull=false --network none --file "$$context/Dockerfile" \
 		--tag "$(TEST_BASE_IMAGE)" "$$context"
 

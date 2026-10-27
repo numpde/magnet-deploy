@@ -59,6 +59,40 @@ class WheelStagingTests(unittest.TestCase):
         with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "staged core wheel"):
             _HELPER["stage"](self.context, self.cache)
 
+    def test_stages_issued_core_separately_from_dependency_cache(self):
+        artifacts = self.root / "issued"
+        artifacts.mkdir()
+        self.core.rename(artifacts / self.core.name)
+        self.core.write_bytes(b"stale cache copy must not override issued artifact")
+        dependency = self.cache / "selected_dependency-1.0-py3-none-any.whl"
+        dependency.write_bytes(b"installer checks third-party hashes")
+        _HELPER["stage"](
+            self.context, self.cache, provider_core_artifacts=artifacts,
+        )
+        self.assertEqual(
+            (self.context / ".wheelhouse" / self.core.name).read_bytes(),
+            (artifacts / self.core.name).read_bytes(),
+        )
+        self.assertTrue((self.context / ".wheelhouse" / dependency.name).is_file())
+        self.assertEqual(self.core.read_bytes(), b"stale cache copy must not override issued artifact")
+
+    def test_missing_issued_core_does_not_fall_back_to_cache(self):
+        artifacts = self.root / "issued"
+        artifacts.mkdir()
+        with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "pinned core wheel"):
+            _HELPER["stage"](
+                self.context, self.cache, provider_core_artifacts=artifacts,
+            )
+
+    def test_issued_core_must_match_captured_release_pin(self):
+        artifacts = self.root / "issued"
+        artifacts.mkdir()
+        (artifacts / self.core.name).write_bytes(b"different issued bytes")
+        with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "staged core wheel"):
+            _HELPER["stage"](
+                self.context, self.cache, provider_core_artifacts=artifacts,
+            )
+
     def test_rejects_changed_shared_lock_before_constraint_resolution(self):
         (self.context / "provider-core-install.lock").write_bytes(b"changed")
         with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "install lock"):

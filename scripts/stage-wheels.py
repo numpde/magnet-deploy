@@ -78,12 +78,16 @@ def verify_release(context: Path, *, native: bool = False):
 
 def stage(
     context: Path, wheelhouse: Path, *, runner: str | None = None,
-    target: str | None = None,
+    target: str | None = None, provider_core_artifacts: Path | None = None,
 ) -> None:
     release, core_lock = verify_release(context, native=runner is not None)
     version = release["version"]
     if not wheelhouse.is_dir() or wheelhouse.is_symlink():
         raise WheelStagingRefused("the wheelhouse must be an explicitly selected regular directory")
+    if provider_core_artifacts is not None and (
+        not provider_core_artifacts.is_dir() or provider_core_artifacts.is_symlink()
+    ):
+        raise WheelStagingRefused("the selected provider-core artifact directory must be a regular directory")
     destination = context / ".wheelhouse"
     destination.mkdir(mode=0o700)
     selected = requirements(core_lock)
@@ -113,9 +117,17 @@ def stage(
         key = re.sub(r"[-_.]+", "-", fields[0]).lower(), fields[1]
         if key not in selected:
             continue
+        if provider_core_artifacts is not None and key[0] == "provider-core":
+            continue
         with regular_file(source) as reader, (destination / source.name).open("xb") as writer:
             shutil.copyfileobj(reader, writer)
     core = destination / f"provider_core-{version}-py3-none-any.whl"
+    if provider_core_artifacts is not None:
+        issued = provider_core_artifacts / core.name
+        if not issued.exists():
+            raise WheelStagingRefused("the pinned core wheel is absent from the selected provider-core artifact directory")
+        with regular_file(issued) as reader, core.open("xb") as writer:
+            shutil.copyfileobj(reader, writer)
     if not core.is_file():
         raise WheelStagingRefused("the pinned core wheel is absent from the selected wheelhouse")
     with core.open("rb") as reader:
@@ -132,6 +144,11 @@ if __name__ == "__main__":
             stage(Path(sys.argv[2]), Path(sys.argv[3]), runner=sys.argv[4], target=sys.argv[5])
         elif len(sys.argv) == 3:
             stage(Path(sys.argv[1]), Path(sys.argv[2]))
+        elif len(sys.argv) == 5 and sys.argv[3] == "--provider-core-artifacts":
+            stage(
+                Path(sys.argv[1]), Path(sys.argv[2]),
+                provider_core_artifacts=Path(sys.argv[4]),
+            )
         else:
             raise WheelStagingRefused("supply the captured build context and absolute wheelhouse directory")
     except (OSError, ValueError, KeyError, TypeError) as error:
