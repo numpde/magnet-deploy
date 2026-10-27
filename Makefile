@@ -25,8 +25,7 @@ override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(T
 # terminal; code under test must not turn fixture inputs into operator prompts.
 override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --no-TTY
 override IMAGE_PLATFORM := linux/amd64
-override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock provider-core-install.lock provider-core-release.json | sha256sum | awk '{print $$1}')
-override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
+override TEST_BASE_IMAGE := $(shell scripts/test-base-image.sh)
 override NMR_API_V1_REVISION := 27c8b94075961ffb057f1ad28e5d52e9f991acd6
 override INSTALLED_TEST_TARGETS := check/container-posture test/unit test/contract test/integration
 export TEST_BASE_IMAGE IMAGE_PLATFORM
@@ -183,7 +182,7 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
 .PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
-.PHONY: g01-release/write g01-release/check check/g01-release-inputs
+.PHONY: g01-release/write g01-release/check check/g01-release-inputs packages/images/retire
 
 help:
 	@printf '%s\n' \
@@ -305,6 +304,8 @@ help:
 		'                                Stop the provider, then remove every admitted project-owned container and its network.' \
 		'                                Safe to repeat; preserves project volumes.' \
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
+		'  make packages/images/retire  Retire obsolete owned images; preserve selected and container-referenced images.' \
+		'                                Also runs after successful deployment; cleanup failure leaves deployment success intact.' \
 		'' \
 		'Runner component proof (prebuilt image, networkless runtime):' \
 		'  make runner/test/memory RUNNER=<runner> TARGET=<target>' \
@@ -402,6 +403,7 @@ packages/wheelhouse:
 # derived from the Dockerfile, both locks and the shared release pin.
 test-image/base/build:
 	@$(NON_ROOT_GUARD); \
+	source scripts/image-operation-lock.sh; hold_image_operation_lock "$(CURDIR)"; \
 	source scripts/operator-input.sh; \
 	resolve_wheelhouse_input wheelhouse; \
 	core_artifact_args=(); \
@@ -423,6 +425,7 @@ test-image/base/build:
 # base guard prevents Compose from replacing preparation with a pull.
 check/test-image:
 	@$(NON_ROOT_GUARD); \
+	source scripts/image-operation-lock.sh; hold_image_operation_lock "$(CURDIR)"; \
 	inspection_status=0; \
 	inspection="$$(docker image inspect --format '{{.Id}}' "$(TEST_BASE_IMAGE)" 2>&1)" || inspection_status=$$?; \
 	if (( inspection_status == 130 || inspection_status == 143 )); then exit "$$inspection_status"; fi; \
@@ -465,6 +468,9 @@ provider/test/g01-start-replay: override PROVIDER_DEPLOYMENT_ACTION := provider-
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
 provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
 	@scripts/provider-deployment.sh "$(@F)"
+
+packages/images/retire:
+	@scripts/provider-deployment.sh image-retire
 
 provider/image/build runner/image/build provider/logs runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"

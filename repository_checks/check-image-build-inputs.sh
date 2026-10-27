@@ -28,6 +28,7 @@ export NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT=''
 export PRODUCT_INPUT_ORIGIN=undefined PRODUCT_INPUT=''
 for script in \
     image-build-inputs.sh \
+    image-operation-lock.sh \
     stage-wheels.py \
     check-product-runner-inputs.sh \
     operator-input.sh \
@@ -89,6 +90,9 @@ assert_context_paths() {
 }
 
 write_fixture containers/provider/Dockerfile $'FROM scratch\n'
+# The up boundary invokes retirement only after releasing its image and
+# deployment locks. The retirement algorithm has separate Engine-port tests.
+write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\nfor path in (root, root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"):\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nwith open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
     $'containers/provider/Dockerfile\nprovider-core-install.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nshared/protocol.py\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
@@ -1180,6 +1184,16 @@ runner_reconciliation_line=$(first_file_line "$docker_log" \
 (( provider_stop_line < runner_reconciliation_line )) ||
     fail 'obsolete owned services were not retired after the provider stopped'
 
+run_deployment_up \
+    FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+    FAKE_DOCKER_VOLUME_OUTPUT=$'magnet-deploy-provider-test_provider-state\tmagnet-deploy-provider-test\tprovider-state\ttest' \
+    FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning' \
+    FAKE_IMAGE_RETIRE_STATUS=7
+[[ "$up_status" == 0 ]] || fail 'image-retirement failure changed successful deployment status'
+assert_file_contains "$up_stdout" 'Provider deployment ready:' 'retirement failure lost successful readiness evidence'
+assert_file_contains "$up_stderr" 'Provider deployment is ready' 'retirement failure claimed the deployment failed'
+assert_file_contains "$up_stderr" 'packages/images/retire' 'retirement failure omitted its separate recovery command'
+
 select_two_implementation_deployment
 commit_fixture 'exercise two-implementation replacement' >/dev/null
 other_runner_image_id="sha256:$(printf '3%.0s' {1..64})"
@@ -1237,6 +1251,8 @@ provider_up_line=$(first_file_line "$docker_log" \
     other_ps_line < other_inspect_line && \
     other_inspect_line < provider_up_line )) ||
     fail 'provider replacement did not verify every runner before provider startup'
+retirement_line=$(first_file_line "$docker_log" image-retirement-after-up)
+(( provider_up_line < retirement_line )) || fail 'image retirement ran before provider startup completed'
 assert_file_excludes "${input_bundles[0]}/config/deployment.toml" \
     'concurrent composition drift' \
     'frozen target selection changed with the live deployment document'

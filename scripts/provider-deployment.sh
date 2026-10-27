@@ -78,7 +78,7 @@ reject_deployment_and_runner_inputs() {
 
 case "$action" in
     init|status|provider-logs|runner-logs|down) reject_non_deployment_inputs ;;
-    list|provider-build) reject_deployment_and_runner_inputs ;;
+    list|provider-build|image-retire) reject_deployment_and_runner_inputs ;;
     runner-build)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
@@ -167,6 +167,14 @@ readonly operator_input="$repo_root/scripts/operator-input.sh"
 require_source_file "$operator_input"
 # shellcheck source=scripts/operator-input.sh
 source "$operator_input"
+
+readonly image_operation_lock="$repo_root/scripts/image-operation-lock.sh"
+case "$action" in
+    provider-build|runner-build|config|up|provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-start-replay-check|runner-check|runner-memory-check)
+        require_source_file "$image_operation_lock"
+        source "$image_operation_lock"
+        ;;
+esac
 
 readonly product_admission="$repo_root/scripts/provider-product-admission.sh"
 require_source_file "$product_admission"
@@ -899,6 +907,7 @@ cleanup_image_build_context() {
 # local image identity. Private capture state is removed before success is
 # reported; failures preserve whether Docker may have changed the local tag.
 build_captured_image() {
+    hold_image_operation_lock "$repo_root"
     [[ $# -ge 3 ]] || fail 'captured image build received incomplete inputs'
     local component=$1 revision=$2 image_platform=$3
     shift 3
@@ -3060,6 +3069,7 @@ reconcile_selected_runners() {
 }
 
 run_deployment_up() (
+    hold_image_operation_lock "$repo_root"
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
         'Cannot begin provider replacement: IMAGE_PLATFORM must be supplied by make as OS/architecture. No existing provider was stopped.'
@@ -3938,20 +3948,30 @@ case "$action" in
 esac
 
 case "$action" in
-    config) render_deployment_config ;;
+    config) (hold_image_operation_lock "$repo_root"; render_deployment_config) ;;
     down) run_deployment_down ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;
-    provider-check) run_provider_check nominal ;;
-    provider-g01-recovery-check) run_provider_check g01-recovery ;;
-    provider-g01-start-replay-check) run_provider_check g01-start-replay ;;
+    provider-check) (hold_image_operation_lock "$repo_root"; run_provider_check nominal) ;;
+    provider-g01-recovery-check) (hold_image_operation_lock "$repo_root"; run_provider_check g01-recovery) ;;
+    provider-g01-start-replay-check) (hold_image_operation_lock "$repo_root"; run_provider_check g01-start-replay) ;;
     provider-interpreter-outage-check) \
-        run_provider_check interpreter-outage ;;
+        (hold_image_operation_lock "$repo_root"; run_provider_check interpreter-outage) ;;
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
-    runner-check|runner-memory-check) run_runner_check ;;
+    runner-check|runner-memory-check) (hold_image_operation_lock "$repo_root"; run_runner_check) ;;
     runner-logs) follow_runner_logs ;;
     status) run_deployment_status ;;
-    up) run_deployment_up ;;
+    image-retire)
+        require_source_file "$repo_root/scripts/retire-images.py"
+        python3 -B -P "$repo_root/scripts/retire-images.py"
+        ;;
+    up)
+        run_deployment_up
+        # Its subshell has released shared image and deployment/secret locks.
+        if python3 -B -P "$repo_root/scripts/retire-images.py"; then :; else
+            printf '%s\n' 'Provider deployment is ready; obsolete-image retirement is incomplete. Retry make packages/images/retire without redeploying.' >&2
+        fi
+        ;;
 esac

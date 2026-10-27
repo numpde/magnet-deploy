@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source scripts/image-operation-lock.sh
+hold_image_operation_lock "$(pwd -P)"
 
 # Make selects the default local engine for both image preparation and this proof.
 docker() { timeout 30s docker --context default "$@"; }

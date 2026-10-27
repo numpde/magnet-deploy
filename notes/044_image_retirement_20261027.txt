@@ -1,0 +1,57 @@
+Retiring obsolete images without disrupting selected deployments
+===============================================================
+27 October 2026
+
+The public command is make packages/images/retire. A successful deployment up
+also calls the same owner after its deployment subshell returns and releases
+its locks. Retirement failure reports a separate retry command; it does not
+turn an already healthy deployment into a failed deployment.
+
+Retirement preserves every container's image, including stopped containers,
+every immutable image in all retained frozen deployment recipes, and every
+current committed product/runner input identity. The committed catalogue and
+the identities come from the same Git revision. Current test-image references
+are preserved; Make and retirement share one test-base identity reader, and
+retirement reads that identity under its exclusive lock.
+
+One canonical checkout owns this image family on the selected engine.
+Cooperating builds, image-using proofs and deployment selection hold a shared
+lock on the checkout directory. Retirement holds the directory exclusively.
+The descriptor is independent of deployment and secret-directory locks. Raw
+Engine operations, ordinary source edits and other checkouts do not participate
+in that coordination. Retained selected-build operations or fences require
+their existing owner's reconciliation before retirement can proceed.
+
+Removal requires positive ownership labels. Runtime aliases must match the
+canonical content-selected reference; extra or unfamiliar tags and digest
+aliases retain the image. Test and test-base builds carry explicit role labels
+so their future untagged generations can be identified. Unlabelled historical
+images are not inferred to be owned from their age or repository name alone.
+Shared SDK, NMRNet, base-language images, volumes, wheelhouses and build caches
+are outside this owner.
+
+All protection facts and candidate metadata are admitted before the first
+removal. Missing or malformed inventories refuse retirement. Inspection is
+batched without retaining full metadata across batches; command output has a
+16 MiB cap, commands have 30-second deadlines, and retirement has a three-minute
+overall budget. Shared lock acquisition waits at most 60 seconds; exclusive
+retirement refuses immediately when image work is busy.
+
+The owner refreshes container borrowers and aliases before each immutable-ID
+removal, uses --no-prune, and never forces removal. Docker retains authority to
+refuse conflicts. An interrupted or failed command does not establish rollback;
+rerunning the target starts a fresh inventory rather than replaying an old plan.
+
+Focused tests exercise ownership, stopped recipes, catalogue drift, incomplete
+metadata, late borrowers/aliases, actual shared/exclusive locks, and safe remove
+arguments. The existing recorded-Engine deployment proof also checks that the
+post-up owner can acquire the released image/deployment/secret locks and that a
+retirement failure preserves successful readiness and the separate retry path.
+
+Qualification: all 219 final repository checks passed, including the 26 focused
+retirement tests. The recorded-Engine
+deployment proof passes. The actual local target completes with zero obsolete
+images after the preceding one-off cleanup. ProArt retains older selected-build
+operation records, including unresolved records. Its cleanup must refuse until
+the existing build owner resolves those obligations; this mechanism neither
+deletes their evidence nor treats missing processes as retirement proof.

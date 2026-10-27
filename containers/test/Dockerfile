@@ -2,6 +2,7 @@
 # source-tree imports cannot make an uninstalled package appear healthy.
 ARG TEST_BASE_IMAGE=magnet-deploy/python-test-base:must-be-set-by-make
 FROM ${TEST_BASE_IMAGE} AS python_unit_runner
+LABEL io.magnet.image.role="test"
 
 WORKDIR /build
 COPY pyproject.toml /build/pyproject.toml
@@ -126,6 +127,8 @@ COPY --chown=65532:65532 compose/provider-teardown.yml /reviewed-root/compose/pr
 COPY --chown=65532:65532 compose/provider-check.yml /reviewed-root/compose/provider-check.yml
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
 COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
+COPY --chown=65532:65532 scripts/image-operation-lock.sh scripts/retire-images.py /reviewed-root/scripts/
+COPY --chown=65532:65532 scripts/test-base-image.sh /reviewed-root/scripts/
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
 COPY --chown=65532:65532 containers/runner-lock/seed-and-compile.sh /reviewed-root/containers/runner-lock/seed-and-compile.sh

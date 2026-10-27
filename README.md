@@ -142,6 +142,25 @@ images, or operator-owned secrets is a separate administrative decision. Use
 `down` for normal cleanup; complete host retirement requires those retained
 resources to be reviewed and removed explicitly.
 
+Retire obsolete provider, runner and labelled test images with
+`make packages/images/retire`. Successful `provider/deployment/up` also invokes
+that same operation after releasing its deployment locks. If retirement cannot
+finish, the deployment remains successful and the command tells you to retry
+the retirement target separately.
+
+Retirement preserves images referenced by any container, every retained frozen
+deployment recipe in this checkout (including stopped deployments), and the current committed
+product/runner inputs and test-image references. It removes only positively
+owned obsolete images, without force or parent-image pruning. Volumes,
+wheelhouses, build caches and unrelated images are outside this operation.
+Unlabelled historical test images and images with unfamiliar aliases are kept.
+
+Use one canonical checkout for this image family on the selected Docker engine.
+Cooperating builds, image-using proofs and deployments hold a shared checkout
+directory lock; retirement holds it exclusively. Direct Engine commands and
+other checkouts do not participate. Retained selected-build operations must be
+reconciled by their existing owner before images can be retired.
+
 For NVIDIA driver, Container Toolkit, or host kernel upgrades, follow the
 [host GPU upgrade procedure](notes/004_runner_declaration_and_target_locks_20260714.txt).
 Stop affected deployments before the upgrade and exercise each deployment's

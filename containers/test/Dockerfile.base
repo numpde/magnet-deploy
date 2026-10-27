@@ -2,6 +2,7 @@
 # This dependency base consumes the selected, staged wheel cache offline.
 # Its content-keyed local tag lets ordinary checks rebuild current source.
 FROM docker.io/library/python:3.12.15-slim-bookworm@sha256:57d96f71de145a98e7ceca18ee4ade77bba4103a33a72dfaea026b23625c6bf0 AS python_test_base
+LABEL io.magnet.image.role="test-base"
 
 ENV PROVIDER_CORE_IN_CONTAINER=1 \
     HOME=/tmp \

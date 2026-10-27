@@ -60,6 +60,9 @@ containers/provider/*
 scripts/*
 !scripts/dependency-lock.sh
 !scripts/stage-wheels.py
+!scripts/image-operation-lock.sh
+!scripts/retire-images.py
+!scripts/test-base-image.sh
 !scripts/download-wheels.py
 !scripts/install-native-sdk.py
 !scripts/list-runner-targets.sh
