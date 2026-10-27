@@ -1253,7 +1253,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "RUNNER_INPUT_ORIGIN",
                 "TARGET_INPUT_ORIGIN",
                 "GPU_DEVICE_INPUT_ORIGIN",
-                "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN",
                 "IMPLEMENTATION_INPUT_ORIGIN",
             ):
                 completed, commands = run_logs(

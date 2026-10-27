@@ -41,35 +41,11 @@ _EVENT_CASES = (
         retry_interval_seconds="1.5", detail="Intake is unavailable.",
     ), "provider_event='terminal_handoff_retry'; provider_attempt_key='attempt-key'; "
        "execution_attempt_ref='execution:one'; retry_interval_seconds='1.5'; detail='Intake is unavailable.'"),
-    *tuple(
-        (event_type(
-            provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
-            terminal_command_sha256="sha256:digest", detail="Intake is unavailable.",
-        ), f"provider_event='{code}'; provider_attempt_key='attempt-key'; "
-           "execution_attempt_ref='execution:one'; terminal_command_sha256='sha256:digest'; "
-           "detail='Intake is unavailable.'")
-        for event_type, code in (
-            (events.TerminalHandoffFailed, "terminal_handoff_failed"),
-            (events.TerminalHandoffDelayed, "terminal_handoff_delayed"),
-        )
-    ),
     (events.TerminalHandoffAccepted(
         provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
         terminal_command_sha256="sha256:digest", operation="complete",
     ), "provider_event='terminal_handoff_accepted'; provider_attempt_key='attempt-key'; "
        "execution_attempt_ref='execution:one'; terminal_command_sha256='sha256:digest'; operation='complete'"),
-    (
-        events.ProviderEndpointProblemDiagnostic(
-            operation="execution_attempt_start",
-            http_status=503,
-            problem_code="upstream_unavailable",
-            problem_detail="line one\nline two",
-        ),
-        "provider_event='provider_endpoint_problem_diagnostic'; http_status=503; "
-        "operation='execution_attempt_start'; "
-        "api_problem_diagnostic.code='upstream_unavailable'; "
-        "api_problem_diagnostic.detail='line one\\nline two'",
-    ),
     (
         events.InterpreterEndpointFailed(
             configuration_id="remote",
@@ -98,35 +74,12 @@ _EVENT_CASES = (
         "provider_event='cleanup_failed'; operation='server_http_close'",
     ),
     (
-        events.AttemptObservationFailed(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            reason="unavailable_too_long",
-        ),
-        "provider_event='attempt_observation_failed'; "
-        "provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "exc.reason='unavailable_too_long'",
-    ),
-    (
         events.AttemptObservationReadFailed(
             provider_attempt_key="attempt-key", execution_attempt_ref="execution:one",
             detail="Cannot read the Attempt.",
         ),
         "provider_event='attempt_observation_read_failed'; provider_attempt_key='attempt-key'; "
         "execution_attempt_ref='execution:one'; detail='Cannot read the Attempt.'",
-    ),
-    (
-        events.AnalysisFailurePolicyDrift(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            failure_kind="blank_input",
-            reason="analysis_failure_kind_unknown",
-        ),
-        "provider_event='analysis_failure_policy_drift'; "
-        "provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; failure_kind='blank_input'; "
-        "error.reason='analysis_failure_kind_unknown'",
     ),
     (
         events.AnalysisFailureRecoveryPending(
@@ -144,80 +97,6 @@ _EVENT_CASES = (
         ),
         "provider_event='runner_generation_retry_started'; "
         "provider_attempt_key='attempt-key'; reason='response_unconfirmed'",
-    ),
-    (
-        events.AnalysisRetryStarted(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            unavailability_kind="interpreter_unavailable",
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_retry_started'; "
-        "request.provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "unavailability_kind='interpreter_unavailable'; "
-        "implementation_ref='e01'; analysis_kind_ref='mol_from_1h_peaks'",
-    ),
-    (
-        events.AnalysisRetryKindChanged(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            previous_unavailability_kind="interpreter_unavailable",
-            unavailability_kind="model_dependency_unavailable",
-            retry_count=2,
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_retry_kind_changed'; "
-        "request.provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "previous_unavailability_kind='interpreter_unavailable'; "
-        "unavailability_kind='model_dependency_unavailable'; retry_count=2; "
-        "implementation_ref='e01'; analysis_kind_ref='mol_from_1h_peaks'",
-    ),
-    (
-        events.AnalysisRetryStoppedByControl(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            unavailability_kind="interpreter_unavailable",
-            retry_count=3,
-            control_stage="retry_wait",
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_retry_stopped_by_control'; "
-        "request.provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "unavailability_kind='interpreter_unavailable'; retry_count=3; "
-        "control_stage='retry_wait'; implementation_ref='e01'; "
-        "analysis_kind_ref='mol_from_1h_peaks'",
-    ),
-    (
-        events.AnalysisRetryBoundaryViolation(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            kind="interpreter_unavailable",
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_retry_boundary_violation'; "
-        "provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "outcome.kind='interpreter_unavailable'; implementation_ref='e01'; "
-        "analysis_kind_ref='mol_from_1h_peaks'",
-    ),
-    (
-        events.AnalysisOutcomeInvalid(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_outcome_invalid'; "
-        "request.provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; implementation_ref='e01'; "
-        "analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
         events.AnalysisImplementationActivationFailed(
@@ -240,10 +119,6 @@ _EVENT_CASES = (
         "error.detail='invalid_document'",
     ),
     (
-        events.ProviderEndpointNonSuccessResponse(http_status=429),
-        "provider_event='provider_endpoint_non_success_response'; http_status=429",
-    ),
-    (
         events.InterpreterRoute(
             provider_attempt_key="attempt-key",
             disposition="succeeded",
@@ -253,20 +128,6 @@ _EVENT_CASES = (
         "interpreter_event='route'; provider_attempt_key='attempt-key'; "
         "disposition='succeeded'; configuration_id=None; "
         "attempted_configuration_ids=('remote', 'local')",
-    ),
-    (
-        events.ProgressConfirmed(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            phase=_Phase.PREPARING,
-            condition_code=None,
-            updated_at=_AT,
-        ),
-        "provider_event='progress_confirmed'; "
-        "self.provider_attempt_key='attempt-key'; "
-        "self.execution_attempt_ref='execution:one'; "
-        "command.phase.value='preparing'; command.condition_code=None; "
-        f"updated_at='{_AT_TEXT}'",
     ),
     (
         events.AttemptStarted(
@@ -279,32 +140,6 @@ _EVENT_CASES = (
         "provider_attempt_key='attempt-key'; "
         "execution_attempt_ref='execution:one'; "
         f"started_at='{_AT_TEXT}'",
-    ),
-    (
-        events.AttemptCompleted(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            analysis_result_ref="analysis-result:one",
-            committed_at=_AT,
-            replayed=False,
-        ),
-        "provider_event='attempt_completed'; provider_attempt_key='attempt-key'; "
-        "receipt.execution_attempt_ref='execution:one'; "
-        "receipt.analysis_result_ref='analysis-result:one'; "
-        f"committed_at='{_AT_TEXT}'; receipt.replayed=False",
-    ),
-    (
-        events.AttemptFailed(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            failure_code="blank_input",
-            committed_at=_AT,
-            replayed=True,
-        ),
-        "provider_event='attempt_failed'; provider_attempt_key='attempt-key'; "
-        "receipt.execution_attempt_ref='execution:one'; "
-        "command.failure_code='blank_input'; "
-        f"committed_at='{_AT_TEXT}'; receipt.replayed=True",
     ),
     (
         events.FatalRun(reason="unexpected_job_feed_outcome"),
@@ -324,10 +159,6 @@ _EVENT_CASES = (
         "provider_event='analysis_processor_unavailable'; "
         "implementation.identity.implementation_ref='e01'; "
         "implementation.identity.analysis_kind_ref='mol_from_1h_peaks'",
-    ),
-    (
-        events.AttemptObservationUnavailable(),
-        "provider_event='attempt_observation_unavailable'",
     ),
     (
         events.AttemptObservationRecovered(),
@@ -356,32 +187,6 @@ _EVENT_CASES = (
         events.FeedCapacityReached(has_provider_execution_attempt=True),
         "provider_event='feed_capacity_reached'; "
         "has_provider_execution_attempt=True",
-    ),
-    (
-        events.AttemptConflict(provider_attempt_key="attempt-key"),
-        "provider_event='attempt_conflict'; provider_attempt_key='attempt-key'",
-    ),
-    (
-        events.ReconciliationRequired(
-            provider_attempt_key="attempt-key",
-            reconciliation_stage="complete",
-            reconciliation_evidence="required",
-            execution_attempt_ref="execution:one",
-            terminal_command_sha256="sha256:" + "a" * 64,
-            reconciliation_reason="delivery_commit_possible",
-            protocol_failure_reason=_Phase.PROTOCOL,
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='reconciliation_required'; "
-        "outcome.provider_attempt_key='attempt-key'; "
-        "reconciliation_stage='complete'; reconciliation_evidence='required'; "
-        "outcome.execution_attempt_ref='execution:one'; "
-        f"outcome.terminal_command_sha256='sha256:{'a' * 64}'; "
-        "reconciliation_reason='delivery_commit_possible'; "
-        "protocol_failure_reason.value='unexpected_response'; "
-        "identity.implementation_ref='e01'; "
-        "identity.analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
         events.JobCancelled(
@@ -438,7 +243,6 @@ _EVENT_CASES = (
         "job_ref='job:one'; provider_attempt_key='attempt-key'; "
         "campaign_may_have_committed=True; detail='safe evidence'",
     ),
-    (events.ServerAUnavailable(), "provider_event='server_a_unavailable'"),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
     (events.JobFeedRecovered(implementation_ref="e01"), "provider_event='job_feed_recovered'; implementation_ref='e01'"),
     (
@@ -455,38 +259,6 @@ _EVENT_CASES = (
     (
         events.UnexpectedInternalException(detail="safe evidence"),
         "provider_event='unexpected_internal_exception'; detail='safe evidence'",
-    ),
-    (
-        events.AnalysisRetryRecovered(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            unavailability_kind="interpreter_unavailable",
-            retry_count=2,
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_retry_recovered'; "
-        "request.provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "unavailability_kind='interpreter_unavailable'; retry_count=2; "
-        "implementation_ref='e01'; analysis_kind_ref='mol_from_1h_peaks'",
-    ),
-    (
-        events.AnalysisRetryCancelled(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
-            unavailability_kind="interpreter_unavailable",
-            retry_count=2,
-            control_stage="task_cancelled",
-            implementation_ref="e01",
-            analysis_kind_ref="mol_from_1h_peaks",
-        ),
-        "provider_event='analysis_retry_cancelled'; "
-        "request.provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; "
-        "unavailability_kind='interpreter_unavailable'; retry_count=2; "
-        "control_stage='task_cancelled'; implementation_ref='e01'; "
-        "analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
         events.ProviderHelloFailed(detail="Retirement unconfirmed."),
@@ -624,14 +396,13 @@ class ProviderEventCatalogueTests(unittest.TestCase):
 
         foreign = Foreign()
         with self.assertRaises(events.ProviderEventError) as raised:
-            events.AttemptConflict(provider_attempt_key=foreign)  # type: ignore[arg-type]
+            events.JobFeedInvalid(reason=foreign)  # type: ignore[arg-type]
         self.assertEqual(raised.exception.reason, "fact_value")
         self.assertFalse(foreign.repr_called)
         self.assertFalse(foreign.str_called)
 
     def test_scalar_values_must_match_the_declared_field_schema(self) -> None:
         cases = (
-            lambda: events.AttemptConflict(provider_attempt_key=1),
             lambda: events.FeedCapacityReached(has_provider_execution_attempt=1),
             lambda: events.AnalysisRecovered(
                 retry_count=True,
@@ -643,13 +414,6 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 disposition="succeeded",
                 configuration_id=None,
                 attempted_configuration_ids=["local"],
-            ),
-            lambda: events.ProgressConfirmed(
-                provider_attempt_key="attempt-key",
-                execution_attempt_ref="execution:one",
-                phase=_NumericEnum.VALUE,
-                condition_code=None,
-                updated_at=_AT,
             ),
             lambda: events.AttemptStarted(
                 job_ref="job:one",
@@ -666,7 +430,7 @@ class ProviderEventCatalogueTests(unittest.TestCase):
 
     def test_text_facts_are_strict_utf8_and_bounded(self) -> None:
         maximum = "é" * (events._MAX_EVENT_FACT_TEXT_BYTES // 2)
-        event = events.AttemptConflict(provider_attempt_key=maximum)
+        event = events.JobFeedInvalid(reason=maximum)
         self.assertIn(repr(maximum), events.render_provider_event(event))
 
         for value, reason in (
@@ -676,7 +440,7 @@ class ProviderEventCatalogueTests(unittest.TestCase):
         ):
             with self.subTest(reason=reason, value_type=type(value)):
                 with self.assertRaises(events.ProviderEventError) as raised:
-                    events.AttemptConflict(provider_attempt_key=value)
+                    events.JobFeedInvalid(reason=value)
                 self.assertEqual(raised.exception.reason, reason)
 
         newline = events.JobFeedInvalid(reason="first\nsecond")
@@ -689,26 +453,25 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             events._MIN_EVENT_FACT_INTEGER,
             events._MAX_EVENT_FACT_INTEGER,
         ):
-            event = events.ProviderEndpointNonSuccessResponse(http_status=value)
-            self.assertIn(f"http_status={value}", events.render_provider_event(event))
+            event = events.RunnerChildRetirementConfirmed(runner_role="runner", operation="operation", returncode=value, scratch_released=True)
+            self.assertIn(f"returncode={value}", events.render_provider_event(event))
         for value in (
             events._MIN_EVENT_FACT_INTEGER - 1,
             events._MAX_EVENT_FACT_INTEGER + 1,
         ):
             with self.assertRaises(events.ProviderEventError) as raised:
-                events.ProviderEndpointNonSuccessResponse(http_status=value)
+                events.RunnerChildRetirementConfirmed(runner_role="runner", operation="operation", returncode=value, scratch_released=True)
             self.assertEqual(raised.exception.reason, "fact_integer_out_of_range")
         with self.assertRaises(events.ProviderEventError) as raised:
-            events.ProviderEndpointNonSuccessResponse(http_status=True)
+            events.RunnerChildRetirementConfirmed(runner_role="runner", operation="operation", returncode=True, scratch_released=True)
         self.assertEqual(raised.exception.reason, "fact_value")
 
     def test_enum_facts_share_the_bounded_text_contract(self) -> None:
-        event = events.ProgressConfirmed(
-            provider_attempt_key="attempt-key",
-            execution_attempt_ref="execution:one",
+        event = events.ProgressUnconfirmed(
+            bound_provider_attempt_key="attempt-key",
+            bound_execution_attempt_ref="execution:one",
             phase=_Phase.PREPARING,
-            condition_code=None,
-            updated_at=_AT,
+            reason="api_failure",
         )
         self.assertIn("command.phase.value='preparing'", events.render_provider_event(event))
 
@@ -722,12 +485,11 @@ class ProviderEventCatalogueTests(unittest.TestCase):
         ):
             with self.subTest(reason=reason):
                 with self.assertRaises(events.ProviderEventError) as raised:
-                    events.ProgressConfirmed(
-                        provider_attempt_key="attempt-key",
-                        execution_attempt_ref="execution:one",
+                    events.ProgressUnconfirmed(
+                        bound_provider_attempt_key="attempt-key",
+                        bound_execution_attempt_ref="execution:one",
                         phase=phase,
-                        condition_code=None,
-                        updated_at=_AT,
+                        reason="api_failure",
                     )
                 self.assertEqual(raised.exception.reason, reason)
 
@@ -819,10 +581,10 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 events._compile_event_fact_contract(annotation)
             self.assertEqual(raised.exception.reason, "fact_annotation")
 
-        event = events.AttemptConflict(provider_attempt_key="attempt-key")
+        event = events.JobFeedInvalid(reason="attempt-key")
         self.assertEqual(
             tuple(item.name for item in fields(event)),
-            ("provider_attempt_key",),
+            ("reason",),
         )
         self.assertFalse(hasattr(event, "__dict__"))
 
@@ -862,31 +624,6 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             ),
             lambda: events.ProcessFailed(stage="config"),
             lambda: events.FatalRun(),
-            lambda: events.ReconciliationRequired(
-                provider_attempt_key="attempt-key",
-                reconciliation_stage="attempt_observation",
-                reconciliation_evidence="required",
-                execution_attempt_ref="execution:one",
-                reconciliation_reason="execution_attempt_not_found",
-            ),
-            lambda: events.ReconciliationRequired(
-                provider_attempt_key="attempt-key",
-                reconciliation_stage="attempt_observation",
-                reconciliation_evidence="required",
-                implementation_ref="e01",
-                analysis_kind_ref="kind",
-            ),
-            lambda: events.ReconciliationRequired(
-                provider_attempt_key="attempt-key",
-                reconciliation_stage="complete",
-                reconciliation_evidence="required",
-                execution_attempt_ref="execution:one",
-                terminal_command_sha256="sha256:" + "a" * 64,
-                reconciliation_reason="execution_attempt_not_found",
-                protocol_failure_reason=_Phase.PROTOCOL,
-                implementation_ref="e01",
-                analysis_kind_ref="kind",
-            ),
             lambda: events.ProgressUnconfirmed(
                 reason="delivery_unavailable",
                 delivery_condition_code=None,
@@ -914,26 +651,6 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 with self.assertRaises(events.ProviderEventError):
                     construct()
 
-    def test_reconciliation_event_rejects_removed_start_shapes(self) -> None:
-        cases = (
-            ("required", None),
-            ("invalid_response", "invalid_response_json"),
-            ("drifting_response", "job_ref_mismatch"),
-        )
-        for evidence, reason in cases:
-            with self.subTest(evidence=evidence), self.assertRaises(
-                events.ProviderEventError
-            ) as raised:
-                events.ReconciliationRequired(
-                    provider_attempt_key="attempt-key",
-                    reconciliation_stage="start",
-                    reconciliation_evidence=evidence,
-                    reconciliation_reason=reason,
-                    implementation_ref="e01",
-                    analysis_kind_ref="kind",
-                )
-
-            self.assertEqual(raised.exception.reason, "reconciliation_shape")
 
     def test_scalar_shape_failure_frame_retains_only_scalar_evidence(self) -> None:
         try:
@@ -988,28 +705,6 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 execution_attempt_ref="execution:one",
                 state="succeeded", replayed=True,
                 started_at=_AT,
-            ),
-            events.ProviderEndpointProblemDiagnostic(
-                operation="execution_attempt_start",
-                http_status=500,
-                problem_code="problem",
-                problem_detail="detail",
-            ),
-            events.AttemptCompleted(
-                provider_attempt_key="attempt-key",
-                execution_attempt_ref="execution:one",
-                analysis_result_ref="result:one",
-                committed_at=_AT,
-                replayed=False,
-            ),
-            events.ReconciliationRequired(
-                provider_attempt_key="attempt-key",
-                reconciliation_stage="attempt_observation",
-                reconciliation_evidence="required",
-                execution_attempt_ref="execution:one",
-                reconciliation_reason="attempt_not_found",
-                implementation_ref="e01",
-                analysis_kind_ref="kind",
             ),
         )
         for event in representatives:

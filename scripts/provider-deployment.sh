@@ -64,8 +64,6 @@ reject_non_deployment_inputs() {
     reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
     reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
     reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
-    reject_command_line_input LOCALHOST_CA_CERTIFICATE \
-        "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
 }
 
 reject_deployment_and_runner_inputs() {
@@ -73,22 +71,15 @@ reject_deployment_and_runner_inputs() {
     reject_non_deployment_inputs
 }
 
-[[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-undefined}" != 'command line' ]] || fail \
-    'Cannot use LOCALHOST_CA_CERTIFICATE: select API routing and trust through DELIVERY_BINDINGS and DELIVERY_BINDING.'
-
 case "$action" in
     init|status|provider-logs|runner-logs|down) reject_non_deployment_inputs ;;
     list|provider-build|image-retire) reject_deployment_and_runner_inputs ;;
     runner-build)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
-        reject_command_line_input LOCALHOST_CA_CERTIFICATE \
-            "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
     runner-check|runner-memory-check)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
-        reject_command_line_input LOCALHOST_CA_CERTIFICATE \
-            "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
     provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-start-replay-check) \
         reject_deployment_and_runner_inputs ;;

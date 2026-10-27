@@ -1,7 +1,7 @@
 """Expose advisory scientific progress phases and reviewed condition vocabulary."""
 
 from enum import Enum
-from typing import Protocol, TypeGuard
+from typing import TypeGuard
 
 from provider_core.attempt_request import progress_body
 
@@ -26,17 +26,3 @@ class AttemptProgressPhase(Enum):
 
     PREPARING = "preparing"
     RUNNING = "running"
-
-
-class AttemptProgressReporter(Protocol):
-    """Observe progress separately from immutable input and terminal outcome."""
-
-    async def report(self, phase: AttemptProgressPhase, /) -> None:
-        """Observe one defined phase without acquiring outcome ownership."""
-
-        ...
-
-    async def report_condition(self, condition_code: str | None, /) -> None:
-        """Observe or clear one condition without acquiring outcome ownership."""
-
-        ...

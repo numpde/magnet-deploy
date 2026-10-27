@@ -16,7 +16,6 @@ from magnet_provider.attempt_outcome import (
     require_result_schema_id,
 )
 from magnet_provider.attempt_progress import (
-    AttemptProgressReporter,
     is_attempt_progress_condition_code,
 )
 from provider_core.job_input import VerifiedJobInput
@@ -159,14 +158,6 @@ class AnalysisFailurePolicy:
                         failure.reported_message,
                     )
         raise AnalysisContractError("analysis_failure_kind_unknown")
-
-
-AnalysisOutcome: TypeAlias = (
-    AnalysisSucceeded
-    | ClassifiedAnalysisFailure
-    | AnalysisIndeterminate
-    | AnalysisUnavailable
-)
 
 
 @dataclass(frozen=True, slots=True)

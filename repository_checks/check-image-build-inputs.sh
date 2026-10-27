@@ -722,7 +722,7 @@ readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER
 readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly two_implementation_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly provider_echo_names="PROVIDER_IMAGE_REF $e01_runner_image_env \
-PROVIDER_DEPLOYMENT $e01_gpu_env LOCALHOST_CA_CERTIFICATE_PATH \
+PROVIDER_DEPLOYMENT $e01_gpu_env \
 PROVIDER_CONFIG_PATH $e01_binding_env PROVIDER_SIGNING_CREDENTIAL_PATH \
 $e01_secret_env"
 readonly two_implementation_echo_names="$e01_runner_image_env \
@@ -743,7 +743,6 @@ run_named_deployment_action() {
         XDG_RUNTIME_DIR="$work/runtime" \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
-        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
         PROVIDER_LOCALHOST=0 "$@" \
         "$fixture/scripts/provider-deployment.sh" "$action" \
         > "$stdout" 2> "$stderr"
@@ -827,11 +826,6 @@ run_deployment_config GPU_DEVICE_INPUT_ORIGIN='command line'
 [[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
     "$(<"$config_stderr")" == *"GPU_DEVICE is not an input"* ]] ||
     fail 'deployment config accepted command-line GPU authority'
-
-run_deployment_config LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/selected-ca.crt"
-[[ "$config_status" == 2 && ! -s "$docker_log" && \
-    "$(<"$config_stderr")" == *'DELIVERY_BINDINGS'* ]] ||
-    fail 'preview accepted a second API trust authority'
 
 run_deployment_config FAKE_DOCKER_COMPOSE_CONFIG_STATUS=7
 [[ "$config_status" == 7 && ! -s "$config_stdout" ]] ||
@@ -1384,7 +1378,6 @@ run_runner_runtime() {
         TARGET_INPUT_ORIGIN='command line' \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
         DEPLOYMENT_INPUT_ORIGIN=undefined \
-        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \

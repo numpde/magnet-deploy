@@ -229,34 +229,6 @@ def _validate_event_class(event_type: type[ProviderEvent]) -> None:
             raise ProviderEventError("omitted_fact_contract")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ProviderEndpointProblemDiagnostic(ProviderEvent):
-    """Optional bounded API diagnostic for a non-success response."""
-
-    EVENT_CODE = "provider_endpoint_problem_diagnostic"
-
-    http_status: int
-    operation: str
-    server_a_request_instance: str | None = _event_field(
-        omit_if_none=True, default=None
-    )
-    edge_request_id_percent_encoded: str | None = _event_field(
-        omit_if_none=True, default=None
-    )
-    problem_type: str | None = _event_field(label="api_problem_diagnostic.type", omit_if_none=True, default=None)
-    problem_title: str | None = _event_field(label="api_problem_diagnostic.title", omit_if_none=True, default=None)
-    problem_instance: str | None = _event_field(label="api_problem_diagnostic.instance", omit_if_none=True, default=None)
-    upload_ref: str | None = _event_field(label="api_problem_diagnostic.upload_ref", omit_if_none=True, default=None)
-    recovery_mode: str | None = _event_field(label="api_problem_diagnostic.recovery_mode", omit_if_none=True, default=None)
-    recovery_description: str | None = _event_field(label="api_problem_diagnostic.recovery_description", omit_if_none=True, default=None)
-    current_send_effect: str | None = _event_field(label="api_problem_diagnostic.current_send_effect", omit_if_none=True, default=None)
-    conflict_action: str | None = _event_field(label="api_problem_diagnostic.conflict_action", omit_if_none=True, default=None)
-    conflict_description: str | None = _event_field(label="api_problem_diagnostic.conflict_description", omit_if_none=True, default=None)
-    problem_code: str | None = _event_field(label="api_problem_diagnostic.code", omit_if_none=True, default=None)
-    problem_detail: str | None = _event_field(label="api_problem_diagnostic.detail", omit_if_none=True, default=None)
-    verified: bool | None = _event_field(label="api_problem_diagnostic.verified", omit_if_none=True, default=None)
-    rejection: str | None = _event_field(label="api_problem_diagnostic.rejection", omit_if_none=True, default=None)
-    body_request_id: str | None = _event_field(label="api_problem_diagnostic.body_request_id", omit_if_none=True, default=None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -356,16 +328,6 @@ class CleanupFailed(ProviderEvent):
             raise ProviderEventError("cleanup_owner_shape")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisFailurePolicyDrift(ProviderEvent):
-    """Classified failure disagreed with reviewed publication policy."""
-
-    EVENT_CODE = "analysis_failure_policy_drift"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    failure_kind: str
-    reason: str = _event_field(label="error.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -390,64 +352,14 @@ class RunnerGenerationRetryStarted(ProviderEvent):
     diagnostic: str | None = _event_field(omit_if_none=True, default=None)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisRetryStarted(ProviderEvent):
-    EVENT_CODE = "analysis_retry_started"
-
-    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
-    execution_attempt_ref: str
-    unavailability_kind: str
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisRetryKindChanged(ProviderEvent):
-    EVENT_CODE = "analysis_retry_kind_changed"
-
-    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
-    execution_attempt_ref: str
-    previous_unavailability_kind: str
-    unavailability_kind: str
-    retry_count: int
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisRetryStoppedByControl(ProviderEvent):
-    """Process control stopped retry without a scientific result."""
-
-    EVENT_CODE = "analysis_retry_stopped_by_control"
-
-    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
-    execution_attempt_ref: str
-    unavailability_kind: str
-    retry_count: int
-    control_stage: str
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisRetryBoundaryViolation(ProviderEvent):
-    EVENT_CODE = "analysis_retry_boundary_violation"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    kind: str = _event_field(label="outcome.kind")
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisOutcomeInvalid(ProviderEvent):
-    EVENT_CODE = "analysis_outcome_invalid"
-
-    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
-    execution_attempt_ref: str
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -535,19 +447,6 @@ class StartupValidationFailed(ProviderEvent):
         _validate_command_failure_shape(self)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ProviderEndpointNonSuccessResponse(ProviderEvent):
-    """Basic non-success response observation, separate from diagnostics."""
-
-    EVENT_CODE = "provider_endpoint_non_success_response"
-
-    http_status: int
-    server_a_request_instance: str | None = _event_field(
-        omit_if_none=True, default=None
-    )
-    edge_request_id_percent_encoded: str | None = _event_field(
-        omit_if_none=True, default=None
-    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -561,15 +460,6 @@ class InterpreterRoute(ProviderEvent):
     attempted_configuration_ids: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ProgressConfirmed(ProviderEvent):
-    EVENT_CODE = "progress_confirmed"
-
-    provider_attempt_key: str = _event_field(label="self.provider_attempt_key")
-    execution_attempt_ref: str = _event_field(label="self.execution_attempt_ref")
-    phase: Enum = _event_field(label="command.phase.value")
-    condition_code: str | None = _event_field(label="command.condition_code")
-    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -594,36 +484,10 @@ class RunnerChildRetirementConfirmed(ProviderEvent):
     scratch_released: bool
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptCompleted(ProviderEvent):
-    EVENT_CODE = "attempt_completed"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
-    analysis_result_ref: str = _event_field(label="receipt.analysis_result_ref")
-    committed_at: datetime
-    replayed: bool = _event_field(label="receipt.replayed")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptFailed(ProviderEvent):
-    EVENT_CODE = "attempt_failed"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
-    failure_code: str = _event_field(label="command.failure_code")
-    committed_at: datetime
-    replayed: bool = _event_field(label="receipt.replayed")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalHandoffFailed(ProviderEvent):
-    EVENT_CODE = "terminal_handoff_failed"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -636,14 +500,6 @@ class TerminalHandoffAccepted(ProviderEvent):
     operation: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TerminalHandoffDelayed(ProviderEvent):
-    EVENT_CODE = "terminal_handoff_delayed"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -700,9 +556,6 @@ class AnalysisProcessorUnavailable(ProviderEvent):
     )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptObservationUnavailable(ProviderEvent):
-    EVENT_CODE = "attempt_observation_unavailable"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -736,78 +589,8 @@ class FeedCapacityReached(ProviderEvent):
     has_provider_execution_attempt: bool
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptConflict(ProviderEvent):
-    EVENT_CODE = "attempt_conflict"
-
-    provider_attempt_key: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ReconciliationRequired(ProviderEvent):
-    EVENT_CODE = "reconciliation_required"
-
-    provider_attempt_key: str = _event_field(label="outcome.provider_attempt_key")
-    reconciliation_stage: str
-    reconciliation_evidence: str
-    execution_attempt_ref: str | None = _event_field(
-        label="outcome.execution_attempt_ref", omit_if_none=True, default=None
-    )
-    terminal_command_sha256: str | None = _event_field(
-        label="outcome.terminal_command_sha256", omit_if_none=True, default=None
-    )
-    reconciliation_reason: str | None = _event_field(omit_if_none=True, default=None)
-    protocol_failure_reason: Enum | None = _event_field(
-        label="protocol_failure_reason.value", omit_if_none=True, default=None
-    )
-    implementation_ref: str | None = _event_field(
-        label="identity.implementation_ref",
-        omit_if_none=True,
-        default=None,
-    )
-    analysis_kind_ref: str | None = _event_field(
-        label="identity.analysis_kind_ref",
-        omit_if_none=True,
-        default=None,
-    )
-
-    def _validate_shape(self) -> None:
-        if (self.implementation_ref is None) is not (
-            self.analysis_kind_ref is None
-        ):
-            raise ProviderEventError("reconciliation_identity_shape")
-        if (
-            self.implementation_ref is None
-            and self.reconciliation_stage not in {"complete", "fail"}
-        ):
-            raise ProviderEventError("reconciliation_identity_shape")
-        stage = self.reconciliation_stage
-        evidence = self.reconciliation_evidence
-        has_execution = self.execution_attempt_ref is not None
-        has_command = self.terminal_command_sha256 is not None
-        has_reason = self.reconciliation_reason is not None
-        has_protocol = self.protocol_failure_reason is not None
-        valid = False
-        if evidence == "required" and stage == "attempt_observation":
-            valid = has_execution and not has_command and has_reason and not has_protocol
-        elif evidence == "required" and stage in {"complete", "fail"}:
-            valid = (
-                has_execution
-                and has_command
-                and has_reason
-                and (
-                    not has_protocol
-                    or self.reconciliation_reason
-                    in {
-                        "delivery_proven_not_committed",
-                        "delivery_commit_possible",
-                    }
-                )
-            )
-        elif evidence in {"invalid_response", "drifting_response"} and stage in {"complete", "fail"}:
-            valid = has_execution and has_command and has_reason and not has_protocol
-        if not valid:
-            raise ProviderEventError("reconciliation_shape")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -859,9 +642,6 @@ class ProviderAttemptStartFailed(ProviderEvent):
     detail: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ServerAUnavailable(ProviderEvent):
-    EVENT_CODE = "server_a_unavailable"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -904,13 +684,6 @@ class UnexpectedInternalException(ProviderEvent):
     detail: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptObservationFailed(ProviderEvent):
-    EVENT_CODE = "attempt_observation_failed"
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    reason: str = _event_field(label="exc.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -922,31 +695,8 @@ class AttemptObservationReadFailed(ProviderEvent):
     detail: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisRetryRecovered(ProviderEvent):
-    EVENT_CODE = "analysis_retry_recovered"
-
-    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
-    execution_attempt_ref: str
-    unavailability_kind: str
-    retry_count: int
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisRetryCancelled(ProviderEvent):
-    """Task cancellation, distinct from warning-level control stops."""
-
-    EVENT_CODE = "analysis_retry_cancelled"
-
-    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
-    execution_attempt_ref: str
-    unavailability_kind: str
-    retry_count: int
-    control_stage: str
-    implementation_ref: str
-    analysis_kind_ref: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -990,58 +740,38 @@ class StartupValidated(ProviderEvent):
 
 PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     RunnerChildRetirementConfirmed,
-    ProviderEndpointProblemDiagnostic,
     InterpreterEndpointFailed,
     ProgressUnconfirmed,
     CleanupFailed,
-    AttemptObservationFailed,
     AttemptObservationReadFailed,
-    AnalysisFailurePolicyDrift,
     AnalysisFailureRecoveryPending,
     RunnerGenerationRetryStarted,
-    AnalysisRetryStarted,
-    AnalysisRetryKindChanged,
-    AnalysisRetryStoppedByControl,
-    AnalysisRetryBoundaryViolation,
-    AnalysisOutcomeInvalid,
     AnalysisImplementationActivationFailed,
     ProcessFailed,
     StartupValidationFailed,
-    ProviderEndpointNonSuccessResponse,
     InterpreterRoute,
-    ProgressConfirmed,
     AttemptStarted,
-    AttemptCompleted,
-    AttemptFailed,
-    TerminalHandoffFailed,
     TerminalHandoffAccepted,
-    TerminalHandoffDelayed,
     TerminalHandoffRetry,
     FatalRun,
     StatusPublishFailed,
     ShutdownForced,
     ProviderOperationsFailed,
     AnalysisProcessorUnavailable,
-    AttemptObservationUnavailable,
     AttemptObservationRecovered,
     AnalysisUnavailable,
     AnalysisRecovered,
     FeedCapacityReached,
-    AttemptConflict,
-    ReconciliationRequired,
     JobCancelled,
     AttemptExpired,
     AttemptActiveReplaySkipped,
     AttemptTerminalSkipped,
     ProviderAttemptStartFailed,
-    ServerAUnavailable,
     JobFeedUnavailable,
     JobFeedRecovered,
     JobFeedInvalid,
     ProviderIntakeReadFailed,
     UnexpectedInternalException,
-    AnalysisRetryRecovered,
-    AnalysisRetryCancelled,
     ProviderHelloFailed,
     ProviderHelloUnavailable,
     ProviderHelloRejected,

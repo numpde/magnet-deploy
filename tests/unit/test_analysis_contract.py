@@ -7,7 +7,6 @@ from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 from dataclasses import fields
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import get_args
 import unittest
 
 from magnet_provider.analysis_contract import (
@@ -16,7 +15,6 @@ from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
     AnalysisIndeterminate,
-    AnalysisOutcome,
     AnalysisRequest,
     AnalysisSucceeded,
     AnalysisUnavailable,
@@ -27,9 +25,7 @@ from magnet_provider.analysis_contract import (
 )
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import (
-    AttemptProgressPhase,
     is_attempt_progress_condition_code,
-    AttemptProgressReporter,
 )
 from provider_core.job_input import VerifiedJobInput
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -93,19 +89,10 @@ class AnalysisValueTests(unittest.TestCase):
             "analysis contract rejected: result_schema_id",
         )
 
-    def test_request_and_outcome_vocabulary_retain_exact_shape(self) -> None:
+    def test_request_retains_attempt_key(self) -> None:
         request = AnalysisRequest(_ATTEMPT_KEY, _job_input())
 
         self.assertEqual(request.provider_attempt_key, _ATTEMPT_KEY)
-        self.assertEqual(
-            get_args(AnalysisOutcome),
-            (
-                AnalysisSucceeded,
-                ClassifiedAnalysisFailure,
-                AnalysisIndeterminate,
-                AnalysisUnavailable,
-            ),
-        )
 
     def test_request_rejects_invalid_attempt_key_and_input_carrier(self) -> None:
         for attempt_key, job_input, reason in (

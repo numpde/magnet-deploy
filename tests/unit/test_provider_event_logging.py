@@ -11,27 +11,17 @@ from magnet_provider.provider_event_logging import (
 )
 
 
-_DEBUG_EVENTS = {events.ProviderEndpointProblemDiagnostic}
 _WARNING_EVENTS = {
     events.ProviderHelloRejected,
-    events.TerminalHandoffDelayed,
     events.TerminalHandoffRetry,
     events.InterpreterEndpointFailed,
     events.ProgressUnconfirmed,
     events.CleanupFailed,
-    events.AttemptObservationFailed,
     events.AttemptObservationReadFailed,
-    events.AnalysisFailurePolicyDrift,
     events.AnalysisFailureRecoveryPending,
-    events.AnalysisRetryStarted,
     events.RunnerGenerationRetryStarted,
-    events.AnalysisRetryKindChanged,
-    events.AnalysisRetryStoppedByControl,
 }
 _ERROR_EVENTS = {
-    events.TerminalHandoffFailed,
-    events.AnalysisRetryBoundaryViolation,
-    events.AnalysisOutcomeInvalid,
     events.AnalysisImplementationActivationFailed,
     events.ProcessFailed,
     events.ProviderHelloFailed,
@@ -53,9 +43,7 @@ class ProviderEventLoggingTests(unittest.TestCase):
             set(events.PROVIDER_EVENT_TYPES),
         )
         for event_type in events.PROVIDER_EVENT_TYPES:
-            if event_type in _DEBUG_EVENTS:
-                expected = logging.DEBUG
-            elif event_type in _WARNING_EVENTS:
+            if event_type in _WARNING_EVENTS:
                 expected = logging.WARNING
             elif event_type in _ERROR_EVENTS:
                 expected = logging.ERROR
@@ -124,27 +112,21 @@ class ProviderEventLoggingTests(unittest.TestCase):
         self.assertIs(raised.exception, failure)
 
     def test_loaded_destination_uses_existing_logger_and_exact_level(self) -> None:
+        retry = events.RunnerGenerationRetryStarted(
+            provider_attempt_key="attempt-key", reason="execution_failed",
+        )
+        status = events.StatusPublishFailed(detail="Fixture status error.")
         with self.assertLogs(
-            "magnet_provider.provider_event_logging", logging.DEBUG
+            "magnet_provider.provider_event_logging", logging.INFO
         ) as logs:
             loaded = ProviderEventLogging.load()
-            loaded.emit(events.ProviderEndpointProblemDiagnostic(
-                operation="execution_attempt_start",
-                http_status=500,
-                problem_code="code",
-                problem_detail="detail",
-            ))
-            loaded.emit(events.StatusPublishFailed(detail="Fixture status error."))
+            loaded.emit(retry)
+            loaded.emit(status)
         self.assertEqual(
             [(record.levelno, record.getMessage()) for record in logs.records],
             [
-                (
-                    logging.DEBUG,
-                    "provider_event='provider_endpoint_problem_diagnostic'; "
-                    "http_status=500; operation='execution_attempt_start'; api_problem_diagnostic.code='code'; "
-                    "api_problem_diagnostic.detail='detail'",
-                ),
-                (logging.INFO, "provider_event='status_publish_failed'; detail='Fixture status error.'"),
+                (logging.WARNING, events.render_provider_event(retry)),
+                (logging.INFO, events.render_provider_event(status)),
             ],
         )
 

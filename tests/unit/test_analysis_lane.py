@@ -8,8 +8,6 @@ from unittest.mock import Mock
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
-    AnalysisOutcome,
-    AnalysisRequest,
     RunAuthority,
 )
 from magnet_provider.analysis_implementation import (
@@ -17,7 +15,6 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementationIdentity,
 )
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysisLane
-from magnet_provider.attempt_progress import AttemptProgressReporter
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
