@@ -35,12 +35,13 @@ to another recovery worker. It can continue consuming API capacity. Other Jobs
 can proceed only while API admission capacity remains available; skipping alone
 does not guarantee continuing service after enough such Attempts accumulate.
 
-Attempt expiry belongs to the API. At 04:45 UTC on 27 October, the API owner
-observed no expiry worker in the local deployment, including stopped containers;
-the local inventory had zero live, due or expired Attempts. A dev-composition
-source fix exists in the API checkout but is not deployed. This snapshot does
-not prove operating expiry or automatic capacity release. This change does not
-promise automatic retry or eventual completion for the skipped Job. The API's existing recovery contract permits future never-started recovery with
+Attempt expiry belongs to the API. The original dev-local composition lacked an
+expiry worker, so operating expiry and automatic capacity release have not been
+qualified for that deployment. The separate API dev-composition source fix is
+not runtime evidence. Automatic retry or eventual completion of a skipped Job
+is not established.
+
+The API's existing recovery contract permits future never-started recovery with
 exclusive durable evidence written before the first START and scientific entry.
 Magnet currently lacks that journal. Creating a checkpoint now cannot establish
 the history of an old deterministic key; those ambiguous keys remain skipped.
