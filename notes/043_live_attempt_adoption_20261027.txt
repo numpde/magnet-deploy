@@ -136,12 +136,14 @@ Every concurrent controller gets separate API and delivery exchange owners.
 The lane retains warm scientific resources; each Attempt gets its own session.
 The custom START/execution/observation/terminal controllers are removed.
 
-Installed dependency: qualified local provider-core 0.3.0 candidate, SDK source
-revision d070b0280bb3ab310418f1422c681b24a8374afd. Wheel SHA-256:
+Installed dependency: published provider-core 0.3.0, SDK source revision
+f3c41882995c7f54896e4ab4536747a87ae77f04. Wheel SHA-256:
 358b8b2de2b9684d66e35f74d568ec5332bb23bad772e15706ce22596a43fda4.
-The matching wheel, sdist, install lock and manifests are in
-/tmp/provider-core-0.3.0-joint-qualified.7xvdXEUp. This is a local candidate;
-no SDK release, provider publication or deployment is asserted.
+The release is https://github.com/numpde/nmr-provider-tools/releases/tag/v0.3.0.
+Its wheel, sdist and install lock are byte-identical to the qualified candidate
+from d070b0280bb3ab310418f1422c681b24a8374afd. The release record and hash
+manifest name the later release-note commit. This record alone does not assert
+provider deployment.
 
 Prepare the reviewed offline test dependency base without changing the shared
 third-party cache:
