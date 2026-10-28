@@ -26,23 +26,17 @@ class RunOutcomePostureTests(unittest.TestCase):
             imported
             & {
                 "magnet_provider.analysis_lane_control",
-                "magnet_provider.analysis_execution",
                 "magnet_provider.analysis_lane",
                 "magnet_provider.analysis_lane_hold",
                 "magnet_provider.analysis_lane_service",
                 "magnet_provider.analysis_processor_readiness",
                 "magnet_provider.analysis_runtime",
-                "magnet_provider.attempt_observation",
                 "magnet_provider.controller",
                 "magnet_provider.job_feed",
-                "magnet_provider.attempt_ownership",
                 "magnet_provider.provider_process",
                 "magnet_provider.provider_supervision",
-                "magnet_provider.terminal_handoff",
             }
         )
-
-
 
 
 def _parse(path: Path) -> ast.Module:

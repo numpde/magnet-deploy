@@ -1964,13 +1964,6 @@ class _TrackedCloseOwner:
         await self.aclose()
 
 
-class _TrackedInterruptOwner(_TrackedCloseOwner):
-    async def interrupt(self) -> None:
-        if self._events is not None:
-            self._events.append(f"{self._name}_interrupt")
-        await super().interrupt()
-
-
 class _ExecutionForbiddenProcessor:
     def create_session(
         self, *, authority, report_availability, wait_before_retry,
@@ -2009,17 +2002,6 @@ class _TrackingProcessor(_ExecutionForbiddenProcessor):
         if self.readiness_checks == 2:
             self.second_readiness.set()
         return self.ready
-
-
-def _cleanup_facts(
-    identity: AnalysisImplementationIdentity,
-    resource_name: str = "runtime",
-) -> dict[str, str]:
-    return {
-        "identity.implementation_ref": identity.implementation_ref,
-        "identity.analysis_kind_ref": identity.analysis_kind_ref,
-        "resource_name": resource_name,
-    }
 
 
 def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, object]]:
@@ -2328,26 +2310,6 @@ def _fixture_authority(implementation: AnalysisImplementation) -> RunAuthority:
         result_schema_id=implementation.result_schema_id,
         maximum_result_bytes=implementation.maximum_result_bytes,
         failure_policy=_FIXTURE_FAILURE_POLICY,
-    )
-
-
-def _generation() -> RunGenerationIdentity:
-    return RunGenerationIdentity(
-        provider_ref="provider:nmr-core",
-        analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-        generation_id="test-generation",
-        scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
-    )
-
-
-def _authority() -> RunAuthority:
-    return RunAuthority(
-        generation=_generation(),
-        result_schema_id=E01_IMPLEMENTATION.result_schema_id,
-        maximum_result_bytes=E01_IMPLEMENTATION.maximum_result_bytes,
-        failure_policy=E01_IMPLEMENTATION.parse_failure_policy(
-            E01_IMPLEMENTATION.failure_policy_path.read_bytes()
-        ),
     )
 
 

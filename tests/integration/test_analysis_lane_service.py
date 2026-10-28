@@ -836,7 +836,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(
                     return_value=_controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
                 ),
-            ) as run_one,
+            ) as selected_job,
             patch(
                 "magnet_provider.provider_status._replace_status",
                 side_effect=publish,
@@ -846,7 +846,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(provider.reads, 1)
-        run_one.assert_awaited_once()
+        selected_job.assert_awaited_once()
         self.assertEqual(
             statuses,
             ["unready:server_a", "ready", "unready:feed_capacity"],
@@ -2009,37 +2009,6 @@ def _completion_feed(selection: DiscoveredJob) -> _FeedClient:
                 next_cursor=None,
             ),
         )
-    )
-
-
-def _lane_executor_arguments(
-    *, stop_event: asyncio.Event | None = None,
-    resources: AnalysisLaneService | None = None,
-) -> dict[str, object]:
-    stop = stop_event or asyncio.Event()
-    if resources is None:
-        resources = _lane_executor_resources()
-    return {
-        "resources": resources, "credential": _signing_credential(),
-        "new_attempt_api": Mock(side_effect=AssertionError("Attempt allocation was not expected")),
-        "new_delivery_client": Mock(side_effect=AssertionError("Delivery allocation was not expected")),
-        "intake_api": _FeedClient(()),
-        "status_board": _status_board(Path("/unused"), stop),
-        "pace": AsyncMock(), "forced_shutdown": asyncio.Event(),
-        "claims": AttemptClaims.live(),
-    }
-
-
-async def _run_lane_service(**arguments: object) -> int:
-    service = arguments.pop("resources")
-    if not isinstance(service, AnalysisLaneService):
-        raise AssertionError("lane service must retain its exact owner")
-    return await service.run(**arguments)
-
-
-def _lane_executor_resources() -> AnalysisLaneService:
-    return AnalysisLaneService(
-        _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock())
     )
 
 
