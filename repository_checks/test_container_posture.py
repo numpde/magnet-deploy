@@ -1477,13 +1477,26 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
             owned = "\n".join(
                 (
-                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse",
-                    f"{runner_id}\trunner\t{project}\t{root}\t{deployment}\tFalse",
-                    f"{oneoff_id}\tretired-check\t{project}\t{root}\t{deployment}\tTrue",
-                    f"{duplicate_provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse",
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\trunning",
+                    f"{runner_id}\trunner\t{project}\t{root}\t{deployment}\tFalse\trunning",
+                    f"{oneoff_id}\tretired-check\t{project}\t{root}\t{deployment}\tTrue\texited",
+                    f"{duplicate_provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\texited",
                 )
             )
             succeeded, succeeded_commands = run_down(FAKE_DOCKER_PS_OUTPUT=owned)
+            two_running, two_running_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned.replace(
+                    f"{duplicate_provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\texited",
+                    f"{duplicate_provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\trunning",
+                )
+            )
+            second_provider_failed, second_provider_failed_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_STOPPED_STATE_BY_ID=(
+                    f"{provider_id}=exited\t0\tfalse\n"
+                    f"{duplicate_provider_id}=exited\t137\tfalse"
+                ),
+            )
             empty, empty_commands = run_down()
             inspection_failed, inspection_failed_commands = run_down(
                 FAKE_DOCKER_PS_STATUS="7"
@@ -1495,6 +1508,57 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             stop_cancelled, stop_cancelled_commands = run_down(
                 FAKE_DOCKER_PS_OUTPUT=owned,
                 FAKE_DOCKER_STOP_STATUS="130",
+            )
+            stop_timed_out, stop_timed_out_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_STOP_STATUS="124",
+            )
+            unconfirmed_stops = []
+            for label, stopped in (
+                ("still running", "running\t0\tfalse"),
+                ("forced exit", "exited\t137\tfalse"),
+                ("OOM exit", "exited\t137\ttrue"),
+                ("OOM with zero exit", "exited\t0\ttrue"),
+                ("returned to created", "created\t0\tfalse"),
+                ("malformed", "exited\t0"),
+            ):
+                completed, commands = run_down(
+                    FAKE_DOCKER_PS_OUTPUT=owned,
+                    FAKE_DOCKER_STOPPED_STATE_OUTPUT=stopped,
+                )
+                unconfirmed_stops.append((label, completed, commands))
+            stop_unreadable, stop_unreadable_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_INSPECT_STATUS="7",
+            )
+            unclean_initial_states = []
+            for initial in ("created", "restarting", "paused", "removing", "exited", "dead"):
+                snapshot = owned.replace(
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\trunning",
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\t{initial}",
+                )
+                completed, commands = run_down(
+                    FAKE_DOCKER_PS_OUTPUT=snapshot,
+                    FAKE_DOCKER_STOPPED_STATE_OUTPUT="exited\t137\tfalse",
+                )
+                unclean_initial_states.append((initial, completed, commands))
+            created_record = (
+                f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\tcreated"
+            )
+            never_started, never_started_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=created_record,
+                FAKE_DOCKER_STOPPED_STATE_OUTPUT="created\t0\tfalse",
+            )
+            live_oneoff, live_oneoff_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=(
+                    f"{oneoff_id}\tprovider\t{project}\t{root}\t{deployment}\tTrue\trunning"
+                ),
+                FAKE_DOCKER_STOPPED_STATE_OUTPUT="running\t0\tfalse",
+            )
+            settled_oneoff, settled_oneoff_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=(
+                    f"{oneoff_id}\tprovider\t{project}\t{root}\t{deployment}\tTrue\texited"
+                ),
             )
             down_failed, down_failed_commands = run_down(
                 FAKE_DOCKER_PS_OUTPUT=owned,
@@ -1522,15 +1586,19 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 ("malformed", "malformed"),
                 (
                     "foreign checkout",
-                    f"{provider_id}\tprovider\t{project}\t/other\t{deployment}\tFalse",
+                    f"{provider_id}\tprovider\t{project}\t/other\t{deployment}\tFalse\trunning",
                 ),
                 (
                     "foreign deployment",
-                    f"{provider_id}\tprovider\t{project}\t{root}\tother-a\tFalse",
+                    f"{provider_id}\tprovider\t{project}\t{root}\tother-a\tFalse\trunning",
                 ),
                 (
                     "missing oneoff fact",
-                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\t",
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\t\trunning",
+                ),
+                (
+                    "unknown state",
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse\tunknown",
                 ),
             ):
                 completed, commands = run_down(FAKE_DOCKER_PS_OUTPUT=record)
@@ -1543,21 +1611,36 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             r'{{.Label "com.docker.compose.project"}}\t'
             r'{{.Label "com.docker.compose.project.working_dir"}}\t'
             r'{{.Label "io.magnet.deployment"}}\t'
-            '{{.Label "com.docker.compose.oneoff"}}'
+            r'{{.Label "com.docker.compose.oneoff"}}\t{{.State}}'
         )
         compose_prefix = (
             f"compose -p {project} --project-directory {root} "
             f"-f {root}/compose/provider-teardown.yml"
         )
-        stop = f"{compose_prefix} stop --timeout 600 provider"
+        stop = f"{compose_prefix} stop --timeout -1 provider"
         down = f"{compose_prefix} down --timeout 600 --remove-orphans"
+        inspect_stop = (
+            "inspect --format {{.State.Status}}\t{{.State.ExitCode}}\t"
+            f"{{{{.State.OOMKilled}}}} {provider_id}"
+        )
+        inspect_second_stop = inspect_stop.replace(provider_id, duplicate_provider_id)
+        self.assertEqual(two_running.returncode, 0, two_running.stderr)
+        self.assertEqual(
+            two_running_commands, [selection, stop, inspect_stop, inspect_second_stop, down]
+        )
+        self.assertNotEqual(second_provider_failed.returncode, 0)
+        self.assertEqual(second_provider_failed.stdout, "")
+        self.assertEqual(
+            second_provider_failed_commands, [selection, stop, inspect_stop, inspect_second_stop]
+        )
+        self.assertIn("graceful drain was not proved", second_provider_failed.stderr)
 
-        for completed, commands in (
-            (succeeded, succeeded_commands),
-            (empty, empty_commands),
+        for completed, commands, expected in (
+            (succeeded, succeeded_commands, [selection, stop, inspect_stop, inspect_second_stop, down]),
+            (empty, empty_commands, [selection, stop, down]),
         ):
             self.assertEqual(completed.returncode, 0, completed.stderr)
-            self.assertEqual(commands, [selection, stop, down])
+            self.assertEqual(commands, expected)
             self.assertIn("No volume removal was requested", completed.stdout)
 
         self.assertEqual(inspection_failed.returncode, 7)
@@ -1573,15 +1656,48 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(stop_cancelled.stdout, "")
         self.assertEqual(stop_cancelled_commands, [selection, stop])
         self.assertIn("terminal-delivery state is uncertain", stop_cancelled.stderr)
+        self.assertEqual(stop_timed_out.returncode, 124)
+        self.assertEqual(stop_timed_out_commands, [selection, stop])
+        self.assertEqual(stop_timed_out.stdout, "")
+        self.assertIn("may still be draining", stop_timed_out.stderr)
+        for label, completed, commands in unconfirmed_stops:
+            with self.subTest(stop=label):
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertEqual(completed.stdout, "")
+                self.assertEqual(commands, [selection, stop, inspect_stop])
+                self.assertIn("teardown", completed.stderr)
+        self.assertEqual(stop_unreadable.returncode, 7)
+        self.assertEqual(stop_unreadable_commands, [selection, stop, inspect_stop])
+        self.assertEqual(stop_unreadable.stdout, "")
+        for initial, completed, commands in unclean_initial_states:
+            with self.subTest(initial=initial):
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertEqual(completed.stdout, "")
+                self.assertEqual(commands, [selection, stop, inspect_stop])
+                self.assertIn("graceful drain was not proved", completed.stderr)
+        with self.subTest(initial="created"):
+            self.assertEqual(never_started.returncode, 0, never_started.stderr)
+            self.assertEqual(never_started_commands, [selection, stop, inspect_stop, down])
+        with self.subTest(oneoff="running provider"):
+            self.assertNotEqual(live_oneoff.returncode, 0)
+            self.assertEqual(
+                live_oneoff_commands, [selection, stop, inspect_stop.replace(provider_id, oneoff_id)]
+            )
+        with self.subTest(oneoff="settled provider"):
+            self.assertEqual(settled_oneoff.returncode, 0, settled_oneoff.stderr)
+            self.assertEqual(
+                settled_oneoff_commands,
+                [selection, stop, inspect_stop.replace(provider_id, oneoff_id), down],
+            )
 
         self.assertEqual(down_failed.returncode, 9)
         self.assertEqual(down_failed.stdout, "")
-        self.assertEqual(down_failed_commands, [selection, stop, down])
+        self.assertEqual(down_failed_commands, [selection, stop, inspect_stop, inspect_second_stop, down])
         self.assertIn("removal may be partial", down_failed.stderr)
         self.assertIn("did not request removal", down_failed.stderr)
         self.assertEqual(down_cancelled.returncode, 143)
         self.assertEqual(down_cancelled.stdout, "")
-        self.assertEqual(down_cancelled_commands, [selection, stop, down])
+        self.assertEqual(down_cancelled_commands, [selection, stop, inspect_stop, inspect_second_stop, down])
         self.assertIn("removal may be partial", down_cancelled.stderr)
         self.assertIn("did not request removal", down_cancelled.stderr)
 

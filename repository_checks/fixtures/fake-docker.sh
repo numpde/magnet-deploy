@@ -115,7 +115,13 @@ fi
 
 stop_state_format=$(printf '{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}')
 if [ "${1:-}" = inspect ] && [ "${3:-}" = "$stop_state_format" ]; then
-    printf 'exited\t0\tfalse\n'
+    if [ "${FAKE_DOCKER_STOPPED_STATE_BY_ID+set}" = set ]; then
+        lookup_fake_fact "${4:-}" "$FAKE_DOCKER_STOPPED_STATE_BY_ID"
+    elif [ "${FAKE_DOCKER_STOPPED_STATE_OUTPUT+set}" = set ]; then
+        printf '%s\n' "$FAKE_DOCKER_STOPPED_STATE_OUTPUT"
+    else
+        printf 'exited\t0\tfalse\n'
+    fi
     exit "${FAKE_DOCKER_INSPECT_STATUS:-0}"
 fi
 

@@ -2859,10 +2859,8 @@ reconcile_owned_provider_validation_container() {
     fi
 }
 
-# Ownership was admitted before this call. Compose stop success alone cannot
-# prove graceful drain: any captured provider must be stably non-running, and a
-# provider captured while running must also prove a clean, non-OOM exit before
-# runner work.
+# Ownership was admitted before this call. Stop without an automatic kill,
+# then require the exact incumbent's clean exit before changing its runners.
 stop_provider_and_require_stable_stop() {
     local deployment=$1 project=$2 composition=$3
     local incumbent_record incumbent_id='' incumbent_state='' extra
@@ -2898,23 +2896,31 @@ stop_provider_and_require_stable_stop() {
 
     status=0
     run_captured_deployment_compose 11m "$project" "$composition" \
-        stop --timeout "$provider_stop_grace_seconds" provider || status=$?
+        stop --timeout -1 provider || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot continue provider replacement: stopping the current provider did not complete successfully, so its final state is uncertain.' \
+        'Cannot continue provider replacement: provider stop was not confirmed; terminal-delivery state is uncertain and the provider may still be draining.' \
+        'Runner reconciliation was not requested. Docker may already be stopping the provider and may keep waiting after this command ends; this request will not force-kill the provider.' \
+        'Provider and runner states remain unconfirmed; inspect both before retrying.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
 
     [[ -n "$incumbent_id" ]] || return 0
+    require_stable_provider_stop "$deployment" "$incumbent_id" "$incumbent_state" \
+        'provider replacement'
+}
 
-    local stopped_record stopped_state stopped_exit_code stopped_oom_killed
-    status=0
+# A completed Engine stop is not an application drain receipt: inspect the
+# exact incumbent before either replacement or teardown changes its runners.
+require_stable_provider_stop() {
+    local deployment=$1 incumbent_id=$2 incumbent_state=$3 operation=$4
+    local stopped_record stopped_state stopped_exit_code stopped_oom_killed extra status=0
     stopped_record="$(
         run_bounded 60s docker inspect \
             --format $'{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' \
             "$incumbent_id"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot continue provider replacement: the provider stop completed, but Docker could not inspect the captured provider afterward.' \
-        'Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
+        "Cannot continue $operation: Docker did not confirm the captured provider's final state." \
+        'No subsequent runner reconciliation, container removal or network removal was requested. Provider owner-session loss may independently stop its runners.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
     IFS=$'\t' read -r stopped_state stopped_exit_code stopped_oom_killed \
         extra <<< "$stopped_record"
@@ -2923,16 +2929,15 @@ stop_provider_and_require_stable_stop() {
         "$stopped_exit_code" =~ ^(0|[1-9][0-9]*)$ && \
         ( "$stopped_oom_killed" == false || "$stopped_oom_killed" == true ) && \
         -z "${extra:-}" ]] || fail \
-            'Cannot continue provider replacement: Docker did not prove that the captured provider became stably non-running.' \
-            'Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
+            "Cannot continue $operation: Docker did not prove that the captured provider became stably non-running." \
+            'No subsequent runner reconciliation, container removal or network removal was requested. Provider owner-session loss may independently stop its runners.' \
             "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-    if [[ "$incumbent_state" == running && \
-        ( "$stopped_state" != exited || "$stopped_exit_code" != 0 || \
-            "$stopped_oom_killed" != false ) ]]; then
+    if [[ "$stopped_exit_code" != 0 || "$stopped_oom_killed" != false || \
+        ( "$stopped_state" == created && "$incumbent_state" != created ) ]]; then
         fail \
-            "Cannot continue provider replacement: the running provider stopped with exit code $stopped_exit_code (OOM-killed: $stopped_oom_killed), so graceful drain was not proved." \
-            'The provider is now stopped. Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
-            'After inspecting provider status and logs, rerun the same up command to recover from the retained state.' \
+            "Cannot continue $operation: Docker reports provider state $stopped_state, exit code $stopped_exit_code (OOM-killed: $stopped_oom_killed), so graceful drain was not proved." \
+            'The provider is not running. No subsequent runner reconciliation, container removal or network removal was requested. Provider owner-session loss may independently stop its runners.' \
+            'Inspect provider status and logs before retrying the deployment command.' \
             "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
     fi
 }
@@ -3524,37 +3529,53 @@ run_deployment_down() {
     snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.project=$project" \
-            --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}'
+            --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.State}}'
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot begin provider teardown: Docker could not inspect deployment project $project. No container was intentionally changed."
 
     local row container_id service observed_project checkout
-    local observed_deployment oneoff extra
+    local observed_deployment oneoff observed_state extra
+    local -a provider_ids=() provider_states=()
     while IFS= read -r row; do
         [[ -n "$row" ]] || continue
         IFS=$'\t' read -r container_id service observed_project checkout \
-            observed_deployment oneoff extra <<< "$row"
+            observed_deployment oneoff observed_state extra <<< "$row"
         [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
             "$service" =~ ^[a-z0-9][a-z0-9_.-]*$ && \
             "$observed_project" == "$project" && \
             "$checkout" == "$repo_root" && \
             "$observed_deployment" == "$deployment" && \
             ( "$oneoff" == True || "$oneoff" == False ) && \
+            "$observed_state" =~ ^(created|exited|restarting|running|dead|paused|removing)$ && \
             -z "${extra:-}" ]] || fail \
                 "Cannot begin provider teardown: project $project contains a container whose ownership record is foreign or malformed." \
                 'No container was intentionally changed.'
+        if [[ "$service" == provider ]]; then
+            provider_ids+=("$container_id")
+            provider_states+=("$observed_state")
+        fi
         # Teardown accepts broken but owned topology. In particular, an old
         # one-off or retired service must not make the recovery operation
         # depend on the runner definition that originally created it.
+        # Compose stop excludes one-offs. Their label does not prove absence
+        # of reporting duties, so a live provider one-off must block removal.
     done <<< "$snapshot"
 
     status=0
     run_teardown_compose "$project" \
-        stop --timeout "$provider_stop_grace_seconds" provider || status=$?
+        stop --timeout -1 provider || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot continue provider teardown: the provider stop did not complete successfully within its drain fence, so terminal-delivery state is uncertain.' \
+        'Cannot continue provider teardown: provider stop was not confirmed; terminal-delivery state is uncertain and the provider may still be draining.' \
+        'No runner teardown, container removal or network removal was requested. Docker may already be stopping the provider and may keep waiting after this command ends; this request will not force-kill the provider.' \
+        'Provider and runner states remain unconfirmed; inspect both before retrying.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+
+    local index
+    for index in "${!provider_ids[@]}"; do
+        require_stable_provider_stop "$deployment" "${provider_ids[$index]}" \
+            "${provider_states[$index]}" 'provider teardown'
+    done
 
     status=0
     run_teardown_compose "$project" \

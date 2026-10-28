@@ -239,6 +239,7 @@ help:
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \
+		'                                This command never requests a forced provider exit. An unconfirmed stop blocks runner reconciliation.' \
 		'                                Runner startup and provider readiness each have bounded waits.' \
 		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
@@ -274,6 +275,7 @@ help:
 		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
 		'                                Stop the provider, then remove every admitted project-owned container and its network.' \
+		'                                An unconfirmed provider stop blocks removal; Docker may continue stopping it after this command times out.' \
 		'                                Safe to repeat; preserves project volumes.' \
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'  make packages/images/retire  Retire obsolete owned images; preserve selected and container-referenced images.' \

@@ -1168,11 +1168,36 @@ mapfile -t input_bundles < <(
     fail 'healthy provider replacement retained superseded input generations'
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
-provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout 600 provider')
+provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout -1 provider')
 runner_reconciliation_line=$(first_file_line "$docker_log" \
     'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01')
 (( provider_stop_line < runner_reconciliation_line )) ||
     fail 'obsolete owned services were not retired after the provider stopped'
+
+for stop_status in 124 130 143; do
+    run_deployment_up \
+        FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+        FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning' \
+        FAKE_DOCKER_STOP_STATUS="$stop_status"
+    [[ "$up_status" == "$stop_status" ]] ||
+        fail 'unconfirmed provider stop lost its timeout or interruption status'
+    assert_file_contains "$docker_log" 'stop --timeout -1 provider' \
+        'provider replacement requested a finite force-kill timeout'
+    assert_file_excludes "$docker_log" ' up -d ' \
+        'unconfirmed provider stop allowed replacement containers to start'
+    assert_file_contains "$up_stderr" 'may still be draining' \
+        'unconfirmed provider stop omitted its retained-drain uncertainty'
+done
+
+for stopped_record in $'running\t0\tfalse' $'exited\t137\tfalse' $'exited\t0\ttrue'; do
+    run_deployment_up \
+        FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+        FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning' \
+        FAKE_DOCKER_STOPPED_STATE_OUTPUT="$stopped_record"
+    [[ "$up_status" != 0 ]] || fail 'unproved provider drain allowed replacement'
+    assert_file_excludes "$docker_log" ' up -d ' \
+        'unproved provider drain allowed runner reconciliation or replacement'
+done
 
 run_deployment_up \
     FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
