@@ -28,6 +28,7 @@ from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import SelectedJobDisposition, lane_scope, run_selected_job
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import ProviderStatusBoard
+from magnet_provider.provider_supervision import run_with_shutdown_drain
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from magnet_provider.run_outcome import FatalRunError
 from magnet_provider_bindings.embedded_fixture.binding_config_v1 import EmbeddedFixtureBindingConfig
@@ -147,7 +148,7 @@ class _DeliveryTransport:
         self.requests.append(request)
         self.scenario.delivery_entered.set()
         if self.scenario.refuse_delivery or (self.scenario.retry_delivery and len(self.requests) == 1):
-            return _response({}, status=503)
+            return _response({}, status=self.scenario.delivery_refusal_status)
         operation, attempt = request.url.path.split("/")[-2:]
         self.scenario.order.append("ack:" + request.headers["NMR-Job-Ref"])
         return _response({
@@ -205,6 +206,7 @@ class _Scenario:
         self.start_refusal, self.job_state = None, "open"
         self.pause_start = self.cancel_after_result = False
         self.refuse_delivery = self.retry_delivery = False
+        self.delivery_refusal_status = 503
         self.start_entered, self.release_start = asyncio.Event(), asyncio.Event()
         self.execute_entered, self.release_execute = asyncio.Event(), asyncio.Event()
         self.delivery_entered = asyncio.Event()
@@ -275,6 +277,53 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.scenario = _Scenario(self.directory.name)
+
+    async def test_selected_report_recovers_after_shutdown_window_without_false_failure(self):
+        s = self.scenario
+        s.refuse_delivery = True
+        s.delivery_refusal_status = 429
+        cutoff_observed = asyncio.Event()
+        drivers = []
+
+        async def operation(_pace):
+            drivers.append(asyncio.current_task())
+            self.assertEqual(await s.run(), SelectedJobDisposition.EXIT_SUCCESS)
+            self.assertTrue(s.controllers[0].shutdown_ready)
+            self.assertIn("ack:job:one", s.order)
+            return 0
+
+        async def force_close():
+            s.forced.set()
+            cutoff_observed.set()
+
+        with patch("provider_core.execution.random.uniform", return_value=0.01):
+            task = asyncio.create_task(run_with_shutdown_drain(
+                operation, pace=s.pace, task_name="live-report-drain",
+                status_board=s.status, shutdown_drain_timeout=0.02,
+                force_close=force_close,
+            ))
+            try:
+                await asyncio.wait_for(s.delivery_entered.wait(), 2)
+                controller, = s.controllers
+                s.status.stop_event.set()
+                await asyncio.wait_for(cutoff_observed.wait(), 2)
+                driver, = drivers
+                self.assertFalse(driver.done())
+                self.assertEqual(driver.cancelling(), 0)
+                self.assertFalse(controller.shutdown_ready)
+                s.refuse_delivery = False
+                result = await asyncio.wait_for(asyncio.shield(task), 3)
+            finally:
+                s.refuse_delivery = False
+                await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(s.controllers), 1)
+        self.assertTrue(controller.shutdown_ready)
+        self.assertEqual(s.order.count("execute"), 1)
+        requests = s.deliveries[0]._transport.requests
+        self.assertGreaterEqual(len(requests), 2)
+        self.assertTrue(all(request.content == requests[0].content for request in requests))
+        self.assertEqual(s.order.count("ack:job:one"), 1)
 
     async def test_preflight_identity_reaches_real_session_and_exact_result_matches_intake_ack(self):
         s = self.scenario

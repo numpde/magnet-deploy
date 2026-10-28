@@ -187,7 +187,8 @@ async def run_with_shutdown_drain(
                     join_cancellation = await _join_task(operation_task)
                     if join_cancellation is not None:
                         raise join_cancellation
-                raise ProcessOperationFailed from None
+                # The cutoff requests cleanup; classify the original task's
+                # eventual result or failure through the common boundary below.
         operation_error = (
             None if operation_task.cancelled() else operation_task.exception()
         )

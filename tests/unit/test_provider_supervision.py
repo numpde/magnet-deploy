@@ -524,7 +524,7 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 7)
         status.publish_stopping.assert_called_once_with()
 
-    async def test_cutoff_forces_close_wakes_and_joins_operation(self) -> None:
+    async def test_cutoff_joins_before_returning_the_operation_result(self) -> None:
         stop = asyncio.Event()
         stop.set()
         release = asyncio.Event()
@@ -553,8 +553,8 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "magnet_provider.provider_supervision.ProviderEventLogging.load",
             return_value=event_logging,
-        ), self.assertRaises(ProcessOperationFailed):
-            await run_with_shutdown_drain(
+        ):
+            result = await run_with_shutdown_drain(
                 operation,
                 pace=wait_for_cutoff,
                 task_name="cutoff-join-proof",
@@ -563,12 +563,66 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
                 force_close=force_close,
             )
 
+        self.assertEqual(result, 0)
         self.assertEqual(
             events, ["forced_close", "cutoff_observed", "operation_joined"]
         )
         event_logging.emit.assert_called_once_with(
             _events.ShutdownForced()
         )
+
+    async def test_cutoff_preserves_the_original_operation_failure_after_join(self):
+        stop, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        stop.set()
+        failure = RuntimeError("authored operation failure after cutoff")
+
+        async def operation(_pace):
+            try:
+                await release.wait()
+                raise failure
+            finally:
+                finished.set()
+
+        async def force_close():
+            release.set()
+
+        with patch(
+            "magnet_provider.provider_supervision.ProviderEventLogging.load",
+            return_value=_event_logging(),
+        ), self.assertRaises(RuntimeError) as raised:
+            await run_with_shutdown_drain(
+                operation, pace=AsyncMock(), task_name="cutoff-native-failure",
+                status_board=_status_board(stop), shutdown_drain_timeout=0.001,
+                force_close=force_close,
+            )
+        self.assertIs(raised.exception, failure)
+        self.assertTrue(finished.is_set())
+
+    async def test_force_close_failure_is_preserved_after_the_operation_joins(self):
+        stop, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        stop.set()
+        failure = OSError("authored force-close failure")
+
+        async def operation(_pace):
+            await release.wait()
+            finished.set()
+            return 0
+
+        async def force_close():
+            release.set()
+            raise failure
+
+        with patch(
+            "magnet_provider.provider_supervision.ProviderEventLogging.load",
+            return_value=_event_logging(),
+        ), self.assertRaises(OSError) as raised:
+            await run_with_shutdown_drain(
+                operation, pace=AsyncMock(), task_name="cutoff-cleanup-failure",
+                status_board=_status_board(stop), shutdown_drain_timeout=0.001,
+                force_close=force_close,
+            )
+        self.assertIs(raised.exception, failure)
+        self.assertTrue(finished.is_set())
 
     async def test_owner_cancellation_forces_close_and_joins_operation(self) -> None:
         stop = asyncio.Event()

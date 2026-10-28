@@ -374,8 +374,8 @@ async def _run_provider(
         raise
     finally:
         # Repeated signals remain idempotent stop requests. External task
-        # cancellation waits for owned cleanup; Docker's outer stop fence owns
-        # hard preemption if a cleanup operation never returns.
+        # cancellation waits for owned cleanup. Normal deployment commands do
+        # not force this supervisor to exit while that cleanup remains pending.
         finalizer = asyncio.create_task(
             _finish_provider_lifetime(
                 lifetime, claims, tuple(lane_resources), hello_api, loop,
