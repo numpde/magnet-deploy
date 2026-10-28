@@ -79,9 +79,6 @@ from magnet_provider_bindings.e_02_ch_nmrexp.provider_input import (
     SourceTextError,
     admit_source_text,
 )
-from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
-    encode_model_input,
-)
 
 
 _MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.processor"
@@ -755,7 +752,6 @@ def _processor(
     ) -> dict[str, object]:
         raise AssertionError("patched interpretation should bypass endpoint")
 
-    from magnet_provider.interpreter import InterpreterEndpoint
 
     return AnalysisProcessor(
         interpreter_endpoints=(

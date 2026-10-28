@@ -19,7 +19,7 @@ from provider_core.attempt_request import complete_body
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from provider_core.attempt_request import progress_body
 from provider_core.attempt_request import start_body
-from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
+from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.provider_process import _read_configured_hello_offerings
 from provider_core.hello import hello_body
 from magnet_provider_products.proart import PRODUCT

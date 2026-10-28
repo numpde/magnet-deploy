@@ -18,7 +18,6 @@ from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from provider_core.runner import LOCK_NAME
 from native_runner_fixture import scripted_native_sessions
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GenerationFailed,
     E01GenerationIndeterminate,
     E01GenerationSucceeded,
     E01GenerationRejected,

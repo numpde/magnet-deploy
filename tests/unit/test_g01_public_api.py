@@ -4,7 +4,6 @@ import hashlib
 import json
 import sys
 import unittest
-from pathlib import Path
 from unittest.mock import Mock
 
 SPEC = importlib.util.spec_from_file_location('g01_public_api', '/test-suites/model_behavior/run_g01_public_api.py')

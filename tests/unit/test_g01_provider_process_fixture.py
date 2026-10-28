@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 from magnet_provider.analysis_contract import ClassifiedAnalysisFailure

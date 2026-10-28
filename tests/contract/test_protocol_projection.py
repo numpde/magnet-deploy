@@ -11,16 +11,12 @@ from magnet_provider.attempt_outcome import (
     MAX_FAILURE_MESSAGE_CHARS,
     MAX_RESULT_SCHEMA_ID_CHARS,
 )
-from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider import protocol_values
 from magnet_provider import signing_identity
-from magnet_provider import analysis_kind_ref as analysis_kind_contract
-from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
 from magnet_provider import attempt_progress as attempt_progress_contract
 from magnet_provider import resource_ref as resource_ref_contract
-from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, contextmanager
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
@@ -13,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import httpx
 from provider_core.transport import ExchangeFailed, HttpResponse
@@ -24,7 +23,7 @@ from magnet_provider.interpreter import (
 )
 from magnet_provider.local_input import LocalInputFailureReason, LocalInputSnapshotError
 from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatCallPolicy, OpenAIChatEndpointSpec, OpenAIChatEndpoints,
+    OpenAIChatCallPolicy, OpenAIChatEndpointSpec,
     bind_openai_chat_endpoints, load_openai_chat_endpoint_specs,
 )
 

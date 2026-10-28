@@ -29,13 +29,11 @@ from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
     UnixRunnerBackend,
 )
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
-    GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
     MAX_SEED,
-    encode_model_input,
     validate_generate_request,
 )
 

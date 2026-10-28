@@ -18,10 +18,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     ClientInputError,
 )
 
-from magnet_provider.canonical_json import (
-    JsonValue,
-    parse_canonical_json_bytes,
-)
 from magnet_provider.analysis_contract import (
     AnalysisFailed,
     ClassifiedAnalysisFailure,

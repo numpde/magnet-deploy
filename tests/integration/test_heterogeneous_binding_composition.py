@@ -23,7 +23,7 @@ from pathlib import Path
 import tomllib
 from typing import cast
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 

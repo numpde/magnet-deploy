@@ -1,7 +1,6 @@
 import asyncio
 from datetime import UTC, datetime
 from hashlib import sha256
-import json
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 

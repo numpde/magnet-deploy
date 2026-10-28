@@ -19,7 +19,6 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding import (
 from magnet_provider_bindings.g_01_nmr_forward.binding import (
     IMPLEMENTATION as G01_IMPLEMENTATION,
 )
-from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.provider_process import _read_configured_hello_offerings
 from magnet_provider_products.proart import PRODUCT
 
