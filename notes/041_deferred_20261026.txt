@@ -3,8 +3,31 @@ Active follow-ups and accepted limits -- 27 October 2026
 
 The user authorized continuing this backlog on 27 October. Work proceeds in
 reviewable slices; the limits below remain until their owning boundaries have
-implementation and evidence. The API owns Attempt recovery and capacity release.
-Original terminal obligations and the legacy cutover guard remain protected.
+implementation and evidence. The API owns Attempt expiry and capacity release.
+Shared delivery owns acknowledged terminal reports.
+
+Cross-lane report delivery -- 29 October 2026
+---------------------------------------------
+The current process operation group cancels sibling tasks when one operation
+fails. If a sibling has already selected a report, that cancellation can stop
+the original delivery driver while its exact report remains unacknowledged. The
+controller retains the obligation and is not shutdown-ready; the production
+finalizer requires that readiness. Restoring delivery capacity alone does not
+restart the canceled driver.
+
+Contained tests reproduced this both when a shortened test shutdown window
+withdrew scientific permission and when another lane failed before shutdown.
+They used real SDK controllers with scripted API and delivery responses; they
+do not prove model behavior or a complete production shutdown. No report was
+shown to be deleted or accepted by the API in those tests.
+
+The shared SDK owner is reviewing a common driver-ownership solution rather
+than a Magnet-only task-group patch. Keep actual errors, explicit caller
+cancellation, existing scientific cutoff policy, and exact report ownership
+distinct. The joint alternatives and decisions are recorded in
+`nmr-provider-tools/notes/014_joint_provider_refactor_decisions_20261028.txt`.
+This limitation remains until the shared design and Magnet's composition are
+implemented and qualified.
 
 Current implementation -- 27 October 2026
 -----------------------------------------
@@ -99,22 +122,21 @@ and terminal publication retain their separate admission and ownership rules.
 
 Source and scientific follow-ups
 --------------------------------
-- Removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
+- At the 27 October snapshot, removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
   restorers and their response-only tests from attempt_outcome.py. The SDK owns
   terminal receipt admission. Producer body builders and result/failure policy
   validators remain unchanged; the response schema IDs retain real proof-peer
   consumers. Focused qualification passed 12 producer tests, 5 protocol
   projection tests and 49 controller handoff tests. Legacy terminal-adoption
-  code and original stored obligations are unchanged.
+  code and original stored obligations were unchanged at that snapshot.
 - The first CPU memory observations are recorded below. Every internal protocol
   limit and all admitted scientific inputs remain unqualified; the restricted
   OOM witness separately qualifies recovery. Neither measurement changes model
   limits or establishes GPU memory behavior.
 
-- Retire the legacy terminal-adoption reader, deployment hook and schema tests
-  when the supported upgrade/rollback window no longer needs to protect old
-  unresolved reports. The current cutover still needs this guard; original
-  legacy terminal volumes remain preserved.
+- The legacy terminal-adoption reader, deployment hook and schema tests were
+  subsequently removed in commit 431961d after the old obligations were checked.
+  This is no longer an active follow-up.
 
 CPU cgroup memory observations -- 27 October 2026
 ------------------------------------------------
