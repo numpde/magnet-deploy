@@ -10,7 +10,7 @@ cp "$source_root/Makefile" "$source_root/requirements.lock" \
     "$source_root/provider-core-install.lock" "$source_root/provider-core-release.json" "$fixture/"
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
-for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py wheelhouse-proxy.py; do
+for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py wheelhouse-proxy.py test-base-image.sh; do
     cp "$source_root/scripts/$name" "$fixture/scripts/"
 done
 
