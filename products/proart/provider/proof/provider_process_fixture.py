@@ -9,7 +9,7 @@ Authored inputs, captured results and generated keys remain private.
 from __future__ import annotations
 
 import argparse
-from base64 import b64decode, b64encode
+from base64 import b64encode
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -30,10 +30,9 @@ from cryptography.x509.oid import NameOID
 from magnet_provider.analysis_implementation import AnalysisImplementation
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
-    prepare_attempt_complete,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from provider_core.attempt_request import progress_body, start_body
+from provider_core.attempt_request import progress_body, start_body, read_complete_body
 from magnet_provider.canonical_json import (
     canonical_json_bytes,
 )
@@ -597,13 +596,11 @@ class _Handler(_BaseHandler):
         without claiming receipt delivery or authorizing campaign completion.
         """
         job = self._job(attempt_ref=document.get("execution_attempt_ref"))
-        result = b64decode(document.get("canonical_result_base64"), validate=True)
-        command = prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
-                    result_schema_id=document.get("result_schema_id"), canonical_result=result)
+        result_schema_id, result = read_complete_body(raw, execution_attempt_ref=job.attempt_ref)
         value = json.loads(result)
         schema = job.implementation.result_schema_id
-        if (job.succeeded or job.provider_attempt_key is None or raw != command.canonical_body
-                or command.result_schema_id != schema or value.get("schema_id") != schema
+        if (job.succeeded or job.provider_attempt_key is None
+                or result_schema_id != schema or value.get("schema_id") != schema
                 or value.get("provider_attempt_key") != job.provider_attempt_key
                 or value.get("model_input") != job.wire_input
                 or job.progress != [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]):

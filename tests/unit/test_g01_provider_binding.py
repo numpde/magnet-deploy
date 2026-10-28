@@ -21,8 +21,8 @@ from magnet_provider.analysis_contract import AnalysisFailed, ClassifiedAnalysis
 from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
 )
-from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES, prepare_attempt_fail
-from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
+from provider_core.attempt_request import fail_body
 from provider_core.hello import AnalysisOffering, hello_body
 from provider_core.api_config import HttpsSettings
 from provider_core.chat import ChatEndpointSpec
@@ -206,15 +206,15 @@ class G01BindingPublicationTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(_PRIVATE)))
                 self.assertIs(type(publication), AnalysisFailed)
-                command = prepare_attempt_fail(
+                command = fail_body(
                     execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
                     failure_code=publication.failure_code,
                     failure_message=publication.failure_message,
                 )
-                document = parse_canonical_json_bytes(command.canonical_body)
+                document = json.loads(command)
                 self.assertEqual(document["failure_code"], code)
                 self.assertEqual(document["failure_message"], publication.failure_message)
-                self.assertNotIn(_PRIVATE.encode(), command.canonical_body)
+                self.assertNotIn(_PRIVATE.encode(), command)
 
     def test_model_and_worker_reasons_render_in_terminal_bytes(self):
         """Render admitted outer text; private causes are not provider inputs."""
@@ -228,11 +228,11 @@ class G01BindingPublicationTests(unittest.TestCase):
         ):
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(reason)))
-                command = prepare_attempt_fail(
+                command = fail_body(
                     execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
                     failure_code=publication.failure_code, failure_message=publication.failure_message,
                 )
-                document = parse_canonical_json_bytes(command.canonical_body)
+                document = json.loads(command)
                 self.assertEqual(document["failure_code"], code)
                 self.assertEqual(document["failure_message"], reason)
 

@@ -8,7 +8,7 @@ test-only port to the provider process or persist generated keys in the checkout
 from __future__ import annotations
 
 import argparse
-from base64 import b64decode, b64encode
+from base64 import b64encode
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,11 +28,10 @@ from cryptography.x509.oid import NameOID
 from magnet_provider.analysis_implementation import AnalysisImplementation
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
-    prepare_attempt_complete,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from provider_core.attempt_response import read_attempt
-from provider_core.attempt_request import progress_body, start_body
+from provider_core.attempt_request import progress_body, start_body, read_complete_body
 from magnet_provider.canonical_json import (
     JsonValue,
     canonical_json_bytes,
@@ -442,7 +441,7 @@ class _ServerAHandler(_BaseHandler):
                 self._start(body, document)
                 return
             if target.path == "/provider/v1/execution-attempts/complete":
-                self._complete(body, document)
+                self._complete(body)
                 return
             raise ValueError("unexpected_post_target")
         except Exception:
@@ -585,23 +584,13 @@ class _ServerAHandler(_BaseHandler):
             }
         )
 
-    def _complete(self, body: bytes, document: object) -> None:
-        if type(document) is not dict:
-            raise ValueError
-        canonical_result = b64decode(
-            document.get("canonical_result_base64"),
-            validate=True,
-        )
-        prepared = prepare_attempt_complete(
-            execution_attempt_ref=document.get("execution_attempt_ref"),
-            result_schema_id=document.get("result_schema_id"),
-            canonical_result=canonical_result,
+    def _complete(self, body: bytes) -> None:
+        result_schema_id, canonical_result = read_complete_body(
+            body, execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
         )
         result = json.loads(canonical_result)
         if (
-            prepared.canonical_body != body
-            or prepared.execution_attempt_ref != _EXECUTION_ATTEMPT_REF
-            or prepared.result_schema_id != RESULT_SCHEMA_ID
+            result_schema_id != RESULT_SCHEMA_ID
             or type(result) is not dict
             or result.get("provider_attempt_key")
             != self.server.state.provider_attempt_key

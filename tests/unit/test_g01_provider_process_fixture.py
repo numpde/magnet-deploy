@@ -19,7 +19,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
 from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
-from magnet_provider.attempt_outcome import prepare_attempt_complete, prepare_attempt_fail
+from provider_core.attempt_request import complete_body, fail_body
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from provider_core.attempt_request import progress_body
 from provider_core.attempt_request import start_body
@@ -136,8 +136,7 @@ class G01ProviderPeerTests(unittest.TestCase):
                 "projected_atom_mapped_cxsmiles": "fixture", "h_atom_indices": [1], "c_atom_indices": [2],
             },
         })
-        return prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
-                                        result_schema_id=peer.RESULT_SCHEMA_ID, canonical_result=result).canonical_body
+        return complete_body(job.attempt_ref, peer.RESULT_SCHEMA_ID, result)
 
     def failure_body(self, job, *, kind="model_input_rejected"):
         policy = peer.IMPLEMENTATION.parse_failure_policy(peer.IMPLEMENTATION.failure_policy_path.read_bytes())
@@ -146,8 +145,7 @@ class G01ProviderPeerTests(unittest.TestCase):
                 peer._MODEL_REJECTION_DIAGNOSTIC if kind == "model_input_rejected" else peer._PROJECTION_FAILURE_DIAGNOSTIC,
             ) if kind in {"model_input_rejected", "runner_execution_failed"} else None,
         ))
-        return prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
-                                    failure_code=failure.failure_code, failure_message=failure.failure_message).canonical_body
+        return fail_body(job.attempt_ref, failure.failure_code, failure.failure_message)
 
     def test_two_jobs_canonical_receipts_and_post_receipt_feed(self):
         self.assertEqual(self.feed(True)["jobs"], [])
@@ -274,8 +272,7 @@ class G01ProviderPeerTests(unittest.TestCase):
     def test_private_failure_echo_is_rejected(self):
         job = self.server.jobs[1]
         self.start(job)
-        body = prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
-                                    failure_code="input_rejected", failure_message=peer._PRIVATE_MARKER).canonical_body
+        body = fail_body(job.attempt_ref, "input_rejected", peer._PRIVATE_MARKER)
         self.exchange("POST", "/provider/v1/execution-attempts/fail", body)
         self.assertEqual(self.statuses[-1], 500)
         self.assertFalse(job.attempt.receipt_sent)

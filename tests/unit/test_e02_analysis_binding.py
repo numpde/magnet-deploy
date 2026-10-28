@@ -27,8 +27,7 @@ from magnet_provider.analysis_contract import (
     AnalysisUnavailable,
     ClassifiedAnalysisFailure,
 )
-from magnet_provider.attempt_outcome import prepare_attempt_fail
-from magnet_provider.canonical_json import parse_canonical_json_bytes
+from provider_core.attempt_request import fail_body
 from magnet_provider.interpreter import (
     InterpretationResult,
     InterpreterProtocolError,
@@ -377,11 +376,11 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(backend.calls, [])
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
         publication = policy.resolve(outcome)
-        command = prepare_attempt_fail(
+        command = fail_body(
             execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
             failure_code=publication.failure_code, failure_message=publication.failure_message,
         )
-        document = parse_canonical_json_bytes(command.canonical_body)
+        document = json.loads(command)
         self.assertEqual(document["failure_code"], "input_rejected")
         self.assertIn("U+000D", document["failure_message"])
         self.assertIn("position 7", document["failure_message"])

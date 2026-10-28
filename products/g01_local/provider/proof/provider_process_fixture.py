@@ -13,7 +13,7 @@ results and generated keys stay out of fixture logs and committed artifacts.
 from __future__ import annotations
 
 import argparse
-from base64 import b64decode, b64encode
+from base64 import b64encode
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -37,10 +37,9 @@ from cryptography.x509.oid import NameOID
 from magnet_provider.analysis_contract import AnalysisFailed
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-    prepare_attempt_complete, prepare_attempt_fail,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from provider_core.attempt_request import progress_body, start_body
+from provider_core.attempt_request import progress_body, start_body, read_complete_body, read_fail_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
@@ -425,7 +424,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise ValueError("missing_signed_request_headers")
 
     def _body(self):
-        """Read at most 2 MiB exactly before canonical parsing; expose no payload."""
+        """Read at most 2 MiB exactly before request parsing; expose no payload."""
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 < length <= 2 * 1024 * 1024:
             raise ValueError("body_length")
@@ -535,7 +534,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if tuple(job.attempt.progress) != _EXPECTED_PROGRESS:
                     raise ValueError("terminal_progress")
                 if path == "/provider/v1/execution-attempts/complete":
-                    receipt = self._complete(job, raw, document)
+                    receipt = self._complete(job, raw)
                     if self.server.scenario is _Scenario.TERMINAL_REPLAY and job is self.server.jobs[0]:
                         self.server.committed_completion = _CommittedCompletion(
                             raw, self.headers["Signature-Input"], self.headers["Signature"], receipt,
@@ -545,7 +544,7 @@ class _Handler(BaseHTTPRequestHandler):
                         return
                     self._send_json(receipt)
                 elif path == "/provider/v1/execution-attempts/fail":
-                    self._fail(job, raw, document)
+                    self._fail(job, raw)
                 else:
                     raise ValueError("post_target")
                 # Successful write means the receipt was sent, not that the
@@ -603,11 +602,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send_json(receipt)
 
-    def _complete(self, job, raw, document):
+    def _complete(self, job, raw):
         """Commit the scenario's prediction with correlated input and both heads."""
-        result = b64decode(document.get("canonical_result_base64"), validate=True)
-        prepared = prepare_attempt_complete(execution_attempt_ref=job.attempt_ref,
-                                           result_schema_id=document.get("result_schema_id"), canonical_result=result)
+        result_schema_id, result = read_complete_body(raw, execution_attempt_ref=job.attempt_ref)
         value = parse_canonical_json_bytes(result)
         if self.server.scenario is _Scenario.PROJECTION_RECOVERY:
             prediction_jobs = (self.server.jobs[1],)
@@ -617,8 +614,7 @@ class _Handler(BaseHTTPRequestHandler):
             prediction_jobs = self.server.jobs
         else:
             prediction_jobs = (self.server.jobs[0],)
-        if (job not in prediction_jobs or prepared.canonical_body != raw
-                or prepared.result_schema_id != RESULT_SCHEMA_ID or type(value) is not dict
+        if (job not in prediction_jobs or result_schema_id != RESULT_SCHEMA_ID or type(value) is not dict
                 or value.get("model_input") != job.model_input
                 or value.get("provider_attempt_key") != job.attempt.provider_attempt_key
                 or value.get("schema_id") != RESULT_SCHEMA_ID):
@@ -655,7 +651,7 @@ class _Handler(BaseHTTPRequestHandler):
         job.attempt.receipt_sent = True
         print("event=terminal_replay_receipt_sent", flush=True)
 
-    def _fail(self, job, raw, document):
+    def _fail(self, job, raw):
         """Require the independently authored rejection or projection-fault reason."""
         if self.server.scenario not in {_Scenario.NOMINAL, _Scenario.PROJECTION_RECOVERY}:
             raise ValueError("prediction_scenario_requires_completion")
@@ -664,17 +660,16 @@ class _Handler(BaseHTTPRequestHandler):
             "runner_execution_failed" if recovery else "input_rejected",
             _PROJECTION_FAILURE_DIAGNOSTIC if recovery else _MODEL_REJECTION_DIAGNOSTIC,
         )
-        prepared = prepare_attempt_fail(execution_attempt_ref=job.attempt_ref,
-                                        failure_code=document.get("failure_code"), failure_message=document.get("failure_message"))
-        if (job is not self.server.jobs[0 if recovery else 1] or prepared.canonical_body != raw
-                or prepared.failure_code != expected.failure_code
-                or prepared.failure_message != expected.failure_message
+        failure_code, failure_message = read_fail_body(raw, execution_attempt_ref=job.attempt_ref)
+        if (job is not self.server.jobs[0 if recovery else 1]
+                or failure_code != expected.failure_code
+                or failure_message != expected.failure_message
                 or _PRIVATE_MARKER.encode() in raw):
             raise ValueError("fixed_failure_delivery")
         job.attempt.state = "failed"
         self._send_json({
             "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID, "execution_attempt_ref": job.attempt_ref,
-            "failure_code": prepared.failure_code, "failure_message": prepared.failure_message,
+            "failure_code": failure_code, "failure_message": failure_message,
             "committed_at": _COMMITTED_AT, "replayed": False,
         })
 

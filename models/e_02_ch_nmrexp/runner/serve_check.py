@@ -28,8 +28,7 @@ from provider_core.analysis import AnalysisFailure, AnalysisSuccess
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
 from provider_core.attempt_request import start_body
 from provider_core.attempt_response import AttemptAdmission
-from magnet_provider.attempt_outcome import prepare_attempt_complete
-from magnet_provider.canonical_json import parse_canonical_json_bytes
+from provider_core.attempt_request import complete_body
 from base64 import b64decode
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import AnalysisProcessor
 from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
@@ -157,11 +156,11 @@ async def _check() -> None:
                 assert ("tokens" in candidate) == (verbosity is ResultVerbosity.MAX)
             means = [row["log_probability"] / row["token_count"] for row in candidates]
             assert means == sorted(means, reverse=True)
-            command = prepare_attempt_complete(
+            command = complete_body(
                 execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
-                result_schema_id=result.result_schema_id, canonical_result=result.content,
+                result_schema_id=result.result_schema_id, result=result.content,
             )
-            assert b64decode(parse_canonical_json_bytes(command.canonical_body)["canonical_result_base64"]) == result.content
+            assert b64decode(json.loads(command)["canonical_result_base64"]) == result.content
             assert document["verbosity"] == verbosity.value
             assert ("model_input" in document) == (verbosity is not ResultVerbosity.LOW)
             documents[verbosity] = document

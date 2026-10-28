@@ -49,9 +49,6 @@ from magnet_provider.analysis_contract import (
     AnalysisFailureRule,
     RunAuthority,
 )
-from magnet_provider.attempt_outcome import (
-    prepare_attempt_fail,
-)
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,

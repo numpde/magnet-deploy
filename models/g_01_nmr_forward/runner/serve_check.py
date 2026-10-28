@@ -32,7 +32,7 @@ from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy, ClassifiedAnalysisFailure, RunAuthority,
 )
-from magnet_provider.attempt_outcome import prepare_attempt_fail
+from provider_core.attempt_request import fail_body
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from provider_core.analysis import AnalysisFailure, AnalysisSuccess
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
@@ -169,17 +169,17 @@ async def _check(processor: AnalysisProcessor, failure_policy: AnalysisFailurePo
             raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: loaded input rejection was not returned.")
         outcome = ClassifiedAnalysisFailure("model_input_rejected", ProviderDiagnosticText(response["diagnostic"]))
         publication = failure_policy.resolve(outcome)
-        command = prepare_attempt_fail(
+        command = fail_body(
             execution_attempt_ref=f"execution_attempt:sha256:{request_id:064x}",
             failure_code=publication.failure_code, failure_message=publication.failure_message,
         )
-        rendered = cast(dict[str, JsonValue], parse_canonical_json_bytes(command.canonical_body))
+        rendered = cast(dict[str, JsonValue], json.loads(command))
         message = cast(str, rendered["failure_message"])
         if (
             rendered["failure_code"] != "input_rejected"
             or not all(fact in message for fact in reason_facts)
             or len(message) > MAX_FAILURE_MESSAGE_CHARS
-            or _PRIVATE.encode("ascii") in command.canonical_body
+            or _PRIVATE.encode("ascii") in command
         ):
             raise AssertionError(f"Cannot complete G01 runner check at request {request_id}: the terminal rejection lost its bounded reason or disclosed private input.")
         request_id += 1

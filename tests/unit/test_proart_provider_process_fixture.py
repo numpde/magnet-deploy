@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from magnet_provider.attempt_outcome import prepare_attempt_complete
+from provider_core.attempt_request import complete_body
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from provider_core.attempt_request import progress_body
 from provider_core.attempt_request import start_body
@@ -108,14 +108,14 @@ class ProArtProviderPeerTests(unittest.TestCase):
         return value
 
     def complete(self, job, *, value=None, output=None):
-        command = prepare_attempt_complete(
-            execution_attempt_ref=job.attempt_ref,
-            result_schema_id=job.implementation.result_schema_id,
-            canonical_result=json.dumps(self.result(job) if value is None else value,
+        body = complete_body(
+            job.attempt_ref,
+            job.implementation.result_schema_id,
+            json.dumps(self.result(job) if value is None else value,
                                         allow_nan=False, ensure_ascii=False).encode("utf-8"),
         )
         return self.exchange("POST", "/provider/v1/execution-attempts/complete",
-                             command.canonical_body, output=output)
+                             body, output=output)
 
     def test_initializer_configures_exact_three_lanes_and_one_native_hello(self):
         with tempfile.TemporaryDirectory() as directory:
