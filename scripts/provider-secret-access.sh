@@ -40,23 +40,3 @@ provider_input_apply_directory_acl() {
     setfacl --physical --modify "$provider_input_directory_acl" -- "$path" || return
     provider_input_has_acl "$path" "$provider_input_directory_acl"
 }
-
-provider_secret_root_protected_directory() {
-    local facts permissions
-    [[ -d "$1" && ! -L "$1" ]] || return 1
-    facts="$(stat -c '%u:%g %A' -- "$1")" || return 1
-    [[ "${facts%% *}" == 0:0 ]] || return 1
-    permissions="${facts#* }"
-    # POSIX ACL masks appear in the group mode bits. Reject write there even
-    # when the owning group itself has no named write grant.
-    [[ "${permissions:5:1}" != w && "${permissions:8:1}" != w ]]
-}
-
-provider_secret_checkout_is_root_protected() {
-    local path=$1
-    while true; do
-        provider_secret_root_protected_directory "$path" || return 1
-        [[ "$path" == / ]] && return 0
-        path="$(dirname -- "$path")"
-    done
-}
