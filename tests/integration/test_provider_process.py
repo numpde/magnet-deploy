@@ -50,7 +50,6 @@ from magnet_provider.analysis_contract import (
     RunAuthority,
 )
 from magnet_provider.attempt_outcome import (
-    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_fail,
 )
 from magnet_provider.analysis_implementation import (

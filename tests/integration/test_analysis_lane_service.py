@@ -1616,7 +1616,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(lane.identity.implementation_ref, first.identity.implementation_ref)
             self.assertIs(lane.processor, first_processor)
             arguments["status_board"].set_hold(
-                implementation_ref=lane.identity.implementation_ref, status=ProviderHoldStatus.RECONCILIATION,
+                implementation_ref=lane.identity.implementation_ref, status=ProviderHoldStatus.FEED_CAPACITY,
             )
             hold_published.set()
             await stop.wait()
@@ -1642,7 +1642,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             pace = AsyncMock(side_effect=AssertionError("Pacing was not expected"))
             with patch("magnet_provider.controller.run_selected_job", side_effect=selected) as run:
                 result = await _run_collection_until(pace, operations, stop, hold_published, second_polled)
-            self.assertEqual(status_path.read_bytes(), b"held:reconciliation\n")
+            self.assertEqual(status_path.read_bytes(), b"unready:feed_capacity\n")
         self.assertEqual(result, 1)
         run.assert_awaited_once()
         pace.assert_not_awaited()

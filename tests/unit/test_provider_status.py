@@ -51,8 +51,8 @@ class ProviderStatusTests(unittest.TestCase):
             board.set_hello_rejected(False)
             self.assertEqual(publish.call_args.args[1], "ready")
             board.set_hello_rejected(True)
-            board.set_hold(implementation_ref="e01", status=ProviderHoldStatus.RECONCILIATION)
-            self.assertEqual(publish.call_args.args[1], "held:reconciliation")
+            board.set_hold(implementation_ref="e01", status=ProviderHoldStatus.FEED_CAPACITY)
+            self.assertEqual(publish.call_args.args[1], "unready:feed_capacity")
             board.publish_fatal()
             self.assertEqual(publish.call_args.args[1], "unready:fatal")
             board.publish_stopping()
@@ -174,12 +174,10 @@ class ProviderStatusTests(unittest.TestCase):
             first.set_processor_ready("e01", False)
         self.assertEqual(repr(first), rendered)
 
-    def test_hold_status_vocabulary_retains_projection_precedence(self) -> None:
+    def test_hold_status_vocabulary_is_closed(self) -> None:
         self.assertEqual(
             [(status.name, status.value) for status in ProviderHoldStatus],
             [
-                ("RECONCILIATION", "held:reconciliation"),
-                ("ATTEMPT_CONFLICT", "held:attempt_conflict"),
                 ("FEED_CAPACITY", "unready:feed_capacity"),
             ],
         )
@@ -282,7 +280,7 @@ class ProviderStatusTests(unittest.TestCase):
             board.set_terminal_redelivery("e01", True)
             board.set_hold(
                 implementation_ref="e01",
-                status=ProviderHoldStatus.RECONCILIATION,
+                status=ProviderHoldStatus.FEED_CAPACITY,
             )
             board.publish_fatal()
             board.publish_stopping()
@@ -291,7 +289,7 @@ class ProviderStatusTests(unittest.TestCase):
             [item.args[1] for item in publish.call_args_list],
             [
                 "unready:terminal_redelivery",
-                "held:reconciliation",
+                "unready:feed_capacity",
                 "unready:fatal",
                 "stopping",
             ],
@@ -299,10 +297,10 @@ class ProviderStatusTests(unittest.TestCase):
 
     def test_status_board_requires_the_owned_hold_enum(self) -> None:
         class ForeignHoldStatus(StrEnum):
-            RECONCILIATION = "held:reconciliation"
+            FEED_CAPACITY = "unready:feed_capacity"
 
         board = _ready_status_board()
-        for status in ("held:reconciliation", ForeignHoldStatus.RECONCILIATION):
+        for status in ("unready:feed_capacity", ForeignHoldStatus.FEED_CAPACITY):
             with self.subTest(status=status), self.assertRaises(TypeError):
                 board.set_hold(implementation_ref="e01", status=status)
 

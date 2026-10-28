@@ -418,17 +418,6 @@ class G01ProviderPeerTests(unittest.TestCase):
                 self.assertEqual(self.statuses[-1], 500)
                 self.assertFalse(first.attempt.receipt_sent)
 
-    def test_terminal_retry_progress_is_nonmutating_refusal_on_closed_attempt(self):
-        self.terminal_replay()
-        first, _ = self.commit_lost_receipt()
-        progress = progress_body(AttemptProgressPhase.RUNNING.value, peer.terminal_report_condition("retrying"))
-        self.exchange("PUT", f"/provider/v1/execution-attempts/{first.attempt_ref}/progress", progress)
-        self.assertEqual(self.statuses[-1], 409)
-        self.assertEqual(tuple(first.attempt.progress), peer._EXPECTED_PROGRESS)
-        self.assertEqual(first.attempt.state, "succeeded")
-        self.assertFalse(first.attempt.receipt_sent)
-        self.assertIsNone(self.server.failure)
-
     def start_replay(self):
         root = self.terminal_replay()
         root.joinpath("terminal-replay.hold").unlink()

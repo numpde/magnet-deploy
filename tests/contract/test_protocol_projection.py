@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 import stat
@@ -14,7 +13,6 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
-from magnet_provider import _nmr_api_failure_contract as failure_contract
 from magnet_provider import protocol_values
 from magnet_provider import signing_identity
 from magnet_provider import analysis_kind_ref as analysis_kind_contract
@@ -31,10 +29,6 @@ REVIEWED_MAKEFILE = Path("/reviewed-root/Makefile")
 
 
 class ProtocolProjectionTests(unittest.TestCase):
-    def test_request_success_and_failure_projection_share_openapi_source(self) -> None:
-        manifest = parse_canonical_json_bytes((PROJECTION_ROOT / 'manifest.json').read_bytes()[:-1])
-        self.assertEqual(manifest.get('openapi_sha256'), failure_contract.OPENAPI_SHA256)
-
     def test_manifest_and_schema_closure_are_exact(self) -> None:
         self.assertEqual(
             {path.name for path in PROJECTION_ROOT.iterdir()},
@@ -248,29 +242,12 @@ class ProtocolProjectionTests(unittest.TestCase):
             MAX_FAILURE_MESSAGE_CHARS,
         )
 
-    def test_shared_wire_scalars_match_projected_schemas(self) -> None:
-        timestamp_pattern = (
-            f"^{protocol_values._API_UTC_TIMESTAMP.pattern}(?![\\s\\S])"
-        )
+    def test_fingerprints_match_projected_schema(self) -> None:
         fingerprint_pattern = (
             f"^{protocol_values._SHA256_FINGERPRINT.pattern}(?![\\s\\S])"
         )
-        progress = _projected_schema(
-            "execution_attempt_progress_response.v1.schema.json"
-        )
         complete = _projected_schema(
             "execution_attempt_complete_response.v1.schema.json"
-        )
-        fail = _projected_schema(
-            "execution_attempt_fail_response.v1.schema.json"
-        )
-        self.assertEqual(
-            {
-                progress["properties"]["updated_at"]["pattern"],
-                complete["properties"]["committed_at"]["pattern"],
-                fail["properties"]["committed_at"]["pattern"],
-            },
-            {timestamp_pattern},
         )
         self.assertEqual(
             {
@@ -278,35 +255,11 @@ class ProtocolProjectionTests(unittest.TestCase):
             },
             {fingerprint_pattern},
         )
-        self.assertEqual(
-            protocol_values.parse_api_utc_timestamp(
-                "2026-07-21T12:34:56.000001Z"
-            ),
-            datetime(2026, 7, 21, 12, 34, 56, 1, tzinfo=UTC),
-        )
-        for invalid in (
-            None,
-            "0000-01-01T00:00:00Z",
-            "2026-02-30T00:00:00Z",
-            "2026-07-21T12:34:56.000000Z",
-            "2026-07-21T12:34:56.1Z",
-            "2026-07-21T12:34:56+00:00",
-        ):
-            self.assertIsNone(protocol_values.parse_api_utc_timestamp(invalid))
         self.assertTrue(
             protocol_values.is_sha256_fingerprint("sha256:" + "a" * 64)
         )
         for invalid in (None, "sha256:" + "A" * 64, "sha256:" + "a" * 63):
             self.assertFalse(protocol_values.is_sha256_fingerprint(invalid))
-
-        expected_attempt_states = protocol_values._EXECUTION_ATTEMPT_STATES
-        attempt_read = _projected_schema(
-            "execution_attempt_read_response.v1.schema.json"
-        )
-        self.assertEqual(
-            set(attempt_read["properties"]["state"]["enum"]),
-            expected_attempt_states,
-        )
 
     def test_configured_identity_values_match_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")

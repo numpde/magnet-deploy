@@ -21,8 +21,6 @@ STATUS_PATH = Path("/run/magnet-provider/status")
 
 
 class ProviderHoldStatus(StrEnum):
-    RECONCILIATION = "held:reconciliation"
-    ATTEMPT_CONFLICT = "held:attempt_conflict"
     FEED_CAPACITY = "unready:feed_capacity"
 
 

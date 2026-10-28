@@ -814,13 +814,3 @@ test: check/product-runner-inputs check/image-build-inputs check/operator-git ch
 .PHONY: provider/test/g01/api
 provider/test/g01/api:
 	@$(NON_ROOT_GUARD); bash scripts/g01-public-api.sh
-
-# The shared client records current API and interpreter revisions separately
-# from the historical upstream-contract projection.
-.PHONY: provider-client/check provider-client/write
-provider-client/check provider-client/write:
-	@test "$$NMR_API_V1_DIR_INPUT_ORIGIN" = command\ line || { echo 'NMR_API_V1_DIR must be set on the make command line' >&2; exit 2; }
-	@PYTHONDONTWRITEBYTECODE=1 python3 "$$NMR_API_V1_DIR_INPUT/clients/provider_python/project.py" "$(@F)" \
-		--api-repository "$$NMR_API_V1_DIR_INPUT" \
-		--package "$(CURDIR)/magnet_provider" \
-		--manifest "$(CURDIR)/contracts/upstream/provider_client.json"

@@ -44,7 +44,6 @@ from provider_core.attempt_request import progress_body, start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
 from provider_core.hello import AnalysisOffering, hello_body
-from magnet_provider._nmr_api_failures import terminal_report_condition
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.g_01_nmr_forward.processor import RESULT_SCHEMA_ID
@@ -694,14 +693,6 @@ class _Handler(BaseHTTPRequestHandler):
                 phase = AttemptProgressPhase(document.get("phase"))
                 condition_code = document.get("condition_code")
                 prepared = progress_body(phase.value, condition_code)
-                if (self.server.scenario is _Scenario.TERMINAL_REPLAY and job is self.server.jobs[0]
-                        and self.server.committed_completion is not None and not job.attempt.receipt_sent
-                        and prepared == raw and phase is AttemptProgressPhase.RUNNING
-                        and condition_code == terminal_report_condition("retrying")):
-                    # The API commit already closed this Attempt. Retry status
-                    # is best-effort and cannot change the retained obligation.
-                    self._send_status(409)
-                    return
                 snapshots = (*job.attempt.progress, (phase, condition_code))
                 if (job.attempt.state != "in_progress" or prepared != raw
                         or len(snapshots) > 2 or snapshots != _EXPECTED_PROGRESS[:len(snapshots)]):
