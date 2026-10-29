@@ -15,6 +15,7 @@ from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
+    MODEL_OPERATION_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
@@ -205,6 +206,10 @@ class E01RunnerWireTests(unittest.TestCase):
             ),
             (
                 GENERATE_FAILED_SCHEMA_ID,
+                RunnerTerminalOutcome.EXECUTION_FAILED,
+            ),
+            (
+                MODEL_OPERATION_FAILED_SCHEMA_ID,
                 RunnerTerminalOutcome.EXECUTION_FAILED,
             ),
         ):

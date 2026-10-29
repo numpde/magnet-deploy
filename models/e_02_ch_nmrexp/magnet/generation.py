@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, fields
+from functools import partial
 from typing import Any
 
 import torch
@@ -14,6 +15,13 @@ from magnet.tokenizers.from_inventory import FromInventoryTokenizer
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.misc import Require
 from magnet.utils.torch import generation_scores_from_outputs
+
+
+class ModelOperationFailed(RuntimeError):
+    """A named model invocation raised; its original exception is the cause.
+
+    This fact alone does not authorize retry or identify a device failure.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +109,7 @@ def generate_candidates(
     Scores use the static allowed vocabulary, excluding sampling/search edits.
     A seed scopes decoder randomness only; callers own stochastic encoding.
     Seeded calls must not overlap other process-global Torch RNG users.
+    If decoder.generate raises, ModelOperationFailed chains that exception.
     """
 
     assert encoder_hidden_states
@@ -124,9 +133,11 @@ def generate_candidates(
                 with torch.cuda.device(device):
                     torch.cuda.manual_seed(seed)
 
-        output = decoder.generate(
+        attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
+        logits_processor = token_contract.build_logits_processor()
+        operation = partial(decoder.generate,
             input_ids=input_ids,
-            attention_mask=torch.ones_like(input_ids, dtype=torch.bool),
+            attention_mask=attention_mask,
             encoder_hidden_states=encoder_hidden_states,
             max_new_tokens=decode.max_new_tokens,
             min_new_tokens=decode.min_new_tokens,
@@ -137,13 +148,17 @@ def generate_candidates(
             top_p=1.0 if decode.top_p is None else decode.top_p,
             temperature=decode.temperature,
             use_cache=decode.use_cache,
-            logits_processor=token_contract.build_logits_processor(),
+            logits_processor=logits_processor,
             pad_token_id=token_contract.special.pad_token_id,
             eos_token_id=token_contract.special.eos_token_id,
             return_dict_in_generate=True,
             output_scores=True,
             output_logits=True,
         )
+        try:
+            output = operation()
+        except Exception as error:
+            raise ModelOperationFailed("decoder.generate did not return usable output") from error
 
     assert output.sequences.shape[0] == batch_size * decode.num_return_sequences
     raw_logits = tuple(

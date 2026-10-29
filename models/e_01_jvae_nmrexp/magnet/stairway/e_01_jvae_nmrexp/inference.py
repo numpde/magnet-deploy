@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from omegaconf import OmegaConf
 
 from magnet.datasets_read.cat_vocab import CategoryValue, CategoricalVocabulary
 from magnet.engine.device_batches import move_to_device
-from magnet.generation import DecodeConfig, GeneratedCandidate, generate_candidates
+from magnet.generation import DecodeConfig, GeneratedCandidate, ModelOperationFailed, generate_candidates
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
     Client1HNmrPeak,
@@ -896,7 +897,10 @@ class NmrInference:
 
     @torch.inference_mode()
     def encode(self, nmr_input: NmrInput) -> EncodedBranch:
-        """Encode one model-ready NMR input for decoder-side consumers."""
+        """Encode one model-ready NMR input for decoder-side consumers.
+
+        ModelOperationFailed chains the original encode_nmr exception.
+        """
 
         batch = move_to_device(
             data={
@@ -908,11 +912,15 @@ class NmrInference:
             non_blocking=False,
         )
 
-        return self.resources.model.encode_nmr(
-            nmr=batch["nmr"],
-            nmr_mask=batch["nmr_mask"],
-            atom_formula=batch["atom_formula"],
-        )
+        nmr = batch["nmr"]
+        nmr_mask = batch["nmr_mask"]
+        atom_formula = batch["atom_formula"]
+        operation = partial(self.resources.model.encode_nmr, nmr=nmr, nmr_mask=nmr_mask, atom_formula=atom_formula)
+        try:
+            encoding = operation()
+        except Exception as error:
+            raise ModelOperationFailed("encode_nmr did not return usable output") from error
+        return encoding
 
     def generate_from_nmr(
             self,

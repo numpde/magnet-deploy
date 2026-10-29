@@ -29,12 +29,13 @@ from magnet.stairway.e_02_ch_nmrexp.inference import (
 from magnet.stairway.e_02_ch_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.canonical_json import JsonValue
-from magnet.generation import DecodeConfig
+from magnet.generation import ModelOperationFailed, DecodeConfig
 from magnet_provider.generation_result import GenerationResultTooLarge, generation_result_json
 from magnet_provider.failure_message import truncate_failure_message
 from magnet_provider.runner_session import RunnerSessionClosed, RunnerSessionError
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
+    MODEL_OPERATION_FAILED_SCHEMA_ID,
     GENERATE_RESULT_TOO_LARGE_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
@@ -63,6 +64,10 @@ _LOG_FORMAT = "%(levelname)s %(name)s %(message)s"
 
 class ServingExecutionError(RuntimeError):
     """The model call failed or returned an unusable generation."""
+
+
+class ServingModelOperationError(ServingExecutionError):
+    """A CPU model invocation failed before it returned."""
 
 
 class ModelInputRejectedByRunner(ValueError):
@@ -391,7 +396,9 @@ def _finish_execution_failure(
         {
             "diagnostic": diagnostic,
             "request_id": request_id,
-            "schema_id": GENERATE_FAILED_SCHEMA_ID,
+            "schema_id": (MODEL_OPERATION_FAILED_SCHEMA_ID
+                          if type(error) is ServingModelOperationError
+                          else GENERATE_FAILED_SCHEMA_ID),
         },
     )
     return EXECUTION_FAILURE_STATUS
@@ -419,11 +426,16 @@ def _execute_generation(
     """Confine arbitrary model exceptions to the execution-failure channel."""
 
     try:
-        generation = inference.generate(
-            client_input=nmr_input,
-            decode=decode_config,
-            seed=seed,
-        )
+        try:
+            generation = inference.generate(
+                client_input=nmr_input,
+                decode=decode_config,
+                seed=seed,
+            )
+        except ModelOperationFailed as error:
+            if inference.device.type == "cpu":
+                raise ServingModelOperationError(str(error)) from error
+            raise
         # A success response means this request is mechanically quiescent,
         # including device work that Python may otherwise have queued. A CUDA
         # fault instead poisons the boot; process exit is then the resource fence.
@@ -435,7 +447,7 @@ def _execute_generation(
             seed=seed, maximum_bytes=request_json["maximum_result_bytes"],
             verbosity=ResultVerbosity(request_json["verbosity"]),
         )
-    except GenerationResultTooLarge:
+    except (GenerationResultTooLarge, ServingModelOperationError):
         raise
     except Exception as error:
         raise ServingExecutionError(

@@ -10,6 +10,7 @@ from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.runner_session import RunnerSessionError, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
+    MODEL_OPERATION_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
@@ -148,6 +149,7 @@ class RunnerSessionTests(unittest.TestCase):
         for schema_id, expected in (
             (GENERATE_REJECTED_SCHEMA_ID, RunnerTerminalOutcome.REQUEST_REJECTED),
             (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED),
+            (MODEL_OPERATION_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED),
         ):
             with self.subTest(schema_id=schema_id):
                 response = {

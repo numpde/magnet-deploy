@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from magnet.stairway.e_02_ch_nmrexp.dataloader.collator import collate_nmr
 from magnet.generation import (
     DecodeConfig,
     GeneratedCandidate,
+    ModelOperationFailed,
     generate_candidates,
 )
 from magnet.stairway.e_02_ch_nmrexp.model.model import SkyTowerModel
@@ -339,7 +341,10 @@ class NmrInference:
             decode: DecodeConfig,
             seed: int | None = None,
     ) -> tuple[GeneratedCandidate, ...]:
-        """Encode one semantic NMR input and return likelihood-ranked candidates."""
+        """Encode one semantic NMR input and return likelihood-ranked candidates.
+
+        ModelOperationFailed chains errors from encode_nmr or decoder.generate.
+        """
 
         model_input = move_to_device(
             self.codec.to_model(client_input),
@@ -347,7 +352,11 @@ class NmrInference:
             non_blocking=False,
         )
         with torch.inference_mode():
-            encoding = self.model.encode_nmr(**model_input)
+            operation = partial(self.model.encode_nmr, **model_input)
+            try:
+                encoding = operation()
+            except Exception as error:
+                raise ModelOperationFailed("encode_nmr did not return usable output") from error
             candidates, = generate_candidates(
                 decoder=self.model.decoder,
                 encoder_hidden_states=self.model.decoder_sources(encoding),

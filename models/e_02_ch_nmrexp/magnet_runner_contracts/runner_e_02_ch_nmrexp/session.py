@@ -33,6 +33,7 @@ GENERATE_REQUEST_SCHEMA_ID = "magnet.e02.runner.generate.request.v3"
 GENERATE_RESPONSE_SCHEMA_ID = "magnet.e02.runner.generate.response.v2"
 GENERATE_REJECTED_SCHEMA_ID = "magnet.e02.runner.generate.rejected.v2"
 GENERATE_FAILED_SCHEMA_ID = "magnet.e02.runner.generate.failed.v2"
+MODEL_OPERATION_FAILED_SCHEMA_ID = "magnet.e02.runner.generate.model-operation-failed.v1"
 GENERATE_RESULT_TOO_LARGE_SCHEMA_ID = "magnet.e02.runner.generate.result-too-large.v1"
 VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID = (
     "magnet.e02.runner.validate-model-input.request.v1"
@@ -181,7 +182,7 @@ def validate_generate_response(
             operation="generate",
         )
         return RunnerTerminalOutcome.REQUEST_REJECTED
-    if schema_id == GENERATE_FAILED_SCHEMA_ID:
+    if schema_id in (GENERATE_FAILED_SCHEMA_ID, MODEL_OPERATION_FAILED_SCHEMA_ID):
         _validate_generation_terminal_diagnostic(
             response,
             request=request_json,

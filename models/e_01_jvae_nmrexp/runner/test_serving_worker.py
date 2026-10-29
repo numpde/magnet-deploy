@@ -7,7 +7,7 @@ import json
 import socket
 import threading
 
-from magnet.generation import GeneratedCandidate
+from magnet.generation import GeneratedCandidate, ModelOperationFailed
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.generation_result import generation_result_json
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
@@ -158,6 +158,36 @@ class ServingWorkerTests(unittest.TestCase):
                         thread.join(3)
                 self.assertFalse(thread.is_alive())
                 self.assertEqual(errors, [])
+
+    def test_only_cpu_model_invocation_failure_gets_distinct_response(self):
+        for device, location, expected in (
+            ("cpu", "model", "magnet.e01.runner.generate.model-operation-failed.v1"),
+            ("cuda", "model", GENERATE_FAILED_SCHEMA_ID),
+            ("cpu", "other", GENERATE_FAILED_SCHEMA_ID),
+            ("cpu", "result", GENERATE_FAILED_SCHEMA_ID),
+        ):
+            with self.subTest(device=device, location=location):
+                sent = []
+                failure = ModelOperationFailed("model invocation failed")
+                def generate(**_kwargs):
+                    if location == "other":
+                        raise ValueError("non-model failure")
+                    if location == "model":
+                        raise failure
+                    return object()
+                inference = _inference()
+                inference.resources.cfg = SimpleNamespace(model=SimpleNamespace(atom_prototypes=SimpleNamespace(slot_count=80)))
+                inference.resources.device = SimpleNamespace(type=device)
+                inference.generate_from_nmr = generate
+                with (
+                    patch("runner.serving_worker.receive_document", return_value=_generate_request(19)),
+                    patch("runner.serving_worker.send_document", side_effect=lambda _, value: sent.append(value)),
+                    patch("runner.serving_worker._accepted_model_input", return_value=_client_input()),
+                    patch("runner.serving_worker.generation_result_json", side_effect=failure),
+                ):
+                    _serve_loaded(object(), inference=inference, load_seconds=0.1)
+                self.assertEqual(sent[-1]["schema_id"], expected)
+                self.assertEqual(sent[-1]["request_id"], 19)
 
     def test_execution_error_retains_exact_message_and_cause(self) -> None:
         failure = ValueError("exact model failure evidence")
