@@ -311,7 +311,7 @@ async def _run_selected_job(
                         ("Cannot confirm the analysis outcome; this Attempt remains held without repeating the calculation. "
                          if isinstance(cause.cause, AnalysisOutcomeUnresolved)
                          else "Cannot maintain Attempt observation; this Attempt remains held. ")
-                        + core_failure_diagnostic(cause.cause)
+                        + core_failure_diagnostic(failure)
                     ),
                 ))
                 return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL

@@ -631,6 +631,38 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(caught.exception.cause.cause, fault)
             self.assertEqual(scenario.deliveries[0]._transport.requests, [])
 
+    async def test_unresolved_event_includes_retained_api_evidence_without_response_body(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            unresolved = AnalysisOutcomeUnresolved("no verified outcome")
+            unresolved.__cause__ = OSError(104, "private-transport-marker")
+            _prepare_with_availability_recovery(
+                scenario, self, fault=unresolved,
+            )
+            original_run = _controller.AttemptController.run
+            api_failure = ApiFailure(
+                "read Attempt", "unavailable",
+                response=HttpResponse(503, (), b"private-response-marker"),
+            )
+
+            async def run_with_retained_api_failure(controller, pending):
+                try:
+                    return await original_run(controller, pending)
+                except ControllerFailed as failure:
+                    failure.cause.api_failure = api_failure
+                    raise
+
+            with patch("magnet_provider.provider_status._replace_status"), patch.object(
+                _controller.AttemptController, "run", new=run_with_retained_api_failure,
+            ), self.assertLogs("magnet_provider", level="WARNING") as logs:
+                await scenario.run()
+            rendered = "\n".join(logs.output)
+            self.assertIn('"status": 503', rendered)
+            self.assertIn('"errno": 104', rendered)
+            self.assertNotIn("private-response-marker", rendered)
+            self.assertNotIn("private-transport-marker", rendered)
+
     async def test_unresolved_job_excludes_itself_but_allows_another_job(self):
         with tempfile.TemporaryDirectory() as directory:
             scenario = _LiveScenario(directory)
