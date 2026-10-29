@@ -6,6 +6,21 @@ reviewable slices; the limits below remain until their owning boundaries have
 implementation and evidence. The API owns Attempt expiry and capacity release.
 Shared delivery owns acknowledged terminal reports.
 
+Interpreter turn deadline
+-------------------------
+The shared chat carrier serializes and constructs its request synchronously
+before starting the HTTP exchange. Magnet's enclosing turn timeout cannot
+interrupt that synchronous work. A controlled probe of the installed SDK showed
+that, when serialization finishes after the turn deadline, the request can be
+passed to the HTTP connection pool before timeout cancellation is processed.
+The probe used a fake pool with networking disabled; it does not show that a
+server received a request or that this occurred in production.
+
+The shared owner is assessing how to carry the caller's absolute turn deadline
+to the pre-dispatch check. The transport's exchange allowance and the caller's
+turn allowance are separate contracts; neither should be silently extended.
+The current SDK retains ownership of any started exchange and its cleanup.
+
 Cross-lane report delivery -- 29 October 2026
 ---------------------------------------------
 With the deployed SDK 0.4.0, the process operation group cancels sibling tasks
