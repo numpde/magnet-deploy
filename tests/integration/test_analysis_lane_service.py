@@ -691,6 +691,39 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(scenario.deliveries[1]._transport.requests), 1)
             self.assertEqual(scenario.order.count("input:job:a"), 1)
 
+    async def test_observation_gap_holds_attempt_without_starting_science(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            lane = scenario.lane
+            policy = replace(lane.configured.policy, maximum_cancellation_observation_gap_seconds=0.05)
+            scenario.lane = replace(lane, configured=replace(lane.configured, policy=policy))
+            transport_type = type(scenario.intake._transport)
+            original_exchange = transport_type.exchange
+            reads = []
+
+            async def outage(transport, request, **options):
+                if not transport.intake and request.method == "GET":
+                    reads.append(request)
+                    return _live_response({"private": "response-canary"}, status=503)
+                return await original_exchange(transport, request, **options)
+
+            with patch("magnet_provider.provider_status._replace_status"), patch.object(
+                transport_type, "exchange", new=outage,
+            ), self.assertLogs("magnet_provider", level="WARNING") as logs:
+                await scenario.run()
+            self.assertTrue(reads)
+            self.assertFalse(scenario.processor.executed)
+            scenario.processor.sessions[0].prepare.assert_not_awaited()
+            scenario.processor.sessions[0].execute.assert_not_awaited()
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
+            held, = scenario.controllers
+            self.assertTrue(held.shutdown_ready)
+            self.assertEqual(scenario.claims.live_owners(), (held,))
+            rendered = "\n".join(logs.output)
+            self.assertIn("observation_gap_expired", rendered)
+            self.assertNotIn("response-canary", rendered)
+
 
     async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()
