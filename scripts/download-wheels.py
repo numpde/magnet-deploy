@@ -56,7 +56,7 @@ def routing(interface):
                     print(message, file=sys.stderr)
 
 
-def download(python, lock, *options, index, catalogs=(), direct=None):
+def download(python, lock, *options, index, catalog=None, direct=None):
     command = [
         str(python), "-m", "pip", "--isolated", "--disable-pip-version-check", "download", "--require-hashes",
         "--only-binary=:all:", "--no-deps", f"--find-links={POOL}",
@@ -66,7 +66,7 @@ def download(python, lock, *options, index, catalogs=(), direct=None):
     if subprocess.run([*command, "--no-index"]).returncode == 0:
         return
     command += ["--index-url", index]
-    for catalog in catalogs:
+    if catalog is not None:
         command += ["--find-links", catalog]
     if direct is not None:
         command.append(direct)
@@ -99,8 +99,7 @@ def main():
         declaration = (inputs / "Dockerfile.lock").read_text().splitlines()
         compiler = json.loads(next(line.removeprefix("ENTRYPOINT ") for line in declaration
                                    if line.startswith("ENTRYPOINT ")))
-        catalogs = tuple(compiler[index + 1] for index, value in enumerate(compiler)
-                         if value == "--find-links")
+        catalog = compiler[compiler.index("--find-links") + 1]
         index = compiler[compiler.index("--index-url") + 1]
 
         download(sys.executable, inputs / "build-requirements.lock", index=index)
@@ -112,7 +111,7 @@ def main():
             "--only-binary=:all:", "--no-deps", "-r", str(inputs / "build-requirements.lock"),
         ], check=True)
         download(python, inputs / "requirements.lock", "--no-binary=antlr4-python3-runtime",
-                 "--no-build-isolation", index=index, catalogs=catalogs)
+                 "--no-build-isolation", index=index, catalog=catalog)
 
     version, digest = release["version"], release["wheel_sha256"]
     name = f"provider_core-{version}-py3-none-any.whl"

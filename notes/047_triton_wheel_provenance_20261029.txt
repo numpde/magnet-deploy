@@ -18,7 +18,7 @@ Both downloaded files matched their respective published hashes. Their 415
 archive member names match. The metadata files match, but libtriton.so and
 libproton.so differ, including their .text and .rodata sections. This proves
 different binary bytes, not a functional or compatibility difference.
-The 14 Triton hashes in the existing E01, E02 and G01 CUDA locks are identical;
+The 14 Triton hashes in the previous E01, E02 and G01 CUDA locks were identical;
 they exactly match the 14 Triton 3.7.0 wheel hashes currently listed by
 PyTorch's CUDA catalog.
 
@@ -41,11 +41,10 @@ Removing only the Triton entry from each CUDA target's seed in that isolated
 checkout and running the maintained lock writer produced narrower E01, E02 and
 G01 candidates: all package versions and other lock entries remained unchanged,
 and Triton's 14 hashes changed to the complete PyPI 3.7.0 artifact hash set,
-independently compared with PyPI's JSON release metadata. These candidates
-were not adopted or tested with runners; they identify a possible controlled
-migration, not equivalence.
+independently compared with PyPI's JSON release metadata. These outputs were
+used for the lock change below; runner tests are still required.
 
-The current lock authorizes the PyTorch artifact, not the PyPI artifact. The
+The previous lock authorized the PyTorch artifact, not the PyPI artifact. The
 upstream release documentation points to PyPI for canonical Triton releases;
 the lock alone does not establish a deliberate choice of the PyTorch build.
 Choosing the long-term source requires an explicit, qualified lock regeneration
@@ -56,11 +55,11 @@ An earlier G01 CUDA image built with the then-current lock passed the recorded
 checkpoint-backed runner scenario; see note 029. That is evidence for that
 specific image and test, not proof that the two Triton binaries are equivalent.
 
-The CUDA declarations now list the PyTorch Triton catalog so the wheelhouse can
-acquire the artifact already permitted by the current lock. The downloader
-passes every declared catalog to pip and retains hash verification. This
-restores the existing locked build; the PyPI-based candidates above remain
-separate and require their own runner qualification before adoption.
+The CUDA locks now select the PyPI release hashes, and the temporary PyTorch
+Triton catalog addition has been removed. The maintained lock generator and
+downloader again use the existing PyPI index and Torch-specific catalog. The
+changed binary requires runner qualification; the lock change alone does not
+establish runtime equivalence.
 
 Both distributions use the same wheel filename. A flat wheelhouse cannot hold
 both byte variants under that name: additive publication refuses a conflicting
