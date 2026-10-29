@@ -148,6 +148,8 @@ Source and scientific follow-ups
   `sha256:99722464e486c1bb6ebd9e00528f77ebf08100efbbdbc087cd3123e084aa01b8`
   and runner image
   `sha256:5b133588140e532e79ac2829362e8960a1eaeb04ef871cdb4c27ea239f390430`.
+  The same images also passed the isolated output-failure recovery and lost
+  START-reply scenarios, including their required cleanup.
   This is not proof of a live API, GPU behavior, the other scientific runner
   images or deployment.
 - At the 27 October snapshot, removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
