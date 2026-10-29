@@ -19,6 +19,46 @@ states that the Attempt is held and renders bounded, safe cause facts. It does
 not turn uncertainty into a known failure or expose private transport text.
 This source change is qualified independently of deployment.
 
+Positive-retry qualification boundary (29 October 2026)
+-------------------------------------------------------
+The deployed E01/E02 bindings still refuse a positive retry count. Their
+generation-failed response does not identify whether failure occurred during
+input conversion, model work, or result construction. The pinned model closure
+does not expose that distinction through its current inference facade: E01
+converts client input within generate_from_nmr, and E02 converts and moves input
+within generate. Their shared generate_candidates also performs decoder calls,
+score processing, transfers, and token decoding. Therefore an exception from
+either facade or the broad runner failure response is not proof of a failure at
+the specific operation approved for retry.
+
+A positive-count implementation needs an accurately named, model-owned failure
+boundary and tests that distinguish surrounding input and result failures. It
+also needs confirmed retirement of the old worker, a compatible replacement,
+the same frozen input and Attempt, and no replay after an unknown response or
+crash. The generated model closures must continue to derive from the selected
+upstream revision; copying inference internals into the provider would create a
+second authority. The shared package's held-owner check does not establish any
+of these scientific facts. The precise upstream boundary remains under joint
+review.
+
+The selected runner images contain the reviewed model artifacts in a read-only
+tree. That supports stable artifact bytes within a retained runner service, but
+the E01/E02 READY frames contain only a schema ID. READY alone does not identify
+the checkpoint, configuration, or device loaded by a replacement child. The
+retry qualification must establish the appropriate identity from its actual
+owner and test rejection of a mismatched replacement. The existing native
+supervisor generates one lifetime identifier and sends it with each opened
+operation. Matching that original supervisor lifetime, role and lock, after
+the old operation retires, is a candidate proof that a new child came from
+the same retained service and launch configuration. This requires explicit
+qualification; it does not establish bitwise reproducibility.
+The native-supervisor fixture confirms that a replacement child after confirmed
+retirement has the same generation, role, and lock but a different operation
+and process. It uses a scripted G01-protocol child, so it does not prove E01 or
+E02 model identity, numerical behavior, or a safe scientific retry.
+Restarting that fixture's supervisor changes its generation even when role and
+lock identity remain the same; the test does not itself enforce a retry guard.
+
 27 October 2026 ownership update
 -------------------------------
 The retirement-authority section below describes the original 22 October

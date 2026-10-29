@@ -180,6 +180,28 @@ class _NativeFixture:
 
 
 class NativeCrashBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_supervisor_restart_changes_generation_even_with_same_lock(self):
+        async with _NativeFixture(self, mode='reply') as fixture:
+            first, _record = await fixture.ready()
+            await fixture.owner.aclose()
+            previous = fixture.supervisor
+            previous.terminate()
+            await asyncio.to_thread(previous.wait, 3)
+            fixture.supervisor = subprocess.Popen(
+                previous.args, stdin=subprocess.DEVNULL,
+                stdout=fixture.output, stderr=subprocess.STDOUT,
+            )
+            fixture.owner = NativeRunnerBootOwner(
+                socket_path=str(fixture.root / 'runner.sock'), role='g_01_nmr_forward',
+                resource_key='native crash fixture', startup_timeout=5,
+                maximum_frame_bytes=session.MAX_FRAME_BYTES,
+                validate_ready=session.validate_ready_document, build_runner=fixture.build_runner,
+            )
+            second, _record = await fixture.ready()
+            self.assertEqual(first.role, second.role)
+            self.assertEqual(first.lock_identity, second.lock_identity)
+            self.assertNotEqual(first.generation, second.generation)
+
     async def test_original_exit_escapes_held_cleanup_and_old_join_does_not_close_successor(self):
         async with _NativeFixture(self, mode='exit', hold_first_cleanup=True) as fixture:
             lifetime_a, record_a = await fixture.ready()
@@ -207,6 +229,9 @@ class NativeCrashBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
             (fixture.root / 'mode').write_text('reply')
             lifetime_b, record_b = await fixture.ready()
+            self.assertEqual(lifetime_b.generation, lifetime_a.generation)
+            self.assertEqual(lifetime_b.role, lifetime_a.role)
+            self.assertEqual(lifetime_b.lock_identity, lifetime_a.lock_identity)
             self.assertNotEqual(lifetime_b.operation, lifetime_a.operation)
             self.assertNotEqual(record_b['pid'], record_a['pid'])
             operation_b = fixture.predict()

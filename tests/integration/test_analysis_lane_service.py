@@ -45,6 +45,8 @@ import magnet_provider.analysis_processor_readiness as _processor_readiness
 import magnet_provider.controller as _controller
 import magnet_provider.provider_events as _events
 from provider_core.controller import ControllerFailed
+from provider_core.analysis import AnalysisSuccess
+from provider_core.execution import ObservationGapExpired
 from test_live_attempt_controller import _Scenario as _LiveScenario, _response as _live_response
 from provider_core.ownership import AttemptClaims
 
@@ -747,7 +749,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ), self.assertRaises(ControllerFailed) as caught:
                 await scenario.run()
             self.assertTrue(scenario.processor.executed)
-            self.assertIsNotNone(caught.exception.cause.outcome)
+            execution_failure = caught.exception.cause
+            self.assertIs(type(execution_failure.cause), ObservationGapExpired)
+            self.assertEqual(execution_failure.cause.cause.status, 503)
+            self.assertIs(type(execution_failure.outcome), AnalysisSuccess)
             self.assertEqual(scenario.deliveries[0]._transport.requests, [])
             held, = scenario.controllers
             self.assertFalse(held.shutdown_ready)
