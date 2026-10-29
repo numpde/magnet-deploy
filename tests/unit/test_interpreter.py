@@ -900,6 +900,58 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fallback.cancelled)
         self.assertEqual(len(primary.prompts), 1)
 
+    async def test_deadline_preserves_independent_admission_failure(self):
+        failure = ValueError("private validation evidence")
+
+        async def admit(_value):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError as cancellation:
+                raise cancellation from failure
+
+        with self.assertRaises(TimeoutError) as caught:
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(_endpoint("only", _ScriptedEndpointCall(
+                    _submitted_turn(_semantic_input(), call_id="call-1"),
+                )),),
+                interpretation_timeout_seconds=0.01,
+                report_endpoint_failure=_ignore_event,
+                admit_interpretation=admit,
+            )
+
+        cancellation = caught.exception.__cause__
+        self.assertIsInstance(cancellation, asyncio.CancelledError)
+        self.assertIs(cancellation.__cause__, failure)
+
+    async def test_e01_deadline_does_not_convert_independent_validation_failure(self):
+        failure = ValueError("private validation evidence")
+
+        class Backend(_RecordingGenerationBackend):
+            async def validate_model_input(self, **kwargs):
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError as cancellation:
+                    raise cancellation from failure
+
+        backend = Backend()
+        processor = E01AnalysisProcessor(
+            interpreter_endpoints=(_endpoint("only", _ScriptedEndpointCall(
+                _submitted_turn(_semantic_input(), call_id="call-1"),
+            )),),
+            interpretation_timeout_seconds=0.01,
+            generation_backend=backend,
+        )
+        with self.assertRaises(TimeoutError) as caught:
+            await processor._interpret_request(_request(), _TEST_PERMISSION)
+        self.assertIs(caught.exception.__cause__.__cause__, failure)
+        self.assertEqual(backend.calls, [])
+        from magnet_provider.diagnostic_text import core_failure_diagnostic
+        diagnostic = core_failure_diagnostic(caught.exception)
+        self.assertIn('"exception_type": "ValueError"', diagnostic)
+        self.assertNotIn("private validation evidence", diagnostic)
+
     async def test_interpretation_deadline_must_be_positive_and_finite(
         self,
     ) -> None:

@@ -448,6 +448,11 @@ async def interpret(
             # to InterpreterTransportError. Do not conceal a broken adapter
             # contract behind the aggregate-deadline failure channel.
             raise
+        cancellation = error.__cause__
+        if isinstance(cancellation, asyncio.CancelledError) and cancellation.__cause__ is not None:
+            # The interrupted owner joined an independent failure; a routine
+            # deadline retry must not discard that original failure graph.
+            raise
         # Deadline expiry is operational unavailability. It must never be
         # relabelled as a caller input problem, and the attempted route remains
         # available for deliberate operator reporting.
