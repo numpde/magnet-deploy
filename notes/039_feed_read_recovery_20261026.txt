@@ -74,3 +74,21 @@ coordinate a normal graceful deployment, verifying process/session continuity
 and a newly accepted hello. The changed modules are provider inputs rather than
 native runner/scientific source inputs; this milestone does not require a model
 or checkpoint change. Nothing has been deployed or restarted for this change.
+
+SDK 0.5.1 adoption -- 29 October 2026
+-------------------------------------
+The shared client now grants transport-outage recovery only from evidence
+captured by the original network operation and after its retirement. A bare
+connection exception from a scripted transport does not establish that fact.
+The provider-process scenario above now uses a 503 response for its first
+failure; its pacing, readiness, independent Hello and retained-runner checks
+remain. It proves status-response recovery, not a network outage.
+
+Separately, an isolated Magnet lane using the exact 0.5.1 wheel and the real
+SDK transport recovered from a local TLS handshake EOF, then read a fresh feed
+and became ready. An untrusted local certificate instead stopped the lane
+without a feed retry or HTTP request. These tests use synthetic local data and
+do not establish live API behavior. The shared decisions and alternatives are
+recorded in `nmr-provider-tools/notes/014_joint_provider_refactor_decisions_20261028.txt`,
+especially D124, D136 and D137. Normal production builds acquire the published,
+hash-verified release; the private candidate was used only for qualification.

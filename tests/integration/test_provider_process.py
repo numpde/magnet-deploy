@@ -93,7 +93,7 @@ from magnet_provider.provider_event_logging import ProviderEventLogging
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.chat import ChatFailed
 from provider_core.hello import AnalysisOffering, HelloAccepted
-from provider_core.transport import ExchangeFailed, HttpResponse, HttpTransport
+from provider_core.transport import HttpResponse, HttpTransport
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -1324,7 +1324,7 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
 
     async def test_feed_refusals_preserve_provider_runner_and_independent_hello_until_recovery_or_stop(self) -> None:
         scenarios = (
-            ("recover", ("network", 429, 503, 401, 403, "success", 401, "success"), [5, 150, 20, 40, 60, 5, 5, 5]),
+            ("recover", (503, 429, 503, 401, 403, "success", 401, "success"), [5, 150, 20, 40, 60, 5, 5, 5]),
             ("persistent", (401,) * 8, [5, 10, 20, 40, 60, 60, 60, 60]),
         )
         for name, script, expected_waits in scenarios:
@@ -1362,8 +1362,6 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
                     self.assertEqual(request.url.params["has_provider_execution_attempt"], "false")
                     captured.append(request)
                     last_step = next(steps)
-                    if last_step == "network":
-                        raise ExchangeFailed("Scripted connection failure", primary=ConnectionRefusedError(111, "private network marker"))
                     if last_step == "success":
                         return _feed_recovery_response(200, {"schema_id": "nmr.provider.jobs.list.response.v1",
                             "analysis_kind_ref": "fixture_analysis", "has_provider_execution_attempt": request.url.params["has_provider_execution_attempt"] == "true",
