@@ -27,9 +27,10 @@ fail() {
 
 readonly model=models/g_01_nmr_forward
 mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/$model/runner"
-cp -- "$REPO_ROOT/Makefile" "$REPO_ROOT/requirements.lock" "$fixture/"
+cp -- "$REPO_ROOT/Makefile" "$REPO_ROOT/requirements.lock" \
+    "$REPO_ROOT/provider-core-install.lock" "$REPO_ROOT/provider-core-release.json" "$fixture/"
 cp -- "$REPO_ROOT/containers/test/Dockerfile.base" "$fixture/containers/test/"
-cp -- "$REPO_ROOT/scripts/render-checkpoint-release.sh" "$fixture/scripts/"
+cp -- "$REPO_ROOT/scripts/render-checkpoint-release.sh" "$REPO_ROOT/scripts/test-base-image.sh" "$fixture/scripts/"
 cp -- "$REPO_ROOT/$model/render_release.sh" "$fixture/$model/"
 cp -- "$REPO_ROOT/$model/runner/release-resource.paths" "$fixture/$model/runner/"
 while IFS= read -r resource; do
