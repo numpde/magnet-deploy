@@ -11,6 +11,8 @@ import ast
 
 import asyncio
 
+import json
+
 
 from collections.abc import Awaitable, Callable
 
@@ -1067,6 +1069,32 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             ],
         )
+
+    async def test_feed_retirement_failure_keeps_original_api_failure_in_operator_evidence(self):
+        failure = _feed_failure()
+        provider = _FeedClient((failure,), retryable=False)
+        provider.retire = AsyncMock(side_effect=PermissionError(13, "private retirement marker"))
+        with self.assertLogs("magnet_provider", level="INFO") as logs, patch(
+            "magnet_provider.provider_status._replace_status",
+        ):
+            result = await _admit_serially(**_admission_arguments(
+                provider, asyncio.Event(), Path("/unused"), AsyncMock(),
+            ))
+        self.assertEqual(result, 1)
+        rendered = "\n".join(record.getMessage() for record in logs.records)
+        self.assertIn("unexpected_internal_exception", rendered)
+        self.assertIn("ApiFailure", rendered)
+        self.assertIn('"status": 503', rendered)
+        self.assertIn('"errno": 13', rendered)
+        self.assertNotIn("private retirement marker", rendered)
+        event = next(_logged_event(record)[1] for record in logs.records
+                     if _logged_event(record)[1]["provider_event"] == "unexpected_internal_exception")
+        graph = json.loads(event["detail"])
+        self.assertEqual(graph["exception_type"], "PermissionError")
+        self.assertEqual(graph["errno"], 13)
+        context = next(edge["failure"] for edge in graph["relationships"] if edge["relationship"] == "context")
+        self.assertEqual(context["exception_type"], "ApiFailure")
+        self.assertEqual(context["status"], 503)
 
     async def test_status_failure_does_not_attempt_a_repair_write(self) -> None:
         with patch(
