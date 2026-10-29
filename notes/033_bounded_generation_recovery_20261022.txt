@@ -41,6 +41,26 @@ second authority. The shared package's held-owner check does not establish any
 of these scientific facts. The precise upstream boundary remains under joint
 review.
 
+CUDA attribution is a separate open part of that boundary. Device-wide
+synchronization waits for work on all streams, and an asynchronous failure may
+surface on a later call. A failure observed at a completion fence therefore
+does not by itself prove that the immediately preceding model operation failed.
+A pre-operation fence can expose earlier queued failures, but does not by
+itself establish exclusive ownership of later submissions or all model streams.
+The serial serving loop and its fence after successful generation narrow the
+question; they do not prove isolation during model initialization, input
+transfer, callbacks, or work submitted on other streams. Until the joint design
+establishes the necessary ownership and evidence, a synchronization failure
+must not be used as proof authorizing a scientific retry.
+
+Temporary CPU fixtures using injected synchronization failures confirmed that
+placing both fences outside the proposed model-exception handler preserves the
+original fence failure for E01, E02 and the shared decoder. These are mocked
+observations, not GPU execution, stream-isolation, performance, or replay
+qualification. The alternative of treating every failure at the completion
+fence as a model failure was rejected because it can assign an earlier failure
+to the wrong operation. The proposed source change remains unimplemented.
+
 The selected runner images contain the reviewed model artifacts in a read-only
 tree. That supports stable artifact bytes within a retained runner service, but
 the E01/E02 READY frames contain only a schema ID. READY alone does not identify
