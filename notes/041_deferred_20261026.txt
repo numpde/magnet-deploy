@@ -150,8 +150,11 @@ Source and scientific follow-ups
   `sha256:5b133588140e532e79ac2829362e8960a1eaeb04ef871cdb4c27ea239f390430`.
   The same images also passed the isolated output-failure recovery and lost
   START-reply scenarios, including their required cleanup.
-  This is not proof of a live API, GPU behavior, the other scientific runner
-  images or deployment.
+  The default CPU composition also completed its nominal proof. The ProArt
+  CPU composition completed its three-Job proof four times after its fixture
+  was changed to stay available until provider drain; the earlier fixture
+  ordering had produced intermittent TLS EOF during shutdown. These private
+  proofs do not establish live API behavior, GPU behavior or deployment.
 - At the 27 October snapshot, removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
   restorers and their response-only tests from attempt_outcome.py. The SDK owns
   terminal receipt admission. Producer body builders and result/failure policy
