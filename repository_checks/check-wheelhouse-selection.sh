@@ -42,10 +42,28 @@ case "$action" in
             [[ -f "$inputs/provider-core-install.lock" && ! -e "$inputs/provider-core-native-install.lock" ]]
         fi
         printf '%s\n' authored-publication-bytes > "$stage/probe-1.0-py3-none-any.whl"
+        if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
+            printf '%s\n%s\n' "$inputs" "$stage" > "$CANCELLATION_PATHS"
+        fi
         printf '%s %s\n' "${!#}" "$(head -1 "$inputs/requirements.lock")" >> "$SELECTION_LOG"
         printf '%064d\n' "$(wc -l < "$SELECTION_LOG")"
         ;;
-    start|rm) ;;
+    start)
+        if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
+            touch "$CANCELLATION_STARTED"
+            sleep 20 &
+            child=$!
+            trap 'kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; exit 143' TERM
+            wait "$child"
+        fi
+        ;;
+    rm)
+        if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
+            touch "$CANCELLATION_REMOVED"
+            [[ ${CANCELLATION_FAIL_REMOVE:-0} != 1 ]] || exit 1
+        fi
+        ;;
+    logs) ;;
     wait) printf '0\n' ;;
     *) printf 'Unexpected Docker action in selection witness: %s\n' "$action" >&2; exit 2 ;;
 esac
@@ -120,4 +138,51 @@ for kind in directory directory-symlink; do
     [[ ! -e "$pool/probe-1.0-py3-none-any.whl/probe-1.0-py3-none-any.whl" ]]
     [[ ! -e "$outside/probe-1.0-py3-none-any.whl" ]]
 done
+export CANCELLATION_WITNESS=1 CANCELLATION_STARTED="$work/started" CANCELLATION_REMOVED="$work/removed" CANCELLATION_PATHS="$work/paths"
+export RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT=first_runner
+export TARGET_INPUT_ORIGIN='command line' TARGET_INPUT=cpu-x86_64
+export WHEELHOUSE_INPUT_ORIGIN='command line' WHEELHOUSE_INPUT="$work/cancel-pool"
+export NETWORK_INTERFACE_INPUT_ORIGIN='command line' NETWORK_INTERFACE_INPUT=system
+python3 - "$fixture" <<'PY'
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+started = pathlib.Path(os.environ['CANCELLATION_STARTED'])
+removed = pathlib.Path(os.environ['CANCELLATION_REMOVED'])
+for fail_remove in (False, True):
+    started.unlink(missing_ok=True)
+    removed.unlink(missing_ok=True)
+    environment = os.environ.copy()
+    environment['CANCELLATION_FAIL_REMOVE'] = str(int(fail_remove))
+    process = subprocess.Popen(['bash', 'scripts/download-wheels.sh'], cwd=sys.argv[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=environment, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 10
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert started.exists(), 'download did not reach the attached Docker client'
+        process.send_signal(signal.SIGTERM)
+        try:
+            status = process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            raise AssertionError('download wrapper did not retire promptly after TERM')
+        assert status == 143, status
+        assert removed.exists(), 'owned container removal was not attempted'
+        diagnostics = process.stderr.read().decode()
+        paths = pathlib.Path(os.environ['CANCELLATION_PATHS']).read_text().splitlines()
+        if fail_remove:
+            assert 'exact container removal failed' in diagnostics
+            assert all(pathlib.Path(path).is_dir() for path in paths)
+            for path in paths:
+                shutil.rmtree(path)
+        else:
+            assert all(not pathlib.Path(path).exists() for path in paths)
+    finally:
+        os.killpg(process.pid, signal.SIGKILL) if process.poll() is None else None
+        process.wait()
+PY
 printf '%s\n' 'Wheelhouse choices discover new declarations and reject unsupported pairs before effects.'

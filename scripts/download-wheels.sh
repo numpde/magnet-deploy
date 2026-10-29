@@ -53,11 +53,15 @@ docker() { timeout 30s docker --context default "$@"; }
 mkdir -p -- "$wheelhouse"
 inputs='' stage=''
 container=''
+client_pid=''
 token='' container_name=''
 create_attempted=0
 cleanup() {
     local status=$? retirement_error='' directory
     trap - EXIT
+    if [[ -n "$client_pid" ]]; then
+        kill "$client_pid" 2>/dev/null || :
+    fi
     if (( create_attempted )) && [[ -z "$container" ]]; then
         if ! container=$(docker ps -aq --no-trunc --filter "label=io.magnet.wheel-download=$token"); then
             retirement_error='Engine ownership inspection failed'
@@ -73,6 +77,9 @@ cleanup() {
                 printf '%s\n' 'Final wheel download logs could not be read; attempting owned container removal.' >&2
         fi
         docker rm --force "$container" >/dev/null || retirement_error='exact container removal failed'
+    fi
+    if [[ -n "$client_pid" ]]; then
+        wait "$client_pid" 2>/dev/null || :
     fi
     if [[ -n "$retirement_error" ]]; then
         printf 'Cannot confirm retirement of wheel download container %s: %s. Input directory %q and stage %q were retained.\n' \
@@ -160,7 +167,10 @@ for selection in common "${selected_pairs[@]}"; do
         exit 2
     }
     client_status=0
-    timeout --signal=TERM --kill-after=5s 6h docker --context default start --attach "$container" || client_status=$?
+    timeout --signal=TERM --kill-after=5s 6h docker --context default start --attach "$container" &
+    client_pid=$!
+    wait "$client_pid" || client_status=$?
+    client_pid=''
     if (( client_status != 0 )); then
         printf 'Cannot complete %s: the attached Docker client exited with status %s. Its staged packages were not added; earlier pool additions remain.\n' "$label" "$client_status" >&2
         exit "$client_status"
