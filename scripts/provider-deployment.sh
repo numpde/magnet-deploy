@@ -3126,7 +3126,7 @@ reconcile_retained_validation_routes() {
 }
 
 require_frozen_volume_ownership() {
-    local deployment=$1 project=$2 composition=$3 effect_state=$4 rendered selected inventory logical actual driver options row receipt owner observed deployment_label actual_driver actual_options extra status=0
+    local deployment=$1 project=$2 composition=$3 effect_state=$4 repair_mode=${5:-strict} rendered selected inventory logical actual driver options row receipt owner observed deployment_label actual_driver actual_options created extra status=0
     rendered="$(run_captured_deployment_compose 60s "$project" "$composition" config --format json)" || fail \
         'Cannot inspect frozen route volumes: Docker Compose could not read the plan.' "$effect_state"
     selected="$(printf '%s' "$rendered" | python3 -B -P -c '
@@ -3160,11 +3160,11 @@ except (AttributeError, KeyError, TypeError, ValueError):
         [[ -n "$logical" && -n "$actual" && -n "$driver" && -n "$options" && -z "${extra:-}" ]] || continue
         compose_inventory_contains "$inventory" "$actual" || continue
         status=0
-        receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}\t{{.Driver}}\t{{json .Options}}' "$actual")" || status=$?
+        receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}\t{{.Driver}}\t{{json .Options}}\t{{.CreatedAt}}' "$actual")" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
             'Cannot inspect a frozen route volume: Docker could not confirm its ownership.' "$effect_state"
-        IFS=$'\t' read -r owner observed deployment_label actual_driver actual_options extra <<< "$receipt"
-        [[ "$owner" == "$project" && "$observed" == "$logical" && "$deployment_label" == "$deployment" && -z "${extra:-}" ]] || fail \
+        IFS=$'\t' read -r owner observed deployment_label actual_driver actual_options created extra <<< "$receipt"
+        [[ "$owner" == "$project" && "$observed" == "$logical" && "$deployment_label" == "$deployment" && -n "$created" && -z "${extra:-}" ]] || fail \
             "Cannot use frozen route volume $actual: its ownership does not match this deployment." "$effect_state"
         status=0
         if [[ "$actual_driver" != "$driver" ]]; then
@@ -3176,15 +3176,143 @@ try:
     actual, expected = json.loads(sys.argv[1]), json.loads(sys.argv[2])
     if actual is None:
         actual = {}
-    sys.exit(0 if type(actual) is dict and actual == expected else 1)
+    if type(actual) is not dict:
+        sys.exit(1)
+    if actual == expected:
+        sys.exit(0)
+    if all(value.get("type") == "tmpfs" and value.get("device") == "tmpfs" for value in (actual, expected)):
+        sys.exit(4)
+    sys.exit(1)
 except (TypeError, ValueError):
     sys.exit(1)
 ' "$actual_options" "$options" || status=$?
         fi
         (( status != 130 && status != 143 )) || exit "$status"
+        if (( status == 4 )) && [[ "$repair_mode" == repair-temporary && "$driver" == local && "$actual" == "${project}_${logical}" ]] && \
+            { [[ "$logical" == provider-lifetime ]] || product_declares_runner_volume "$logical"; }; then
+            repair_volume_names+=("$actual")
+            repair_volume_logicals+=("$logical")
+            repair_volume_receipts+=("$receipt")
+            continue
+        fi
         (( status == 0 )) || fail \
             "Cannot use deployment volume $actual: its driver or options do not match the selected configuration, or could not be verified." "$effect_state"
     done <<< "$selected"
+}
+
+admit_temporary_volume_borrowers() {
+    local deployment=$1 project=$2 index volume logical allowed snapshot row id owner service checkout binding oneoff state extra status
+    for index in "${!repair_volume_names[@]}"; do
+        volume=${repair_volume_names[$index]}
+        logical=${repair_volume_logicals[$index]}
+        allowed=''
+        [[ "$logical" != runner-session-* ]] || allowed="runner-${logical#runner-session-}"
+        status=0
+        snapshot="$(run_bounded 60s docker ps -a --no-trunc --filter "volume=$volume" \
+            --format $'{{.ID}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.State}}')" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot repair temporary volume $volume: Docker could not inspect every attached container." \
+            'No existing provider was stopped.'
+        while IFS= read -r row; do
+            [[ -n "$row" ]] || continue
+            IFS=$'\t' read -r id owner service checkout binding oneoff state extra <<< "$row"
+            [[ "$id" =~ ^[0-9a-f]{64}$ && "$owner" == "$project" && \
+                "$checkout" == "$repo_root" && "$binding" == "$deployment" && \
+                "$oneoff" == False && ( "$service" == provider || ( -n "$allowed" && "$service" == "$allowed" ) ) && \
+                ( "$state" == running || "$state" == exited ) && -z "${extra:-}" ]] || fail \
+                "Cannot repair temporary volume $volume: an attached container is foreign, ambiguous or not in a settled state." \
+                'No existing provider was stopped; the volume was preserved.'
+            if [[ -z "${repair_borrower_services[$id]+present}" ]]; then
+                repair_borrower_ids+=("$id")
+                repair_borrower_services[$id]=$service
+            elif [[ "${repair_borrower_services[$id]}" != "$service" ]]; then
+                fail "Cannot repair temporary volume $volume: container ownership changed during inspection." \
+                    'No existing provider was stopped; the volume was preserved.'
+            fi
+        done <<< "$snapshot"
+    done
+}
+
+repair_temporary_volumes() {
+    local deployment=$1 project=$2 id service receipt owner observed checkout binding oneoff state code oom extra status index volume
+    for id in "${repair_borrower_ids[@]}"; do
+        service=${repair_borrower_services[$id]}
+        status=0
+        receipt="$(run_bounded 60s docker inspect --format $'{{index .Config.Labels "com.docker.compose.project"}}\t{{index .Config.Labels "com.docker.compose.service"}}\t{{index .Config.Labels "com.docker.compose.project.working_dir"}}\t{{index .Config.Labels "io.magnet.deployment"}}\t{{index .Config.Labels "com.docker.compose.oneoff"}}\t{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' "$id")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot repair temporary volumes: an original container could not be inspected after provider drain.' \
+            'The provider is stopped or absent; temporary volumes were preserved.'
+        IFS=$'\t' read -r owner observed checkout binding oneoff state code oom extra <<< "$receipt"
+        [[ "$owner" == "$project" && "$observed" == "$service" && "$checkout" == "$repo_root" && \
+            "$binding" == "$deployment" && "$oneoff" == False && -z "${extra:-}" ]] || fail \
+                'Cannot repair temporary volumes: an original container no longer has the admitted ownership.' \
+                'The provider is stopped or absent; temporary volumes were preserved.'
+        if [[ "$service" != provider && "$state" == running ]]; then
+            status=0
+            run_bounded 2m docker stop --time -1 "$id" >/dev/null || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot repair temporary volumes: a runner stop did not complete.' \
+                'The provider is stopped or absent; the runner may still be stopping and temporary volumes were preserved.'
+            status=0
+            receipt="$(run_bounded 60s docker inspect --format $'{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' "$id")" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot repair temporary volumes: the stopped runner could not be inspected.' \
+                'The provider is stopped or absent; temporary volumes were preserved.'
+            IFS=$'\t' read -r state code oom extra <<< "$receipt"
+        fi
+        [[ "$state" == exited && "$code" == 0 && "$oom" == false && -z "${extra:-}" ]] || fail \
+            'Cannot repair temporary volumes: an original container did not exit cleanly.' \
+            'The provider is stopped or absent; temporary volumes were preserved.'
+    done
+    for id in "${repair_borrower_ids[@]}"; do
+        status=0
+        receipt="$(run_bounded 60s docker inspect --format $'{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' "$id")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot repair temporary volumes: a stopped original container could not be re-inspected.' \
+            'The provider is stopped or absent; temporary volumes were preserved. Earlier stopped containers may already have been removed.'
+        [[ "$receipt" == $'exited\t0\tfalse' ]] || fail \
+            'Cannot repair temporary volumes: an original container is no longer confirmed cleanly stopped.' \
+            'The provider is stopped or absent; temporary volumes were preserved. Earlier stopped containers may already have been removed.'
+        status=0
+        repair_container_removal_attempted=1
+        run_bounded 60s docker rm "$id" >/dev/null || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot repair temporary volumes: removal of a stopped original container was not confirmed.' \
+            'The provider is stopped or absent; temporary volumes were preserved and container removal may have completed, including earlier removals.'
+    done
+    for index in "${!repair_volume_names[@]}"; do
+        volume=${repair_volume_names[$index]}
+        status=0
+        receipt="$(run_bounded 60s docker ps -aq --no-trunc --filter "volume=$volume")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot repair temporary volume $volume: Docker could not inspect its attached containers." \
+            'The provider is stopped or absent; this volume was preserved. Earlier temporary volumes may already have been removed.'
+        [[ -z "$receipt" ]] || fail \
+            "Cannot repair temporary volume $volume: Docker did not confirm that all containers released it." \
+            'The provider is stopped or absent; this volume was preserved. Earlier temporary volumes may already have been removed.'
+        status=0
+        receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}\t{{.Driver}}\t{{json .Options}}\t{{.CreatedAt}}' "$volume")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot repair temporary volume $volume: Docker could not inspect its original ownership and settings." \
+            'The provider is stopped or absent; this volume was preserved. Earlier temporary volumes may already have been removed.'
+        [[ "$receipt" == "${repair_volume_receipts[$index]}" ]] || fail \
+            "Cannot repair temporary volume $volume: its original ownership or settings could not be reconfirmed." \
+            'The provider is stopped or absent; this volume was preserved. Earlier temporary volumes may already have been removed.'
+        status=0
+        repair_volume_removal_attempted=1
+        run_bounded 60s docker volume rm "$volume" >/dev/null || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot complete temporary volume repair: removal of $volume was not confirmed." \
+            'The provider is stopped or absent; the volume may already have been removed. Inspect before retrying.'
+        status=0
+        receipt="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            "Cannot complete temporary volume repair: Docker could not inspect the removal of $volume." \
+            'The provider is stopped or absent; the volume may already have been removed. Inspect before retrying.'
+        ! compose_inventory_contains "$receipt" "$volume" || fail \
+            "Cannot complete temporary volume repair: Docker did not confirm removal of $volume." \
+            'The provider is stopped or absent; the volume may already have been removed. Inspect before retrying.'
+    done
 }
 
 api_route_service() {
@@ -3354,6 +3482,10 @@ reconcile_selected_runners() {
 
 run_deployment_up() (
     hold_image_operation_lock "$repo_root"
+    local repair_volume_removal_attempted=0
+    local repair_container_removal_attempted=0
+    local -a repair_volume_names=() repair_volume_logicals=() repair_volume_receipts=() repair_borrower_ids=()
+    local -A repair_borrower_services=()
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
         'Cannot begin provider replacement: IMAGE_PLATFORM must be supplied by make as OS/architecture. No existing provider was stopped.'
@@ -3464,6 +3596,15 @@ run_deployment_up() (
         elif (( bundle_may_be_referenced )); then
             printf 'Provider input bundle retained because a container may reference it: %s\n' \
                 "${bundle_stage:-$bundle_directory}" >&2 || true
+        fi
+        if (( operation_status != 0 && repair_container_removal_attempted )); then
+            printf '%s\n' \
+                'Stopped original provider or runner containers may already have been removed.' >&2 || true
+        fi
+        if (( operation_status != 0 && repair_volume_removal_attempted )); then
+            printf '%s\n' \
+                'Temporary volume removal was requested; one or more volumes may have been removed, and recreation or provider startup may be incomplete.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment" >&2 || true
         fi
         exit "$operation_status"
     }
@@ -3592,16 +3733,22 @@ run_deployment_up() (
     reconcile_validation_route "$deployment" "$validation_project" "$validation_snapshot"
     validation_started=0
     require_deployment_resource_ownership "$deployment" "$project"
-    require_frozen_volume_ownership "$deployment" "$project" "$composition_snapshot" 'No existing provider was stopped.'
+    require_frozen_volume_ownership "$deployment" "$project" "$composition_snapshot" 'No existing provider was stopped.' repair-temporary
+    admit_temporary_volume_borrowers "$deployment" "$project"
 
     stop_provider_and_require_stable_stop \
         "$deployment" "$project" "$composition_snapshot"
+
+    repair_temporary_volumes "$deployment" "$project"
 
     start_api_route "$deployment" "$project" "$composition_snapshot" "$provider_image_id" \
         'The incumbent provider is stopped or absent.'
 
     reconcile_selected_runners \
         "$project" "$composition_snapshot" runner_images "$deployment"
+
+    require_frozen_volume_ownership "$deployment" "$project" "$composition_snapshot" \
+        'The incumbent provider is stopped or absent; runner startup may have completed.'
 
     status=0
     run_captured_deployment_compose 3m "$project" "$composition_snapshot" \

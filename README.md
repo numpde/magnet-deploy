@@ -117,6 +117,13 @@ check its API route, TLS trust and read access. The probe does not announce the
 provider, start an Attempt or run a model. Startup then starts the selected
 runners and provider.
 
+If an owned local tmpfs provider-lifetime or runner socket volume has different
+tmpfs options from the selected deployment, startup can repair it automatically
+after the provider has drained and the affected containers have stopped cleanly.
+It checks that no other container uses the volume before replacing it. A foreign,
+persistent, or unverified volume is left untouched and startup reports what could
+not be confirmed. The shared delivery queue is not part of this repair.
+
 ```sh
 make provider/deployment/status DEPLOYMENT=example
 make provider/logs DEPLOYMENT=example

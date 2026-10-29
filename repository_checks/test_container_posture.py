@@ -76,7 +76,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_frozen_volume_checks_declared_driver_options(self) -> None:
         script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
         start = script.index("require_frozen_volume_ownership() {")
-        end = script.index("\n}\n\napi_route_service()", start) + 2
+        end = script.index("\n}\n\nadmit_temporary_volume_borrowers()", start) + 2
         function = script[start:end]
         composition = json.dumps({"volumes": {"runner-session-e01": {
             "name": "test_runner-session-e01", "driver": "local",
@@ -96,7 +96,7 @@ run_bounded() {
     if [[ "$*" == *"volume ls"* ]]; then
         [[ "${OBSERVED_PRESENT:-1}" != 1 ]] || printf '%s\n' test_runner-session-e01
     elif [[ "$*" == *'.Driver'* ]]; then
-        printf 'test\trunner-session-e01\tfixture\t%s\t%s\n' "$OBSERVED_DRIVER" "$OBSERVED_OPTIONS"
+        printf 'test\trunner-session-e01\tfixture\t%s\t%s\tcreated\n' "$OBSERVED_DRIVER" "$OBSERVED_OPTIONS"
     else
         printf 'test\trunner-session-e01\tfixture\n'
     fi
@@ -139,6 +139,155 @@ exit_external_failure() { exit "$1"; }
                 text=True, capture_output=True, check=False,
             )
             self.assertEqual(result.returncode, interruption, result.stderr)
+
+    def test_temporary_volume_repair_is_selected_without_mutation(self) -> None:
+        script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
+        start = script.index("require_frozen_volume_ownership() {")
+        end = script.index("\n}\n\nadmit_temporary_volume_borrowers()", start) + 2
+        function = script[start:end]
+        composition = json.dumps({"volumes": {"runner-session-e01": {
+            "name": "test_runner-session-e01", "driver": "local",
+            "driver_opts": {"type": "tmpfs", "device": "tmpfs", "o": "size=1m"},
+        }}})
+        shell = r'''
+run_captured_deployment_compose() { printf '%s' "$COMPOSITION"; }
+compose_inventory_contains() { [[ "$1" == "$2" ]]; }
+product_declares_runner_volume() { [[ "$1" == runner-session-e01 ]]; }
+run_bounded() {
+    if [[ "$*" == *"volume ls"* ]]; then
+        printf '%s\n' test_runner-session-e01
+    else
+        printf 'test\trunner-session-e01\tfixture\tlocal\t%s\tcreated\n' "$OBSERVED_OPTIONS"
+    fi
+}
+fail() { printf '%s\n' "$1" >&2; exit 2; }
+exit_external_failure() { exit "$1"; }
+declare -a repair_volume_names=() repair_volume_receipts=()
+''' + function + '''
+require_frozen_volume_ownership fixture test ignored "No provider was stopped." repair-temporary
+printf '%s\n' "${repair_volume_names[@]}"
+'''
+        for options, expected in (({"type": "tmpfs", "device": "tmpfs", "o": "size=2m"}, 0),
+                                  ({"type": "none", "device": "/data", "o": "bind"}, 2)):
+            result = subprocess.run(
+                ["bash", "-c", shell], env=os.environ | {
+                    "COMPOSITION": composition, "OBSERVED_OPTIONS": json.dumps(options),
+                }, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, expected, result.stderr)
+            if expected == 0:
+                self.assertEqual(result.stdout, "test_runner-session-e01\n")
+
+    def test_temporary_volume_repair_drains_exact_borrowers_before_removal(self) -> None:
+        script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
+        start = script.index("admit_temporary_volume_borrowers() {")
+        end = script.index("\n}\n\napi_route_service()", start) + 2
+        functions = script[start:end]
+        shell = r'''
+repo_root=/fixture
+provider=$(printf '%064d' 1)
+runner=$(printf '%064d' 2)
+volume=test_runner-session-e01
+expected=$'test\trunner-session-e01\tfixture\tlocal\t{"device":"tmpfs","type":"tmpfs","o":"size=2m"}\tcreated'
+declare -a repair_volume_names=("$volume") repair_volume_logicals=(runner-session-e01) repair_volume_receipts=("$expected") repair_borrower_ids=()
+declare -A repair_borrower_services=()
+run_bounded() {
+    local args="$*" last=${!#} service
+    if [[ "$args" == *'docker ps -a --no-trunc'* ]]; then
+        printf '%s\ttest\tprovider\t/fixture\tfixture\tFalse\trunning\n' "$provider"
+        if [[ "$SCENARIO" == foreign ]]; then service=other; else service=runner-e01; fi
+        printf '%s\ttest\t%s\t/fixture\tfixture\tFalse\trunning\n' "$runner" "$service"
+    elif [[ "$args" == *'docker ps -aq --no-trunc'* ]]; then
+        [[ "$SCENARIO" != census_interrupt ]] || return 130
+        [[ "$SCENARIO" != attachment ]] || printf '%s\n' "$runner"
+    elif [[ "$args" == *'docker inspect --format'* && "$args" == *'.Config.Labels'* ]]; then
+        if [[ "$last" == "$provider" ]]; then service=provider; else service=runner-e01; fi
+        if [[ "$service" == provider ]]; then state=exited; else state=running; fi
+        if [[ "$service" == provider && "$SCENARIO" == provider_failed ]]; then
+            printf 'test\t%s\t/fixture\tfixture\tFalse\t%s\t137\ttrue\n' "$service" "$state"
+        else
+            printf 'test\t%s\t/fixture\tfixture\tFalse\t%s\t0\tfalse\n' "$service" "$state"
+        fi
+    elif [[ "$args" == *'docker inspect --format'* ]]; then
+        printf 'exited\t0\tfalse\n'
+    elif [[ "$args" == *'docker stop --time -1'* ]]; then
+        printf 'runner-stop\n' >> "$TRACE"
+        [[ "$SCENARIO" != stop_failed ]] || return 7
+    elif [[ "$args" == *'docker rm '* ]]; then
+        printf 'remove-container\n' >> "$TRACE"
+    elif [[ "$args" == *'docker volume inspect'* ]]; then
+        [[ "$SCENARIO" != inspect_interrupt ]] || return 143
+        if [[ "$SCENARIO" == changed ]]; then printf 'changed\n'; else printf '%s\n' "$expected"; fi
+    elif [[ "$args" == *'docker volume rm '* ]]; then
+        printf 'remove-volume\n' >> "$TRACE"
+        [[ "$SCENARIO" != removal_interrupt ]] || return 130
+    elif [[ "$args" == *'docker volume ls'* ]]; then
+        [[ "$SCENARIO" != list_interrupt ]] || return 143
+    else
+        printf 'unexpected command\n' >&2
+        return 9
+    fi
+}
+compose_inventory_contains() { [[ "$1" == "$2" ]]; }
+fail() { printf '%s\n' "$@" >&2; exit 2; }
+exit_external_failure() { local status=$1; shift; printf '%s\n' "$@" >&2; exit "$status"; }
+''' + functions + '''
+admit_temporary_volume_borrowers fixture test
+printf 'provider-drained\n' >> "$TRACE"
+repair_temporary_volumes fixture test
+'''
+        for scenario, expected_status in (
+            ("success", 0), ("foreign", 2), ("provider_failed", 2), ("stop_failed", 7),
+            ("attachment", 2), ("changed", 2), ("census_interrupt", 130),
+            ("inspect_interrupt", 143), ("removal_interrupt", 130), ("list_interrupt", 143),
+        ):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                trace = Path(directory) / "trace"
+                result = subprocess.run(
+                    ["bash", "-c", shell],
+                    env=os.environ | {"SCENARIO": scenario, "TRACE": str(trace)},
+                    text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                events = trace.read_text().splitlines() if trace.exists() else []
+                if scenario == "success":
+                    self.assertEqual(events, ["provider-drained", "runner-stop", "remove-container", "remove-container", "remove-volume"])
+                elif scenario == "foreign":
+                    self.assertEqual(events, [])
+                elif scenario not in ("removal_interrupt", "list_interrupt"):
+                    self.assertNotIn("remove-volume", events)
+
+    def test_deployment_failure_reports_prior_temporary_volume_removal(self) -> None:
+        script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
+        start = script.index("    cleanup_deployment_up() {")
+        end = script.index("\n\n    trap cleanup_deployment_up EXIT", start)
+        cleanup = script[start:end]
+        shell = '''
+deployment=fixture
+validation_started=0
+bundle_stage=''
+bundle_directory=''
+bundle_may_be_referenced=0
+repair_volume_removal_attempted=$ATTEMPTED
+repair_container_removal_attempted=$ATTEMPTED
+''' + cleanup + '''
+trap cleanup_deployment_up EXIT
+printf 'route startup failed\\n' >&2
+exit 7
+'''
+        for attempted in ("0", "1"):
+            result = subprocess.run(
+                ["bash", "-c", shell], env=os.environ | {"ATTEMPTED": attempted},
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 7)
+            self.assertIn("route startup failed", result.stderr)
+            if attempted == "1":
+                self.assertIn("one or more volumes may have been removed", result.stderr)
+                self.assertIn("provider startup may be incomplete", result.stderr)
+                self.assertIn("containers may already have been removed", result.stderr)
+            else:
+                self.assertNotIn("volume removal was requested", result.stderr)
 
     def test_implementation_manifest_has_two_closed_shapes(self) -> None:
         parser = REVIEWED_ROOT / "scripts/provider-implementation-manifest.py"

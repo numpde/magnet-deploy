@@ -938,12 +938,21 @@ Docker commands and other checkouts do not participate in these locks.
 
 Before reusing a provider-owned volume, startup checks its Compose ownership
 labels, driver and options against the frozen deployment. Docker can otherwise
-reuse a labelled tmpfs with a different capacity or mount policy. A mismatch
-stops the operation without changing that volume; it is not authority to delete
-or recreate it. Options are compared exactly, with Docker's null options treated
-as an empty map. Equivalent reordered option strings may therefore be refused.
-The SDK-owned external delivery volume remains under the shared service's
-ownership. Direct Docker clients do not participate in this admission check.
+reuse a labelled tmpfs with a different capacity or mount policy. When both the
+existing and selected volumes are local tmpfs and the volume is the provider
+lifetime or a declared runner session, startup can repair the mismatch: it
+admits every attached container, drains the provider, confirms each original
+borrower stopped cleanly, removes only those stopped containers, and rechecks
+attachments and the original volume metadata before removing it. Compose then
+creates the selected temporary volume. Uncertain, foreign, persistent and shared
+volumes are not repair candidates. A failure after removal reports that the
+temporary volume may already be gone and startup may be incomplete.
+
+Options are compared exactly, with Docker's null options treated as an empty
+map. Equivalent reordered option strings may therefore cause a repair. The
+SDK-owned external delivery volume remains under the shared service's ownership.
+Direct Docker clients do not participate in the deployment lock and remain an
+administrator trust boundary.
 
 
 First implementation shape
