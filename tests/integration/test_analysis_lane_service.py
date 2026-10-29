@@ -751,6 +751,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(scenario.processor.executed)
             execution_failure = caught.exception.cause
             self.assertIs(type(execution_failure.cause), ObservationGapExpired)
+            self.assertTrue(execution_failure.cause.read_started)
             self.assertEqual(execution_failure.cause.cause.status, 503)
             self.assertIs(type(execution_failure.outcome), AnalysisSuccess)
             self.assertEqual(scenario.deliveries[0]._transport.requests, [])
