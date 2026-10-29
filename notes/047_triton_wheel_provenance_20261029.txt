@@ -18,8 +18,9 @@ Both downloaded files matched their respective published hashes. Their 415
 archive member names match. The metadata files match, but libtriton.so and
 libproton.so differ, including their .text and .rodata sections. This proves
 different binary bytes, not a functional or compatibility difference.
-The 14 hashes in the existing G01 lock exactly match the 14 Triton 3.7.0
-wheel hashes currently listed by PyTorch's CUDA catalog.
+The 14 Triton hashes in the existing E01, E02 and G01 CUDA locks are identical;
+they exactly match the 14 Triton 3.7.0 wheel hashes currently listed by
+PyTorch's CUDA catalog.
 
 The initial G01 CUDA lock was generated with uv and an extra PyTorch CUDA
 index. uv's documented default gives an extra index priority over the default
