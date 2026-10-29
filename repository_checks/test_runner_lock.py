@@ -486,7 +486,7 @@ def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
         REVIEWED_ROOT / "containers/runner-lock/seed-and-compile.sh",
         compiler,
     )
-    (root / "provider-core-install.lock").write_text("certifi==2026.10.23\n", encoding="ascii")
+    (root / "provider-core-native-install.lock").write_text("certifi==2026.10.23\n", encoding="ascii")
     (root / "compose").mkdir()
     (root / "compose/runner-lock.yml").write_text("services: {}\n", encoding="utf-8")
     runner_root = root / "models/runner_one/runner"

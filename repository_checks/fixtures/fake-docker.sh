@@ -24,13 +24,45 @@ EOF
 # The installed helper is opaque here; this fixture observes the real host
 # grants and supplies its output contract without importing product code.
 if [ "${1:-}" = run ]; then
+    case " $* " in
+        *'/provider_process_fixture.py init /out '*)
+            proof_output=
+            for argument in "$@"; do
+                case "$argument" in *:/out) proof_output=${argument%:/out} ;; esac
+            done
+            [ -n "$proof_output" ] || exit 88
+            mkdir -p "$proof_output/provider/implementations" "$proof_output/provider/secrets" "$proof_output/peer"
+            for path in provider/provider.toml provider/provider.signing.private.json provider/server-a-ca.crt provider/implementations/e01.toml peer/server.crt peer/server.key; do
+                printf 'fixture\n' > "$proof_output/$path"
+            done
+            exit 0
+            ;;
+        *'/provider_route_fixture.py '*)
+            [ "${FAKE_PROOF_HELPER_STATUS:-0}" -eq 0 ] || exit "$FAKE_PROOF_HELPER_STATUS"
+            proof_output=
+            for argument in "$@"; do
+                case "$argument" in *:/out) proof_output=${argument%:/out} ;; esac
+            done
+            [ -n "$proof_output" ] || exit 88
+            printf 'fixture route policy\n' > "$proof_output/provider/provider.route.toml"
+            printf '{"services":{}}\n' > "$proof_output/route.compose.json"
+            exit 0
+            ;;
+    esac
     helper_action=
     previous_argument=
     runtime_bundle=
+    freeze_project= freeze_validation_project=
+    freeze_index=0
     for argument in "$@"; do
         [ "$previous_argument" != provider-inputs ] || helper_action=$argument
+        if [ "$helper_action" = freeze ]; then
+            freeze_index=$((freeze_index + 1))
+            [ "$freeze_index" -ne 6 ] || runtime_bundle=$argument
+            [ "$freeze_index" -ne 8 ] || freeze_project=$argument
+            [ "$freeze_index" -ne 10 ] || freeze_validation_project=$argument
+        fi
         previous_argument=$argument
-        runtime_bundle=$argument
     done
     if [ -n "$helper_action" ]; then
         definition_source= policy_source= config_output= secrets_output=
@@ -70,13 +102,16 @@ if [ "${1:-}" = run ]; then
                 printf '%s\n' 'definition = "changed"' > "$FAKE_DELIVERY_DEFINITION"
             fi
         elif [ "$helper_action" = freeze ]; then
+            expected_namespace="$freeze_project-$(printf '%s' "${runtime_bundle##*/}" | od -An -v -tx1 | tr -d ' \n')"
+            [ "$freeze_validation_project" = "$expected_namespace" ] || exit 89
             [ "$credential_source" = "$FAKE_DELIVERY_CREDENTIAL" ] || exit 92
             [ "$ca_source" = "$FAKE_DELIVERY_CA" ] || exit 91
             [ "${FAKE_DELIVERY_FREEZE_STATUS:-0}" = 0 ] || exit "$FAKE_DELIVERY_FREEZE_STATUS"
             cp "$policy_source" "$config_output/provider.toml"
             cp "$credential_source" "$secrets_output/provider.signing.private.json"
             cp "$ca_source" "$config_output/server-a-ca.crt"
-            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"shared-delivery","target":"/run/provider-delivery","read_only":true},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]}},"volumes":{"shared-delivery":{"external":true,"name":"fixture-delivery-ipc"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
+            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"shared-delivery","target":"/run/provider-delivery","read_only":true},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]},"api":{},"api-init":{}},"volumes":{"shared-delivery":{"external":true,"name":"fixture-delivery-ipc"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
+            cp "$config_output/delivery.compose.json" "$config_output/validation-route.compose.json"
         else
             exit 90
         fi
@@ -113,6 +148,50 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     exit 0
 fi
 
+if [ "${1:-}" = inspect ] && [ "${FAKE_ROUTE_INSPECTION+set}" = set ]; then
+    case "${3:-}" in
+        *'org.nmr-provider-tools.route-role'*)
+            case "${3:-}" in *'\t'*) exit 86 ;; esac
+            tab=$(printf '\t')
+            case "${3:-}" in *"$tab"*) ;; *) exit 86 ;; esac
+            printf '%s\n' "$FAKE_ROUTE_INSPECTION"
+            exit 0
+            ;;
+    esac
+fi
+
+if [ "${1:-}" = network ] && [ "${2:-}" = inspect ]; then
+    case "${4:-}" in *'\t'*) exit 86 ;; esac
+    tab=$(printf '\t')
+    case "${4:-}" in *"$tab"*) ;; *) exit 86 ;; esac
+    [ "${FAKE_PROOF_NETWORK_STATUS:-0}" -eq 0 ] || exit "$FAKE_PROOF_NETWORK_STATUS"
+    printf '%s\t%s\t%s\t%s\n' \
+        'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' \
+        "${FAKE_PROOF_NETWORK_INTERNAL:-true}" "$(cat "$FAKE_PROOF_PROJECT_PATH")" default
+    exit 0
+fi
+
+if [ "${1:-}" = inspect ]; then
+    case "${3:-}" in
+        '{{.Image}}')
+            if [ "${FAKE_PROOF_MODE:-0}" = 1 ] && [ "${4:-}" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]; then
+                printf '%s\n' "${FAKE_DOCKER_PROBE_IMAGE_ID:-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
+                exit 0
+            fi
+            ;;
+        *'.NetworkSettings.Networks'*)
+            printf '%s\n' "${FAKE_PROOF_FIXTURE_IP:-172.19.0.2}"
+            exit 0
+            ;;
+        *'.State.ExitCode'*)
+            if [ "${4:-}" = ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff ]; then
+                printf '%s\texited\t0\tfalse\n' "$FAKE_PROVIDER_IMAGE_ID"
+                exit 0
+            fi
+            ;;
+    esac
+fi
+
 stop_state_format=$(printf '{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}')
 if [ "${1:-}" = inspect ] && [ "${3:-}" = "$stop_state_format" ]; then
     if [ "${FAKE_DOCKER_STOPPED_STATE_BY_ID+set}" = set ]; then
@@ -130,6 +209,10 @@ if [ "${1:-}" = inspect ] && [ "${FAKE_DOCKER_CONTAINER_IMAGES+set}" = set ]; th
     for argument in "$@"; do
         inspected_container=$argument
     done
+    if [ "$inspected_container" = dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd ]; then
+        printf '%s\n' "${FAKE_PROVIDER_IMAGE_ID:-sha256:0000000000000000000000000000000000000000000000000000000000000001}"
+        exit "${FAKE_DOCKER_INSPECT_STATUS:-0}"
+    fi
     if ! lookup_fake_fact \
         "$inspected_container" "$FAKE_DOCKER_CONTAINER_IMAGES"; then
         printf '%s\n' "unexpected fake container identity: $inspected_container" >&2
@@ -156,6 +239,51 @@ if [ "${1:-}" = ps ]; then
         previous_argument=$argument
     done
     case " $* " in
+        *'label=com.docker.compose.project='*)
+            if [ "${FAKE_PROOF_MODE:-0}" = 1 ] && [ -f "${FAKE_PROOF_FIXTURE_STARTED_PATH:-/nonexistent}" ]; then
+                case "$ps_format" in
+                    '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}')
+                        project=$(cat "$FAKE_PROOF_PROJECT_PATH")
+                        service=fixture
+                        [ "${FAKE_PROOF_FOREIGN_CONTAINER:-0}" != 1 ] || service=foreign
+                        printf '%s\t%s\t%s\t%s\t%s\tFalse\n' \
+                            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+                            "$service" "$project" "$FAKE_ROUTE_CHECKOUT" "$project"
+                        if [ "${FAKE_PROOF_DUPLICATE_CONTAINER:-0}" = 1 ]; then
+                            printf '%s\tfixture\t%s\t%s\t%s\tFalse\n' \
+                                'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' \
+                                "$project" "$FAKE_ROUTE_CHECKOUT" "$project"
+                        fi
+                        exit 0
+                        ;;
+                esac
+            fi
+            ;;
+    esac
+    case " $* " in
+        *'label=com.docker.compose.project=magnet-deploy-provider-test-67656e65726174696f6e2d'*)
+            case " $* " in
+                *'67656e65726174696f6e2d6f727068616e'*)
+                    [ "${FAKE_VALIDATION_INSPECTION_STATUS:-0}" -eq 0 ] || exit "$FAKE_VALIDATION_INSPECTION_STATUS"
+                    if [ "${FAKE_VALIDATION_ORPHAN:-0}" = 1 ]; then
+                        printf '%s\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+                        exit 0
+                    fi
+                    ;;
+            esac
+            if [ "${FAKE_VALIDATION_FOREIGN:-0}" = 1 ]; then
+                case "$ps_format" in
+                    '') printf '%s\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' ;;
+                    '{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}')
+                        printf 'foreign\tFalse\t%s\t%s\ttest\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' "$FAKE_ROUTE_CHECKOUT"
+                        ;;
+                    '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "org.nmr-provider-tools.route-role"}}\t{{.Label "org.nmr-provider-tools.binding"}}')
+                        printf '%s\tforeign\tunexpected\tfixture\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+                        ;;
+                esac
+            fi
+            exit 0
+            ;;
         *" label=com.docker.compose.service=provider "*)
             if [ "$ps_format" = '{{.ID}}\t{{.State}}' ]; then
                 printf '%s' "${FAKE_DOCKER_PROVIDER_STATE_OUTPUT:-}"
@@ -181,7 +309,32 @@ fi
 if [ "${1:-}" = volume ] && [ "${2:-}" = ls ]; then
     [ "${FAKE_DOCKER_VOLUME_STATUS:-0}" -eq 0 ] ||
         exit "$FAKE_DOCKER_VOLUME_STATUS"
+    case " $* " in
+        *'label=com.docker.compose.project=magnet-deploy-provider-test-67656e65726174696f6e2d'*) exit 0 ;;
+    esac
+    if [ "${FAKE_FOREIGN_VOLUME_MODE:-}" != '' ] && [ "${4:-}" = '{{.Name}}' ]; then
+        selected=$(cat "$FAKE_VOLUME_SELECTED_PATH")
+        case "${FAKE_FOREIGN_VOLUME_MODE}:$selected" in
+            validation:*-67656e65726174696f6e2d*|production:magnet-deploy-provider-test|proof:*)
+                printf '%s-route-fixture\n' "$selected"
+                ;;
+            proof-inspect-fail:*) printf '%s-route-fixture\n' "$selected" ;;
+            proof-after-start:*)
+                [ ! -f "$FAKE_PROOF_ROUTE_STARTED_PATH" ] || printf '%s-route-fixture\n' "$selected"
+                ;;
+        esac
+        exit 0
+    fi
     printf '%s' "${FAKE_DOCKER_VOLUME_OUTPUT:-}"
+    exit 0
+fi
+
+if [ "${1:-}" = volume ] && [ "${2:-}" = inspect ]; then
+    case "${4:-}" in *'\t'*) exit 86 ;; esac
+    tab=$(printf '\t')
+    case "${4:-}" in *"$tab"*) ;; *) exit 86 ;; esac
+    [ "${FAKE_FOREIGN_VOLUME_MODE:-}" != proof-inspect-fail ] || exit 7
+    printf 'foreign-project\tforeign-volume\tforeign\n'
     exit 0
 fi
 
@@ -208,6 +361,23 @@ fi
 
 if [ "${1:-}" = compose ]; then
     case " $* " in
+        *' ps -q --no-trunc --all fixture'*)
+            count=0
+            [ ! -f "$FAKE_PROOF_COUNT_PATH" ] || count=$(cat "$FAKE_PROOF_COUNT_PATH")
+            count=$((count + 1))
+            printf '%s' "$count" > "$FAKE_PROOF_COUNT_PATH"
+            if { [ "${FAKE_PROOF_FIXTURE_CHANGE:-0}" = 1 ] && [ "$count" -gt 1 ]; } || \
+               { [ "${FAKE_PROOF_FIXTURE_CHANGE_AFTER_ROUTE:-0}" = 1 ] && [ "$count" -gt 2 ]; }; then
+                printf '%s\n' 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+            else
+                printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+            fi
+            exit 0
+            ;;
+        *' ps -q --no-trunc --all api-init'*)
+            printf '%s\n' 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
+            exit 0
+            ;;
         *" ps -q runner "*)
             printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
             exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
@@ -217,6 +387,10 @@ if [ "${1:-}" = compose ]; then
             for argument in "$@"; do
                 service=$argument
             done
+            if [ "$service" = api ]; then
+                printf '%s\n' dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+                exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
+            fi
             lookup_fake_fact "$service" "${FAKE_DOCKER_RUNNING_CONTAINERS:-}" || exit 97
             exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
             ;;
@@ -231,6 +405,30 @@ if [ "${1:-}" = compose ]; then
         *" config --volumes "*)
             printf '%s' "${FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT:-}"
             exit "${FAKE_DOCKER_COMPOSE_VOLUMES_STATUS:-0}"
+            ;;
+        *" config --format json "*)
+            project= previous=
+            for argument in "$@"; do
+                [ "$previous" != -p ] || project=$argument
+                previous=$argument
+            done
+            [ -z "${FAKE_VOLUME_SELECTED_PATH:-}" ] || printf '%s' "$project" > "$FAKE_VOLUME_SELECTED_PATH"
+            [ -z "${FAKE_PROOF_PROJECT_PATH:-}" ] || printf '%s' "$project" > "$FAKE_PROOF_PROJECT_PATH"
+            condition=service_completed_successfully
+            [ "${FAKE_ROUTE_BAD_DEPENDENCY:-0}" != 1 ] || condition=service_started
+            deployment=test
+            [ "${FAKE_PROOF_MODE:-0}" != 1 ] || deployment=$project
+            proof_services=
+            if [ "${FAKE_PROOF_MODE:-0}" = 1 ]; then
+                proof_services='"fixture":{"image":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},'
+            fi
+            volumes="\"route\":{\"name\":\"$project-route-fixture\"},"
+            if [ "${FAKE_PROOF_MODE:-0}" = 1 ]; then
+                case " $* " in *'/compose-route.yml '*|*'/compose-fault.yml '*) ;; *) volumes= ;; esac
+            fi
+            printf '{"networks":{"default":{"name":"fixture-proof-default"}},"services":{%s"%s":{"image":"%s","depends_on":{"api-init":{"condition":"%s"}},"labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"proxy","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"%s"}},"api-init":{"image":"%s","labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"initializer","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"%s"}}},"volumes":{%s"shared-delivery":{"name":"fixture-delivery-ipc","external":true}}}\n' \
+                "$proof_services" "${FAKE_ROUTE_SERVICE_NAME:-api}" "$FAKE_PROVIDER_IMAGE_ID" "$condition" "$project" "$deployment" "$FAKE_PROVIDER_IMAGE_ID" "$project" "$deployment" "$volumes"
+            exit 0
             ;;
         *" config "*)
             if [ -n "${FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH:-}" ]; then
@@ -325,7 +523,17 @@ if [ "${1:-}" = compose ]; then
                 fi
                 exit "${FAKE_DOCKER_COMPOSE_RUN_STATUS:-0}"
                 ;;
-            up) exit "${FAKE_DOCKER_COMPOSE_UP_STATUS:-0}" ;;
+            up)
+                case " $* " in
+                    *' fixture '*)
+                        [ -z "${FAKE_PROOF_FIXTURE_STARTED_PATH:-}" ] || : > "$FAKE_PROOF_FIXTURE_STARTED_PATH"
+                        ;;
+                    *' api '*)
+                        [ -z "${FAKE_PROOF_ROUTE_STARTED_PATH:-}" ] || : > "$FAKE_PROOF_ROUTE_STARTED_PATH"
+                        ;;
+                esac
+                exit "${FAKE_DOCKER_COMPOSE_UP_STATUS:-0}"
+                ;;
             stop) exit "${FAKE_DOCKER_STOP_STATUS:-0}" ;;
             down) exit "${FAKE_DOCKER_DOWN_STATUS:-0}" ;;
         esac

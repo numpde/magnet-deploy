@@ -19,6 +19,6 @@ models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh
 models/e_01_jvae_nmrexp/runner/serve.sh
 models/e_01_jvae_nmrexp/runner/serving_worker.py
 models/e_01_jvae_nmrexp/runner/test_serving_worker.py
-provider-core-install.lock
+provider-core-native-install.lock
 provider-core-release.json
 scripts/install-native-sdk.py

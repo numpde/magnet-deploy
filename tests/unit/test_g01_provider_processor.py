@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import tempfile
+import time
 from provider_core.runner import LOCK_NAME
 import tomllib
 from types import SimpleNamespace
@@ -26,7 +27,6 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from provider_core.analysis import AnalysisFailure, AnalysisSuccess
 from provider_core.attempt_request import start_body
-from provider_core.runner_protocol import LifecycleRejected
 from magnet_provider.analysis_contract import AnalysisOutcomeUnresolved
 from test_g01_embedded_live_sessions import _admission, _authority
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import POLICY_PATH, parse_analysis_failure_policy
@@ -61,23 +61,29 @@ class _Lifecycle:
     operation = "a" * 32
     retirement = None
     original_exit = None
+    retirement_seconds = 20
 
     def __init__(self, connection):
         self.connection = self.science = connection
         self.control_connected = False
         self.retire_calls = self.close_calls = 0
+        self._stop_requested = threading.Event()
 
     def connect(self, *, deadline):
         self.control_connected = True
 
     def request_stop(self):
-        pass
+        self._stop_requested.set()
 
     def mark_interruption(self):
         pass
 
     def observe_retirement(self, *, deadline=None):
-        raise LifecycleRejected("Fixture supplies no original native exit observation.")
+        remaining = None if deadline is None else max(0, deadline - time.monotonic())
+        if not self._stop_requested.wait(remaining):
+            raise TimeoutError("Fixture did not observe stop before its native deadline.")
+        if self.retirement is None:
+            self.retire()
 
     def retire(self):
         if self.connection.fileno() != -1:
@@ -377,6 +383,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             await self._process()
         self.assertEqual(self.client.fileno(), -1)
         self.assertEqual(len(self.requests), 1)
+        self.assertIsNone(self.lifecycle.original_exit)
 
     async def test_invalid_reply_is_a_protocol_fault_without_retry(self):
         self.reply = lambda request: {**_response(request), "request_id": 91}
@@ -523,22 +530,21 @@ def _response(request):
 
 
 class G01RetirementEventTests(unittest.IsolatedAsyncioTestCase):
-    def test_confirmed_retirement_reaches_info_sink_after_owner_close(self):
+    async def test_confirmed_retirement_reaches_info_sink_after_owner_close(self):
         from magnet_provider import native_runner_boot_owner as binding
 
         order = []
-        owner = SimpleNamespace(
-            role="g_01_nmr_forward", operation="c" * 32, retirement=None,
-        )
+        owner = self.lifecycle()
 
-        def retire():
+        def retire(*, deadline=None):
             order.append("retire")
             owner.retirement = Retirement(returncode=-15, scratch_released=True)
 
-        owner.retire = retire
+        owner.observe_retirement = Mock(side_effect=retire)
         owner.close = lambda: order.append(("close", len(captured.records)))
+        control = await self.control(owner)
         with self.assertLogs("magnet_provider.provider_event_logging", level="INFO") as captured:
-            binding._retire_lifecycle(owner)
+            await binding._retire_lifecycle(control)
         self.assertEqual(order, ["retire", ("close", 0)])
         self.assertEqual(len(captured.records), 1)
         record = captured.records[0]
@@ -549,52 +555,59 @@ class G01RetirementEventTests(unittest.IsolatedAsyncioTestCase):
         ))
 
         failure = OSError(5, "private-retirement-cause")
-        owner.retire = Mock(side_effect=failure)
-        owner.close = Mock()
+        owner = self.lifecycle()
+        owner.observe_retirement = Mock(side_effect=failure)
+        control = await self.control(owner)
         with patch.object(binding.ProviderEventLogging, "load") as logging_loader:
             with self.assertRaises(OSError) as caught:
-                binding._retire_lifecycle(owner)
+                await binding._retire_lifecycle(control)
         self.assertIs(caught.exception, failure)
         owner.close.assert_not_called()
         logging_loader.assert_not_called()
 
-    def test_event_sink_failure_still_releases_confirmed_native_owner(self):
+    async def test_event_sink_failure_still_releases_confirmed_native_owner(self):
         from magnet_provider import native_runner_boot_owner as binding
 
         failure = OSError(5, "private-log-sink-cause")
-        owner = SimpleNamespace(
-            role="g_01_nmr_forward", operation="c" * 32,
-            retirement=Retirement(returncode=0, scratch_released=True),
-            retire=Mock(), close=Mock(),
-        )
         for failing_load in (False, True):
             with self.subTest(failing_load=failing_load):
-                owner.close.reset_mock()
+                owner = self.lifecycle()
+                control = await self.control(owner)
                 with patch.object(binding.ProviderEventLogging, "load", side_effect=failure if failing_load else None,
                                   return_value=SimpleNamespace(emit=Mock(side_effect=failure))):
-                    diagnostic = binding._retire_lifecycle(owner)
+                    diagnostic = await binding._retire_lifecycle(control)
                 self.assertIs(diagnostic, failure)
                 owner.close.assert_called_once_with()
 
-    def test_native_close_failure_still_propagates_without_logging(self):
+    async def test_native_close_failure_still_propagates_without_logging(self):
         from magnet_provider import native_runner_boot_owner as binding
 
         failure = OSError(5, "private-close-cause")
         owner = self.lifecycle()
         owner.close.side_effect = failure
+        control = await self.control(owner)
         with patch.object(binding.ProviderEventLogging, "load") as logging_loader:
             with self.assertRaises(OSError) as caught:
-                binding._retire_lifecycle(owner)
+                await binding._retire_lifecycle(control)
         self.assertIs(caught.exception, failure)
         logging_loader.assert_not_called()
 
     def lifecycle(self):
-        return SimpleNamespace(
+        lifecycle = SimpleNamespace(
             role="g_01_nmr_forward", operation="c" * 32, control_connected=True, science=object(),
-            retirement=Retirement(returncode=0, scratch_released=True),
-            original_exit=None, observe_retirement=Mock(), retire=Mock(), close=Mock(),
+            retirement=None, retirement_seconds=20,
+            original_exit=None, close=Mock(),
             connect=Mock(), request_stop=Mock(), mark_interruption=Mock(),
         )
+        def observe(*, deadline=None):
+            lifecycle.retirement = Retirement(returncode=0, scratch_released=True)
+        lifecycle.observe_retirement = Mock(side_effect=observe)
+        return lifecycle
+
+    async def control(self, lifecycle):
+        control = native_owner.AsyncRunnerSession(lifecycle)
+        await control.connect(wait_seconds=1)
+        return control
 
     def native_owner(self):
         owner = native_owner.NativeRunnerBootOwner(
@@ -608,12 +621,14 @@ class G01RetirementEventTests(unittest.IsolatedAsyncioTestCase):
         owner = self.native_owner()
         failure = OSError(5, "private-ready-sink")
         runner, lifecycle = SimpleNamespace(aclose=AsyncMock()), self.lifecycle()
-        boot = native_owner._LifecycleBoot(runner, lifecycle, owner)
+        control = await self.control(lifecycle)
+        boot = native_owner._LifecycleBoot(runner, control, owner)
         with patch.object(native_owner.ProviderEventLogging, "load", side_effect=failure):
             self.assertIsNone(await boot.aclose())
         self.assertIs(owner.retirement_diagnostic, failure)
         runner.aclose.assert_awaited_once()
-        lifecycle.retire.assert_called_once()
+        lifecycle.observe_retirement.assert_called_once()
+        lifecycle.request_stop.assert_called_once()
         lifecycle.close.assert_called_once()
 
     async def test_opening_cleanup_retains_first_diagnostic_across_operations(self):
@@ -622,6 +637,7 @@ class G01RetirementEventTests(unittest.IsolatedAsyncioTestCase):
         for failure in (first, second):
             lifecycle = self.lifecycle()
             owner._opening_session = lifecycle
+            owner._opening_control = await self.control(lifecycle)
             with patch.object(native_owner.ProviderEventLogging, "load", side_effect=failure):
                 await owner._settle_opening()
             self.assertIsNone(owner._opening_session)
@@ -644,7 +660,7 @@ class G01RetirementEventTests(unittest.IsolatedAsyncioTestCase):
             patch.object(owner, "_build_runner", return_value=runner),
             patch.object(native_owner.ProviderEventLogging, "load", side_effect=failure),
         ):
-            boot = owner._open_runner_boot(startup_deadline=1, interrupt_fd=0)
+            boot = await owner._open_runner_boot(startup_deadline=time.monotonic() + 5, interrupt_fd=0)
             self.assertIs(owner.retirement_diagnostic, failure)
             self.assertIsNone(owner._opening_session)
             await boot.aclose()

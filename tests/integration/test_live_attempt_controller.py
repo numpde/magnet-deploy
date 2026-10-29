@@ -101,7 +101,8 @@ class _ApiTransport:
             if scenario.pause_start:
                 scenario.start_entered.set()
                 await scenario.release_start.wait()
-                return _response({"maintenance": True}, status=503)
+                if scenario.pause_start_refuse:
+                    return _response({"maintenance": True}, status=503)
             if scenario.start_refusal is not None:
                 return _start_refusal(*scenario.start_refusal)
             return _response({
@@ -205,6 +206,7 @@ class _Scenario:
         self.replayed, self.start_state = False, "in_progress"
         self.start_refusal, self.job_state = None, "open"
         self.pause_start = self.cancel_after_result = False
+        self.pause_start_refuse = True
         self.refuse_delivery = self.retry_delivery = False
         self.delivery_refusal_status = 503
         self.start_entered, self.release_start = asyncio.Event(), asyncio.Event()
@@ -277,6 +279,62 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.scenario = _Scenario(self.directory.name)
+
+    async def test_cancelled_observer_stops_pending_start_and_joins_owner(self):
+        s = self.scenario
+        s.pause_start = True
+        observer = asyncio.create_task(s.run())
+        try:
+            await asyncio.wait_for(s.start_entered.wait(), 2)
+            observer.cancel()
+            await asyncio.wait_for(s.status.stop_event.wait(), 2)
+            self.assertFalse(observer.done())
+            observer.cancel()
+        finally:
+            s.release_start.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(observer, 2)
+        self.assertEqual(len(s.apis[0]._transport.requests), 1)
+        s.processor.sessions[0].prepare.assert_not_awaited()
+        self.assertTrue(s.controllers[0].shutdown_ready)
+
+    async def test_cancelled_observer_waits_for_selected_report_ack(self):
+        s = self.scenario
+        s.refuse_delivery = True
+        s.delivery_refusal_status = 429
+        with patch('provider_core.execution.random.uniform', return_value=.01):
+            observer = asyncio.create_task(s.run())
+            try:
+                await asyncio.wait_for(s.delivery_entered.wait(), 2)
+                observer.cancel()
+                await asyncio.wait_for(s.status.stop_event.wait(), 2)
+                self.assertFalse(observer.done())
+                self.assertFalse(s.controllers[0].shutdown_ready)
+                self.assertIn(s.controllers[0], s.claims.live_owners())
+                self.assertNotIn('ack:job:one', s.order)
+                s.refuse_delivery = False
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(observer, 2)
+            finally:
+                s.refuse_delivery = False
+            self.assertEqual(s.order.count('ack:job:one'), 1)
+            self.assertTrue(s.controllers[0].shutdown_ready)
+
+    async def test_admission_stop_during_start_holds_late_ack_without_science(self):
+        s = self.scenario
+        s.pause_start = True
+        s.pause_start_refuse = False
+        task = asyncio.create_task(s.run())
+        try:
+            await asyncio.wait_for(s.start_entered.wait(), 2)
+            s.status.stop_event.set()
+        finally:
+            s.release_start.set()
+        await asyncio.wait_for(task, 2)
+        self.assertEqual(len(s.apis[0]._transport.requests), 1)
+        s.processor.sessions[0].prepare.assert_not_awaited()
+        self.assertEqual(s.deliveries[0]._transport.requests, [])
+        self.assertEqual(s.claims.live_owners(), (s.controllers[0],))
 
     async def test_selected_report_recovers_after_shutdown_window_without_false_failure(self):
         s = self.scenario
@@ -449,7 +507,6 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
         try:
             await asyncio.wait_for(s.start_entered.wait(), 2)
             s.status.stop_event.set()
-            await asyncio.wait_for(s.controllers[0]._stopping.wait(), 2)
         finally:
             s.release_start.set()
         await asyncio.wait_for(task, 2)
@@ -467,12 +524,6 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
                     s.status.stop_event.set()
                     if forced:
                         s.forced.set()
-                        await asyncio.wait_for(s.controllers[0]._stopping.wait(), 2)
-                    else:
-                        # Let the stop watcher consume admission stop while science is held.
-                        for _ in range(5):
-                            await asyncio.sleep(0)
-                        self.assertFalse(s.controllers[0]._stopping.is_set())
                 finally:
                     s.release_execute.set()
                 if forced:
@@ -486,26 +537,13 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(s.deliveries[0]._transport.requests), 1)
                     self.assertTrue(s.controllers[0].shutdown_ready)
 
-    async def test_server_cancel_suppresses_returned_result_but_missing_ack_retains_report_duty(self):
+    async def test_server_cancel_suppresses_returned_result(self):
         s = self.scenario
         s.cancel_after_result = True
         await s.run()
         s.processor.sessions[0].execute.assert_awaited_once()
         self.assertEqual(s.deliveries[0]._transport.requests, [])
         self.assertTrue(s.controllers[0].shutdown_ready)
-        s = _Scenario(self.directory.name)
-        s.refuse_delivery = True
-        task = asyncio.create_task(s.run())
-        # The first refusal invokes the real retry observer, then forced caller
-        # cancellation settles the original handoff without inventing an ACK.
-        await asyncio.wait_for(s.delivery_entered.wait(), 2)
-        task.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await task
-        controller, = s.controllers
-        self.assertTrue(controller.work_settled)
-        self.assertFalse(controller.shutdown_ready)
-        self.assertIn(controller, s.claims.live_owners())
 
 
 if __name__ == "__main__":

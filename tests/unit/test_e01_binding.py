@@ -28,7 +28,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
-_BOOT_OWNER_MODULE = "magnet_provider.single_runner_boot_owner"
+_BOOT_OWNER_MODULE = "magnet_provider.native_runner_boot_owner"
 _E01_CONFIG = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
 ).read_bytes()
@@ -169,6 +169,8 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         ) as backend, patch(
             f"{_BOOT_OWNER_MODULE}.ThreadPoolExecutor"
         ) as executor, patch(
+            "provider_core.async_runner_session.ThreadPoolExecutor"
+        ) as control_executor, patch(
             f"{_BINDING_MODULE}.E01AnalysisProcessor"
         ) as processor:
             prepared.construct_owner()
@@ -176,6 +178,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         bind.assert_not_called()
         backend.assert_not_called()
         executor.assert_not_called()
+        control_executor.assert_not_called()
         processor.assert_not_called()
 
     async def test_activates_owner_with_e01_resource_facts(self) -> None:

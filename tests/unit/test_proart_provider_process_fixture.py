@@ -34,6 +34,12 @@ peer = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = peer
 _SPEC.loader.exec_module(peer)
 
+_ROUTE_SPEC = importlib.util.spec_from_file_location(
+    "provider_route_fixture", "/test-suites/integration/provider_route_fixture.py",
+)
+route_fixture = importlib.util.module_from_spec(_ROUTE_SPEC)
+_ROUTE_SPEC.loader.exec_module(route_fixture)
+
 
 class ProArtProviderPeerTests(unittest.TestCase):
     def setUp(self):
@@ -121,7 +127,15 @@ class ProArtProviderPeerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             peer._initialize(root)
-            configured = PRODUCT.configure((root / "provider/provider.toml").read_bytes())
+            frozen_policy = root / "provider/process-v1-7.toml"
+            route_fixture.prepare_route(
+                root / "provider/provider.toml", frozen_policy,
+                root / "provider/route.compose.json",
+                network_id="a" * 64, fixture_ip="192.0.2.7",
+                image="sha256:" + "b" * 64, project="magnet-proof-proart-unit",
+            )
+            configured = PRODUCT.configure(frozen_policy.read_bytes())
+            self.assertEqual(configured.config_schema_id, "magnet.provider.process.config.v1-7")
             self.assertEqual(tuple(lane.implementation for lane in configured.lanes), PRODUCT.implementations)
             self.assertEqual({p.name for p in (root / "provider/implementations").iterdir()},
                              {"e01.toml", "e02.toml", "g01.toml"})

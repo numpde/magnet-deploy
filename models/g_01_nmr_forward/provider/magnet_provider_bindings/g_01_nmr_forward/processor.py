@@ -16,6 +16,7 @@ from hashlib import sha256
 
 from provider_core.analysis import AnalysisFailure, AnalysisSession, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
 from provider_core.attempt_record import ProtectedEvidence
+from provider_core.task_boundary import contain_task_exit
 
 from magnet_runner_contracts.runner_g_01_nmr_forward.identity import RUNNER_REF
 from importlib.resources import files
@@ -277,7 +278,7 @@ class _G01Session:
             raise RuntimeError("Cannot prepare G01 analysis: this session already accepted work or retired.")
         self._acknowledged = acknowledged
         self._request = AnalysisRequest(json.loads(acknowledged.start.body)["provider_attempt_key"], instructions)
-        return await self._run_phase("preparing", self._prepare(report_condition))
+        return await self._run_phase("preparing", self._prepare, report_condition)
 
     async def _prepare(self, report_condition):
         unavailable = False
@@ -316,7 +317,7 @@ class _G01Session:
         if self._retired or self._prepared is None or prepared is not self._prepared:
             raise RuntimeError("Cannot execute G01 prediction: its original prepared handle is absent, consumed or retired.")
         self._prepared = None
-        return await self._run_phase("running", self._execute())
+        return await self._run_phase("running", self._execute)
 
     async def _execute(self):
         outcome = await self._processor._predict_interpretation(self._request, self._interpretation)
@@ -341,8 +342,8 @@ class _G01Session:
             raise AnalysisOutcomeUnresolved("Cannot publish G01 analysis failure: its reviewed policy requires retaining the Attempt.")
         return AnalysisFailure(resolved.failure_code, resolved.failure_message, evidence)
 
-    async def _run_phase(self, phase, operation):
-        task = asyncio.create_task(operation)
+    async def _run_phase(self, phase, operation, *args):
+        task = asyncio.create_task(contain_task_exit(operation, *args))
         self._phase_task = task
         try:
             return await asyncio.shield(task)

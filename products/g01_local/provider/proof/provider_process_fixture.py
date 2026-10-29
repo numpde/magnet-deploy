@@ -154,7 +154,7 @@ def _initialize(output: Path) -> None:
         "schema_id": "nmr.provider.private_signing_credential.v1",
     }) + b"\n")
     _write(provider / "provider.toml", (
-        'schema_id = "magnet.provider.process.config.v1-6"\nproduct_id = "g01_local"\n\n'
+        'schema_id = "magnet.provider.process.config.v1-7"\nproduct_id = "g01_local"\n\n'
         '[signing_identity]\nprofile = "run"\n'
         f'provider_ref = "{_PROVIDER_REF}"\ncredential_ref = "{_CREDENTIAL_REF}"\n\n'
         '[server_a]\norigin = "https://fixture:8443"\nhttp_io_timeout_seconds = 30\nretirement_seconds = 3\ntopology = "dev-local"\n'

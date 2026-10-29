@@ -191,6 +191,9 @@ emit_project_requirements() {
     intent_lines="$(toml_lines "$snapshot_adapter" "$repository_snapshot/$path" "$group" "$field")" || return
     if [[ -n "$intent_lines" ]]; then
         while IFS= read -r requirement; do
+            # The shared wheel is captured separately; its API dependencies
+            # are fixed by the shared install lock used as constraints.
+            [[ "$requirement" != "provider-core[api]==$core_version" ]] || continue
             require_exact_pin "$requirement" "$path"
             is_selected_local_requirement "$requirement" || printf '%s\n' "$requirement"
         done <<< "$intent_lines"

@@ -1,4 +1,4 @@
-"""Keep caller cancellation primary while real SDK cleanup and status failure coexist."""
+"""Keep caller cancellation, status failure and SDK cleanup evidence together."""
 
 import asyncio
 import tempfile
@@ -58,17 +58,16 @@ class LiveControllerCancellationTests(unittest.IsolatedAsyncioTestCase):
                     controller, = scenario.controllers
                     self.assertIs(type(controller.operation), AttemptExecutor)
                     operation.cancel()
+                    scenario.forced.set()
                     await asyncio.wait_for(cleanup_entered.wait(), 2)
                     await asyncio.wait({operation}, timeout=2)
                     self.assertTrue(operation.done())
                     self.assertFalse(cleanup.done())
                     self.assertFalse(controller.work_settled)
                     self.assertIn(controller, scenario.claims.live_owners())
-                    with self.assertRaises(asyncio.CancelledError) as caught:
+                    with self.assertRaises(BaseExceptionGroup) as caught:
                         await operation
-                    self.assertTrue(operation.cancelled())
-                    self.assertIsInstance(caught.exception.__cause__, BaseExceptionGroup)
-                    pending, errors, seen = [caught.exception.__cause__], [], set()
+                    pending, errors, seen = [caught.exception], [], set()
                     while pending:
                         error = pending.pop()
                         if id(error) in seen:
@@ -83,6 +82,7 @@ class LiveControllerCancellationTests(unittest.IsolatedAsyncioTestCase):
                         if error.__cause__ is not None:
                             pending.append(error.__cause__)
                     self.assertIn(status_failure, errors)
+                    self.assertTrue(any(isinstance(error, asyncio.CancelledError) for error in errors))
                     self.assertTrue(any(isinstance(error, TimeoutError) for error in errors))
                     self.assertEqual(scenario.deliveries[0]._transport.requests, [])
                 finally:

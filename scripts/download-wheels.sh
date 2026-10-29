@@ -116,7 +116,12 @@ for selection in common "${selected_pairs[@]}"; do
         python_declaration="$inputs/Dockerfile.lock"
     fi
     printf 'Preparing %s.\n' "$label"
-    cp provider-core-install.lock provider-core-release.json "$inputs/"
+    if [[ "$mode" == native ]]; then
+        cp provider-core-native-install.lock "$inputs/"
+    else
+        cp provider-core-install.lock "$inputs/"
+    fi
+    cp provider-core-release.json "$inputs/"
     cp scripts/download-wheels.py "$inputs/"
     cp scripts/wheelhouse-proxy.py "$inputs/"
     image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$python_declaration")

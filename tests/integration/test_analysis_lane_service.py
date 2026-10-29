@@ -112,7 +112,7 @@ from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_product import ProviderProduct
 
 
-from magnet_provider.process_config_v1_6 import decode_provider_policy_v1_6
+from magnet_provider.process_config_v1_7 import decode_provider_policy_v1_7
 
 
 from magnet_provider.provider_status import (
@@ -152,7 +152,7 @@ _ADMISSION_IDENTITY = E01_IMPLEMENTATION.identity
 _LANE_SERVICE_PRODUCT = ProviderProduct(
     product_id="lane_service_fixture",
     implementations=(E01_IMPLEMENTATION,),
-    decode_policy=decode_provider_policy_v1_6,
+    decode_policy=decode_provider_policy_v1_7,
 )
 
 
@@ -2100,7 +2100,7 @@ def _signing_credential() -> ProviderCredential:
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-6"
+schema_id = "magnet.provider.process.config.v1-7"
 product_id = "lane_service_fixture"
 
 [signing_identity]
@@ -2110,6 +2110,7 @@ credential_ref = "credential:run-nmr-core-ed25519"
 
 [server_a]
 origin = "https://api.example.test"
+proxy_socket = "/run/provider-api/proxy.sock"
 http_io_timeout_seconds = 30
 retirement_seconds = 3
 topology = "dev-local"

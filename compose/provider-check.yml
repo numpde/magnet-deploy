@@ -23,6 +23,8 @@ services:
         read_only: true
 
   fixture:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set by provider proof}"
     image: "${PROVIDER_CHECK_FIXTURE_IMAGE_REF:?set by provider proof}"
     pull_policy: never
     platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
@@ -51,6 +53,8 @@ services:
         max-size: 1m
 
   delivery:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set by provider proof}"
     image: "${PROVIDER_CHECK_FIXTURE_IMAGE_REF:?set by provider proof}"
     pull_policy: never
     platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
@@ -100,6 +104,8 @@ services:
 
 volumes:
   proof-delivery-ipc:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set by provider proof}"
 
 networks:
   default:

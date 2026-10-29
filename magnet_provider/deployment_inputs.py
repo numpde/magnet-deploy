@@ -9,15 +9,15 @@ from ipaddress import ip_address
 from pathlib import Path
 import sys
 import tomllib
-from urllib.parse import urlsplit
 
 import tomli_w
-from provider_core.deployment_binding import BindingDefinitionRejected, load_deployment_bindings
+from provider_core.deployment_binding import BindingDefinitionRejected, input_paths, load_deployment_bindings
+from provider_core.deployment_route import NamedRouteVolume, RouteProjectionRejected, render_api_route
 from provider_core.diagnostics import failure_evidence
 from provider_core.startup_file import StartupFileRejected, read_startup_file
 
 from magnet_provider.diagnostic_text import diagnostic_text
-from magnet_provider.process_config_v1_6 import SCHEMA_ID
+from magnet_provider.process_config_v1_7 import SCHEMA_ID
 from magnet_provider.provider_product import ProviderProduct
 from provider_core.credential import (
     MAX_CREDENTIAL_BYTES,
@@ -46,28 +46,7 @@ def _producer_endpoint(binding):
         ) from cause
 
 
-def _selected_binding(definition: Path, name: str):
-    binding = load_deployment_bindings(definition).selected(name)
-    try:
-        origin_address = ip_address(urlsplit(binding.endpoint.api_origin).hostname)
-    except ValueError:
-        origin_address = None
-    if origin_address is not None and (origin_address.is_loopback or origin_address.is_unspecified):
-        raise ProviderInputFreezeRefused(
-            "Cannot freeze producer HTTP routing: a literal loopback or unspecified "
-            "API origin cannot identify the API peer from this container. Select an "
-            "HTTPS hostname with an explicit reachable mapping, or a reachable peer address."
-        )
-    for mapping in binding.route.get("addresses", ()):
-        if ip_address(mapping.split("=", 1)[1]).is_unspecified:
-            raise ProviderInputFreezeRefused(
-                "Cannot freeze producer HTTP routing: an unspecified address cannot "
-                "identify the API peer. Select a reachable peer address in the shared binding."
-            )
-    return binding
-
-
-def runtime_policy_bytes(raw: bytes, binding, credential: ProviderCredential) -> bytes:
+def runtime_policy_bytes(raw: bytes, binding, credential: ProviderCredential, proxy_socket: str) -> bytes:
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError) as cause:
@@ -99,6 +78,7 @@ def runtime_policy_bytes(raw: bytes, binding, credential: ProviderCredential) ->
     }
     document["server_a"] = {
         "origin": binding.endpoint.api_origin,
+        "proxy_socket": proxy_socket,
         "http_io_timeout_seconds": binding.api["exchange_seconds"],
         "retirement_seconds": binding.api["retirement_seconds"],
         "topology": binding.api["topology"],
@@ -110,7 +90,7 @@ def runtime_policy_bytes(raw: bytes, binding, credential: ProviderCredential) ->
     return tomli_w.dumps(document).encode("utf-8")
 
 
-def delivery_compose(binding, runtime_bundle: Path):
+def delivery_compose(binding, runtime_bundle: Path, route, deployment: str):
     provider = {
         "group_add": [str(binding.endpoint.socket_group_id)],
         "volumes": [{
@@ -130,6 +110,16 @@ def delivery_compose(binding, runtime_bundle: Path):
         "services": {"provider": provider},
         "volumes": {"shared-delivery": {"external": True, "name": binding.ipc_volume}},
     }
+    provider["volumes"].append(route.client_mount)
+    provider["depends_on"] = route.client_depends_on
+    for name, service in route.compose["services"].items():
+        service["labels"]["io.magnet.deployment"] = deployment
+        composition["services"][name] = service
+    for name, volume in route.compose["volumes"].items():
+        volume.setdefault("labels", {})["io.magnet.deployment"] = deployment
+        composition["volumes"][name] = volume
+    if route.compose["networks"]:
+        composition["networks"] = dict(route.compose["networks"])
     if "ca_file" in binding.api:
         provider["volumes"].append({
             "type": "bind", "source": str(runtime_bundle / "config/server-a-ca.crt"),
@@ -137,10 +127,10 @@ def delivery_compose(binding, runtime_bundle: Path):
         })
     if binding.route["mode"] == "local":
         provider["networks"] = {"default": {}, "provider-api": {}}
-        composition["networks"] = {
+        composition.setdefault("networks", {}).update({
             "default": {},
             "provider-api": {"external": True, "name": binding.route["network_id"]},
-        }
+        })
     return composition
 
 
@@ -162,8 +152,25 @@ def capture_policy_and_definition(policy, definition, output):
             stream.write(content)
 
 
-def freeze_provider_inputs(product, policy_path, definition, name, output, runtime_bundle, *, input_root):
-    binding = _selected_binding(definition, name)
+def freeze_provider_inputs(product, policy_path, definition, name, output, runtime_bundle, *, input_root, provider_image, project, deployment, validation_project):
+    binding = load_deployment_bindings(definition).selected(name)
+    if validation_project == project:
+        raise ProviderInputFreezeRefused(
+            "Cannot freeze provider inputs: validation requires a project separate from the production project. No deployment was produced."
+        )
+    relocated = {}
+    if binding.route["mode"] == "external":
+        relocated[binding.route["resolver_file"]] = str(runtime_bundle / "config/api-resolv.conf")
+    route_arguments = dict(
+        image=provider_image, interpreter="/usr/local/bin/python", uid=65532, gid=65532,
+        storage=NamedRouteVolume(), input_sources=relocated, service_name="api",
+    )
+    production = render_api_route(binding, namespace=project, **route_arguments)
+    validation = render_api_route(binding, namespace=validation_project, **route_arguments)
+    if production.client_socket != validation.client_socket:
+        raise ProviderInputFreezeRefused(
+            "Cannot freeze provider inputs: production and validation API routes have different client sockets. No deployment was produced."
+        )
     credential_bytes = _read_input(
         input_root / Path(binding.api["credential_file"]).relative_to("/"),
         MAX_CREDENTIAL_BYTES, "the selected API signing credential",
@@ -172,17 +179,23 @@ def freeze_provider_inputs(product, policy_path, definition, name, output, runti
     credential = parse_provider_credential(credential_bytes)
     policy = runtime_policy_bytes(
         _read_input(policy_path, 64 * 1024, "provider policy"),
-        binding, credential,
+        binding, credential, production.client_socket,
     )
     product.configure(policy)
     files = {
         output / "config/provider.toml": policy,
         output / "secrets/provider.signing.private.json": credential_bytes,
-        output / "config/delivery.compose.json": json.dumps(delivery_compose(binding, runtime_bundle)).encode() + b"\n",
+        output / "config/delivery.compose.json": json.dumps(delivery_compose(binding, runtime_bundle, production, deployment)).encode() + b"\n",
+        output / "config/validation-route.compose.json": json.dumps(delivery_compose(binding, runtime_bundle, validation, deployment)).encode() + b"\n",
     }
     if "ca_file" in binding.api:
         files[output / "config/server-a-ca.crt"] = _read_input(
             input_root / Path(binding.api["ca_file"]).relative_to("/"), 64 * 1024, "the selected API CA certificate",
+        )
+    if binding.route["mode"] == "external":
+        files[output / "config/api-resolv.conf"] = _read_input(
+            input_root / Path(binding.route["resolver_file"]).relative_to("/"),
+            64 * 1024, "the selected API resolver",
         )
     # The caller owns this unpublished staging directory and its later rename.
     # All admission/reads above finish before the first output is written.
@@ -198,20 +211,17 @@ def main(product: ProviderProduct, arguments: list[str]) -> int:
             case ["capture", policy, definition, output]:
                 capture_policy_and_definition(Path(policy), Path(definition), Path(output))
             case ["paths", definition, name]:
-                binding = _selected_binding(Path(definition), name)
-                paths = sorted({
-                    Path(binding.api[field])
-                    for field in ("credential_file", "ca_file") if field in binding.api
-                })
+                binding = load_deployment_bindings(Path(definition)).selected(name)
+                paths = input_paths((binding,))
                 sys.stdout.buffer.write(b"".join(os.fsencode(path) + b"\0" for path in paths))
-            case ["freeze", policy, definition, name, output, runtime_bundle]:
-                freeze_provider_inputs(product, Path(policy), Path(definition), name, Path(output), Path(runtime_bundle), input_root=Path("/grants"))
+            case ["freeze", policy, definition, name, output, runtime_bundle, image, project, deployment, validation_project]:
+                freeze_provider_inputs(product, Path(policy), Path(definition), name, Path(output), Path(runtime_bundle), input_root=Path("/grants"), provider_image=image, project=project, deployment=deployment, validation_project=validation_project)
             case _:
-                print("Usage: provider-inputs capture POLICY DEFINITION OUTPUT | paths DEFINITION BINDING | freeze POLICY DEFINITION BINDING OUTPUT RUNTIME_BUNDLE", file=sys.stderr)
+                print("Usage: provider-inputs capture POLICY DEFINITION OUTPUT | paths DEFINITION BINDING | freeze POLICY DEFINITION BINDING OUTPUT RUNTIME_BUNDLE IMAGE PROJECT DEPLOYMENT VALIDATION_PROJECT", file=sys.stderr)
                 return 2
     except Exception as error:
         print("Cannot freeze provider inputs; no replacement was started. Unpublished output may be partial.", file=sys.stderr)
-        if type(error) in {ProviderInputFreezeRefused, BindingDefinitionRejected, CredentialRejected}:
+        if type(error) in {ProviderInputFreezeRefused, BindingDefinitionRejected, CredentialRejected, RouteProjectionRejected}:
             print(str(error), file=sys.stderr)
         print(diagnostic_text(
             json.dumps(failure_evidence(error, secrets=()), ensure_ascii=True), maximum_chars=8192,

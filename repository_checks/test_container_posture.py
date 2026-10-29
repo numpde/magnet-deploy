@@ -1730,6 +1730,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ".wheelhouse",
             "provider-core-release.json",
             "provider-core-install.lock",
+            "provider-core-native-install.lock",
             "Makefile",
             "compose",
             "config",

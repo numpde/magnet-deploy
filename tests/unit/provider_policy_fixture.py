@@ -1,6 +1,7 @@
 """Project scientific policy examples through an admitted synthetic binding."""
 
 from provider_core.deployment_binding import parse_deployment_bindings
+from provider_core.deployment_route import NamedRouteVolume, render_api_route
 
 from magnet_provider.deployment_inputs import runtime_policy_bytes
 from provider_core.credential import ProviderCredential
@@ -43,4 +44,8 @@ addresses = ["api.example.test=127.0.0.1"]
 
 
 def runtime_policy_for_example(raw):
-    return runtime_policy_bytes(raw, _BINDING, CREDENTIAL)
+    route = render_api_route(
+        _BINDING, image='sha256:' + 'a' * 64, interpreter='/usr/local/bin/python',
+        namespace='fixture', uid=65532, gid=65532, storage=NamedRouteVolume(), input_sources={},
+    )
+    return runtime_policy_bytes(raw, _BINDING, CREDENTIAL, route.client_socket)

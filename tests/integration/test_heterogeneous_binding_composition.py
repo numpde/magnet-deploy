@@ -95,6 +95,7 @@ _UNIX_IDENTITY = AnalysisImplementationIdentity(
 )
 _SHARED_POLICY = ProviderSharedPolicy(
     server_a_origin="https://api.example.test",
+    server_a_proxy_socket="/run/provider-api/proxy.sock",
     server_a_http_io_timeout_seconds=30,
     server_a_retirement_seconds=3,
     server_a_topology="dev-local",
@@ -247,12 +248,13 @@ class _UnixRuntime:
 
     def activate(self, config: _UnixSessionInput) -> _Processor:
         self.config = config
-        # The owner creates an executor, so it belongs after generic code has
-        # published this runtime for cleanup, never in the empty constructor.
+        async def open_boot(**_arguments):
+            return self.boot
+
         self.owner = SingleRunnerBootOwner(
             resource_key=config.socket_policy,
             startup_timeout=config.startup_timeout_seconds,
-            open_boot=lambda **_arguments: self.boot,
+            open_boot=open_boot,
         )
         return _Processor(
             _UNIX_IDENTITY.analysis_kind_ref,

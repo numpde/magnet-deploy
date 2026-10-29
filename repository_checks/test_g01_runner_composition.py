@@ -48,28 +48,30 @@ class _Lifecycle:
     operation = "a" * 32
     retirement = None
     original_exit = None
+    retirement_seconds = 30
 
     def __init__(self, connection):
         self.connection = self.science = connection
         self.control_connected = False
         self.retire_calls = self.close_calls = 0
+        self.stop_requested = False
 
     def connect(self, *, deadline):
         self.control_connected = True
 
     def request_stop(self):
-        pass
+        self.stop_requested = True
 
     def mark_interruption(self):
         pass
 
     def observe_retirement(self, *, deadline):
-        from provider_core.runner_protocol import LifecycleRejected
-        raise LifecycleRejected("This authored fixture supplies no original native exit observation.")
-
-    def retire(self):
+        if not self.stop_requested:
+            from provider_core.runner_protocol import LifecycleRejected
+            raise LifecycleRejected("This authored fixture supplies no original native exit observation.")
         self.retire_calls += 1
         self.retirement = Retirement(returncode=0, scratch_released=True)
+        return self.retirement
 
     def close(self):
         if self.retire_calls != 1:

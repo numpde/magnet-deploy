@@ -24,7 +24,7 @@ from provider_core.execution import (
 from provider_core.job_feed import DiscoveredJob
 from provider_core.ownership import AttemptClaims, LiveCapacityFull
 from provider_core.producer_checkpoint import DeliveryAcceptedCheckpoint, checkpoint_acknowledgement
-from provider_core.starting import AttemptStarter
+from provider_core.task_boundary import contain_task_exit
 
 from magnet_provider.analysis_contract import AnalysisOutcomeUnresolved
 from magnet_provider.analysis_lane import RunningAnalysisLane
@@ -55,6 +55,56 @@ def lane_scope(lane: RunningAnalysisLane, api_origin: str) -> RecoveryScope:
 
 
 async def run_selected_job(
+    selection: DiscoveredJob, *, lane: RunningAnalysisLane, intake_api: ProviderAPI,
+    new_attempt_api: Callable[[], ProviderAPI], new_delivery_client: Callable[[], DeliveryClient],
+    claims: AttemptClaims, retain_controller: Callable[[AttemptController], None],
+    status_board: AnalysisLaneStatusBoard, forced_shutdown: asyncio.Event, pace: ProviderPace,
+) -> SelectedJobDisposition:
+    """Retain the selected job until its controller and status work have finished."""
+    observer = asyncio.current_task()
+    initial_cancellations = 0 if observer is None else observer.cancelling()
+    task = asyncio.create_task(contain_task_exit(_run_selected_job,
+        selection, lane=lane, intake_api=intake_api, new_attempt_api=new_attempt_api,
+        new_delivery_client=new_delivery_client, claims=claims, retain_controller=retain_controller,
+        status_board=status_board, forced_shutdown=forced_shutdown, pace=pace,
+    ))
+    cancellation = None
+    while True:
+        try:
+            result = await asyncio.shield(task)
+            break
+        except asyncio.CancelledError as error:
+            if task.done() and task.cancelled():
+                try:
+                    task.result()
+                except asyncio.CancelledError as child:
+                    observer_cancellation = cancellation
+                    if (observer_cancellation is None and observer is not None
+                            and observer.cancelling() > initial_cancellations):
+                        observer_cancellation = error
+                        status_board.stop_event.set()
+                    if observer_cancellation is not None:
+                        raise BaseExceptionGroup(
+                            "The selected job and its observer were both cancelled.",
+                            (observer_cancellation, child),
+                        ) from None
+                    raise
+            if cancellation is None:
+                cancellation = error
+                status_board.stop_event.set()
+        except (Exception, BaseExceptionGroup) as error:
+            if cancellation is not None:
+                raise BaseExceptionGroup(
+                    "The selected job failed and its observer was cancelled.",
+                    (cancellation, error),
+                ) from None
+            raise
+    if cancellation is not None:
+        raise cancellation
+    return result
+
+
+async def _run_selected_job(
     selection: DiscoveredJob, *, lane: RunningAnalysisLane, intake_api: ProviderAPI,
     new_attempt_api: Callable[[], ProviderAPI], new_delivery_client: Callable[[], DeliveryClient],
     claims: AttemptClaims, retain_controller: Callable[[AttemptController], None],
@@ -166,11 +216,9 @@ async def run_selected_job(
         wait_before_retry=control.wait_before_analysis_retry,
     )
     api, delivery = new_attempt_api(), new_delivery_client()
-    attempt_stopping = asyncio.Event()
-    if status_board.stop_event.is_set() or forced_shutdown.is_set():
-        attempt_stopping.set()
     controller = AttemptController.live(
-        api, claims, session, scope=scope, stopping=attempt_stopping,
+        api, claims, session, scope=scope, stopping=forced_shutdown,
+        admission_stopping=status_board.stop_event,
         start_policy=LiveStartPolicy(cadence_seconds=policy.operational_poll_interval_seconds,
                                      on_retry=start_retry, on_recovered=start_recovered),
         preverified_input=instructions, allow_active_start_replay=False,
@@ -194,9 +242,6 @@ async def run_selected_job(
     result = None
     failure = None
     cancellation = None
-    stop_watcher = asyncio.create_task(_observe_stop(
-        controller, status_board.stop_event, forced_shutdown, attempt_stopping,
-    ))
     try:
         result = await controller.run(pending)
     except asyncio.CancelledError as error:
@@ -205,8 +250,6 @@ async def run_selected_job(
     except ControllerFailed as error:
         failure = error
     finally:
-        stop_watcher.cancel()
-        await asyncio.gather(stop_watcher, return_exceptions=True)
         try:
             await controller.settle()
         except ControllerFailed as error:
@@ -320,27 +363,6 @@ async def run_selected_job(
                                          status_board=status_board, pace=pace):
         return SelectedJobDisposition.EXIT_SUCCESS
     return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
-
-
-async def _observe_stop(controller, admission_stop, forced_stop, attempt_stop):
-    """Stop START immediately; allow an existing executor its ordinary drain."""
-    admission = asyncio.create_task(admission_stop.wait())
-    forced = asyncio.create_task(forced_stop.wait())
-    try:
-        await asyncio.wait({admission, forced}, return_when=asyncio.FIRST_COMPLETED)
-        if forced_stop.is_set():
-            attempt_stop.set()
-            return
-        operation = controller.operation
-        if operation is None or isinstance(operation, AttemptStarter):
-            attempt_stop.set()
-            return
-        await forced
-        attempt_stop.set()
-    finally:
-        admission.cancel()
-        forced.cancel()
-        await asyncio.gather(admission, forced, return_exceptions=True)
 
 
 def _raise_control_failure(control, lifecycle_failure):

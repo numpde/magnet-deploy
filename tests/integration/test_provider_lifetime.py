@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from provider_core.controller import ControllerFailed
+from provider_core.controller import ControllerRefused
 from provider_core.lifetime import ProviderLifetime
 
 from magnet_provider.analysis_lane_service import AnalysisLaneService
@@ -113,34 +113,22 @@ class ProviderLifetimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(controller.shutdown_ready)
             self.assert_successor_excluded()
             run.cancel()
-            await asyncio.wait_for(transport.interrupted.wait(), 2)
-            # Use the actual SDK's bounded settlement, retaining its original
-            # exchange after the observing selected-Job invocation has exited.
-            with self.assertRaises(asyncio.CancelledError):
-                await asyncio.wait_for(asyncio.shield(run), 45)
-            self.assertFalse(controller.shutdown_ready)
+            await asyncio.wait_for(s.status.stop_event.wait(), 2)
+            self.assertFalse(run.done())
+            self.assertFalse(transport.interrupted.is_set())
             self.assertIn(controller, s.claims.live_owners())
-            finish = self.finish()
-            # Observe one whole failed owner-settlement pass, then allow the
-            # other resources to close while the original ACK is still absent.
-            await asyncio.wait_for(self.runtime.entered.wait(), 15)
-            self.assertFalse(controller.shutdown_ready)
-            first_failure = controller.last_failure
-            self.assertIsInstance(first_failure, ControllerFailed)
-            self.assert_successor_excluded()
-            self.runtime.release.set_result(None)
-            done, _ = await asyncio.wait({finish}, timeout=0.1)
-            self.assertEqual(done, set())
             self.assert_successor_excluded()
             transport.release.set_result(None)
-            await asyncio.wait_for(self.runtime.final_entered.wait(), 15)
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(asyncio.shield(run), 5)
             self.assertTrue(controller.shutdown_ready)
+            finish = self.finish()
+            await asyncio.wait_for(self.runtime.entered.wait(), 5)
             self.assertFalse(finish.done())
             self.assert_successor_excluded()
-            self.runtime.final_release.set_result(None)
-            retained = await asyncio.wait_for(finish, 15)
+            self.runtime.release.set_result(None)
+            await asyncio.wait_for(finish, 5)
             self.assertTrue(controller.shutdown_ready)
-            self.assertTrue(any(failure is first_failure for failure in retained))
             self.successor.open()
             self.assertEqual(len(transport.requests), 1)
         finally:
@@ -187,32 +175,65 @@ class ProviderLifetimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(controller.shutdown_ready)
             self.assert_successor_excluded()
             run.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await asyncio.wait_for(asyncio.shield(run), 45)
-            finish = self.finish()
-            await asyncio.wait_for(self.runtime.entered.wait(), 15)
-            self.assertFalse(controller.shutdown_ready)
-            first_failure = controller.last_failure
-            self.assertIsInstance(first_failure, ControllerFailed)
-            self.assert_successor_excluded()
-            self.runtime.release.set_result(None)
-            done, _ = await asyncio.wait({finish}, timeout=0.1)
-            self.assertEqual(done, set())
+            await asyncio.wait_for(s.status.stop_event.wait(), 2)
+            self.assertFalse(run.done())
             self.assert_successor_excluded()
             retirement.set_result(None)
-            await asyncio.wait_for(self.runtime.final_entered.wait(), 15)
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(asyncio.shield(run), 5)
             self.assertTrue(controller.shutdown_ready)
+            finish = self.finish()
+            await asyncio.wait_for(self.runtime.entered.wait(), 5)
             self.assertFalse(finish.done())
             self.assert_successor_excluded()
-            self.runtime.final_release.set_result(None)
-            retained = await asyncio.wait_for(finish, 15)
+            self.runtime.release.set_result(None)
+            await asyncio.wait_for(finish, 5)
             self.assertTrue(controller.shutdown_ready)
-            self.assertTrue(any(failure is first_failure for failure in retained))
             self.successor.open()
             self.assertEqual(len(s.deliveries[0]._transport.requests), 1)
         finally:
             if not retirement.done():
                 retirement.set_result(None)
+            if not self.runtime.release.done():
+                self.runtime.release.set_result(None)
+            if not self.runtime.final_release.done():
+                self.runtime.final_release.set_result(None)
+            if run is not None:
+                await asyncio.gather(run, return_exceptions=True)
+            if finish is not None:
+                finish.cancel()
+                await asyncio.gather(finish, return_exceptions=True)
+
+    async def test_finalizer_retains_guard_when_settlement_must_be_reobserved(self):
+        """An early finalizer retains the guard through a later settlement pass."""
+        s = self.scenario
+        transport = _HeldAcknowledgement(s)
+        delivery = s.delivery()
+        delivery._transport = transport
+        run = finish = None
+        try:
+            with patch.object(s, 'delivery', return_value=delivery):
+                run = asyncio.create_task(s.run())
+                await asyncio.wait_for(transport.entered.wait(), 2)
+            self.service.current_controller = s.controllers[0]
+            finish = self.finish()
+            await asyncio.wait_for(self.runtime.entered.wait(), 5)
+            self.assertFalse(s.controllers[0].shutdown_ready)
+            self.assert_successor_excluded()
+            self.runtime.release.set_result(None)
+            transport.release.set_result(None)
+            await asyncio.wait_for(asyncio.shield(run), 5)
+            await asyncio.wait_for(self.runtime.final_entered.wait(), 15)
+            self.assertTrue(s.controllers[0].shutdown_ready)
+            self.assertFalse(finish.done())
+            self.assert_successor_excluded()
+            self.runtime.final_release.set_result(None)
+            retained = await asyncio.wait_for(finish, 5)
+            self.assertTrue(any(isinstance(error, ControllerRefused) for error in retained))
+            self.successor.open()
+        finally:
+            if not transport.release.done():
+                transport.release.set_result(None)
             if not self.runtime.release.done():
                 self.runtime.release.set_result(None)
             if not self.runtime.final_release.done():

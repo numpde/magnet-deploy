@@ -64,7 +64,7 @@ class DefaultProviderProductTests(unittest.TestCase):
             configured = PRODUCT.configure(runtime_policy_for_example(_POLICY))
 
         self.assertEqual(
-            configured.config_schema_id, "magnet.provider.process.config.v1-6"
+            configured.config_schema_id, "magnet.provider.process.config.v1-7"
         )
         self.assertEqual(configured.product_id, "default")
 
@@ -75,6 +75,10 @@ class DefaultProviderProductTests(unittest.TestCase):
             from unittest.mock import patch
 
             with (
+                patch(
+                    "concurrent.futures.ThreadPoolExecutor",
+                    side_effect=AssertionError("import acquired an executor"),
+                ),
                 patch.object(
                     Path,
                     "open",
@@ -103,11 +107,6 @@ class DefaultProviderProductTests(unittest.TestCase):
                     "magnet_provider.openai_chat_generation_runtime."
                     "OpenAIChatGenerationRuntime",
                     side_effect=AssertionError("import constructed a runtime"),
-                ),
-                patch(
-                    "magnet_provider.single_runner_boot_owner."
-                    "ThreadPoolExecutor",
-                    side_effect=AssertionError("import acquired an executor"),
                 ),
             ):
                 from magnet_provider_products.default import PRODUCT

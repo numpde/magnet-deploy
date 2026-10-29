@@ -6,7 +6,6 @@ processes; no model inference or live API publication is claimed.
 """
 
 import asyncio
-import threading
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -39,15 +38,13 @@ class NativeStartupCrashTests(unittest.IsolatedAsyncioTestCase):
     async def test_original_ready_exit_escapes_before_its_cleanup_finishes(self):
         with patch.object(native_fixture, '_WORKER', _STARTUP_WORKER):
             async with native_fixture._NativeFixture(self, mode='startup-exit') as fixture:
-                entered, release = asyncio.Event(), threading.Event()
-                loop = asyncio.get_running_loop()
+                entered, release = asyncio.Event(), asyncio.Event()
                 retire = native_owner._retire_lifecycle
 
-                def gated_retire(session, **settings):
-                    loop.call_soon_threadsafe(entered.set)
-                    if not release.wait(8):
-                        raise TimeoutError('Test did not release the original startup cleanup gate')
-                    return retire(session, **settings)
+                async def gated_retire(control, **settings):
+                    entered.set()
+                    await asyncio.wait_for(release.wait(), 8)
+                    return await retire(control, **settings)
 
                 try:
                     with patch.object(native_owner, '_retire_lifecycle', side_effect=gated_retire):
@@ -77,17 +74,15 @@ class NativeStartupCrashTests(unittest.IsolatedAsyncioTestCase):
                     backend = backend_type(socket_path=str(fixture.root/'unused.sock'), startup_timeout=5, request_timeout=1)
                     empty_owner, backend._owner = backend._owner, fixture.owner
                     await empty_owner.aclose()
-                    entered, release = asyncio.Event(), threading.Event()
+                    entered, release = asyncio.Event(), asyncio.Event()
                     originals = []
-                    loop = asyncio.get_running_loop()
                     retire = native_owner._retire_lifecycle
 
-                    def gated_retire(session, **settings):
-                        originals.append(session)
-                        loop.call_soon_threadsafe(entered.set)
-                        if not release.wait(8):
-                            raise TimeoutError('Test did not release pre-START cleanup')
-                        return retire(session, **settings)
+                    async def gated_retire(control, **settings):
+                        originals.append(control.session)
+                        entered.set()
+                        await asyncio.wait_for(release.wait(), 8)
+                        return await retire(control, **settings)
 
                     try:
                         with patch.object(native_owner, '_retire_lifecycle', side_effect=gated_retire):
@@ -150,23 +145,32 @@ class NativeStartupCrashTests(unittest.IsolatedAsyncioTestCase):
                 await fixture.owner.aclose()
                 fixture.owner = native_owner.NativeRunnerBootOwner(
                     socket_path=str(fixture.root/'runner.sock'), role='g_01_nmr_forward',
-                    resource_key='near-deadline native startup', startup_timeout=1,
+                    resource_key='near-deadline native startup', startup_timeout=3,
                     maximum_frame_bytes=native_fixture.session.MAX_FRAME_BYTES,
                     validate_ready=native_fixture.session.validate_ready_document,
                     build_runner=fixture.build_runner,
                 )
-                release_observation_at = time.monotonic() + 1.3
                 observe = native_owner.LifecycleSession.observe_retirement
+                admit = native_owner.admit_ready_runner_stream
+                ready_deadline = []
+                observation_started = []
+
+                def capture_ready_deadline(*args, startup_deadline, **kwargs):
+                    ready_deadline.append(startup_deadline)
+                    return admit(*args, startup_deadline=startup_deadline, **kwargs)
 
                 def delayed_original_read(session, *, deadline=None):
                     # Delay the original read, not the worker or its exit fact.
-                    time.sleep(max(0, release_observation_at - time.monotonic()))
+                    time.sleep(max(0, ready_deadline[0] + 0.1 - time.monotonic()))
+                    observation_started.append(time.monotonic())
                     return observe(session, deadline=deadline)
 
-                with patch.object(native_owner.LifecycleSession, 'observe_retirement', new=delayed_original_read):
+                with patch.object(native_owner, 'admit_ready_runner_stream', new=capture_ready_deadline), \
+                        patch.object(native_owner.LifecycleSession, 'observe_retirement', new=delayed_original_read):
                     with self.assertRaises(NativeWorkerExited) as caught:
-                        await asyncio.wait_for(fixture.owner.ensure_ready(), 5)
+                        await asyncio.wait_for(fixture.owner.ensure_ready(), 8)
                     self.assertEqual(caught.exception.runner.original_exit.returncode, 23)
                     await asyncio.shield(caught.exception.cleanup)
                 self.assertTrue(caught.exception.runner.retirement.scratch_released)
+                self.assertGreater(observation_started[0], ready_deadline[0])
                 self.assertEqual(len(tuple(fixture.root.glob('*.json'))), 1)

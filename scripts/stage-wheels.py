@@ -66,12 +66,14 @@ def verify_release(context: Path, *, native: bool = False):
     version = release["version"]
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
         raise WheelStagingRefused("the core release version must be a three-part numeric version")
-    core_lock = (context / "provider-core-install.lock").read_bytes()
-    if hashlib.sha256(core_lock).hexdigest() != release["install_lock_sha256"]:
-        raise WheelStagingRefused("the shared install lock does not match the release pin")
+    lock_name = "provider-core-native-install.lock" if native else "provider-core-install.lock"
+    hash_name = "native_install_lock_sha256" if native else "install_lock_sha256"
+    core_lock = (context / lock_name).read_bytes()
+    if hashlib.sha256(core_lock).hexdigest() != release[hash_name]:
+        raise WheelStagingRefused("the selected SDK install lock does not match the release pin")
     if not native:
         project = tomllib.loads((context / "pyproject.toml").read_text())
-        if f"provider-core=={version}" not in project["project"]["dependencies"]:
+        if f"provider-core[api]=={version}" not in project["project"]["dependencies"]:
             raise WheelStagingRefused("the package dependency does not select the pinned core release")
     return release, core_lock
 

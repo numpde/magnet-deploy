@@ -8,6 +8,7 @@ publication belongs to the shared outbox after its durable acknowledgment.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from functools import partial
 import logging
 import math
@@ -25,6 +26,7 @@ from provider_core.delivery_client import DeliveryClient
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.task_boundary import contain_task_exit
 from provider_core.api_config import ApiSettings, HttpsSettings, https_settings
 from provider_core.signing import SigningIdentity
 from provider_core.hello import AnalysisOffering, hello_body
@@ -336,7 +338,7 @@ async def _run_provider(
             # the related failures reported within either campaign.
             event_logging = ProviderEventLogging.load()
             cleanup = asyncio.create_task(
-                close_server_and_services(
+                contain_task_exit(close_server_and_services,
                     tuple(lane_resources),
                     event_logging=event_logging,
                     failures=cleanup_failures,
@@ -377,7 +379,7 @@ async def _run_provider(
         # cancellation waits for owned cleanup. Normal deployment commands do
         # not force this supervisor to exit while that cleanup remains pending.
         finalizer = asyncio.create_task(
-            _finish_provider_lifetime(
+            contain_task_exit(_finish_provider_lifetime,
                 lifetime, claims, tuple(lane_resources), hello_api, loop,
                 tuple(installed_signal_handlers), cleanup_failures, cleanup_diagnostics,
             ),
@@ -428,7 +430,7 @@ async def _settle_attempts(claims, lane_resources, failures):
         try:
             if not controller.work_settled:
                 try:
-                    await controller.settle()
+                    await contain_task_exit(controller.settle)
                 except ControllerFailed as error:
                     if not controller.shutdown_ready:
                         failures.setdefault(controller, error)
@@ -438,16 +440,16 @@ async def _settle_attempts(claims, lane_resources, failures):
                 if (failure is not None and failure.outcome is not None
                         and isinstance(failure.cause, (ExecutionStopped, ObservationGapExpired, asyncio.CancelledError))):
                     try:
-                        await operation.retain_suppressed_disposition()
+                        await contain_task_exit(operation.retain_suppressed_disposition)
                     except ExecutionRefused:
                         # A selected exact report is never a suppression candidate.
                         continue
                     try:
-                        await controller.settle()
+                        await contain_task_exit(controller.settle)
                     except ControllerFailed as error:
                         if not controller.shutdown_ready:
                             failures.setdefault(controller, error)
-        except (Exception, asyncio.CancelledError) as error:
+        except (Exception, BaseExceptionGroup, asyncio.CancelledError) as error:
             failures.setdefault(controller, error)
     return all(owner.shutdown_ready for owner in _owned_attempts(claims, lane_resources))
 
@@ -465,11 +467,11 @@ async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
     while True:
         owners_ready = await _settle_attempts(claims, lane_resources, owner_failures)
         try:
-            resource_failures = await close_server_and_services(
+            resource_failures = await contain_task_exit(close_server_and_services,
                 lane_resources, event_logging=logging, failures=cleanup_failures,
                 diagnostics=cleanup_diagnostics, hello_api=hello_api,
             )
-        except (Exception, asyncio.CancelledError) as error:
+        except (Exception, BaseExceptionGroup, asyncio.CancelledError) as error:
             if unexpected_cleanup is None:
                 unexpected_cleanup = error
             resource_failures = (error,)
@@ -525,7 +527,7 @@ async def _check_api(
         cancellation = error
         raise
     finally:
-        retirement = asyncio.create_task(api.retire(owner=api))
+        retirement = asyncio.create_task(contain_task_exit(api.retire, owner=api))
         try:
             try:
                 await join_cleanup_task(retirement)
@@ -686,7 +688,10 @@ def _load_server_https_settings(config: ProviderSharedPolicy) -> HttpsSettings:
         return _read_regular_file(Path(path), maximum_bytes=maximum_bytes, purpose=label)
 
     try:
-        return https_settings(table, "Server A TLS", read_file)
+        return replace(
+            https_settings(table, "Server A TLS", read_file),
+            proxy_socket=config.server_a_proxy_socket,
+        )
     except ValueError as error:
         raise _StartupValidationError(
             stage="server_a_tls_trust",
@@ -884,7 +889,12 @@ def main(
                     implementation_ref=error.identity.implementation_ref if error.identity else None,
                     analysis_kind_ref=error.identity.analysis_kind_ref if error.identity else None,
                 )
-            except Exception as error:
+            except (Exception, BaseExceptionGroup) as error:
+                if isinstance(error, BaseExceptionGroup) and not isinstance(error, Exception):
+                    if error.subgroup(
+                        lambda member: not isinstance(member, (BaseExceptionGroup, asyncio.CancelledError))
+                    ) is None:
+                        raise
                 operation = {
                     "run": "run provider",
                     "validate-startup": "validate provider startup",

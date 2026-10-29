@@ -87,7 +87,10 @@ def main():
     seed_pool()
     inputs = Path("/input")
     release = json.loads((inputs / "provider-core-release.json").read_text())
-    if hashlib.sha256((inputs / "provider-core-install.lock").read_bytes()).hexdigest() != release["install_lock_sha256"]:
+    native = sys.argv[2] == "native"
+    lock_name = "provider-core-native-install.lock" if native else "provider-core-install.lock"
+    hash_name = "native_install_lock_sha256" if native else "install_lock_sha256"
+    if hashlib.sha256((inputs / lock_name).read_bytes()).hexdigest() != release.get(hash_name):
         raise SystemExit("Cannot download SDK dependencies: the captured install lock does not match the release pin.")
     if sys.argv[2] == "common":
         index = "https://pypi.org/simple"
@@ -113,10 +116,14 @@ def main():
     version, digest = release["version"], release["wheel_sha256"]
     name = f"provider_core-{version}-py3-none-any.whl"
     cached = POOL / name
-    origin = (cached.as_uri() if cached.is_file() else
+    cached_matches = False
+    if not cached.is_symlink() and cached.is_file():
+        with cached.open("rb") as stream:
+            cached_matches = hashlib.file_digest(stream, "sha256").hexdigest() == digest
+    origin = (cached.as_uri() if cached_matches else
               f"https://github.com/numpde/nmr-provider-tools/releases/download/v{version}/{name}")
     # An explicit candidate keeps the owned package off the third-party index.
-    download(sys.executable, inputs / "provider-core-install.lock", index=index,
+    download(sys.executable, inputs / lock_name, index=index,
              direct=f"provider-core @ {origin}#sha256={digest}")
 
 

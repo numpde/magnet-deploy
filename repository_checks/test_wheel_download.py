@@ -5,15 +5,144 @@ from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
+import json
+import runpy
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
+    def test_corrupt_cached_sdk_falls_back_to_its_release_without_replacing_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ('input', 'pool', 'stage', 'cache', 'release'):
+                (root / name).mkdir()
+            wheel_name = 'provider_core-0.5.0-py3-none-any.whl'
+            wheel = root / 'release' / wheel_name
+            with zipfile.ZipFile(wheel, 'w') as archive:
+                metadata = 'provider_core-0.5.0.dist-info'
+                archive.writestr(f'{metadata}/METADATA', 'Metadata-Version: 2.1\nName: provider-core\nVersion: 0.5.0\n')
+                archive.writestr(f'{metadata}/WHEEL', 'Wheel-Version: 1.0\nGenerator: authored-fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+                archive.writestr(f'{metadata}/RECORD', '')
+            issued = wheel.read_bytes()
+            issued_hash = sha256(issued).hexdigest()
+            cached = root / 'pool' / wheel_name
+            cached.write_bytes(issued + b'wrong-cache-bytes')
+            original = cached.read_bytes()
+            inode = cached.stat().st_ino
+            lock = f'provider-core==0.5.0 \\\n    --hash=sha256:{issued_hash}\n'.encode()
+            (root / 'input' / 'provider-core-install.lock').write_bytes(lock)
+            (root / 'input' / 'requirements.lock').write_bytes(b'')
+            (root / 'input' / 'provider-core-release.json').write_text(json.dumps({
+                'version': '0.5.0', 'wheel_sha256': issued_hash,
+                'install_lock_sha256': sha256(lock).hexdigest(),
+            }))
+            requests = []
+
+            class Handler(SimpleHTTPRequestHandler):
+                def do_GET(self):
+                    requests.append(self.path)
+                    super().do_GET()
+
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(root / 'release')))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                # Only the release host is redirected to this local fixture;
+                # the real helper and pip still select the source and check hashes.
+                code = '''
+from pathlib import Path
+import runpy, subprocess, sys
+root = Path(sys.argv[1])
+release_url = sys.argv[2]
+helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+main = helper['main']
+namespace = main.__globals__
+original_run = subprocess.run
+def local_run(command, **options):
+    command = list(command)
+    if '--index-url' in command:
+        command[command.index('--index-url') + 1] = release_url + '/simple/'
+    for index, argument in enumerate(command):
+        if argument.startswith('provider-core @ https://github.com/'):
+            name = argument.split('/')[-1].split('#')[0]
+            digest = argument.split('#', 1)[1]
+            command[index] = 'provider-core @ ' + release_url + '/' + name + '#' + digest
+    return original_run(command, **options)
+namespace.update(Path=lambda value: root/'input' if value == '/input' else Path(value),
+                 POOL=root/'pool', STAGE=root/'stage', PIP_CACHE=root/'cache')
+subprocess.run = local_run
+sys.argv = ['download-wheels.py', 'system', 'common']
+main()
+'''
+                environment = {
+                    key: value for key, value in os.environ.items()
+                    if key.lower() not in ('http_proxy', 'https_proxy', 'ftp_proxy', 'all_proxy', 'no_proxy')
+                }
+                result = subprocess.run([
+                    sys.executable, '-I', '-c', code, str(root),
+                    f'http://127.0.0.1:{server.server_port}',
+                ], capture_output=True, text=True, env=environment, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(requests.count('/' + wheel_name), 1)
+                self.assertEqual(cached.read_bytes(), original)
+                self.assertEqual(cached.stat().st_ino, inode)
+                staged = root / 'stage' / wheel_name
+                self.assertFalse(staged.is_symlink())
+                self.assertEqual(staged.read_bytes(), issued)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_acquisition_selects_and_verifies_the_lock_for_its_mode(self):
+        helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+        main = helper['main']
+        original_path = Path
+        for mode in ('common', 'native'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, stage, pool = (root / name for name in ('input', 'stage', 'pool'))
+                for directory in (inputs, stage, pool):
+                    directory.mkdir()
+                lock_name = 'provider-core-install.lock' if mode == 'common' else 'provider-core-native-install.lock'
+                hash_name = 'install_lock_sha256' if mode == 'common' else 'native_install_lock_sha256'
+                lock = inputs / lock_name
+                lock.write_bytes(b'authored-selected-lock')
+                (inputs / 'provider-core-release.json').write_text(json.dumps({
+                    'version': '0.5.0', 'wheel_sha256': '1' * 64,
+                    hash_name: sha256(lock.read_bytes()).hexdigest(),
+                }))
+                (inputs / 'Dockerfile.lock').write_text(
+                    'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
+                    '"--index-url", "https://example.invalid/simple"]\n'
+                )
+                calls = []
+                namespace = main.__globals__
+                with patch.dict(namespace, {
+                    'Path': lambda value: inputs if value == '/input' else original_path(value),
+                    'STAGE': stage, 'POOL': pool, 'seed_pool': lambda: None,
+                    'download': lambda python, selected, *args, **settings: calls.append((selected, settings)),
+                }), patch.object(sys, 'argv', ['download-wheels.py', 'system', mode]), \
+                        patch.object(namespace['venv'], 'create'), patch.object(namespace['subprocess'], 'run'):
+                    main()
+                    self.assertEqual(calls[-1][0], lock)
+                    self.assertIn('provider-core @ https://github.com/', calls[-1][1]['direct'])
+                    calls.clear()
+                    lock.write_bytes(b'tampered')
+                    (stage / '.tmp').rmdir()
+                    with self.assertRaises(SystemExit):
+                        main()
+                    self.assertEqual(calls, [])
+
     def test_partial_pool_reuses_bytes_and_bad_alias_leaves_original_unchanged(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

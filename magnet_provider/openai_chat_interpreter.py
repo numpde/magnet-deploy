@@ -20,6 +20,7 @@ from provider_core.chat import ChatEndpoint, ChatEndpointSpec, ChatFailed
 from provider_core.diagnostics import failure_evidence
 from provider_core.transport import ExchangeFailed, response_request_id
 from provider_core.result_verbosity import ResultVerbosity
+from provider_core.task_boundary import contain_task_exit
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
     MAX_INTERPRETER_ENDPOINTS, InterpreterEndpoint, InterpreterPrompt,
@@ -97,7 +98,7 @@ class OpenAIChatEndpoints:
     async def retire(self):
         for call in self._calls:
             call.stop()
-        results = await asyncio.gather(*(call.retire() for call in self._calls), return_exceptions=True)
+        results = await asyncio.gather(*(contain_task_exit(call.retire) for call in self._calls), return_exceptions=True)
         failures = [error for error in results if isinstance(error, BaseException)]
         if failures:
             raise BaseExceptionGroup("Interpreter endpoint retirement failed.", failures)

@@ -58,6 +58,21 @@ class _RunnerSessionTruncated(RunnerSessionError):
     """A peer closed the stream after starting, but before finishing, a frame."""
 
 
+class _UnexpectedNativeStream(Exception):
+    """Carry the original stream failure to the control owner before local stop."""
+
+    def __init__(self, cause):
+        self.cause = cause
+
+
+class _PostFrameValidationFailure(Exception):
+    """Retain the exact validator failure across the executor boundary."""
+
+    def __init__(self, cause):
+        super().__init__("Runner response validation failed.")
+        self.cause = cause
+
+
 class RunnerRequestIndeterminate(RuntimeError):
     """The request may have been delivered, but has no exact final response."""
 
@@ -206,6 +221,7 @@ class RunnerSession:
             request_snapshot,
         )
         self._active_request = operation
+        validation_failure = None
         try:
             # The socket timeout limits inactivity in an individual syscall. The
             # async deadline is separately necessary to bound a peer that keeps
@@ -219,22 +235,45 @@ class RunnerSession:
             if done:
                 try:
                     return operation.result()
+                except _UnexpectedNativeStream as error:
+                    try:
+                        await self._handle_unexpected_native_stream(error.cause)
+                    except BaseException:
+                        self.retire()
+                        raise
+                except _PostFrameValidationFailure as error:
+                    self.retire()
+                    validation_failure = error.cause
                 except BaseException:
                     self.retire()
                     raise
-            await self._retire_and_join(operation)
-            # Once the aggregate deadline expires, the owner cannot know whether
-            # its complete request was acquired. Preserve that uncertainty.
-            raise RunnerRequestIndeterminate(
-                "Runner response exceeded its aggregate waiting deadline; request outcome is unconfirmed."
-            ) from None
-        except asyncio.CancelledError:
-            await self._retire_and_join(operation)
-            raise
+            else:
+                validation_failure = await self._retire_and_join(operation)
+                # Once the aggregate deadline expires, the owner cannot know whether
+                # its complete request was acquired. Preserve that uncertainty.
+                raise RunnerRequestIndeterminate(
+                    "Runner response exceeded its aggregate waiting deadline; request outcome is unconfirmed."
+                ) from validation_failure
+        except asyncio.CancelledError as cancellation:
+            try:
+                validation_failure = await self._retire_and_join(operation)
+            except asyncio.CancelledError as repeated:
+                validation_failure = repeated.__cause__
+            if validation_failure is not None and validation_failure is not cancellation:
+                previous = cancellation.__cause__
+                if previous is not None and previous is not validation_failure:
+                    validation_failure = BaseExceptionGroup(
+                        "Runner cancellation retained independent validation failure.",
+                        (previous, validation_failure),
+                    )
+                raise cancellation from validation_failure
+            raise cancellation
         finally:
             self._active_request = None
             if self._connection.fileno() < 0:
                 self.retire()
+        if validation_failure is not None:
+            raise validation_failure
 
     def retire(self) -> None:
         """Make this boot permanently unusable and interrupt any active I/O."""
@@ -242,7 +281,7 @@ class RunnerSession:
         if self._retired:
             return
         if self._lifecycle is not None:
-            self._lifecycle.mark_interruption()
+            self._lifecycle.session.mark_interruption()
         self._retired = True
         try:
             self._connection.shutdown(socket.SHUT_RDWR)
@@ -254,6 +293,49 @@ class RunnerSession:
             # _retired makes every later call a no-op, so executor ownership must
             # end here even if socket abandonment hits a programming failure.
             self._executor.shutdown(wait=False)
+
+    async def _handle_unexpected_native_stream(self, cause):
+        from magnet_provider import runner_lifecycle
+
+        control = self._lifecycle
+        observation_failure = None
+        try:
+            await control.observe_retirement(wait_seconds=runner_lifecycle.observation_seconds())
+        except TimeoutError:
+            # Wait expiry leaves the SDK's original reader active. A completed
+            # reader failure is different and must remain in the evidence.
+            original = control.setup if control.reader is None else control.reader
+            if original is not None and original.done():
+                observation_failure = original.exception()
+        except (KeyboardInterrupt, SystemExit) as error:
+            raise BaseExceptionGroup(
+                "Scientific response and original native exit observation failed.",
+                (cause, error),
+            ) from None
+        except Exception as error:
+            observation_failure = error
+        native = control.session
+        self.retire()
+        if native.original_exit is not None:
+            raise NativeWorkerExited(native, cause) from cause
+        if isinstance(observation_failure, (KeyboardInterrupt, SystemExit)):
+            raise BaseExceptionGroup(
+                "Scientific response and original native exit observation failed.",
+                (cause, observation_failure),
+            ) from None
+        if observation_failure is not None and not isinstance(observation_failure, Exception):
+            raise observation_failure from cause
+        if isinstance(cause, RunnerSessionClosed):
+            detail = "Runner connection closed before a complete response"
+        elif isinstance(cause, _RunnerSessionTruncated):
+            detail = "Runner response frame was truncated"
+        else:
+            detail = f"Runner connection failed (errno={cause.errno} {errno.errorcode[cause.errno]}: {os.strerror(cause.errno)})"
+        evidence = cause if observation_failure is None else ExceptionGroup(
+            "Scientific response and original native exit observation failed.",
+            (cause, observation_failure),
+        )
+        raise RunnerRequestIndeterminate(f"{detail}; request outcome is unconfirmed.") from evidence
 
     async def aclose(self) -> None:
         """Retire the stream and join the operation that previously owned it."""
@@ -267,7 +349,7 @@ class RunnerSession:
     async def _retire_and_join(
         self,
         operation: asyncio.Future[tuple[RunnerTerminalOutcome, JsonValue]],
-    ) -> None:
+    ) -> BaseException | None:
         # Closing the stream interrupts the authoritative blocking codec. Join
         # it before releasing ownership so no late reader can consume data from
         # a request that its controller has already abandoned.
@@ -295,14 +377,18 @@ class RunnerSession:
                     owner_cancelled = True
             except Exception:
                 break
+        validation_failure = None
         try:
             operation.result()
         except asyncio.CancelledError:
             pass
+        except _PostFrameValidationFailure as error:
+            validation_failure = error.cause
         except Exception:
             pass
         if owner_cancelled:
-            raise asyncio.CancelledError()
+            raise asyncio.CancelledError() from validation_failure
+        return validation_failure
 
     def _exchange_with_timeout(
         self,
@@ -438,24 +524,15 @@ def _exchange_prepared_runner_request(
             interrupt_fd=None,
         )
     except (RunnerSessionClosed, _RunnerSessionTruncated, OSError) as error:
-        observation_failure = None
         if lifecycle is not None:
             unexpected_close = isinstance(error, (RunnerSessionClosed, _RunnerSessionTruncated)) or (
                 isinstance(error, OSError) and error.errno in (errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE)
             )
             if unexpected_close:
-                # The original control read is finite and begins only after
-                # unexpected scientific EOF, before any local close or stop.
-                from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
-                try:
-                    lifecycle.observe_retirement(deadline=time.monotonic() + RETIREMENT_SECONDS)
-                except Exception as failure:
-                    observation_failure = failure
-                if lifecycle.original_exit is not None:
-                    lifecycle.mark_interruption()
-                    abandon_runner_socket(connection)
-                    raise NativeWorkerExited(lifecycle, error) from error
-            lifecycle.mark_interruption()
+                # Hand the original EOF to the async control owner before any
+                # deliberate close can obscure whether the worker exited first.
+                raise _UnexpectedNativeStream(error) from error
+            lifecycle.session.mark_interruption()
         abandon_runner_socket(connection)
         if isinstance(error, RunnerSessionClosed):
             detail = "Runner connection closed before a complete response"
@@ -467,14 +544,10 @@ def _exchange_prepared_runner_request(
             detail = f"Runner connection failed (errno={error.errno} {errno.errorcode[error.errno]}: {os.strerror(error.errno)})"
         else:
             detail = "Runner connection failed"
-        cause = error if observation_failure is None else ExceptionGroup(
-            "Scientific response and original native exit observation failed.",
-            (error, observation_failure),
-        )
-        raise RunnerRequestIndeterminate(f"{detail}; request outcome is unconfirmed.") from cause
+        raise RunnerRequestIndeterminate(f"{detail}; request outcome is unconfirmed.") from error
     except BaseException:
         if lifecycle is not None:
-            lifecycle.mark_interruption()
+            lifecycle.session.mark_interruption()
         abandon_runner_socket(connection)
         raise
 
@@ -482,13 +555,13 @@ def _exchange_prepared_runner_request(
         outcome = validate_response(response, request_snapshot)
         if type(outcome) is not RunnerTerminalOutcome:
             raise TypeError("runner response validator returned an invalid outcome")
-    except BaseException:
+    except BaseException as error:
         # A complete response removes transport ambiguity, but any validation
         # failure still poisons the sequential stream.
         if lifecycle is not None:
-            lifecycle.mark_interruption()
+            lifecycle.session.mark_interruption()
         abandon_runner_socket(connection)
-        raise
+        raise _PostFrameValidationFailure(error) from None
     return outcome, response
 
 

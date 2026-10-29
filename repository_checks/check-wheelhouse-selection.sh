@@ -7,7 +7,8 @@ trap 'rm -rf -- "$work"' EXIT
 fixture="$work/repo"
 mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/containers/provider" "$work/bin"
 cp "$source_root/Makefile" "$source_root/requirements.lock" \
-    "$source_root/provider-core-install.lock" "$source_root/provider-core-release.json" "$fixture/"
+    "$source_root/provider-core-install.lock" "$source_root/provider-core-native-install.lock" \
+    "$source_root/provider-core-release.json" "$fixture/"
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
 for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py wheelhouse-proxy.py test-base-image.sh; do
@@ -35,6 +36,11 @@ case "$action" in
                 stage=${stage%,dst=/stage}
             fi
         done
+        if [[ "${!#}" == native ]]; then
+            [[ -f "$inputs/provider-core-native-install.lock" && ! -e "$inputs/provider-core-install.lock" ]]
+        else
+            [[ -f "$inputs/provider-core-install.lock" && ! -e "$inputs/provider-core-native-install.lock" ]]
+        fi
         printf '%s\n' authored-publication-bytes > "$stage/probe-1.0-py3-none-any.whl"
         printf '%s %s\n' "${!#}" "$(head -1 "$inputs/requirements.lock")" >> "$SELECTION_LOG"
         printf '%064d\n' "$(wc -l < "$SELECTION_LOG")"

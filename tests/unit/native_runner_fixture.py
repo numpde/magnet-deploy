@@ -12,7 +12,6 @@ import time
 from unittest.mock import patch
 
 from provider_core.runner_session import Retirement, RunnerStartupStopped, RunnerStartupUnavailable
-from provider_core.runner_protocol import LifecycleRejected
 import magnet_provider.native_runner_boot_owner as native_owner
 
 
@@ -25,6 +24,7 @@ def scripted_native_sessions():
 
         def __init__(self, path, *, role, expected_lock_identity, startup_seconds, retirement_seconds):
             self.path, self.role = path, role
+            self.retirement_seconds = retirement_seconds
             self.operation = format(len(sessions) + 1, "032x")
             self.science = None
             self.control_connected = False
@@ -64,18 +64,23 @@ def scripted_native_sessions():
             pass
 
         def observe_retirement(self, *, deadline=None):
-            raise LifecycleRejected('Fixture supplies no original native exit observation.')
-
-        def retire(self):
+            remaining = None if deadline is None else max(0, deadline - time.monotonic())
+            if not self.stopping.wait(remaining):
+                raise TimeoutError('Fixture retirement was not requested before its deadline')
             if self.science is not None and self.science.fileno() != -1:
                 raise AssertionError("Scientific fixture ownership was not closed before native retirement")
             self.retire_calls += 1
             self.retirement = Retirement(returncode=0, scratch_released=True)
+            return self.retirement
 
         def close(self):
             if self.control_connected and self.retirement is None:
                 raise AssertionError("Connected fixture ownership was released without retirement")
             self.close_calls += 1
 
-    with patch.object(native_owner, "LifecycleSession", Session):
+    # The scripted peer's replacement listener waits two seconds. Keep the
+    # observation wait short while retaining the original pending read.
+    with patch.object(native_owner, "LifecycleSession", Session), patch.object(
+        native_owner.runner_lifecycle, "observation_seconds", return_value=0.05,
+    ):
         yield sessions

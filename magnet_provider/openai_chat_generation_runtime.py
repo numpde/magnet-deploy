@@ -5,6 +5,8 @@ import asyncio
 from collections.abc import Callable
 from typing import Protocol, TypeVar
 
+from provider_core.task_boundary import contain_task_exit
+
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpoints
 
@@ -48,16 +50,16 @@ class OpenAIChatGenerationRuntime:
 
     async def _retire_once(self) -> None:
         if self._cleanup_task is None:
-            self._cleanup_task = asyncio.create_task(self._cleanup())
+            self._cleanup_task = asyncio.create_task(contain_task_exit(self._cleanup))
         await _join_cleanup(self._cleanup_task)
 
     async def _cleanup(self) -> None:
         operations = []
         if self._interpreter_endpoints is not None:
-            operations.append(("interpreter_endpoint_retire", self._interpreter_endpoints.retire()))
+            operations.append(("interpreter_endpoint_retire", self._interpreter_endpoints.retire))
         if self._generation_backend is not None:
-            operations.append(("generation_backend_close", self._generation_backend.aclose()))
-        results = await asyncio.gather(*(cleanup for _, cleanup in operations), return_exceptions=True)
+            operations.append(("generation_backend_close", self._generation_backend.aclose))
+        results = await asyncio.gather(*(contain_task_exit(cleanup) for _, cleanup in operations), return_exceptions=True)
         names, failures = [], []
         for (name, _), result in zip(operations, results, strict=True):
             if isinstance(result, BaseException):
@@ -65,7 +67,7 @@ class OpenAIChatGenerationRuntime:
                 failures.append(result)
         if failures:
             raise AnalysisRuntimeCleanupError(tuple(names)) from BaseExceptionGroup(
-                "Interpreter and generation backend cleanup failed.", failures,
+                "Interpreter or generation backend cleanup failed.", failures,
             )
 
 

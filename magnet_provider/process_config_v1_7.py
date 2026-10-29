@@ -1,4 +1,4 @@
-"""Decode generic provider policy from process configuration v1-6."""
+"""Decode generic provider policy from process configuration v1-7."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
-SCHEMA_ID = "magnet.provider.process.config.v1-6"
+SCHEMA_ID = "magnet.provider.process.config.v1-7"
 _Table = dict[str, object]
 _TOP_LEVEL = frozenset(
     {
@@ -41,7 +41,7 @@ _LANE_FIELDS = frozenset(
 )
 
 
-def decode_provider_policy_v1_6(
+def decode_provider_policy_v1_7(
     raw: bytes,
     /,
     *,
@@ -101,7 +101,7 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
     server = _closed_table(
         document,
         "server_a",
-        required=frozenset({"origin", "http_io_timeout_seconds", "retirement_seconds", "topology"}),
+        required=frozenset({"origin", "proxy_socket", "http_io_timeout_seconds", "retirement_seconds", "topology"}),
         optional=frozenset({"tls_ca_certificate_path"}),
     )
     shutdown = _closed_table(
@@ -128,6 +128,7 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         raise ValueError("provider configuration Server A TLS path is invalid")
     return ProviderSharedPolicy(
         server_a_origin=server["origin"],
+        server_a_proxy_socket=server["proxy_socket"],
         server_a_http_io_timeout_seconds=(
             server["http_io_timeout_seconds"]
         ),

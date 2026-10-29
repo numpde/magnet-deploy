@@ -31,8 +31,18 @@ class ProviderProcessFixtureContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.fixture["_initialize"](root)
+            prepare_route = runpy.run_path(
+                "/test-suites/integration/provider_route_fixture.py"
+            )["prepare_route"]
+            frozen_policy = root / "provider/process-v1-7.toml"
+            prepare_route(
+                root / "provider/provider.toml", frozen_policy,
+                root / "provider/route.compose.json",
+                network_id="a" * 64, fixture_ip="192.0.2.7",
+                image="sha256:" + "b" * 64, project="magnet-proof-default-contract",
+            )
             configured = self.fixture["PRODUCT"].configure(
-                (root / "provider/provider.toml").read_bytes()
+                frozen_policy.read_bytes()
             )
             expected_implementation_refs = tuple(
                 implementation.identity.implementation_ref

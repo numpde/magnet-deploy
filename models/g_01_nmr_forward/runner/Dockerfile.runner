@@ -46,13 +46,13 @@ RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/wheels,ro \
     && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
 
 # The same interpreter owns science and SDK imports. Refuse conflicting pins
-# before installing the full released closure from its selected offline grant.
+# before installing the released native SDK from its selected offline grant.
 ENV PROVIDER_CORE_IN_CONTAINER=1
-COPY provider-core-install.lock /tmp/provider-core-install.lock
+COPY provider-core-native-install.lock /tmp/provider-core-native-install.lock
 COPY scripts/install-native-sdk.py /tmp/install-native-sdk.py
 RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/sdk-wheels,ro \
-    python -B /tmp/install-native-sdk.py /tmp/provider-core-install.lock /tmp/sdk-wheels \
-    && rm /tmp/install-native-sdk.py /tmp/provider-core-install.lock
+    python -B /tmp/install-native-sdk.py /tmp/provider-core-native-install.lock /tmp/sdk-wheels \
+    && rm /tmp/install-native-sdk.py /tmp/provider-core-native-install.lock
 
 WORKDIR /opt/g01
 COPY --chown=0:0 models/g_01_nmr_forward/magnet/ magnet/

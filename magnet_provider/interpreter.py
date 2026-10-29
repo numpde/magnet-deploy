@@ -19,6 +19,7 @@ import re
 from typing import Generic, Protocol, TypeVar
 
 from provider_core.result_verbosity import ResultVerbosity
+from provider_core.task_boundary import contain_task_exit
 from provider_core.conversation import (
     ConversationFailed, TextCorrection, ToolConversation, ToolFinished, ToolRejected,
 )
@@ -287,7 +288,7 @@ async def _run_endpoint_conversation(endpoint, prompt, correction, dispatch):
         operation = error
         # Preserve the positive native fact before independent endpoint cleanup.
         # The scientific session retains and joins both exact cleanup owners.
-        error.endpoint_cleanup = asyncio.create_task(conversation.retire())
+        error.endpoint_cleanup = asyncio.create_task(contain_task_exit(conversation.retire))
         raise
     except BaseException as error:
         operation = error

@@ -10,7 +10,8 @@ import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
-from provider_core.deployment_binding import parse_deployment_bindings
+from provider_core.deployment_binding import BindingDefinitionRejected, parse_deployment_bindings
+from provider_core.deployment_route import NamedRouteVolume, RouteProjectionRejected, render_api_route
 import tomli_w
 
 from magnet_provider.canonical_json import canonical_json_bytes
@@ -19,6 +20,17 @@ from provider_core.credential import parse_provider_credential
 from magnet_provider_products.default import PRODUCT
 import magnet_provider.deployment_inputs as deployment_inputs
 from unittest.mock import patch
+
+
+_IMAGE = 'sha256:' + 'a' * 64
+_PROJECT = 'magnet-deploy-provider-fixture'
+_VALIDATION_PROJECT = _PROJECT + '-validation'
+
+
+def _route(binding):
+    return render_api_route(binding, image=_IMAGE, interpreter='/usr/local/bin/python',
+                            namespace=_PROJECT, uid=65532, gid=65532,
+                            storage=NamedRouteVolume(), input_sources={}, service_name='api')
 
 
 def _credential(provider_ref="provider:selected"):
@@ -67,6 +79,102 @@ def _grant(root, original, content):
 
 
 class DeploymentInputsTests(unittest.TestCase):
+    def test_validation_project_must_be_distinct_and_admitted_before_writing(self):
+        for validation_project, exception in (
+            (_PROJECT, ProviderInputFreezeRefused),
+            ('Invalid Project', RouteProjectionRejected),
+        ):
+            with self.subTest(validation_project=validation_project):
+                with self.assertRaises(exception):
+                    freeze_provider_inputs(
+                        PRODUCT, self.policy, self.definition, 'selected', self.output, self.runtime_bundle,
+                        input_root=self.grants, provider_image=_IMAGE, project=_PROJECT, deployment='fixture',
+                        validation_project=validation_project,
+                    )
+                self.assert_no_outputs()
+
+    def test_invalid_route_image_refusal_is_rendered_without_private_paths(self):
+        error = io.StringIO()
+        with redirect_stderr(error):
+            status = deployment_inputs.main(PRODUCT, [
+                'freeze', str(self.policy), str(self.definition), 'selected',
+                str(self.output), str(self.runtime_bundle), 'not-an-image-id', _PROJECT, 'fixture', _VALIDATION_PROJECT,
+            ])
+        self.assertEqual(status, 2)
+        self.assertIn('immutable full image ID', error.getvalue())
+        self.assertNotIn(str(self.root), error.getvalue())
+        self.assert_no_outputs()
+
+    def test_paths_include_only_the_selected_external_resolver(self):
+        selected, unselected = self.document["bindings"]
+        selected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/selected/resolv.conf",
+        }
+        unselected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/unselected/resolv.conf",
+        }
+        self.definition.write_bytes(_encode(self.document))
+        output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        self.addCleanup(output.close)
+        with patch.object(deployment_inputs.sys, "stdout", output):
+            status = deployment_inputs.main(PRODUCT, ["paths", str(self.definition), "selected"])
+        self.assertEqual(status, 0)
+        self.assertEqual(output.buffer.getvalue().split(b"\0")[:-1], sorted({
+            selected["api"]["credential_file"].encode(), selected["api"]["ca_file"].encode(),
+            b"/selected/resolv.conf",
+        }))
+
+    def test_freeze_captures_only_the_selected_external_resolver(self):
+        selected, unselected = self.document["bindings"]
+        selected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/selected/resolv.conf",
+        }
+        unselected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/unselected/missing-resolv.conf",
+        }
+        self.definition.write_bytes(_encode(self.document))
+        original = b"nameserver 192.0.2.53\noptions timeout:1\n"
+        source = _grant(self.grants, selected["route"]["resolver_file"], original)
+
+        self.freeze()
+
+        frozen = self.output / "config/api-resolv.conf"
+        self.assertEqual(frozen.read_bytes(), original)
+        source.write_bytes(b"nameserver 192.0.2.54\n")
+        self.assertEqual(frozen.read_bytes(), original)
+
+    def test_missing_or_nonregular_selected_resolver_refuses_before_output(self):
+        selected, unselected = self.document["bindings"]
+        selected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/selected/resolv.conf",
+        }
+        unselected["route"] = {
+            "mode": "external", "interface": "lo", "log_level": "INFO",
+            "resolver_file": "/unselected/missing-resolv.conf",
+        }
+        self.definition.write_bytes(_encode(self.document))
+        source = self.grants / "selected/resolv.conf"
+        source.parent.mkdir(parents=True)
+        for kind in ("missing", "directory", "symlink"):
+            with self.subTest(kind=kind):
+                if kind == "directory":
+                    source.mkdir()
+                elif kind == "symlink":
+                    source.symlink_to(self.grants / "unselected/missing-resolv.conf")
+                with self.assertRaisesRegex(ProviderInputFreezeRefused, "selected API resolver"):
+                    self.freeze()
+                self.assert_no_outputs()
+                if kind == "directory":
+                    source.rmdir()
+                elif kind == "symlink":
+                    source.unlink()
+        self.assertFalse((self.grants / "unselected/missing-resolv.conf").exists())
+
     def test_shared_credential_failure_reaches_the_freezer_cli_without_private_cause(self):
         marker = "private-key-input-marker"
         document = json.loads(self.credential)
@@ -81,7 +189,7 @@ class DeploymentInputsTests(unittest.TestCase):
         with patch.object(deployment_inputs, "freeze_provider_inputs", side_effect=freeze_with_grants), redirect_stderr(error):
             status = deployment_inputs.main(PRODUCT, [
                 "freeze", str(self.policy), str(self.definition), "selected",
-                str(self.output), str(self.runtime_bundle),
+                str(self.output), str(self.runtime_bundle), _IMAGE, _PROJECT, "fixture", _VALIDATION_PROJECT,
             ])
         self.assertEqual(status, 2)
         self.assertIn("signing credential", error.getvalue())
@@ -115,34 +223,38 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual(policy["server_a"]["origin"], "https://api.example.test")
         self.assertEqual((self.output / "secrets/provider.signing.private.json").read_bytes(), self.credential)
         self.assertEqual((self.output / "config/server-a-ca.crt").read_bytes(), self.ca)
-        selected["route"].update(mode="local", network_id="a" * 64)
+        selected["route"].update(mode="local", network_id="a" * 64,
+                                 addresses=["api.example.test=172.18.0.5"])
         binding = parse_deployment_bindings(_encode(self.document)).selected("selected")
-        local = delivery_compose(binding, self.runtime_bundle)
-        self.assertEqual(local["services"]["provider"]["extra_hosts"], {"api.example.test": "host-gateway"})
+        local = delivery_compose(binding, self.runtime_bundle, _route(binding), 'fixture')
+        self.assertEqual(local["services"]["provider"]["extra_hosts"], {"api.example.test": "172.18.0.5"})
         self.assertEqual(local["networks"]["provider-api"], {"external": True, "name": "a" * 64})
 
     def test_unreachable_addresses_refuse_before_reading_grants_or_writing(self):
         selected = self.document["bindings"][0]
         credential = self.grants / Path(selected["api"]["credential_file"]).relative_to("/")
         credential.unlink()
-        for origin, address in (
-            ("https://127.0.0.1", "127.0.0.1=127.0.0.1"),
-            ("https://0.0.0.0", "0.0.0.0=0.0.0.0"),
-            ("https://api.example.test", "api.example.test=0.0.0.0"),
+        for origin, address, mode, message in (
+            ("https://0.0.0.0", "0.0.0.0=0.0.0.0", "mapped", "unspecified address"),
+            ("https://api.example.test", "api.example.test=0.0.0.0", "mapped", "unspecified address"),
+            ("https://127.0.0.1", "127.0.0.1=127.0.0.1", "local", "loopback belongs to this proxy"),
         ):
             with self.subTest(origin=origin):
                 selected["api"]["origin"] = origin
                 selected["route"]["addresses"] = [address]
+                selected["route"]["mode"] = mode
+                if mode == "local":
+                    selected["route"]["network_id"] = "a" * 64
                 self.definition.write_bytes(_encode(self.document))
-                with self.assertRaisesRegex(ProviderInputFreezeRefused, "Cannot freeze producer HTTP routing"):
+                with self.assertRaisesRegex(BindingDefinitionRejected, message):
                     self.freeze()
                 self.assert_no_outputs()
 
-    def test_external_route_uses_producer_dns_without_publisher_resolver_grant(self):
+    def test_external_route_uses_frozen_resolver_for_proxy(self):
         selected = self.document["bindings"][0]
         selected["route"] = {
             "mode": "external", "interface": "lo", "log_level": "INFO",
-            "resolver_file": "/unavailable/publisher-resolv.conf",
+            "resolver_file": "/selected/publisher-resolv.conf",
         }
         self.definition.write_bytes(_encode(self.document))
         output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
@@ -152,14 +264,21 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(output.buffer.getvalue().split(b"\0")[:-1], sorted({
             selected["api"]["credential_file"].encode(), selected["api"]["ca_file"].encode(),
+            selected["route"]["resolver_file"].encode(),
         }))
+        _grant(self.grants, selected["route"]["resolver_file"], b"nameserver 192.0.2.53\n")
         self.freeze()
         overlay = json.loads((self.output / "config/delivery.compose.json").read_bytes())
         provider = overlay["services"]["provider"]
         for field in ("extra_hosts", "networks", "network_mode", "ports"):
             self.assertNotIn(field, provider)
         self.assertNotIn("networks", overlay)
-        self.assertEqual(len(provider["volumes"]), 2)
+        self.assertEqual(len(provider["volumes"]), 3)
+        proxy = next(service for service in overlay['services'].values()
+                     if service.get('labels', {}).get('org.nmr-provider-tools.route-role') == 'proxy')
+        self.assertIn({'type': 'bind', 'source': str(self.runtime_bundle / 'config/api-resolv.conf'),
+                       'target': '/etc/resolv.conf', 'read_only': True,
+                       'bind': {'create_host_path': False}}, proxy['volumes'])
         policy = tomllib.loads((self.output / "config/provider.toml").read_text())
         self.assertEqual(policy["server_a"]["origin"], "https://api.example.test")
         self.assertEqual((self.output / "secrets/provider.signing.private.json").read_bytes(), self.credential)
@@ -199,7 +318,9 @@ class DeploymentInputsTests(unittest.TestCase):
         self.runtime_bundle = Path("/private/frozen-generation")
 
     def freeze(self):
-        freeze_provider_inputs(PRODUCT, self.policy, self.definition, "selected", self.output, self.runtime_bundle, input_root=self.grants)
+        freeze_provider_inputs(PRODUCT, self.policy, self.definition, "selected", self.output, self.runtime_bundle,
+                               input_root=self.grants, provider_image=_IMAGE, project=_PROJECT, deployment='fixture',
+                               validation_project=_VALIDATION_PROJECT)
 
     def assert_no_outputs(self):
         self.assertEqual(list((self.output / "config").iterdir()), [])
@@ -223,7 +344,8 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual((self.output / "secrets/provider.signing.private.json").read_bytes(), self.credential)
         self.assertEqual((self.output / "config/server-a-ca.crt").read_bytes(), self.ca)
         binding = parse_deployment_bindings(self.definition.read_bytes()).selected("selected")
-        self.assertEqual(json.loads((self.output / "config/delivery.compose.json").read_bytes()), delivery_compose(binding, self.runtime_bundle))
+        self.assertEqual(json.loads((self.output / "config/delivery.compose.json").read_bytes()),
+                         delivery_compose(binding, self.runtime_bundle, _route(binding), 'fixture'))
         selected = self.document["bindings"][0]
         _grant(self.grants, selected["api"]["credential_file"], b"replaced")
         _grant(self.grants, selected["api"]["ca_file"], b"replaced")
@@ -238,12 +360,12 @@ class DeploymentInputsTests(unittest.TestCase):
         identity = parse_provider_credential(self.credential)
         for field in ("server_a", "signing_identity", "schema_id"):
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
-                runtime_policy_bytes(_encode(source | {field: "unowned"}), binding, identity)
+                runtime_policy_bytes(_encode(source | {field: "unowned"}), binding, identity, _route(binding).client_socket)
         for field, value in (("socket_path", "/other/api.sock"), ("socket_group_id", 1234)):
             policy = deepcopy(source)
             policy["delivery"][field] = value
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
-                runtime_policy_bytes(_encode(policy), binding, identity)
+                runtime_policy_bytes(_encode(policy), binding, identity, _route(binding).client_socket)
 
     def test_mismatch_and_missing_ca_refuse_before_writing(self):
         selected = self.document["bindings"][0]
@@ -259,7 +381,7 @@ class DeploymentInputsTests(unittest.TestCase):
 
     def test_overlay_grants_external_ipc_and_selected_route(self):
         binding = parse_deployment_bindings(self.definition.read_bytes()).selected("selected")
-        overlay = delivery_compose(binding, self.runtime_bundle)
+        overlay = delivery_compose(binding, self.runtime_bundle, _route(binding), 'fixture')
         provider = overlay["services"]["provider"]
         self.assertEqual(provider["group_add"], ["65531"])
         self.assertEqual(overlay["volumes"]["shared-delivery"], {"external": True, "name": binding.ipc_volume})
@@ -269,4 +391,4 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertNotIn("networks", overlay)
         self.document["bindings"][0]["route"].update(mode="local", network_id="a" * 64)
         local = parse_deployment_bindings(_encode(self.document)).selected("selected")
-        self.assertEqual(delivery_compose(local, self.runtime_bundle)["networks"]["provider-api"], {"external": True, "name": "a" * 64})
+        self.assertEqual(delivery_compose(local, self.runtime_bundle, _route(local), 'fixture')["networks"]["provider-api"], {"external": True, "name": "a" * 64})

@@ -175,7 +175,7 @@ def _write_provider_config(provider: Path) -> None:
     ).encode("utf-8")
     _write(
         provider / "provider.toml",
-        b'schema_id = "magnet.provider.process.config.v1-6"\n'
+        b'schema_id = "magnet.provider.process.config.v1-7"\n'
         b'product_id = "proart"\n\n'
         b"[signing_identity]\n"
         b'profile = "run"\n'

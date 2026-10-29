@@ -1682,6 +1682,7 @@ run_provider_check() (
         "provider proof for product $provider_product_id"
 
     local fixture_directory='' composition_snapshot='' normal_composition_snapshot=''
+    local cleanup_composition_snapshot=''
     local fixture_init_container="$project-fixture-init"
     local fixture_init_effect_possible=0 project_effect_possible=0
     local scenario_start_attempted=0
@@ -1691,6 +1692,42 @@ run_provider_check() (
         shift
         run_bounded "$deadline" docker compose -p "$project" \
             --project-directory "$repo_root" -f "$composition_snapshot" "$@"
+    }
+
+    require_owned_proof_containers() {
+        local rendered expected records row container service owner checkout deployment oneoff extra image entry expected_image
+        local -A observed_services=()
+        rendered="$(run_provider_check_compose 60s config --format json)" || return
+        expected="$(printf '%s' "$rendered" | python3 -B -P -c '
+import json, re, sys
+try:
+    for name, service in json.load(sys.stdin)["services"].items():
+        image = service["image"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+            raise ValueError()
+        print(name + "\t" + image)
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+')" || return
+        records="$(run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.project=$project" \
+            --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}')" || return
+        while IFS= read -r row; do
+            [[ -n "$row" ]] || continue
+            IFS=$'\t' read -r container service owner checkout deployment oneoff extra <<< "$row"
+            [[ "$container" =~ ^[0-9a-f]{64}$ && "$service" =~ ^[a-z0-9][a-z0-9_.-]*$ && "$owner" == "$project" && \
+                "$checkout" == "$repo_root" && "$deployment" == "$project" && \
+                "$oneoff" == False && -z "${extra:-}" ]] || return 1
+            [[ -z "${observed_services[$service]+present}" ]] || return 1
+            observed_services[$service]=1
+            expected_image=''
+            while IFS=$'\t' read -r entry image; do
+                [[ "$entry" != "$service" ]] || expected_image=$image
+            done <<< "$expected"
+            [[ -n "$expected_image" ]] || return 1
+            image="$(run_bounded 60s docker inspect --format '{{.Image}}' "$container")" || return
+            [[ "$image" == "$expected_image" ]] || return 1
+        done <<< "$records"
     }
 
 
@@ -1706,7 +1743,7 @@ run_provider_check() (
             fi
             printf '%s\n' \
                 "Provider proof cancellation returned immediately; init container $fixture_init_container, project $project, or private fixture $fixture_directory may remain." \
-                'Rerun the same make command to reconcile Docker state, then inspect and remove the printed fixture path if it remains.' >&2 || true
+                'Inspect the project and printed fixture path before retrying; retained containers may require their original frozen plan for reconciliation.' >&2 || true
             exit "$primary_status"
         fi
 
@@ -1727,6 +1764,12 @@ run_provider_check() (
         fi
 
         if (( project_effect_possible )); then
+            [[ -z "$cleanup_composition_snapshot" ]] || composition_snapshot=$cleanup_composition_snapshot
+            if ! ( require_owned_proof_containers ); then
+                printf 'Warning: provider proof project %s has unconfirmed container ownership; preserving it and fixture %s.\n' \
+                    "$project" "$fixture_directory" >&2 || true
+                (( primary_status != 0 )) || primary_status=1
+            else
             if (( primary_status != 0 && scenario_start_attempted )); then
                 run_provider_check_compose 60s kill >/dev/null 2>&1 || \
                     evidence_status=$?
@@ -1779,8 +1822,12 @@ run_provider_check() (
             fi
 
             cleanup_status=0
-            run_provider_check_compose 2m \
-                down --timeout 0 --volumes --remove-orphans || cleanup_status=$?
+            ( require_frozen_volume_ownership "$project" "$project" "$composition_snapshot" \
+                'The disposable proof may remain.' ) || cleanup_status=$?
+            if (( cleanup_status == 0 )); then
+                run_provider_check_compose 2m \
+                    down --timeout 0 --volumes --remove-orphans || cleanup_status=$?
+            fi
             if (( cleanup_status == 130 || cleanup_status == 143 )); then
                 exit_external_failure "$cleanup_status" \
                     "Provider proof cleanup was interrupted; project $project and fixture $fixture_directory may remain."
@@ -1790,6 +1837,7 @@ run_provider_check() (
                 printf 'Warning: could not remove provider proof project %s; preserving private fixture %s.\n' \
                     "$project" "$fixture_directory" >&2 || true
                 (( primary_status != 0 )) || primary_status=$cleanup_status
+            fi
             fi
         fi
 
@@ -1999,6 +2047,80 @@ run_provider_check() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: the private Compose snapshot could not be frozen as one nonempty read-only regular file.' \
         'No provider or runner service was started.'
+    cleanup_composition_snapshot=$composition_snapshot
+
+    # Bootstrap only the real fixture on the existing Compose-owned internal
+    # network. Keep this snapshot available to the EXIT trap until the final
+    # route-bearing plan is frozen.
+    local bootstrap_revision
+    capture_clean_checkout_revision bootstrap_revision provider-proof
+    [[ "$bootstrap_revision" == "$revision" ]] || fail \
+        'Cannot begin provider proof: checkout changed before fixture bootstrap.'
+    require_owned_proof_containers || fail \
+        'Cannot begin provider proof: the disposable project contains a container without matching ownership and image receipts. No service was changed.'
+    require_frozen_volume_ownership "$project" "$project" "$composition_snapshot" \
+        'No disposable service was started.'
+    project_effect_possible=1
+    run_provider_check_compose 2m down --timeout 0 --volumes --remove-orphans
+    scenario_start_attempted=1
+    run_provider_check_compose 3m up -d --wait --wait-timeout "$provider_startup_wait_seconds" \
+        --no-deps --no-build --pull never fixture
+    local bootstrap_fixture bootstrap_network_name bootstrap_network_record
+    local bootstrap_network bootstrap_internal bootstrap_owner bootstrap_key bootstrap_extra bootstrap_ip
+    bootstrap_fixture="$(run_provider_check_compose 60s ps -q --no-trunc --all fixture)" || return
+    [[ "$bootstrap_fixture" =~ ^[0-9a-f]{64}$ ]] || fail \
+        'Cannot continue provider proof: the bootstrapped fixture identity is unconfirmed.'
+    bootstrap_network_name="$(run_provider_check_compose 60s config --format json | python3 -B -P -c \
+        'import json,sys; print(json.load(sys.stdin)["networks"]["default"]["name"])')" || return
+    bootstrap_network_record="$(run_bounded 60s docker network inspect \
+        --format $'{{.Id}}\t{{.Internal}}\t{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.network"}}' \
+        "$bootstrap_network_name")" || fail \
+        'Cannot continue provider proof: the fixture network could not be inspected.'
+    IFS=$'\t' read -r bootstrap_network bootstrap_internal bootstrap_owner bootstrap_key bootstrap_extra <<< "$bootstrap_network_record"
+    [[ "$bootstrap_network_record" != *$'\n'* && "$bootstrap_network" =~ ^[0-9a-f]{64}$ && \
+       "$bootstrap_internal" == true && "$bootstrap_owner" == "$project" && "$bootstrap_key" == default && \
+       -z "${bootstrap_extra:-}" ]] || fail \
+        'Cannot continue provider proof: the exact fixture network lacks its internal project receipt.'
+    bootstrap_ip="$(run_bounded 60s docker inspect \
+        --format "{{range .NetworkSettings.Networks}}{{if eq .NetworkID \"$bootstrap_network\"}}{{.IPAddress}}{{end}}{{end}}" \
+        "$bootstrap_fixture")" || fail \
+        'Cannot continue provider proof: the fixture network address could not be observed.'
+    [[ "$bootstrap_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail \
+        'Cannot continue provider proof: the fixture has no single IPv4 address on its internal network.'
+
+    # The same disposable init receipt owns this offline helper and its two
+    # exclusive outputs; neither credentials nor SDK source are copied.
+    fixture_init_effect_possible=1
+    status=0
+    run_bounded 60s docker run --name "$fixture_init_container" \
+        --label "io.magnet.checkout=$repo_root" --label "io.magnet.proof-project=$project" \
+        --label "io.magnet.operation=$provider_fixture_init_operation" --network none \
+        --user "$operator_uid:$operator_gid" --volume "$fixture_directory:/out" \
+        --entrypoint python "$fixture_image_id" -I -B /test-suites/integration/provider_route_fixture.py \
+        --policy /out/provider/provider.toml --policy-output /out/provider/provider.route.toml \
+        --compose-output /out/route.compose.json --network-id "$bootstrap_network" \
+        --fixture-ip "$bootstrap_ip" --image "$provider_image_id" --project "$project" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot continue provider proof: the selected fixture route could not be rendered.'
+    reconcile_owned_provider_fixture_init_container "$project" "$fixture_init_container"
+    fixture_init_effect_possible=0
+    setfacl -m "$provider_fixture_file_acl" "$provider_fixture/provider.route.toml" || fail \
+        'Cannot continue provider proof: the provider cannot read its frozen route policy.'
+    export PROVIDER_CONFIG_PATH="$provider_fixture/provider.route.toml"
+    compose_files+=(-f "$fixture_directory/route.compose.json")
+    rendered_composition="$(render_provider_proof_compose "$scenario" "$project" "${compose_files[@]}")" || fail \
+        'Cannot continue provider proof: the SDK route topology could not be rendered.'
+    local route_snapshot="$fixture_directory/compose-route.yml"
+    freeze_compose_snapshot "$route_snapshot" "$rendered_composition" || fail \
+        'Cannot continue provider proof: the SDK route topology could not be frozen.'
+    composition_snapshot=$route_snapshot
+    local current_fixture current_ip
+    current_fixture="$(run_provider_check_compose 60s ps -q --no-trunc --all fixture)" || return
+    current_ip="$(run_bounded 60s docker inspect \
+        --format "{{range .NetworkSettings.Networks}}{{if eq .NetworkID \"$bootstrap_network\"}}{{.IPAddress}}{{end}}{{end}}" \
+        "$bootstrap_fixture")" || return
+    [[ "$current_fixture" == "$bootstrap_fixture" && "$current_ip" == "$bootstrap_ip" ]] || fail \
+        'Cannot continue provider proof: the fixture identity or observed address changed after route rendering.'
 
     if [[ "$scenario" == g01-recovery ]]; then
         normal_composition_snapshot=$composition_snapshot
@@ -2006,7 +2128,7 @@ run_provider_check() (
         local fault_override="$fixture_directory/projection-fault.yml"
         freeze_compose_snapshot "$fault_override" \
             $'services:\n  runner-g01:\n    command: [/opt/g01/runner/serve.sh, --projection-failure-check]' || fail \
-            'Cannot begin G01 recovery proof: the diagnostic runner command could not be frozen. No service was started.'
+            'Cannot begin G01 recovery proof: the diagnostic runner command could not be frozen. No provider or runner was started.'
         status=0
         rendered_composition="$(
             run_bounded 60s docker compose -p "$project" \
@@ -2014,9 +2136,9 @@ run_provider_check() (
                 -f "$normal_composition_snapshot" -f "$fault_override" config
         )" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
-            'Cannot begin G01 recovery proof: Docker Compose could not render the fault topology. No service was started.'
+            'Cannot begin G01 recovery proof: Docker Compose could not render the fault topology. No provider or runner was started.'
         freeze_compose_snapshot "$composition_snapshot" "$rendered_composition" || fail \
-            'Cannot begin G01 recovery proof: the fault topology could not be frozen. No service was started.'
+            'Cannot begin G01 recovery proof: the fault topology could not be frozen. No provider or runner was started.'
     fi
 
     local confirmed_revision
@@ -2024,11 +2146,37 @@ run_provider_check() (
     [[ "$confirmed_revision" == "$revision" ]] || fail \
         'Cannot begin provider proof: the checkout revision changed after the disposable topology was rendered. No provider or runner service was started.'
 
-    # From this point a failed Docker call may have partially committed.
-    project_effect_possible=1
-    run_provider_check_compose 2m down --timeout 0 --volumes --remove-orphans
-    scenario_start_attempted=1
-    run_provider_check_compose 3m up -d --no-build --pull never
+    # Start and verify the generated proxy only after the fixture identity is
+    # stable; its dependency runs the SDK initializer for the private volume.
+    local proof_proxy proof_initializer proof_initializer_id proof_initializer_receipt
+    proof_proxy="$(api_route_service "$project" "$composition_snapshot" "$project" "$provider_image_id" proxy)" || fail \
+        'Cannot continue provider proof: the frozen SDK proxy role is invalid.'
+    proof_initializer="$(api_route_service "$project" "$composition_snapshot" "$project" "$provider_image_id" initializer)" || fail \
+        'Cannot continue provider proof: the frozen SDK initializer role is invalid.'
+    require_frozen_volume_ownership "$project" "$project" "$composition_snapshot" \
+        'The disposable fixture is running; no provider was started.'
+    cleanup_composition_snapshot=$composition_snapshot
+    run_provider_check_compose 3m up -d --wait --wait-timeout "$provider_startup_wait_seconds" \
+        --no-recreate --no-build --pull never "$proof_proxy"
+    require_running_service_image "$project" "$composition_snapshot" "$proof_proxy" "$provider_image_id" \
+        'The disposable proof route may remain.' "$project"
+    proof_initializer_id="$(run_provider_check_compose 60s ps -q --no-trunc --all "$proof_initializer")" || return
+    [[ "$proof_initializer_id" =~ ^[0-9a-f]{64}$ ]] || fail \
+        'Cannot continue provider proof: the SDK route initializer identity is unconfirmed.'
+    proof_initializer_receipt="$(run_bounded 60s docker inspect \
+        --format $'{{.Image}}\t{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' \
+        "$proof_initializer_id")" || return
+    [[ "$proof_initializer_receipt" == "$provider_image_id"$'\t'exited$'\t'0$'\t'false ]] || fail \
+        'Cannot continue provider proof: the exact SDK route initializer did not complete cleanly.'
+    current_fixture="$(run_provider_check_compose 60s ps -q --no-trunc --all fixture)" || return
+    current_ip="$(run_bounded 60s docker inspect \
+        --format "{{range .NetworkSettings.Networks}}{{if eq .NetworkID \"$bootstrap_network\"}}{{.IPAddress}}{{end}}{{end}}" \
+        "$bootstrap_fixture")" || return
+    [[ "$current_fixture" == "$bootstrap_fixture" && "$current_ip" == "$bootstrap_ip" ]] || fail \
+        'Cannot continue provider proof: the fixture changed while its SDK route started.'
+    # Keep the observed fixture alive while starting the remaining services.
+    run_provider_check_compose 3m up -d --no-recreate --no-build --pull never
+
 
     local fixture_container delivery_container provider_container service container
     local -a runner_containers=()
@@ -2464,10 +2612,11 @@ append_frozen_product_compose_files() {
 }
 
 render_deployment_composition() (
-    [[ $# -eq 8 ]] || fail \
+    [[ $# -eq 8 || $# -eq 9 ]] || fail \
         'selected deployment renderer received incomplete inputs'
     local deployment=$1 provider_image=$2 platform=$3 bundle=$4
     local targets_name=$5 images_name=$6 gpus_name=$7 delivery_overlay=$8
+    local compose_project=${9:-$deployment_project_prefix-$deployment}
     local -a compose_files=()
     export_frozen_provider_inputs \
         "$deployment" "$provider_image" "$platform" "$bundle" || return
@@ -2475,7 +2624,7 @@ render_deployment_composition() (
         "$targets_name" "$images_name" "$gpus_name" "$bundle" compose_files || return
     require_source_file "$delivery_overlay" || return
     compose_files+=(-f "$delivery_overlay")
-    render_selected_compose_files "$deployment" compose_files
+    render_selected_compose_files "$deployment" compose_files "$compose_project"
 )
 
 freeze_implementation_input_bundle() {
@@ -2490,7 +2639,7 @@ freeze_implementation_input_bundle() {
 
 run_provider_input_helper() {
     local deployment=$1 project=$2 image=$3 stage=$4 mode=$5 runtime_bundle=$6
-    local validator="$project-startup-validation" status=0 path
+    local validator="$project-startup-validation" status=0 path validation_project
     local -a arguments=(provider-inputs paths /input/delivery-bindings.toml "$DELIVERY_BINDING_INPUT")
     local -a mounts=(--mount "type=bind,src=$stage/.inputs/delivery-bindings.toml,dst=/input/delivery-bindings.toml,readonly")
     if [[ "$mode" == capture ]]; then
@@ -2500,8 +2649,9 @@ run_provider_input_helper() {
             --mount "type=bind,src=$DELIVERY_BINDINGS_INPUT,dst=/input/live-bindings.toml,readonly" \
             --mount "type=bind,src=$stage/.inputs,dst=/output")
     elif [[ "$mode" == freeze ]]; then
+        validation_project="$(validation_project_for_bundle "$project" "$runtime_bundle")" || return
         arguments=(provider-inputs freeze /input/provider-policy.toml /input/delivery-bindings.toml \
-            "$DELIVERY_BINDING_INPUT" /output "$runtime_bundle")
+            "$DELIVERY_BINDING_INPUT" /output "$runtime_bundle" "$image" "$project" "$deployment" "$validation_project")
         mounts+=(--mount "type=bind,src=$stage/.inputs/provider-policy.toml,dst=/input/provider-policy.toml,readonly" \
             --mount "type=bind,src=$stage/config,dst=/output/config" \
             --mount "type=bind,src=$stage/secrets,dst=/output/secrets")
@@ -2509,7 +2659,7 @@ run_provider_input_helper() {
         mapfile -d '' -t selected_paths < "$stage/.inputs/paths"
         for path in "${selected_paths[@]}"; do
             [[ -f "$path" && ! -L "$path" ]] || fail \
-                'Cannot freeze the selected API inputs: a named credential or CA is not a regular non-symlink file.'
+                'Cannot freeze the selected API inputs: a credential, CA certificate or resolver is not a regular non-symlink file.'
             mounts+=(--mount "type=bind,src=$path,dst=/grants$path,readonly")
         done
     fi
@@ -2563,7 +2713,9 @@ stage_deployment_input_bundle() {
         "$provider_image" "$stage_output" freeze "$bundle_output" || return
     local generated
     for generated in "$stage_output/config/provider.toml" "$stage_output/config/delivery.compose.json" \
-        "$stage_output/secrets/provider.signing.private.json" "$stage_output/config/server-a-ca.crt"; do
+        "$stage_output/config/validation-route.compose.json" \
+        "$stage_output/secrets/provider.signing.private.json" "$stage_output/config/server-a-ca.crt" \
+        "$stage_output/config/api-resolv.conf"; do
         [[ ! -e "$generated" ]] || provider_input_apply_file_acl "$generated" || return
     done
     rm -rf -- "$stage_output/.inputs" || return
@@ -2615,9 +2767,10 @@ prune_superseded_input_bundles() (
 render_selected_compose_files() {
     local deployment=$1
     local -n files=$2
+    local compose_project=${3:-$deployment_project_prefix-$deployment}
     local rendered status=0
     rendered="$(run_bounded 60s docker compose \
-        -p "$deployment_project_prefix-$deployment" \
+        -p "$compose_project" \
         --project-directory "$repo_root" "${files[@]}" config)" || status=$?
     (( status == 0 )) || return "$status"
     [[ -n "$rendered" ]] || fail \
@@ -2859,6 +3012,164 @@ reconcile_owned_provider_validation_container() {
     fi
 }
 
+# Derive the validation namespace even when a retained snapshot is missing;
+# the freezer receives this exact value for its route projection.
+validation_project_for_bundle() {
+    local project=$1 bundle=$2 suffix
+    suffix="$(printf '%s' "${bundle##*/}" | od -An -v -tx1 | tr -d ' \n')" || return
+    [[ -n "$suffix" && "$suffix" =~ ^[0-9a-f]+$ ]] || return 1
+    printf '%s-%s\n' "$project" "$suffix"
+}
+
+reconcile_validation_route() {
+    local deployment=$1 project=$2 composition=$3
+    local validator="$project-startup-validation" records row name owner label extra status=0
+    local container service role binding image expected
+    reconcile_owned_provider_validation_container "$deployment" "$project" "$validator"
+    require_deployment_resource_ownership "$deployment" "$project"
+    require_frozen_volume_ownership "$deployment" "$project" "$composition" 'No existing provider was stopped.'
+    records="$(run_bounded 60s docker ps -a --no-trunc \
+        --filter "label=com.docker.compose.project=$project" \
+        --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "org.nmr-provider-tools.route-role"}}\t{{.Label "org.nmr-provider-tools.binding"}}')" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot reconcile the validation route: its containers could not be inspected. The incumbent was not stopped.'
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r container service role binding extra <<< "$row"
+        [[ "$container" =~ ^[0-9a-f]{64}$ && ( "$role" == proxy || "$role" == initializer ) && \
+            -n "$binding" && -z "${extra:-}" ]] || fail \
+            'Cannot reconcile the validation route: a container lacks its route ownership receipt. The incumbent was not stopped.'
+        image="$(run_bounded 60s docker inspect --format '{{.Image}}' "$container")" || fail \
+            'Cannot reconcile the validation route: a container image could not be inspected. The incumbent was not stopped.'
+        expected="$(api_route_service "$project" "$composition" "$deployment" "$image" "$role" "$binding")" || fail \
+            'Cannot reconcile the validation route: its retained container does not match the frozen route. The incumbent was not stopped.'
+        [[ "$service" == "$expected" ]] || fail \
+            'Cannot reconcile the validation route: its service does not match the frozen route. The incumbent was not stopped.'
+    done <<< "$records"
+    records="$(run_bounded 60s docker volume ls \
+        --filter "label=com.docker.compose.project=$project" \
+        --format '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "io.magnet.deployment"}}')" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot reconcile the validation route: its volumes could not be inspected. The incumbent was not stopped.'
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r name owner label extra <<< "$row"
+        [[ -n "$name" && "$owner" == "$project" && "$label" == "$deployment" && -z "${extra:-}" ]] || fail \
+            'Cannot reconcile the validation route: a retained volume has missing or foreign ownership. The incumbent was not stopped.'
+    done <<< "$records"
+    status=0
+    run_captured_deployment_compose 2m "$project" "$composition" \
+        down --volumes --remove-orphans || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot reconcile the validation route: its containers and private volumes may remain. The incumbent was not stopped.'
+    records="$(run_bounded 60s docker ps -aq --no-trunc \
+        --filter "label=com.docker.compose.project=$project")" || status=$?
+    (( status == 0 )) && [[ -z "$records" ]] || fail \
+        'Cannot confirm validation route retirement: a container may remain. The incumbent was not stopped.'
+    records="$(run_bounded 60s docker volume ls \
+        --filter "label=com.docker.compose.project=$project" --format '{{.Name}}')" || status=$?
+    (( status == 0 )) && [[ -z "$records" ]] || fail \
+        'Cannot confirm validation route retirement: a private volume may remain. The incumbent was not stopped.'
+}
+
+reconcile_retained_validation_routes() {
+    local deployment=$1 project=$2 root=$3 current=$4 bundle validation_project records status
+    for bundle in "$root"/generation-*; do
+        [[ ( -e "$bundle" || -L "$bundle" ) && "$bundle" != "$current" ]] || continue
+        validation_project="$(validation_project_for_bundle "$project" "$bundle")" || return
+        if [[ -d "$bundle" && ! -L "$bundle" && -f "$bundle/validation-route.compose.yml" && ! -L "$bundle/validation-route.compose.yml" ]]; then
+            reconcile_validation_route "$deployment" "$validation_project" "$bundle/validation-route.compose.yml"
+        else
+            status=0
+            records="$(run_bounded 60s docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$validation_project")" || status=$?
+            (( status == 0 )) && [[ -z "$records" ]] || fail \
+                'Cannot prune an earlier input generation: its validation project may still have containers.'
+            records="$(run_bounded 60s docker volume ls --filter "label=com.docker.compose.project=$validation_project" --format '{{.Name}}')" || status=$?
+            (( status == 0 )) && [[ -z "$records" ]] || fail \
+                'Cannot prune an earlier input generation: its validation project may still have volumes.'
+        fi
+    done
+}
+
+require_frozen_volume_ownership() {
+    local deployment=$1 project=$2 composition=$3 effect_state=$4 rendered selected inventory logical actual row receipt owner observed deployment_label extra status=0
+    rendered="$(run_captured_deployment_compose 60s "$project" "$composition" config --format json)" || fail \
+        'Cannot inspect frozen route volumes: Docker Compose could not read the plan.' "$effect_state"
+    selected="$(printf '%s' "$rendered" | python3 -B -P -c '
+import json, re, sys
+try:
+    volumes = json.load(sys.stdin).get("volumes", {})
+    for logical, settings in volumes.items():
+        if settings.get("external", False):
+            continue
+        actual = settings["name"]
+        if not all(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", value) for value in (logical, actual)):
+            raise ValueError()
+        print(logical + "\t" + actual)
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+')" || fail 'Cannot inspect the frozen route volumes: its Compose plan is invalid.' "$effect_state"
+    inventory="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot inspect frozen route volumes: Docker volume inventory is unavailable.' "$effect_state"
+    while IFS=$'\t' read -r logical actual extra; do
+        [[ -n "$logical" && -n "$actual" && -z "${extra:-}" ]] || continue
+        compose_inventory_contains "$inventory" "$actual" || continue
+        status=0
+        receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}' "$actual")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot inspect a frozen route volume: Docker could not confirm its ownership.' "$effect_state"
+        IFS=$'\t' read -r owner observed deployment_label extra <<< "$receipt"
+        [[ "$owner" == "$project" && "$observed" == "$logical" && "$deployment_label" == "$deployment" && -z "${extra:-}" ]] || fail \
+            "Cannot use frozen route volume $actual: its ownership does not match this deployment." "$effect_state"
+    done <<< "$selected"
+}
+
+api_route_service() {
+    local project=$1 composition=$2 deployment=$3 image=$4 role=${5:-proxy} binding=${6:-} rendered
+    rendered="$(run_captured_deployment_compose 60s "$project" "$composition" config --format json)" || return
+    printf '%s' "$rendered" | python3 -B -P -c '
+import json, sys
+project, deployment, image, selected, expected_binding = sys.argv[1:]
+try:
+    services = json.load(sys.stdin)["services"]
+    names = {"proxy": "api", "initializer": "api-init"}
+    bindings = {}
+    for role, name in names.items():
+        service = services[name]
+        labels = service.get("labels", {})
+        if (labels.get("org.nmr-provider-tools.route-role") != role
+            or labels.get("org.nmr-provider-tools.route") != project
+            or labels.get("io.magnet.deployment") != deployment
+            or service.get("image") != image):
+            raise ValueError()
+        bindings[role] = labels.get("org.nmr-provider-tools.binding")
+    if not bindings["proxy"] or bindings["proxy"] != bindings["initializer"]:
+        raise ValueError()
+    dependency = services["api"].get("depends_on", {}).get("api-init", {})
+    if dependency.get("condition") != "service_completed_successfully":
+        raise ValueError()
+    if expected_binding and bindings[selected] != expected_binding:
+        raise ValueError()
+    print(names[selected])
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+' "$project" "$deployment" "$image" "$role" "$binding"
+}
+
+start_api_route() {
+    local deployment=$1 project=$2 composition=$3 image=$4 effect_state=$5 service status=0
+    require_frozen_volume_ownership "$deployment" "$project" "$composition" "$effect_state"
+    service="$(api_route_service "$project" "$composition" "$deployment" "$image")" || fail \
+        'Cannot start the API route: its frozen composition does not identify exactly one proxy.' "$effect_state"
+    run_captured_deployment_compose 3m "$project" "$composition" \
+        up -d --wait --wait-timeout "$provider_startup_wait_seconds" --no-build --pull never "$service" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot start the API route: proxy readiness was not confirmed.' "$effect_state"
+    require_running_service_image "$project" "$composition" "$service" "$image" \
+        "$effect_state The API route may have started; its state must be inspected." "$deployment"
+}
+
 # Ownership was admitted before this call. Stop without an automatic kill,
 # then require the exact incumbent's clean exit before changing its runners.
 stop_provider_and_require_stable_stop() {
@@ -3043,10 +3354,19 @@ run_deployment_up() (
     require_provider_contract_inventory \
         "$provider_image_id" "$provider_contract_inventory"
     local bundle_stage='' bundle_directory='' composition_snapshot=''
+    local validation_project='' validation_snapshot='' validation_started=0
     local bundle_may_be_referenced=0
     cleanup_deployment_up() {
         local operation_status=$? cleanup_status=0
         trap - EXIT
+        if (( validation_started )); then
+            if (reconcile_validation_route "$deployment" "$validation_project" "$validation_snapshot"); then
+                validation_started=0
+            else
+                cleanup_status=$?
+                printf '%s\n' 'Validation route cleanup is unconfirmed; its input generation remains retained.' >&2
+            fi
+        fi
         if [[ -n "$bundle_stage" && \
             ( -e "$bundle_stage" || -L "$bundle_stage" ) ]] && (( ! bundle_may_be_referenced )); then
             remove_deployment_input_tree \
@@ -3062,6 +3382,9 @@ run_deployment_up() (
                 printf 'Provider input cleanup was interrupted; the private directory may remain: %s\n' \
                     "${bundle_stage:-$bundle_directory}" >&2 || true
                 operation_status=$cleanup_status
+            elif (( validation_started )); then
+                printf 'Validation route cleanup remains unconfirmed; no input generation was removed: %s\n' \
+                    "${bundle_stage:-$bundle_directory}" >&2 || true
             elif (( operation_status == 0 )); then
                 printf 'Provider replacement reached healthy readiness, but unpublished input staging could not be removed: %s\n' \
                     "${bundle_stage:-$bundle_directory}" >&2 || true
@@ -3135,6 +3458,16 @@ run_deployment_up() (
         'Cannot begin provider replacement: the private Compose snapshot could not be frozen as one nonempty read-only regular file. No existing provider was stopped.'
     require_selected_compose_topology \
         "$project" "$bundle_stage/compose.yml"
+    local validation_rendered
+    validation_project="$(validation_project_for_bundle "$project" "$bundle_directory")" || fail \
+        'Cannot begin provider replacement: the validation project identity could not be derived. No existing provider was stopped.'
+    validation_rendered="$(render_deployment_composition \
+        "$deployment" "$provider_image_id" "$image_platform" "$bundle_directory" \
+        selected_targets runner_images selected_gpus "$bundle_stage/config/validation-route.compose.json" \
+        "$validation_project")" || fail \
+        'Cannot begin provider replacement: the validation route composition could not be rendered. No existing provider was stopped.'
+    freeze_compose_snapshot "$bundle_stage/validation-route.compose.yml" "$validation_rendered" || fail \
+        'Cannot begin provider replacement: the validation route snapshot could not be frozen. No existing provider was stopped.'
     status=0
     publish_deployment_input_bundle \
         "$bundle_stage" "$bundle_directory" || status=$?
@@ -3150,16 +3483,21 @@ run_deployment_up() (
     [[ "$confirmed_revision" == "$revision" ]] || fail \
         'Cannot begin provider replacement: the checkout revision changed while the deployment composition was selected. No existing provider was stopped.' \
         'Rerun the operation from the current clean checkout.'
-    local validation_container="$project-startup-validation"
-    reconcile_owned_provider_validation_container \
-        "$deployment" "$project" "$validation_container"
+    local validation_container="$validation_project-startup-validation"
     require_deployment_resource_ownership "$deployment" "$project"
+    reconcile_retained_validation_routes "$deployment" "$project" \
+        "$secret_directory/bundles" "$bundle_directory"
 
     status=0
     # A timed-out validator can survive its client. From this point onward the
     # generation stays available until container ownership can be inspected.
     bundle_may_be_referenced=1
-    run_captured_deployment_compose 60s "$project" "$composition_snapshot" \
+    validation_snapshot="$bundle_directory/validation-route.compose.yml"
+    validation_started=1
+    reconcile_validation_route "$deployment" "$validation_project" "$validation_snapshot"
+    start_api_route "$deployment" "$validation_project" "$validation_snapshot" "$provider_image_id" \
+        'No existing provider was stopped.'
+    run_captured_deployment_compose 60s "$validation_project" "$validation_snapshot" \
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \
         --rm --no-deps --no-TTY provider \
@@ -3174,7 +3512,7 @@ run_deployment_up() (
     # Use the same frozen candidate network, mounts and identity before the
     # incumbent is stopped. This signed read creates no Attempt or model work.
     status=0
-    run_captured_deployment_compose 60s "$project" "$composition_snapshot" \
+    run_captured_deployment_compose 60s "$validation_project" "$validation_snapshot" \
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \
         --rm --no-deps --no-TTY provider \
@@ -3189,10 +3527,16 @@ run_deployment_up() (
     # Successful --rm owns normal validator retirement. Re-admission proves
     # no foreign or one-off project container remains and any canonical
     # retained volumes still carry this deployment's ownership receipt.
+    reconcile_validation_route "$deployment" "$validation_project" "$validation_snapshot"
+    validation_started=0
     require_deployment_resource_ownership "$deployment" "$project"
+    require_frozen_volume_ownership "$deployment" "$project" "$composition_snapshot" 'No existing provider was stopped.'
 
     stop_provider_and_require_stable_stop \
         "$deployment" "$project" "$composition_snapshot"
+
+    start_api_route "$deployment" "$project" "$composition_snapshot" "$provider_image_id" \
+        'The incumbent provider is stopped or absent.'
 
     reconcile_selected_runners \
         "$project" "$composition_snapshot" runner_images "$deployment"
@@ -3598,6 +3942,22 @@ retain_status_runner() {
     counts[$service]=0
 }
 
+is_owned_api_route_container() {
+    local container=$1 project=$2 deployment=$3 service=$4 receipt status=0 route role binding owner snapshot image extra bundle expected
+    receipt="$(run_bounded 60s docker inspect --format $'{{index .Config.Labels "org.nmr-provider-tools.route"}}\t{{index .Config.Labels "org.nmr-provider-tools.route-role"}}\t{{index .Config.Labels "org.nmr-provider-tools.binding"}}\t{{index .Config.Labels "io.magnet.deployment"}}\t{{index .Config.Labels "com.docker.compose.project.config_files"}}\t{{.Image}}' "$container")" || status=$?
+    (( status == 0 )) || return "$status"
+    IFS=$'\t' read -r route role binding owner snapshot image extra <<< "$receipt"
+    [[ "$route" == "$project" && ( "$role" == proxy || "$role" == initializer ) && \
+        -n "$binding" && "$owner" == "$deployment" && -z "${extra:-}" && \
+        "$snapshot" == */compose.yml && "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+    bundle=${snapshot%/compose.yml}
+    [[ "${bundle%/*}" == "$repo_root/secrets/deployments/$deployment/bundles" && \
+        "${bundle##*/}" == generation-* && -d "$bundle" && ! -L "$bundle" && \
+        -f "$snapshot" && ! -L "$snapshot" ]] || return 1
+    expected="$(api_route_service "$project" "$snapshot" "$deployment" "$image" "$role" "$binding")" || return 1
+    [[ "$expected" == "$service" ]]
+}
+
 run_deployment_status() {
     local deployment
     resolve_observed_deployment deployment
@@ -3646,9 +4006,13 @@ run_deployment_status() {
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $project."
             done
             service=${service_field#service=}
-            [[ "$service" == provider || \
-                -n "${runner_counts[$service]+declared}" ]] ||
-                fail "Cannot complete provider status: project $project contains an unknown service."
+            if [[ "$service" != provider && -z "${runner_counts[$service]+declared}" ]]; then
+                [[ ( "$service" == api || "$service" == api-init ) && "$oneoff_field" == oneoff=False ]] && \
+                    is_owned_api_route_container "${id_field#id=}" "$project" "$deployment" "$service" ||
+                    fail "Cannot complete provider status: project $project contains an unknown service."
+                container_rows+=("$row")
+                continue
+            fi
             container_rows+=("$row")
             if [[ "$oneoff_field" == oneoff=True ]]; then
                 ((oneoff_count += 1))

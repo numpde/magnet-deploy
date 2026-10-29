@@ -8,11 +8,12 @@ Shared delivery owns acknowledged terminal reports.
 
 Cross-lane report delivery -- 29 October 2026
 ---------------------------------------------
-The current process operation group cancels sibling tasks when one operation
-fails. If a sibling has already selected a report, that cancellation can stop
-the original delivery driver while its exact report remains unacknowledged. The
-controller retains the obligation and is not shutdown-ready; the production
-finalizer requires that readiness. Restoring delivery capacity alone does not
+With the deployed SDK 0.4.0, the process operation group cancels sibling tasks
+when one operation fails. If a sibling has already selected a report, that
+cancellation can stop the original delivery driver while its exact report
+remains unacknowledged. The controller retains the obligation and is not
+shutdown-ready; the production finalizer requires that readiness. Restoring
+delivery capacity alone does not
 restart the canceled driver.
 
 Contained tests reproduced this both when a shortened test shutdown window
@@ -26,8 +27,19 @@ than a Magnet-only task-group patch. Keep actual errors, explicit caller
 cancellation, existing scientific cutoff policy, and exact report ownership
 distinct. The joint alternatives and decisions are recorded in
 `nmr-provider-tools/notes/014_joint_provider_refactor_decisions_20261028.txt`.
-This limitation remains until the shared design and Magnet's composition are
-implemented and qualified.
+The deployed service retains this limitation until the shared design and
+Magnet's composition are qualified and deployed.
+
+Work in progress: a candidate SDK retains the original controller driver and
+separates admission stop from the scientific cutoff. The Magnet checkout
+retains the selected Job until its result and cleanup are observed. A canceled
+observer requests provider stop and waits for that same Job; it does not cancel
+the selected report. Tests with scripted API and delivery replies show the
+report is acknowledged after capacity returns, and show that independent
+sibling and Job failures both remain visible. Separate tests exercise the real
+local lifetime lock with scripted transport and cleanup. These results do not
+establish model behavior or a complete production shutdown. The shared SDK's
+final artifact and its complete cross-runtime qualification remain pending.
 
 Current implementation -- 27 October 2026
 -----------------------------------------
@@ -122,6 +134,13 @@ and terminal publication retain their separate admission and ownership rules.
 
 Source and scientific follow-ups
 --------------------------------
+- The deployed native runner images install the complete shared SDK lock through
+  `scripts/install-native-sdk.py`. This checkout selects the candidate SDK's
+  native-only lock for runners and its full API lock for the provider. The
+  current candidate's native lock installed offline in the pinned Python 3.12
+  runner base and passed dependency and import checks. All six scientific target
+  locks passed no-write checks with this candidate. The final SDK release and
+  complete scientific runner images remain to be qualified.
 - At the 27 October snapshot, removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
   restorers and their response-only tests from attempt_outcome.py. The SDK owns
   terminal receipt admission. Producer body builders and result/failure policy

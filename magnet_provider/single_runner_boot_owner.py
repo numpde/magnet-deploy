@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+import inspect
 import math
 import os
 import time
 from typing import Generic, Protocol, TypeVar
+
+from provider_core.task_boundary import contain_task_exit
 
 from magnet_provider.runner_session import NativeWorkerExited, RunnerRetirementFailed
 
@@ -41,7 +42,7 @@ class OpenBoot(Protocol[_BootT_co]):
     sole ownership of the ready boot to ``SingleRunnerBootOwner``.
     """
 
-    def __call__(
+    async def __call__(
         self,
         *,
         startup_deadline: float,
@@ -76,10 +77,6 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         self._interrupt_open = interrupt_open
         self._startup_interrupt_error = None
         self._startup_operation_error = None
-        self._executor = ThreadPoolExecutor(
-            max_workers=1,
-            thread_name_prefix=f"{resource_key}-startup",
-        )
         self._boot: _BootT | None = None
         self._opening = False
         self._opening_done: asyncio.Event | None = None
@@ -133,14 +130,18 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         self._interrupt_write_fd = interrupt_write
         try:
             deadline = time.monotonic() + self._startup_timeout
-            operation = asyncio.get_running_loop().run_in_executor(
-                self._executor,
-                partial(
-                    self._open_boot,
-                    startup_deadline=deadline,
-                    interrupt_fd=interrupt_read,
-                ),
+            opening = self._open_boot(
+                startup_deadline=deadline,
+                interrupt_fd=interrupt_read,
             )
+            retained = contain_task_exit(self._run_open, opening)
+            try:
+                operation = asyncio.create_task(retained)
+            except BaseException:
+                retained.close()
+                if inspect.iscoroutine(opening):
+                    opening.close()
+                raise
             boot = await self._await_open(operation)
             if self._closed:
                 await self._detach(boot)
@@ -180,10 +181,22 @@ class SingleRunnerBootOwner(Generic[_BootT]):
                     self._opening = False
                     opening_done.set()
 
+    async def _run_open(self, opening: Awaitable[_BootT]) -> _BootT:
+        try:
+            return await opening
+        except asyncio.CancelledError as error:
+            # Task cancellation can reconstruct its exception at the wait site.
+            # Keep the exact opener interruption with the existing owner evidence.
+            if self._startup_operation_error is None:
+                self._startup_operation_error = error
+            raise
+
     async def _await_open(self, operation: asyncio.Future[_BootT]) -> _BootT:
+        owner = asyncio.current_task()
+        cancellations = 0 if owner is None else owner.cancelling()
         try:
             return await asyncio.shield(operation)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancellation:
             self._signal_startup_interrupt()
             await _join_future(operation)
             if not operation.cancelled():
@@ -191,6 +204,19 @@ class SingleRunnerBootOwner(Generic[_BootT]):
                     await self._detach(operation.result())
                 else:
                     self._startup_operation_error = operation.exception()
+            elif (owner is not None and owner.cancelling() == cancellations
+                  and isinstance(self._startup_operation_error, asyncio.CancelledError)):
+                raise self._startup_operation_error
+            if owner is not None and owner.cancelling() > cancellations:
+                child_failure = self._startup_operation_error
+                if child_failure is not None and child_failure is not cancellation:
+                    previous = cancellation.__cause__
+                    if previous is not None and previous is not child_failure:
+                        child_failure = BaseExceptionGroup(
+                            "Runner startup cancellation retained independent failures.",
+                            (previous, child_failure),
+                        )
+                    raise cancellation from child_failure
             raise
 
     async def use(
@@ -252,7 +278,8 @@ class SingleRunnerBootOwner(Generic[_BootT]):
                     # A child CancelledError cannot carry failed-stop evidence:
                     # the selected-Job controller classifies it as a clean stop.
                     retirement_error = (
-                        cleanup_error.cause
+                        (cleanup_error.__cause__ if isinstance(cleanup_error.__cause__, BaseExceptionGroup)
+                         else cleanup_error.cause)
                         if isinstance(cleanup_error, RunnerRetirementFailed)
                         and cleanup_error.cleanup is close_task
                         else cleanup_error
@@ -275,9 +302,14 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         try:
             close_task.result()
         except BaseException as error:
+            if cancelled is not None:
+                raise RunnerRetirementFailed(error, close_task) from BaseExceptionGroup(
+                    "Runner retirement failed while its caller was cancelled.",
+                    (cancelled, error),
+                )
             raise RunnerRetirementFailed(error, close_task) from error
-        if cancelled:
-            raise asyncio.CancelledError()
+        if cancelled is not None:
+            raise cancelled
 
     def _begin_detach(self, boot: _BootT) -> asyncio.Task[None]:
         if self._boot is boot:
@@ -285,7 +317,7 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         close_task = self._boot_close_task
         if close_task is None:
             self._closing_boot = boot
-            close_task = asyncio.create_task(boot.aclose())
+            close_task = asyncio.create_task(contain_task_exit(boot.aclose))
             self._boot_close_task = close_task
         elif self._closing_boot is not boot:
             raise RuntimeError("another runner boot is already closing")
@@ -307,7 +339,7 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         if self._close_task is None:
             self._closed = True
             self._signal_startup_interrupt()
-            self._close_task = asyncio.create_task(self._close())
+            self._close_task = asyncio.create_task(contain_task_exit(self._close))
         cancelled = await _join_future(self._close_task)
         failures = []
         try:
@@ -324,8 +356,16 @@ class SingleRunnerBootOwner(Generic[_BootT]):
             failure = failures[0]
         elif failures:
             failure = BaseExceptionGroup("Runner startup and owned cleanup failed.", failures)
-        if cancelled:
-            raise asyncio.CancelledError() from failure
+        if cancelled is not None:
+            if failure is not None:
+                previous = cancelled.__cause__
+                if previous is not None and previous is not failure:
+                    failure = BaseExceptionGroup(
+                        "Runner close cancellation retained independent failures.",
+                        (previous, failure),
+                    )
+                raise cancelled from failure
+            raise cancelled
         if failure is not None:
             raise failure
 
@@ -349,12 +389,7 @@ class SingleRunnerBootOwner(Generic[_BootT]):
                     await active_done.wait()
                 self._boot = None
         finally:
-            # Every submitted connector has completed before this point, so this
-            # is a non-blocking ownership assertion rather than event-loop work.
-            try:
-                self._forget_closed_boot()
-            finally:
-                self._executor.shutdown(wait=True)
+            self._forget_closed_boot()
 
     def _signal_startup_interrupt(self) -> None:
         interrupt_write = self._interrupt_write_fd
@@ -369,27 +404,32 @@ class SingleRunnerBootOwner(Generic[_BootT]):
         if self._interrupt_open is not None:
             try:
                 self._interrupt_open()
-            except Exception as error:
+            except BaseException as error:
                 # The original setup future must still be joined before this
                 # wakeup failure can leave the owner.
                 if self._startup_interrupt_error is None:
                     self._startup_interrupt_error = error
 
 
-async def _join_future(future: asyncio.Future[_T]) -> bool:
+async def _join_future(future: asyncio.Future[_T]) -> asyncio.CancelledError | None:
     """Join sole-owned work despite repeated cancellation.
 
-    Return whether the current task was cancelled so its caller can re-raise
-    only after the resource owner has reached a terminal state.
+    Return the first cancellation delivered to this task, if any, after the
+    resource owner has reached a terminal state.
     """
 
-    cancelled = False
+    cancelled = None
+    owner = asyncio.current_task()
+    cancellations = 0 if owner is None else owner.cancelling()
     while not future.done():
         try:
             await asyncio.shield(future)
-        except asyncio.CancelledError:
-            cancelled = True
-        except Exception:
+        except asyncio.CancelledError as error:
+            current = 0 if owner is None else owner.cancelling()
+            if current > cancellations and cancelled is None:
+                cancelled = error
+            cancellations = current
+        except (Exception, BaseExceptionGroup):
             break
     return cancelled
 

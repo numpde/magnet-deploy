@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 
-from magnet_provider.process_config_v1_6 import decode_provider_policy_v1_6
+from magnet_provider.process_config_v1_7 import decode_provider_policy_v1_7
 
 
 def _lane(implementation_ref: str) -> str:
@@ -31,7 +32,7 @@ maximum_retry_interval_seconds = 60
 
 def _document(*implementation_refs: str) -> bytes:
     shared = """\
-schema_id = "magnet.provider.process.config.v1-6"
+schema_id = "magnet.provider.process.config.v1-7"
 product_id = "fixture"
 
 [signing_identity]
@@ -41,6 +42,7 @@ credential_ref = "credential:run-fixture-ed25519"
 
 [server_a]
 origin = "https://api.example.test"
+proxy_socket = "/run/provider-api/proxy.sock"
 http_io_timeout_seconds = 30
 retirement_seconds = 3
 topology = "dev-local"
@@ -64,7 +66,52 @@ retirement_seconds = 5
     ).encode("utf-8")
 
 
-class ProcessConfigV15Tests(unittest.TestCase):
+class ProcessConfigV17Tests(unittest.TestCase):
+    def test_retains_the_required_api_proxy_socket(self) -> None:
+        proxy_socket = "/run/provider-api/proxy.sock"
+        raw = _document("first")
+        decoded = decode_provider_policy_v1_7(
+            raw, expected_product_id="fixture",
+            expected_implementation_refs=("first",),
+        )
+        self.assertEqual(decoded.shared.server_a_proxy_socket, proxy_socket)
+
+    def test_refuses_missing_api_proxy_instead_of_selecting_direct_transport(self) -> None:
+        with self.assertRaises(ValueError):
+            decode_provider_policy_v1_7(
+                _document("first").replace(
+                    b'proxy_socket = "/run/provider-api/proxy.sock"\n', b"",
+                ), expected_product_id="fixture",
+                expected_implementation_refs=("first",),
+            )
+
+    def test_decoded_proxy_reaches_process_https_settings(self) -> None:
+        from magnet_provider.provider_process import _load_server_https_settings
+
+        decoded = decode_provider_policy_v1_7(
+            _document("first"), expected_product_id="fixture",
+            expected_implementation_refs=("first",),
+        )
+        settings = _load_server_https_settings(decoded.shared)
+        self.assertEqual(settings.proxy_socket, decoded.shared.server_a_proxy_socket)
+
+    def test_refuses_api_proxy_paths_at_the_sdk_unix_socket_boundary(self) -> None:
+        for proxy_socket in (
+            "", "relative/proxy.sock", "/run/proxy\0.sock",
+            "/tmp/" + "a" * 103, "/tmp/" + "é" * 52, 42, False,
+        ):
+            with self.subTest(proxy_socket=proxy_socket):
+                raw = _document("first").replace(
+                    b'proxy_socket = "/run/provider-api/proxy.sock"\n',
+                    b"proxy_socket = "
+                    + json.dumps(proxy_socket).encode("ascii") + b"\n",
+                )
+                with self.assertRaisesRegex(ValueError, "Unix socket"):
+                    decode_provider_policy_v1_7(
+                        raw, expected_product_id="fixture",
+                        expected_implementation_refs=("first",),
+                    )
+
     def test_requires_explicit_api_topology_and_retirement(self) -> None:
         raw = _document("first")
         for invalid in (
@@ -73,13 +120,13 @@ class ProcessConfigV15Tests(unittest.TestCase):
             raw.replace(b'topology = "dev-local"', b'topology = "run"'),
         ):
             with self.subTest(raw=invalid), self.assertRaises(ValueError):
-                decode_provider_policy_v1_6(
+                decode_provider_policy_v1_7(
                     invalid, expected_product_id="fixture",
                     expected_implementation_refs=("first",),
                 )
 
     def test_decodes_reversed_tables_in_expected_ref_order(self) -> None:
-        decoded = decode_provider_policy_v1_6(
+        decoded = decode_provider_policy_v1_7(
             _document("second", "first"),
             expected_product_id="fixture",
             expected_implementation_refs=("first", "second"),
@@ -96,7 +143,7 @@ class ProcessConfigV15Tests(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            decoded.config_schema_id, "magnet.provider.process.config.v1-6"
+            decoded.config_schema_id, "magnet.provider.process.config.v1-7"
         )
         self.assertEqual(decoded.signing_identity.provider_ref, "provider:fixture")
         self.assertEqual(decoded.shared.hello_display_name, "Fixture provider")
@@ -114,7 +161,7 @@ class ProcessConfigV15Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_6(
+                decode_provider_policy_v1_7(
                     _document("first"),
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,
@@ -134,7 +181,7 @@ class ProcessConfigV15Tests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
-                decode_provider_policy_v1_6(
+                decode_provider_policy_v1_7(
                     malformed_lane,
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,

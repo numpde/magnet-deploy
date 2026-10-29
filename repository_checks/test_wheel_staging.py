@@ -25,32 +25,47 @@ class WheelStagingTests(unittest.TestCase):
         self.cache.mkdir()
         self.core = self.cache / "provider_core-0.2.0-py3-none-any.whl"
         self.core.write_bytes(b"synthetic wheel bytes")
-        lock = (
+        native_lock = (
             "provider-core==0.2.0 \\\n    --hash=sha256:"
             + sha256(self.core.read_bytes()).hexdigest() + "\n"
         ).encode()
+        lock = native_lock + (
+            "api-dependency==3.0 \\\n    --hash=sha256:" + "d" * 64 + "\n"
+        ).encode()
         (self.context / "provider-core-install.lock").write_bytes(lock)
+        (self.context / "provider-core-native-install.lock").write_bytes(native_lock)
         (self.context / "requirements.lock").write_text(
             "selected-dependency==1.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
         )
         (self.context / "pyproject.toml").write_text(
-            '[project]\ndependencies = ["provider-core==0.2.0"]\n'
+            '[project]\ndependencies = ["provider-core[api]==0.2.0"]\n'
         )
         (self.context / "provider-core-release.json").write_text(json.dumps({
             "version": "0.2.0",
             "wheel_sha256": sha256(self.core.read_bytes()).hexdigest(),
             "install_lock_sha256": sha256(lock).hexdigest(),
+            "native_install_lock_sha256": sha256(native_lock).hexdigest(),
         }))
+
+    def test_api_staging_requires_explicit_shared_api_profile(self):
+        (self.context / "pyproject.toml").write_text(
+            '[project]\ndependencies = ["provider-core==0.2.0"]\n'
+        )
+        with self.assertRaises(_HELPER["WheelStagingRefused"]):
+            _HELPER["stage"](self.context, self.cache)
+        self.assertFalse((self.context / ".wheelhouse").exists())
 
     def test_stages_selected_candidates_without_opening_unrelated_cache_entries(self):
         selected = self.cache / "selected_dependency-1.0-py3-none-any.whl"
         selected.write_bytes(b"pip admits dependency hashes during installation")
+        api = self.cache / "api_dependency-3.0-py3-none-any.whl"
+        api.write_bytes(b"API-only dependency")
         unrelated = self.cache / "unrelated_model-9.0-py3-none-any.whl"
         unrelated.symlink_to(self.root / "missing")
         _HELPER["stage"](self.context, self.cache)
         self.assertEqual(
             {path.name for path in (self.context / ".wheelhouse").iterdir()},
-            {self.core.name, selected.name},
+            {self.core.name, selected.name, api.name},
         )
         self.assertEqual((self.context / ".wheelhouse" / self.core.name).read_bytes(), self.core.read_bytes())
 
@@ -118,6 +133,7 @@ class WheelStagingTests(unittest.TestCase):
 
     def test_native_stages_selected_target_and_build_candidates_plus_source(self):
         self._native_inputs()
+        (self.cache / "api_dependency-3.0-py3-none-any.whl").write_bytes(b"not needed by native runners")
         selected = (
             "setuptools-78.1.0-py3-none-any.whl",
             "torch-2.12.0+cpu-cp312-cp312-manylinux_2_28_x86_64.whl",
@@ -136,6 +152,15 @@ class WheelStagingTests(unittest.TestCase):
             {path.name for path in (self.context / ".wheelhouse").iterdir()},
             {self.core.name, self.archive.name, *selected},
         )
+
+    def test_native_rejects_changed_native_lock_before_staging(self):
+        self._native_inputs()
+        (self.context / "provider-core-native-install.lock").write_bytes(b"changed")
+        with self.assertRaises(_HELPER["WheelStagingRefused"]):
+            _HELPER["stage"](
+                self.context, self.cache, runner="selected_runner", target="cpu-x86_64",
+            )
+        self.assertFalse((self.context / ".wheelhouse").exists())
 
     def test_native_source_must_match_its_captured_pin(self):
         self._native_inputs()

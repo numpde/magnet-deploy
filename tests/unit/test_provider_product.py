@@ -83,6 +83,7 @@ def _policy(generation_id: str) -> AnalysisLanePolicy:
 def _shared_policy() -> ProviderSharedPolicy:
     return ProviderSharedPolicy(
         server_a_origin="https://api.example.test",
+        server_a_proxy_socket="/run/provider-api/proxy.sock",
         server_a_http_io_timeout_seconds=1,
         server_a_retirement_seconds=3,
         server_a_topology="dev-local",

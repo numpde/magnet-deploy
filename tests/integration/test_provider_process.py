@@ -93,7 +93,7 @@ from magnet_provider.provider_event_logging import ProviderEventLogging
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.chat import ChatFailed
 from provider_core.hello import AnalysisOffering, HelloAccepted
-from provider_core.transport import ExchangeFailed, HttpResponse
+from provider_core.transport import ExchangeFailed, HttpResponse, HttpTransport
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -154,6 +154,51 @@ class _ProviderProcessTestCase(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch(
             "magnet_provider.provider_process._PROVIDER_LIFETIME_ROOT", root,
         ))
+
+
+class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
+    def setUp(self):
+        super().setUp()
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.config_path = Path(directory) / "provider.toml"
+        self.config_path.write_text(_CONFIG, encoding="utf-8")
+        self.config_path.chmod(0o600)
+
+    async def test_check_api_builds_transport_from_decoded_proxy_and_preserves_origin(self):
+        from magnet_provider.provider_process import _check_api
+
+        readers = []
+
+        async def read(api, **_query):
+            readers.append(api)
+
+        with patch("magnet_provider.provider_process._load_signing_credential", return_value=_signing_credential()), patch(
+            "provider_core.api_config.HttpTransport", wraps=HttpTransport,
+        ) as transport, patch.object(ProviderAPI, "jobs", read):
+            result = await _check_api(PRODUCT, self.config_path, maximum_shutdown_drain_seconds=330)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(len(readers), 1)
+        self.assertEqual(readers[0].origin, "https://api.example.test")
+        self.assertEqual(transport.call_count, 1)
+        self.assertEqual(transport.call_args.kwargs["proxy_socket"], "/run/provider-api/proxy.sock")
+
+    async def test_run_builds_transports_from_decoded_proxy_and_preserves_origin(self):
+        loop = asyncio.get_running_loop()
+        with patch("magnet_provider.provider_process._load_signing_credential", return_value=_signing_credential()), patch(
+            "provider_core.api_config.HttpTransport", wraps=HttpTransport,
+        ) as transport, patch("magnet_provider.provider_process.ProviderAPI", wraps=ProviderAPI) as api, patch(
+            "magnet_provider.provider_process.run_with_shutdown_drain", new=AsyncMock(return_value=0),
+        ), patch.object(loop, "add_signal_handler"), patch.object(loop, "remove_signal_handler"):
+            result = await _run_provider(PRODUCT, self.config_path, maximum_shutdown_drain_seconds=330)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(transport.call_count, 1 + len(PRODUCT.implementations))
+        self.assertEqual(api.call_count, transport.call_count)
+        for call in transport.call_args_list:
+            self.assertEqual(call.kwargs["proxy_socket"], "/run/provider-api/proxy.sock")
+        for call in api.call_args_list:
+            self.assertEqual(call.args[0].origin, "https://api.example.test")
 
 
 class ProviderApiReadCheckTests(_ProviderProcessTestCase):
@@ -775,7 +820,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                         "provider_event": "startup_validated",
                         "product_id": "default",
                         "config_schema_id": (
-                            "magnet.provider.process.config.v1-6"
+                            "magnet.provider.process.config.v1-7"
                         ),
                     },
                 )
@@ -845,6 +890,45 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
             self.assertLessEqual(len(fields["error.detail"].encode("utf-8")), 4096)
             self.assertNotIn("unlabelled-private", logs.output[0])
             self.assertNotIn("/private/provider.toml", logs.output[0])
+
+    def test_cancelled_operation_with_independent_failure_is_rendered_privately(self) -> None:
+        failure = BaseExceptionGroup(
+            'stopping', (asyncio.CancelledError(), RuntimeError('private-job-data')),
+        )
+        arguments = ['run', '/private/provider.toml', '--maximum-shutdown-drain-seconds', '330']
+        with patch('magnet_provider.provider_process._run_provider', new_callable=AsyncMock,
+                   side_effect=failure), patch('magnet_provider.provider_process._configure_process_logging'), \
+                self.assertLogs('magnet_provider', level='ERROR') as logs:
+            self.assertEqual(main(_product(), arguments), 2)
+        _level, fields = _logged_event(logs.records[0])
+        self.assertEqual(fields['error.stage'], 'unexpected_exception')
+        self.assertIn('RuntimeError', fields['error.detail'])
+        self.assertNotIn('private-job-data', logs.output[0])
+        self.assertNotIn('/private/provider.toml', logs.output[0])
+
+    def test_grouped_interrupt_and_independent_failure_are_rendered_privately(self) -> None:
+        failure = BaseExceptionGroup('private-group', (
+            KeyboardInterrupt('private-interrupt'), RuntimeError('private-failure'),
+        ))
+        arguments = ['run', '/private/provider.toml', '--maximum-shutdown-drain-seconds', '330']
+        with patch('magnet_provider.provider_process._run_provider', new_callable=AsyncMock,
+                   side_effect=failure), patch('magnet_provider.provider_process._configure_process_logging'), \
+                self.assertLogs('magnet_provider', level='ERROR') as logs:
+            self.assertEqual(main(_product(), arguments), 2)
+        _level, fields = _logged_event(logs.records[0])
+        self.assertEqual(fields['error.stage'], 'unexpected_exception')
+        self.assertIn('KeyboardInterrupt', fields['error.detail'])
+        self.assertIn('RuntimeError', fields['error.detail'])
+        self.assertNotIn('private-', logs.output[0])
+
+    def test_grouped_cancellation_alone_is_not_converted_to_failure(self) -> None:
+        cancellation = BaseExceptionGroup('stopping', (asyncio.CancelledError(),))
+        arguments = ['run', '/unused', '--maximum-shutdown-drain-seconds', '330']
+        with patch('magnet_provider.provider_process._run_provider', new_callable=AsyncMock,
+                   side_effect=cancellation), patch('magnet_provider.provider_process._configure_process_logging'):
+            with self.assertRaises(BaseExceptionGroup) as raised:
+                main(_product(), arguments)
+        self.assertIs(raised.exception, cancellation)
 
     def test_config_shape_errors_remain_bounded(self) -> None:
         without_observation_policy = _CONFIG.replace(
@@ -2328,6 +2412,7 @@ def _process_plan(
 def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
     return ProviderSharedPolicy(
         server_a_origin="https://api.example.test",
+        server_a_proxy_socket="/run/provider-api/proxy.sock",
         server_a_http_io_timeout_seconds=30,
         server_a_retirement_seconds=3,
         server_a_topology="dev-local",
@@ -2403,7 +2488,7 @@ def _credential(
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-6"
+schema_id = "magnet.provider.process.config.v1-7"
 product_id = "default"
 
 [signing_identity]
@@ -2413,6 +2498,7 @@ credential_ref = "credential:run-nmr-core-ed25519"
 
 [server_a]
 origin = "https://api.example.test"
+proxy_socket = "/run/provider-api/proxy.sock"
 http_io_timeout_seconds = 30
 retirement_seconds = 3
 topology = "dev-local"

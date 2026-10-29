@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 import signal
 
 from provider_core.api import ProviderAPI
+from provider_core.task_boundary import contain_task_exit
 
 import magnet_provider.provider_events as _events
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
@@ -68,9 +69,16 @@ async def join_cleanup_task(task: asyncio.Task[object]) -> None:
     cancellation = await _wait_for_cleanup_exit(task, owner)
     try:
         task.result()
-    except BaseException:
+    except BaseException as cleanup:
         if cancellation is None:
             raise
+        previous = cancellation.__cause__
+        if previous is not None and previous is not cleanup:
+            cleanup = BaseExceptionGroup(
+                "Provider cancellation retained independent cleanup failures.",
+                (previous, cleanup),
+            )
+        raise cancellation from cleanup
     if cancellation is not None:
         raise cancellation
 
@@ -83,14 +91,14 @@ async def close_server_and_services(
     diagnostics: dict[CleanupFailureKey, Exception],
     interrupt_runtime: bool = False,
     hello_api: ProviderAPI | None,
-) -> tuple[Exception, ...]:
+) -> tuple[BaseException, ...]:
     """Retire intake and Hello, then join every runtime and return resource errors."""
 
     resource_failures: list[BaseException] = []
     if hello_api is not None:
         try:
-            await hello_api.retire(owner=hello_api)
-        except (Exception, asyncio.CancelledError) as error:
+            await contain_task_exit(hello_api.retire, owner=hello_api)
+        except (Exception, BaseExceptionGroup, asyncio.CancelledError) as error:
             key = (None, None, "hello_api_retire")
             if key not in failures:
                 failures[key] = error
@@ -101,8 +109,8 @@ async def close_server_and_services(
             resource_failures.append(error)
     for service, api in lane_resources:
         try:
-            await api.retire(owner=api)
-        except (Exception, asyncio.CancelledError) as error:
+            await contain_task_exit(api.retire, owner=api)
+        except (Exception, BaseExceptionGroup, asyncio.CancelledError) as error:
             identity = service.identity
             key = (identity.implementation_ref, "intake_api", "intake_api_retire")
             if key not in failures:
@@ -126,6 +134,8 @@ async def close_server_and_services(
         )
     except asyncio.CancelledError as cancellation:
         resource_failures.append(cancellation)
+    except BaseExceptionGroup as error:
+        resource_failures.append(error)
     else:
         resource_failures.extend(runtime_failures)
     cancellation = next((error for error in resource_failures if isinstance(error, asyncio.CancelledError)), None)
@@ -137,19 +147,19 @@ async def close_server_and_services(
                 independent,
             )
         raise cancellation
-    return tuple(error for error in resource_failures if isinstance(error, Exception))
+    return tuple(resource_failures)
 
 
 async def _attempt_runtime_cleanup(
     identity: AnalysisImplementationIdentity,
-    cleanup: Awaitable[None],
+    cleanup: Callable[[], Awaitable[None]],
     *,
     event_logging: ProviderEventLogging,
     failures: dict[CleanupFailureKey, BaseException],
     diagnostics: dict[CleanupFailureKey, Exception],
-) -> Exception | None:
+) -> BaseException | None:
     try:
-        await cleanup
+        await contain_task_exit(cleanup)
     except AnalysisRuntimeCleanupError as error:
         for operation in error.operations:
             report_cleanup_failure(
@@ -162,7 +172,7 @@ async def _attempt_runtime_cleanup(
                 resource_name="runtime",
             )
         return error
-    except (Exception, asyncio.CancelledError) as error:
+    except (Exception, BaseExceptionGroup, asyncio.CancelledError) as error:
         report_cleanup_failure(
             failures,
             cause=error,
@@ -196,7 +206,7 @@ async def _wait_for_cleanup_exit(
                 break
             if cancellation is None:
                 cancellation = error
-        except Exception:
+        except (Exception, BaseExceptionGroup):
             break
     return cancellation
 
@@ -208,19 +218,19 @@ async def _close_analysis_runtimes(
     failures: dict[CleanupFailureKey, BaseException],
     diagnostics: dict[CleanupFailureKey, Exception],
     interrupt_runtime: bool,
-) -> tuple[Exception, ...]:
+) -> tuple[BaseException, ...]:
     """Start every child cleanup before waiting for any one child to finish."""
 
-    pending: list[asyncio.Task[Exception | None]] = []
+    pending: list[asyncio.Task[BaseException | None]] = []
     async with asyncio.TaskGroup() as tasks:
         for service in services:
             pending.append(tasks.create_task(
                 _attempt_runtime_cleanup(
                     service.identity,
                     (
-                        service.interrupt()
+                        service.interrupt
                         if interrupt_runtime
-                        else service.aclose()
+                        else service.aclose
                     ),
                     event_logging=event_logging,
                     failures=failures,
@@ -251,7 +261,7 @@ async def _close_analysis_runtimes(
                 resource_failures,
             )
         raise cancellation
-    return tuple(error for error in resource_failures if isinstance(error, Exception))
+    return tuple(resource_failures)
 
 
 def remove_signal_handlers(

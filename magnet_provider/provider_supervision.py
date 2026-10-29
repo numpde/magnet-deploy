@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+import sys
 from typing import NoReturn, TypeAlias, TypeVar
+
+from provider_core.task_boundary import contain_task_exit
 
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import core_failure_diagnostic
@@ -56,7 +59,7 @@ class _OperationGroupState:
         self, index: int, operation: ProviderOperation[int], pace: ProviderPace
     ) -> None:
         try:
-            exit_code = await operation(pace)
+            exit_code = await contain_task_exit(operation, pace)
         except asyncio.CancelledError as error:
             if (
                 self.owner is not None
@@ -65,6 +68,8 @@ class _OperationGroupState:
                 raise
             if self.stopping_siblings.is_set():
                 raise
+            self.record_outcome_and_stop_siblings(index, error)
+        except BaseExceptionGroup as error:
             self.record_outcome_and_stop_siblings(index, error)
         except Exception as error:
             self.record_outcome_and_stop_siblings(index, error)
@@ -75,6 +80,9 @@ class _OperationGroupState:
         self.record_outcome_and_stop_siblings(index, outcome)
 
     def result(self) -> int:
+        failures = tuple(outcome for outcome in self.outcomes if isinstance(outcome, BaseException))
+        if len(failures) > 1 and any(isinstance(error, BaseExceptionGroup) for error in failures):
+            raise BaseExceptionGroup("Provider operations ended with multiple exceptions.", failures)
         has_nonzero_exit = False
         for outcome in self.outcomes:
             if isinstance(outcome, BaseException):
@@ -143,11 +151,12 @@ async def run_with_shutdown_drain(
         )
 
     operation_task = asyncio.create_task(
-        operation(pace_with_shutdown_cutoff),
+        contain_task_exit(operation, pace_with_shutdown_cutoff),
         name=task_name,
     )
     stop_waiter = asyncio.create_task(stop_event.wait(), name="provider-stop")
     cancellation: asyncio.CancelledError | None = None
+    operation_classified = False
     try:
         done, _ = await asyncio.wait(
             (operation_task, stop_waiter),
@@ -181,14 +190,29 @@ async def run_with_shutdown_drain(
             except TimeoutError:
                 event_logging.emit(_events.ShutdownForced())
                 cutoff_event.set()
+                close_failure: BaseException | None = None
                 try:
                     await force_close()
-                finally:
-                    join_cancellation = await _join_task(operation_task)
+                except BaseException as error:
+                    close_failure = error
+                join_cancellation = await _join_task(operation_task)
+                if close_failure is not None:
+                    operation_classified = True
+                    try:
+                        operation_task.result()
+                    except BaseException as error:
+                        failures = (close_failure, error)
+                        if join_cancellation is not None:
+                            failures += (join_cancellation,)
+                        raise BaseExceptionGroup("Provider shutdown and operation failures.", failures) from None
                     if join_cancellation is not None:
-                        raise join_cancellation
+                        raise BaseExceptionGroup("Provider shutdown failure and cancellation.", (close_failure, join_cancellation)) from None
+                    raise close_failure
+                if join_cancellation is not None:
+                    raise join_cancellation
                 # The cutoff requests cleanup; classify the original task's
                 # eventual result or failure through the common boundary below.
+        operation_classified = True
         operation_error = (
             None if operation_task.cancelled() else operation_task.exception()
         )
@@ -196,7 +220,10 @@ async def run_with_shutdown_drain(
             try:
                 if operation_error is not None:
                     raise operation_error
-                raise ProcessOperationFailed
+                try:
+                    operation_task.result()
+                except asyncio.CancelledError as child:
+                    raise ProcessOperationFailed from child
             except BaseException:
                 # Reporting failures need the completed operation as active
                 # exception context; extracting task.exception() alone loses it.
@@ -211,12 +238,16 @@ async def run_with_shutdown_drain(
         cancellation = error
         raise
     finally:
+        active_failure = sys.exception()
         stop_waiter.cancel()
         join_cancellation = await _join_task(stop_waiter)
         if cancellation is None:
             cancellation = join_cancellation
         force_close_error: BaseException | None = None
+        operation_failure: BaseException | None = None
+        joined_operation = False
         if not operation_task.done():
+            joined_operation = True
             stop_event.set()
             cutoff_event.set()
             try:
@@ -231,12 +262,29 @@ async def run_with_shutdown_drain(
                 if cancellation is None:
                     cancellation = join_cancellation
         if cancellation is not None:
+            try:
+                operation_task.result()
+            except BaseException as error:
+                operation_failure = error
+            if operation_failure is not None:
+                failures = tuple(error for error in (cancellation, operation_failure, force_close_error) if error is not None)
+                raise BaseExceptionGroup("Provider cancellation and owned shutdown failures.", failures) from None
             if force_close_error is not None:
                 try:
                     raise force_close_error
                 except BaseException:
                     raise cancellation
             raise cancellation
+        if joined_operation or (active_failure is not None and not operation_classified):
+            try:
+                operation_task.result()
+            except BaseException as error:
+                operation_failure = error
+            if operation_failure is not None:
+                failures = tuple(error for error in (active_failure, operation_failure, force_close_error) if error is not None)
+                if len(failures) > 1:
+                    raise BaseExceptionGroup("Provider failure and owned shutdown failures.", failures) from None
+                raise operation_failure
         if force_close_error is not None:
             raise force_close_error
 
@@ -260,6 +308,6 @@ async def _join_task(
             ):
                 cancellation = error
             continue
-        except Exception:
+        except (Exception, BaseExceptionGroup):
             break
     return cancellation

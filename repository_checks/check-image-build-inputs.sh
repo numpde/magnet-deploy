@@ -99,13 +99,15 @@ write_fixture provider/process.py $'PROVIDER=1\n'
 
 mkdir "$work/wheelhouse"
 printf '%s\n' 'synthetic core wheel' > "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl"
-write_fixture pyproject.toml $'[project]\nname="fixture-core"\ndependencies=["provider-core==0.2.0"]\n'
+write_fixture pyproject.toml $'[project]\nname="fixture-core"\ndependencies=["provider-core[api]==0.2.0"]\n'
 core_digest="$(sha256sum < "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl")"
 write_fixture requirements.lock $'fixture-dependency==1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture provider-core-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
+write_fixture provider-core-native-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 lock_digest="$(sha256sum < "$fixture/provider-core-install.lock")"
+native_lock_digest="$(sha256sum < "$fixture/provider-core-native-install.lock")"
 write_fixture provider-core-release.json \
-    "{\"version\":\"0.2.0\",\"wheel_sha256\":\"${core_digest%% *}\",\"install_lock_sha256\":\"${lock_digest%% *}\"}"
+    "{\"version\":\"0.2.0\",\"wheel_sha256\":\"${core_digest%% *}\",\"install_lock_sha256\":\"${lock_digest%% *}\",\"native_install_lock_sha256\":\"${native_lock_digest%% *}\"}"
 export WHEELHOUSE_INPUT_ORIGIN='command line' WHEELHOUSE_INPUT="$work/wheelhouse"
 
 write_fixture products/default/provider/image-inputs.txt \
@@ -123,7 +125,7 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-install.lock\nprovider-core-release.json\nshared/protocol.py\n'
+    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-native-install.lock\nprovider-core-release.json\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
@@ -1038,6 +1040,8 @@ run_deployment_up() {
     run_named_deployment_action up "$up_stdout" "$up_stderr" \
         XDG_RUNTIME_DIR="$work/runtime" \
         FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_ROUTE_CHECKOUT="$fixture" \
+        FAKE_VOLUME_SELECTED_PATH="$work/route-project" \
         FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
         FAKE_RUNNER_IMAGE_IDS="$singleton_runner_images" \
         FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
@@ -1162,12 +1166,45 @@ mapfile -t input_bundles < <(
 )
 [[ "$up_status" == 0 && ! -s "$up_stderr" ]] ||
     fail "provider replacement did not reach healthy readiness: $(<"$up_stderr")"
+assert_file_contains "$docker_log" 'up -d --wait --wait-timeout 120 --no-build --pull never api' \
+    'provider replacement did not establish the isolated validation API proxy'
+assert_file_contains "$docker_log" 'validation-route.compose.yml' \
+    'signed validation did not use its isolated frozen route snapshot'
+validation_start_line=$(first_file_line "$docker_log" 'up -d --wait --wait-timeout 120 --no-build --pull never api')
+validation_read_line=$(first_file_line "$docker_log" 'check-api /run/config/magnet-provider/provider.toml')
+validation_cleanup_line=$(awk -v start="$validation_read_line" 'NR > start && /validation-route[.]compose[.]yml down --volumes --remove-orphans/ {print NR; exit}' "$docker_log")
+provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout -1 provider')
+[[ -n "$validation_cleanup_line" ]] && (( validation_start_line < validation_read_line && validation_read_line < validation_cleanup_line && validation_cleanup_line < provider_stop_line )) ||
+    fail 'validation proxy was not established and retired around the signed read before incumbent stop'
 [[ ${#input_bundles[@]} -eq 1 && ! -e "$input_bundle" && \
     ! -e "$stale_stage" && "$(stat -Lc '%a' "$external_sentinel")" == 400 && \
     "$(<"$external_sentinel")" == unchanged ]] ||
     fail 'healthy provider replacement retained superseded input generations'
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
+route_container_id=$(printf 'd%.0s' {1..64})
+route_status_row=$'service=api\toneoff=False\tdeployment=test\tid='"$route_container_id"$'\timage=fixture\tinputs=\trevision=\ttarget=\tstate=running\tstatus=healthy\tcheckout='"$fixture"
+route_receipt=$'magnet-deploy-provider-test\tproxy\tfixture\ttest\t'"${input_bundles[0]}/compose.yml"$'\t'"$provider_image_id"
+run_named_deployment_action status "$up_stdout" "$up_stderr" \
+    DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+    FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+    FAKE_DOCKER_PS_OUTPUT="$route_status_row" FAKE_ROUTE_INSPECTION="$route_receipt"
+[[ "$deployment_action_status" == 0 && "$(<"$up_stdout")" == *'service=api'* ]] ||
+    fail "provider status did not recognize the route in its retained frozen plan: $(<"$up_stderr")"
+run_named_deployment_action status "$up_stdout" "$up_stderr" \
+    DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+    FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+    FAKE_DOCKER_PS_OUTPUT="$route_status_row" \
+    FAKE_ROUTE_INSPECTION="${route_receipt/$'\tfixture\t'/$'\tforeign\t'}"
+[[ "$deployment_action_status" != 0 ]] ||
+    fail 'provider status accepted a route container with a foreign binding receipt'
+run_named_deployment_action status "$up_stdout" "$up_stderr" \
+    DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+    FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+    FAKE_DOCKER_PS_OUTPUT="${route_status_row/service=api/service=unapproved-name}" \
+    FAKE_ROUTE_INSPECTION="$route_receipt" FAKE_ROUTE_SERVICE_NAME=unapproved-name
+[[ "$deployment_action_status" != 0 ]] ||
+    fail 'provider status accepted a route outside the SDK stable service names'
 provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout -1 provider')
 runner_reconciliation_line=$(first_file_line "$docker_log" \
     'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01')
@@ -1183,11 +1220,55 @@ for stop_status in 124 130 143; do
         fail 'unconfirmed provider stop lost its timeout or interruption status'
     assert_file_contains "$docker_log" 'stop --timeout -1 provider' \
         'provider replacement requested a finite force-kill timeout'
-    assert_file_excludes "$docker_log" ' up -d ' \
-        'unconfirmed provider stop allowed replacement containers to start'
+    if grep -F "compose -p magnet-deploy-provider-test --project-directory $fixture " "$docker_log" | grep -F ' up -d ' >/dev/null; then
+        fail 'unconfirmed provider stop allowed production replacement containers to start'
+    fi
     assert_file_contains "$up_stderr" 'may still be draining' \
         'unconfirmed provider stop omitted its retained-drain uncertainty'
 done
+
+run_deployment_up FAKE_DOCKER_COMPOSE_UP_STATUS=7
+[[ "$up_status" == 7 ]] || fail 'failed validation proxy startup did not fail the deployment'
+assert_file_excludes "$docker_log" ' check-api ' 'failed validation proxy startup reached the signed read'
+assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'failed validation proxy startup stopped the incumbent'
+
+run_deployment_up FAKE_ROUTE_BAD_DEPENDENCY=1
+[[ "$up_status" != 0 ]] || fail 'validation route without completed initializer dependency was accepted'
+assert_file_excludes "$docker_log" ' up -d ' 'invalid initializer dependency started a route or provider'
+assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'invalid initializer dependency stopped the incumbent'
+
+run_deployment_up FAKE_DOCKER_DOWN_STATUS=7
+[[ "$up_status" != 0 ]] || fail 'unconfirmed validation route cleanup allowed provider replacement'
+assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'unconfirmed validation route cleanup stopped the incumbent'
+[[ -n "$(find "$fixture/secrets/deployments/test/bundles" -name validation-route.compose.yml -print -quit)" ]] ||
+    fail 'unconfirmed route cleanup discarded its retained generation'
+
+run_deployment_up FAKE_VALIDATION_FOREIGN=1
+[[ "$up_status" != 0 ]] || fail 'foreign validation-project container was accepted for cleanup'
+assert_file_excludes "$docker_log" ' down --volumes --remove-orphans' 'foreign validation-project container reached removal'
+assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'foreign validation-project container stopped the incumbent'
+
+for collision in validation production; do
+    run_deployment_up FAKE_FOREIGN_VOLUME_MODE="$collision"
+    [[ "$up_status" != 0 ]] || fail "foreign $collision route volume was accepted"
+    assert_file_contains "$up_stderr" 'ownership does not match this deployment' "foreign $collision volume refusal lost its reason"
+    assert_file_excludes "$docker_log" 'stop --timeout -1 provider' "foreign $collision volume stopped the incumbent"
+done
+
+readonly orphan_generation="$fixture/secrets/deployments/test/bundles/generation-orphan"
+mkdir "$orphan_generation"
+for orphan_case in borrower inspection; do
+    if [[ "$orphan_case" == borrower ]]; then
+        run_deployment_up FAKE_VALIDATION_ORPHAN=1
+    else
+        run_deployment_up FAKE_VALIDATION_INSPECTION_STATUS=7
+    fi
+    [[ "$up_status" != 0 && -d "$orphan_generation" ]] ||
+        fail "missing validation snapshot with $orphan_case was not retained"
+    assert_file_excludes "$docker_log" 'stop --timeout -1 provider' \
+        "missing validation snapshot with $orphan_case stopped the incumbent"
+done
+rmdir "$orphan_generation"
 
 for stopped_record in $'running\t0\tfalse' $'exited\t137\tfalse' $'exited\t0\ttrue'; do
     run_deployment_up \
@@ -1195,8 +1276,9 @@ for stopped_record in $'running\t0\tfalse' $'exited\t137\tfalse' $'exited\t0\ttr
         FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning' \
         FAKE_DOCKER_STOPPED_STATE_OUTPUT="$stopped_record"
     [[ "$up_status" != 0 ]] || fail 'unproved provider drain allowed replacement'
-    assert_file_excludes "$docker_log" ' up -d ' \
-        'unproved provider drain allowed runner reconciliation or replacement'
+    if grep -F "compose -p magnet-deploy-provider-test --project-directory $fixture " "$docker_log" | grep -F ' up -d ' >/dev/null; then
+        fail 'unproved provider drain allowed production runner reconciliation or replacement'
+    fi
 done
 
 run_deployment_up \
@@ -1493,6 +1575,106 @@ mapfile -t runtime_commands < "$docker_log"
     -z "$(find "$work/runtime" -maxdepth 1 -name '.magnet-runner-check.*.yml' -print -quit)" ]] ||
     fail 'runner runtime proof swallowed cancellation or leaked its snapshot'
 
+# Bootstrap proof exercises host orchestration with an authored engine and
+# fixtures. Actual CONNECT, TLS and child behavior are qualified elsewhere.
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
+    "$fixture/products/default/provider-deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/fake-image-identity-resolver.sh" \
+    "$fixture/scripts/resolve-image-identity.sh"
+chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
+write_fixture products/default/deployment.toml.example \
+    $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations.e01]\ntarget = "cpu"\n'
+write_fixture compose/provider-check.yml $'services:\n  fixture: {}\n'
+write_fixture products/default/provider/proof/provider-check.compose.yml $'services: {}\n'
+commit_fixture 'add provider proof host fixtures' >/dev/null
+
+run_provider_bootstrap() {
+    : > "$docker_log"
+    rm -f "$work/proof-count" "$work/proof-project" "$work/route-project" "$work/proof-route-started" "$work/proof-fixture-started"
+    run_named_deployment_action provider-check "$work/proof.stdout" "$work/proof.stderr" \
+        DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+        DEPLOYMENT_INPUT_ORIGIN=undefined DEPLOYMENT_INPUT='' \
+        RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
+        FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+        FAKE_ROUTE_CHECKOUT="$fixture" \
+        FAKE_RUNNER_IMAGE_IDS="$singleton_runner_images" \
+        FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
+        FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
+        FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
+        FAKE_DOCKER_RUNNING_CONTAINERS="$singleton_running_containers" \
+        FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" \
+        FAKE_PROOF_MODE=1 FAKE_PROOF_COUNT_PATH="$work/proof-count" \
+        FAKE_PROOF_PROJECT_PATH="$work/proof-project" FAKE_VOLUME_SELECTED_PATH="$work/route-project" \
+        FAKE_PROOF_ROUTE_STARTED_PATH="$work/proof-route-started" \
+        FAKE_PROOF_FIXTURE_STARTED_PATH="$work/proof-fixture-started" \
+        FAKE_RUNNER_CHECK_LOG="$runner_check_log" "$@"
+    proof_status=$deployment_action_status
+}
+
+for fault in network helper identity volume volume-inspect changed-volume foreign-container duplicate-container; do
+    case "$fault" in
+        network) run_provider_bootstrap FAKE_PROOF_NETWORK_INTERNAL=false ;;
+        helper) run_provider_bootstrap FAKE_PROOF_HELPER_STATUS=7 ;;
+        identity) run_provider_bootstrap FAKE_PROOF_FIXTURE_CHANGE=1 ;;
+        volume) run_provider_bootstrap FAKE_FOREIGN_VOLUME_MODE=proof ;;
+        volume-inspect) run_provider_bootstrap FAKE_FOREIGN_VOLUME_MODE=proof-inspect-fail ;;
+        changed-volume) run_provider_bootstrap FAKE_FOREIGN_VOLUME_MODE=proof-after-start FAKE_PROOF_FIXTURE_CHANGE_AFTER_ROUTE=1 ;;
+        foreign-container) run_provider_bootstrap FAKE_PROOF_FOREIGN_CONTAINER=1 FAKE_PROOF_FIXTURE_CHANGE=1 ;;
+        duplicate-container) run_provider_bootstrap FAKE_PROOF_DUPLICATE_CONTAINER=1 FAKE_PROOF_FIXTURE_CHANGE=1 ;;
+    esac
+    [[ "$proof_status" != 0 ]] || fail "provider proof accepted $fault bootstrap failure"
+    [[ "$(<"$docker_log")" == *'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture'* ]] ||
+        fail "provider proof did not reach fixture bootstrap for $fault: $(<"$work/proof.stderr")"
+    assert_file_contains "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture' \
+        "provider proof did not start the fixture before $fault refusal"
+    assert_file_excludes "$docker_log" 'up -d --no-recreate --no-build --pull never' \
+        "provider proof started remaining services after $fault failure"
+    if [[ "$fault" != network ]]; then
+        assert_file_contains "$docker_log" 'network inspect' \
+            "provider proof did not inspect its internal network before $fault refusal"
+    fi
+    case "$fault" in
+        network) assert_file_contains "$work/proof.stderr" 'internal project receipt' 'proof network test did not reach receipt validation' ;;
+        helper) assert_file_contains "$work/proof.stderr" 'fixture route could not be rendered' 'proof helper test did not reach route rendering' ;;
+        identity) assert_file_contains "$work/proof.stderr" 'fixture identity or observed address changed' 'proof identity test did not reach the second observation' ;;
+        volume) assert_file_contains "$work/proof.stderr" 'ownership does not match this deployment' 'proof volume test did not reach ownership validation' ;;
+        volume-inspect) assert_file_contains "$work/proof.stderr" 'Docker could not confirm its ownership' 'proof volume test did not reach failed inspection' ;;
+        changed-volume)
+            assert_file_contains "$docker_log" 'up -d --wait --wait-timeout 120 --no-recreate --no-build --pull never api' \
+                'changed proof volume was tested before route startup'
+            assert_file_contains "$work/proof.stderr" 'ownership does not match this deployment' 'changed proof volume did not reach cleanup ownership validation'
+            ;;
+    esac
+    if [[ "$fault" == volume || "$fault" == volume-inspect || "$fault" == changed-volume ]]; then
+        assert_file_excludes "$docker_log" 'compose-route.yml down --timeout 0 --volumes --remove-orphans' \
+            'proof cleanup used the route-bearing snapshot after refusing a foreign volume'
+    fi
+    if [[ "$fault" == foreign-container || "$fault" == duplicate-container ]]; then
+        fixture_start_line=$(first_file_line "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture')
+        if awk -v start="$fixture_start_line" 'NR > start && / (kill|down) / {found=1} END {exit !found}' "$docker_log"; then
+            fail 'foreign proof container reached kill or down during cleanup'
+        fi
+        assert_file_contains "$work/proof.stderr" 'unconfirmed container ownership; preserving it and fixture' \
+            "$fault did not retain its fixture"
+    fi
+    if [[ "$fault" == network || "$fault" == helper || "$fault" == identity ]]; then
+        fixture_start_line=$(first_file_line "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture')
+        if ! awk -v start="$fixture_start_line" 'NR > start && / down --timeout 0 --volumes --remove-orphans/ {found=1} END {exit !found}' "$docker_log"; then
+            fail "owned proof fixture did not reach confirmed cleanup after $fault refusal"
+        fi
+    fi
+done
+
+run_provider_bootstrap FAKE_DOCKER_DOWN_STATUS=7
+[[ "$proof_status" != 0 ]] || fail 'provider proof accepted uncertain project cleanup'
+assert_file_contains "$work/proof.stderr" 'preserving private fixture' \
+    'uncertain proof cleanup did not retain its fixture'
+
+select_two_implementation_deployment
+cp -- "$source_root/scripts/resolve-image-identity.sh" "$fixture/scripts/resolve-image-identity.sh"
+chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
+revision=$(commit_fixture 'restore product after provider proof host fixtures')
+
 # Dirty and remove selected worktree files after capturing the revision. The
 # materialized context must still come exclusively from that Git snapshot.
 write_fixture models/test_runner/runner/common.py $'DIRTY=1\n'
@@ -1511,7 +1693,7 @@ printf '%s\n' \
     models/test_runner/runner/build-requirements.lock \
     models/test_runner/runner/common.py \
     models/test_runner/runner/targets/cpu/requirements.lock \
-    provider-core-install.lock \
+    provider-core-native-install.lock \
     provider-core-release.json \
     shared/protocol.py > "$work/expected-paths"
 find "$work/context" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort \

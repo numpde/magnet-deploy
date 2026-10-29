@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import json
+from hashlib import sha256
 from pathlib import Path
 import shutil
 import stat
@@ -22,6 +23,20 @@ class DependencyLockTests(unittest.TestCase):
             _assert_cleanup_blocks_publication(self, root, lock)
             _assert_drift_blocks_publication(self, root, lock)
 
+    def test_rejects_base_only_sdk_intent_before_resolving(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, lock = _fixture_repo(Path(tmp))
+            project = root / "pyproject.toml"
+            project.write_text(project.read_text().replace("provider-core[api]==", "provider-core=="))
+            requirements = root / "captured-requirements.in"
+            result = _run_lock(
+                root, "write", FAKE_LOCK="must-not-publish\n",
+                FAKE_REQUIREMENTS_CAPTURE=str(requirements),
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
+            self.assertFalse(requirements.exists())
+
 
 def _fixture_repo(root: Path) -> tuple[Path, Path]:
     shutil.copytree(
@@ -41,11 +56,19 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
     for filename in ("provider-core-release.json", "provider-core-install.lock"):
         shutil.copy2(REVIEWED_ROOT / filename, root / filename)
     shutil.copy2(REVIEWED_ROOT / "scripts/stage-wheels.py", root / "scripts/stage-wheels.py")
-    version = json.loads((root / "provider-core-release.json").read_bytes())["version"]
+    release_file = root / "provider-core-release.json"
+    release = json.loads(release_file.read_bytes())
+    version = release["version"]
+    native_lock = (
+        f"provider-core=={version} \\\n    --hash=sha256:{release['wheel_sha256']}\n"
+    ).encode()
+    (root / "provider-core-native-install.lock").write_bytes(native_lock)
+    release["native_install_lock_sha256"] = sha256(native_lock).hexdigest()
+    release_file.write_text(json.dumps(release))
     project = root / "pyproject.toml"
     project.write_text(project.read_text().replace(
         'dependencies = ["core-only==1"]',
-        f'dependencies = ["core-only==1", "provider-core=={version}"]',
+        f'dependencies = ["core-only==1", "provider-core[api]=={version}"]',
     ))
     lock = root / "requirements.lock"
     lock.write_bytes(_fixture_lock(b"old\n"))
