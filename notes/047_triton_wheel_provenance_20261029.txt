@@ -60,3 +60,9 @@ acquire the artifact already permitted by the current lock. The downloader
 passes every declared catalog to pip and retains hash verification. This
 restores the existing locked build; the PyPI-based candidates above remain
 separate and require their own runner qualification before adoption.
+
+Both distributions use the same wheel filename. A flat wheelhouse cannot hold
+both byte variants under that name: additive publication refuses a conflicting
+existing file. On the follow-up run, the PyTorch-locked acquisition was stopped
+before publication while the source decision remained open; its container
+retired, and neither Triton variant was published to the shared wheelhouse.
