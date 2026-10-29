@@ -139,9 +139,17 @@ Source and scientific follow-ups
   native-only lock for runners and the full API lock for the provider. The
   earlier f23ac0d candidate's native lock installed offline in the pinned
   Python 3.12 runner base and passed dependency and import checks; all six
-  scientific target locks also passed no-write checks with it. The final wheel
-  passed focused Magnet tests, but its native installation and complete
-  scientific runner images remain to be qualified through the normal build.
+  scientific target locks also passed no-write checks with it. The published
+  0.5.0 wheel passed focused Magnet tests and was installed in the G01 CPU
+  runner through the normal offline build. On 29 October the isolated
+  `g01_local` runtime proof completed a checkpoint prediction and a rejected
+  input through the provider, private API route, delivery and runner; the
+  disposable project was removed. It used provider image
+  `sha256:99722464e486c1bb6ebd9e00528f77ebf08100efbbdbc087cd3123e084aa01b8`
+  and runner image
+  `sha256:5b133588140e532e79ac2829362e8960a1eaeb04ef871cdb4c27ea239f390430`.
+  This is not proof of a live API, GPU behavior, the other scientific runner
+  images or deployment.
 - At the 27 October snapshot, removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
   restorers and their response-only tests from attempt_outcome.py. The SDK owns
   terminal receipt admission. Producer body builders and result/failure policy
