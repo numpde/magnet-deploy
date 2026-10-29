@@ -80,6 +80,8 @@ case "$action" in
         ;;
     runner-check|runner-memory-check)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
+        fail 'Cannot run the disposable runner proof: ownership of disposable resources cannot be confirmed before cleanup.' \
+            'No Docker operation was started. See notes/046_acquisition_and_proof_boundaries_20261029.txt for the pending correction.'
         ;;
     provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-start-replay-check) \
         reject_deployment_and_runner_inputs ;;

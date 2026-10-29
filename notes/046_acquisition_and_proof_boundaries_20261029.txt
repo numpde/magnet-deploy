@@ -18,10 +18,13 @@ has stopped using its session. No daemon-side access to the host context after
 client exit has been demonstrated. Revisit with an isolated BuildKit witness
 before claiming a defect or changing the cleanup contract.
 
-Open issue: the disposable runner proof uses a stable, locked Compose project
+The disposable runner runtime and memory proof commands are temporarily
+disabled before any Docker operation. Their previous cleanup used a stable,
+locked Compose project
 and calls `down --volumes --remove-orphans` without the provider proof's
 foreign-resource admission check. An isolated Docker test confirmed that
 Compose removes a stopped foreign container bearing the project's Compose
 recognition labels. The test did not touch any existing project. Before this
 path is considered safe, admit the exact containers and volumes at each
 removal, including cleanup after failure, and test interrupted-proof retry.
+The provider deployment and provider proof commands are unaffected.

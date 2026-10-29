@@ -192,7 +192,7 @@ help:
 		'                                Copy-pasteable CPU declaration example.' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
 		'                                Copy-pasteable CUDA declaration example.' \
-		'  For unattended CUDA runner/provider proofs, pass GPU_DEVICE=GPU-<uuid>.' \
+		'  For unattended CUDA provider proofs, pass GPU_DEVICE=GPU-<uuid>.' \
 		'  Named deployments instead read each implementation gpu_device from deployment.toml.' \
 		'  Lock artifact: models/<RUNNER>/runner/targets/<TARGET>/requirements.lock' \
 		'  make runner/lock/check RUNNER=<runner> TARGET=<target>' \
@@ -281,20 +281,7 @@ help:
 		'  make packages/images/retire  Retire obsolete owned images; preserve selected and container-referenced images.' \
 		'                                Also runs after successful deployment; cleanup failure leaves deployment success intact.' \
 		'' \
-		'Runner component proof (prebuilt image, networkless runtime):' \
-		'  make runner/test/memory RUNNER=<runner> TARGET=<target>' \
-		'                                Run the composition proof and report its whole-container cgroup peak charged memory.' \
-		'  make runner/test/runtime RUNNER=<runner> TARGET=<target>' \
-		'                                Exercise the prebuilt image through its production process boundary.' \
-		'                                Report provider attach-to-ready time; Docker startup is excluded.' \
-		'' \
-		'E01 checkpoint-backed serving compatibility (prebuilt image, networkless runtime):' \
-		'  make runner/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'                                Run the narrow composition probe and runner as separate containers.' \
-		'  make runner/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
-		'                                Run the same proof on one explicitly selected NVIDIA GPU.' \
-		'                                Proves readiness, processor success, rejection/reuse, and owner-close shutdown.' \
-		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
+		'Runner runtime and memory proofs are temporarily unavailable: their cleanup cannot confirm resource ownership.' \
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
 		'  make provider/test/g01/api API_ORIGIN=<https-origin> PROJECT_REF=<project> PROVIDER_REF=<provider> CLIENT_CREDENTIAL=<file> OUTPUT=<fresh-dir> API_CLIENT_IMAGE=<sha256:id> G01_RUNNER_IMAGE=<sha256:id>' \
@@ -443,12 +430,13 @@ packages/images/retire:
 provider/image/build runner/image/build provider/logs runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
-# Runtime proofs share the reviewed probe image prerequisite, then each action
-# selects its campaign. The runner proof freezes one prebuilt runner identity;
-# provider proofs exercise HTTPS to a run-local peer and UDS to every runner
-# selected by that product's reviewed deployment targets.
+# Provider proofs share the reviewed probe image prerequisite and exercise
+# HTTPS to a run-local peer and UDS to the product's selected runners.
 .PHONY: provider/test/g01-recovery provider/test/g01-start-replay
-runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
+runner/test/runtime runner/test/memory:
+	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
+
+provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

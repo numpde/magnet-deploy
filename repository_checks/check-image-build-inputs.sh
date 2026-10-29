@@ -1502,78 +1502,31 @@ run_runner_runtime() {
     set -e
 }
 
-run_runner_runtime \
-    FAKE_DOCKER_LOGS_OUTPUT=$'INFO event=child_started operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pid=17\nINFO event=child_retired operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa returncode=0 reason=exited\n' \
-    FAKE_DOCKER_WAIT_OUTPUT=0
-mapfile -t runtime_commands < "$docker_log"
-[[ "$runner_runtime_status" == 0 && ! -s "$runner_runtime_stderr" && \
-    "$(<"$runner_check_log")" == '--target cpu' && \
-    "$(<"$runner_runtime_stdout")" == \
-        "Runner composition proved: RUNNER=test_runner TARGET=cpu image=sha256:0000000000000000000000000000000000000000000000000000000000000001" && \
-    "${runtime_commands[*]}" == \
-        *'image inspect --format {{.Id}} magnet-deploy/python-unit-test:local'* && \
-    "${runtime_commands[*]}" == *'up -d --no-build --pull never runner'* && \
-    "${runtime_commands[*]}" == *'run --rm --no-deps --no-TTY provider-check'* && \
-    "${runtime_commands[*]}" == *'logs --tail 80 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* && \
-    "${runtime_commands[*]}" == *'stop runner'* && \
-    "${runtime_commands[*]}" == *'wait aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* && \
-    "${runtime_commands[-1]}" == *'down --volumes --remove-orphans'* ]] ||
-    fail 'runner runtime proof did not exercise and remove its exact selected image'
-runtime_retirement_line=$(first_file_line "$docker_log" 'logs --tail 80 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
-runtime_stop_line=$(first_file_line "$docker_log" 'stop runner')
-runtime_wait_line=$(first_file_line "$docker_log" 'wait aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
-(( runtime_retirement_line < runtime_stop_line && runtime_stop_line < runtime_wait_line )) ||
-    fail 'runner runtime proof did not observe child retirement before explicitly stopping and waiting for its SDK supervisor'
+for proof_action in runner-check runner-memory-check; do
+    if [[ "$proof_action" == runner-check ]]; then
+        run_runner_runtime
+    else
+        run_runner_runtime "$proof_action"
+    fi
+    [[ "$runner_runtime_status" == 2 && ! -s "$runner_runtime_stdout" ]] ||
+        fail "$proof_action did not refuse the unsafe proof"
+    assert_file_contains "$runner_runtime_stderr" 'ownership of disposable resources cannot be confirmed' \
+        "$proof_action did not explain the ownership refusal"
+    [[ ! -s "$docker_log" ]] || fail \
+        "$proof_action reached Docker despite the ownership refusal"
+done
 
-run_runner_runtime runner-memory-check \
-    FAKE_DOCKER_LOGS_OUTPUT=$'INFO event=child_started operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pid=17\nINFO event=child_retired operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa returncode=0 reason=exited\n' \
-    FAKE_DOCKER_WAIT_OUTPUT=0 \
-    FAKE_DOCKER_EXEC_OUTPUT=987654321
-[[ "$runner_runtime_status" == 0 && ! -s "$runner_runtime_stderr" && \
-    "$(<"$runner_runtime_stdout")" == *'bytes=987654321'* ]] ||
-    fail 'runner memory proof did not report the kernel byte count'
-memory_retirement_line=$(first_file_line "$docker_log" 'logs --tail 80 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
-memory_read_line=$(first_file_line "$docker_log" 'exec aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa cat /sys/fs/cgroup/memory.peak')
-memory_stop_line=$(first_file_line "$docker_log" 'stop runner')
-(( memory_retirement_line < memory_read_line && memory_read_line < memory_stop_line )) ||
-    fail 'runner memory proof did not read the kernel peak after child retirement and before stopping its supervisor'
-
-run_runner_runtime runner-memory-check \
-    FAKE_DOCKER_LOGS_OUTPUT=$'INFO event=child_started operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa pid=17\nINFO event=child_retired operation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa returncode=0 reason=exited\n' \
-    FAKE_DOCKER_WAIT_OUTPUT=0 \
-    FAKE_DOCKER_EXEC_STATUS=7
-[[ "$runner_runtime_status" == 7 && ! -s "$runner_runtime_stdout" && \
-    "$(<"$runner_runtime_stderr")" == *'memory.peak could not be read after child retirement'* ]] ||
-    fail 'runner memory proof hid the failed kernel read or claimed a measurement'
-assert_file_contains "$docker_log" 'down --volumes --remove-orphans' \
-    'runner memory proof did not clean up after the failed kernel read'
-
-run_runner_runtime FAKE_DOCKER_COMPOSE_RUN_STATUS=7
-mapfile -t runtime_commands < "$docker_log"
-[[ "$runner_runtime_status" == 7 && ! -s "$runner_runtime_stdout" && \
-    "$(<"$runner_runtime_stderr")" == \
-        *'provider-side composition probe did not complete successfully'* && \
-    "$(<"$runner_runtime_stderr")" == *'bounded evidence follows'* && \
-    "${runtime_commands[-1]}" == *'down --volumes --remove-orphans'* ]] ||
-    fail 'failed runner runtime proof did not preserve status and clean up'
-
-run_runner_runtime \
-    FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/unrelated.txt"
-mapfile -t runtime_commands < "$docker_log"
-[[ "$runner_runtime_status" == 2 && ! -s "$runner_runtime_stdout" && \
-    "$(<"$runner_runtime_stderr")" == *'uncommitted or untracked changes'* && \
-    "${runtime_commands[*]}" != *'up -d'* && \
-    -z "$(find "$work/runtime" -maxdepth 1 -name '.magnet-runner-check.*.yml' -print -quit)" ]] ||
-    fail 'runner runtime proof leaked its snapshot or mutated after composition drift'
-git -C "$fixture" restore -- unrelated.txt
-
-run_runner_runtime FAKE_DOCKER_COMPOSE_RUN_STATUS=130
-mapfile -t runtime_commands < "$docker_log"
-[[ "$runner_runtime_status" == 130 && ! -s "$runner_runtime_stdout" && \
-    "$(<"$runner_runtime_stderr")" == *'disposable project '*' may remain'* && \
-    "${runtime_commands[-1]}" == *'run --rm --no-deps --no-TTY provider-check'* && \
-    -z "$(find "$work/runtime" -maxdepth 1 -name '.magnet-runner-check.*.yml' -print -quit)" ]] ||
-    fail 'runner runtime proof swallowed cancellation or leaked its snapshot'
+for target in runner/test/runtime runner/test/memory; do
+    : > "$docker_log"
+    status=0
+    PATH="$test_tools:$PATH" FAKE_DOCKER_LOG="$docker_log" \
+        make --no-print-directory -C "$source_root" "$target" \
+        > "$runner_runtime_stdout" 2> "$runner_runtime_stderr" || status=$?
+    [[ "$status" == 2 && ! -s "$runner_runtime_stdout" && ! -s "$docker_log" ]] ||
+        fail "$target did not refuse before Docker"
+    assert_file_contains "$runner_runtime_stderr" 'ownership of disposable resources cannot be confirmed' \
+        "$target did not explain the ownership refusal"
+done
 
 # Bootstrap proof exercises host orchestration with an authored engine and
 # fixtures. Actual CONNECT, TLS and child behavior are qualified elsewhere.
