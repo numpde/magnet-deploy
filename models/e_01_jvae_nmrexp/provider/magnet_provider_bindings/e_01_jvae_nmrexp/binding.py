@@ -31,9 +31,9 @@ from magnet_provider.openai_chat_interpreter import (
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import (
     MAXIMUM_DOCUMENT_BYTES,
-    parse_e01_binding_config_v1,
+    parse_e01_binding_config_v2,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01BindingConfig as _E01BindingConfig,
@@ -133,7 +133,7 @@ def _prepare_e01_binding_document(
     raw: bytes,
 ) -> PreparedRuntimeActivation:
     try:
-        config = parse_e01_binding_config_v1(raw)
+        config = parse_e01_binding_config_v2(raw)
     except (TypeError, ValueError):
         raise AnalysisImplementationPreparationError(
             stage="binding_config",

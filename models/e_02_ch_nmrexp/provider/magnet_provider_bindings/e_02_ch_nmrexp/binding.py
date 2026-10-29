@@ -35,9 +35,9 @@ from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
     parse_analysis_failure_policy,
 )
-from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import (
+from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import (
     MAXIMUM_DOCUMENT_BYTES,
-    parse_binding_config_v1,
+    parse_binding_config_v2,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
     BindingConfig,
@@ -129,7 +129,7 @@ def prepare_binding(config: BindingConfig) -> PreparedRuntimeActivation:
 
 def _prepare_binding_document(raw: bytes) -> PreparedRuntimeActivation:
     try:
-        config = parse_binding_config_v1(raw)
+        config = parse_binding_config_v2(raw)
     except (TypeError, ValueError):
         raise AnalysisImplementationPreparationError(
             stage="binding_config",

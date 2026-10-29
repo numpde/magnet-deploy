@@ -1,23 +1,17 @@
-"""Observe real pre-READY exits before stopping the original child.
-
-The retry's first scientific failure is authored at its backend port. The
-replacement worker and native exit/control message are real installed SDK
-processes; no model inference or live API publication is claimed.
-"""
+"""Observe real pre-READY exits before stopping the original child."""
 
 import asyncio
 import time
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from magnet_provider import native_runner_boot_owner as native_owner
-from magnet_provider.runner_session import NativeWorkerExited, RunnerTerminalOutcome
+from magnet_provider.runner_session import NativeWorkerExited
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import E01GenerationUnavailable
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import E01UnixRunnerBackend
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import GenerationUnavailable
 from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import UnixRunnerBackend
 from magnet_provider_bindings.g_01_nmr_forward.processor import UnixRunnerBackend as G01UnixRunnerBackend
-from provider_core.result_verbosity import ResultVerbosity
 
 import test_native_crash_boundary as native_fixture
 
@@ -103,27 +97,6 @@ class NativeStartupCrashTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(len(tuple(fixture.root.glob('*.json'))), 1)
                     finally:
                         release.set()
-
-    async def test_post_start_generation_retry_does_not_hide_a_replacement_startup_exit(self):
-        for backend_type in (E01UnixRunnerBackend, UnixRunnerBackend):
-            with self.subTest(backend=backend_type.__name__), patch.object(native_fixture, '_WORKER', _STARTUP_WORKER):
-                async with native_fixture._NativeFixture(self, mode='startup-exit') as fixture:
-                    backend = backend_type(socket_path=str(fixture.root/'unused.sock'), startup_timeout=5, request_timeout=1)
-                    empty_owner, backend._owner = backend._owner, fixture.owner
-                    await empty_owner.aclose()
-                    with patch.object(fixture.owner, 'use', new=AsyncMock(return_value=(
-                        RunnerTerminalOutcome.EXECUTION_FAILED, {'diagnostic': 'Authored first scientific execution failure'},
-                    ))) as use:
-                        with self.assertRaises(NativeWorkerExited) as caught:
-                            await backend.generate(
-                                client_input=None, provider_attempt_key='startup-exit-fixture',
-                                result_context={}, maximum_result_bytes=1024, verbosity=ResultVerbosity.MEDIUM,
-                            )
-                    self.assertEqual(caught.exception.runner.original_exit.returncode, 23)
-                    self.assertIs(caught.exception.cleanup, fixture.owner._opening_retirement)
-                    await asyncio.shield(caught.exception.cleanup)
-                    use.assert_awaited_once()
-                    self.assertEqual(len(tuple(fixture.root.glob('*.json'))), 1)
 
     async def test_requested_startup_cancellation_does_not_create_original_exit(self):
         with patch.object(native_fixture, '_WORKER', _STARTUP_WORKER):

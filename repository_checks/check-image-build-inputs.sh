@@ -354,7 +354,7 @@ mkdir "$work/provider-proart"
         models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.py \
         models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.toml \
         models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_config_v1.py \
+        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_config_v2.py \
         models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_policy.py \
         models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/generation_backend.py \
         models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/identity.py \

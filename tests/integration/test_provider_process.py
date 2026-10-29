@@ -51,6 +51,7 @@ from magnet_provider.analysis_contract import (
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
+    ScientificRetryNotImplemented,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.diagnostic_text import core_failure_diagnostic
@@ -189,7 +190,7 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
             "provider_core.api_config.HttpTransport", wraps=HttpTransport,
         ) as transport, patch("magnet_provider.provider_process.ProviderAPI", wraps=ProviderAPI) as api, patch(
             "magnet_provider.provider_process.run_with_shutdown_drain", new=AsyncMock(return_value=0),
-        ), patch.object(loop, "add_signal_handler"), patch.object(loop, "remove_signal_handler"):
+        ), patch.object(AnalysisLaneService, "prepare"), patch.object(loop, "add_signal_handler"), patch.object(loop, "remove_signal_handler"):
             result = await _run_provider(PRODUCT, self.config_path, maximum_shutdown_drain_seconds=330)
 
         self.assertEqual(result, 0)
@@ -299,6 +300,60 @@ class ProviderApiReadCheckTests(_ProviderProcessTestCase):
 
 
 class ProviderStartupInputTests(_ProviderProcessTestCase):
+    def test_run_reports_unsupported_retry_to_operator_before_effects(self) -> None:
+        from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import parse_e01_binding_config_v2
+        from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import parse_binding_config_v2
+
+        for model, filename, parse in (
+            ("e_01_jvae_nmrexp", "e01.toml.example", parse_e01_binding_config_v2),
+            ("e_02_ch_nmrexp", "e02.toml.example", parse_binding_config_v2),
+        ):
+            with self.subTest(model=model):
+                path = Path("/reviewed-root/models") / model / "provider" / filename
+                raw = path.read_bytes().replace(b"max_retries = 0", b"max_retries = 1")
+                implementation = replace(_fixture_implementation(), prepare=lambda: parse(raw))
+                spec = _lane_spec(implementation, _lane_policy(), implementation.prepare)
+                configured = _process_plan(drain_timeout=330, spec=spec)
+                with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, _signing_credential())), patch(
+                    "magnet_provider.provider_process._load_server_https_settings",
+                ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
+                    "magnet_provider.analysis_lane_service._load_failure_policy", return_value=_FIXTURE_FAILURE_POLICY,
+                ), patch("magnet_provider.provider_process.ProviderLifetime") as lifetime, patch(
+                    "magnet_provider.provider_process.ProviderAPI",
+                ) as api, patch("magnet_provider.provider_process._configure_process_logging"), self.assertLogs("magnet_provider", logging.ERROR) as logs:
+                    self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
+                lifetime.assert_not_called()
+                api.assert_not_called()
+                self.assertIn("scientific_retry.max_retries=1", logs.output[-1])
+                self.assertIn("only 0 is supported", logs.output[-1])
+
+    async def test_unsupported_retry_refuses_run_before_provider_effects(self) -> None:
+        from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import parse_e01_binding_config_v2
+        from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import parse_binding_config_v2
+
+        for model, filename, parse in (
+            ("e_01_jvae_nmrexp", "e01.toml.example", parse_e01_binding_config_v2),
+            ("e_02_ch_nmrexp", "e02.toml.example", parse_binding_config_v2),
+        ):
+            with self.subTest(model=model):
+                path = Path("/reviewed-root/models") / model / "provider" / filename
+                raw = path.read_bytes().replace(b"max_retries = 0", b"max_retries = 1")
+                implementation = replace(_fixture_implementation(), prepare=lambda: parse(raw))
+                spec = _lane_spec(implementation, _lane_policy(), implementation.prepare)
+                configured = _process_plan(drain_timeout=330, spec=spec)
+                with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, _signing_credential())), patch(
+                    "magnet_provider.provider_process._load_server_https_settings",
+                ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
+                    "magnet_provider.analysis_lane_service._load_failure_policy", return_value=_FIXTURE_FAILURE_POLICY,
+                ), patch("magnet_provider.provider_process.ProviderLifetime") as lifetime, patch(
+                    "magnet_provider.provider_process.ProviderAPI",
+                ) as api, patch("magnet_provider.provider_process._publish_provider_hello") as hello:
+                    with self.assertRaises(ScientificRetryNotImplemented):
+                        await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
+                lifetime.assert_not_called()
+                api.assert_not_called()
+                hello.assert_not_called()
+
     def test_failed_retirement_diagnostic_reaches_final_renderer_after_later_cleanup(self) -> None:
         events = []
         api = _mock_hello_api(())
@@ -309,7 +364,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
 
         async def run(*_arguments, **_options):
             loop = asyncio.get_running_loop()
-            with _startup_patches(events, spec), patch(
+            with _startup_patches(events, spec), patch.object(AnalysisLaneService, "prepare"), patch(
                 "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
             ), patch("magnet_provider.provider_process.run_with_shutdown_drain", return_value=0), patch.object(
                 loop, "add_signal_handler",
@@ -363,7 +418,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
 
         async def run(*_arguments, **_options):
             loop = asyncio.get_running_loop()
-            with _startup_patches(events, spec), patch(
+            with _startup_patches(events, spec), patch.object(AnalysisLaneService, "prepare"), patch(
                 "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
             ), patch.object(AnalysisLaneService, "run", park_lane), patch.object(
                 loop, "add_signal_handler",
@@ -795,12 +850,12 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
 
         self.assertEqual(exit_code, 0)
         prepare_e01_activation.assert_called_once_with(
-            e01_binding.parse_e01_binding_config_v1(
+            e01_binding.parse_e01_binding_config_v2(
                 _binding_config_bytes(Path("e01.toml")),
             ).interpreter.call_policy,
         )
         prepare_e02_activation.assert_called_once_with(
-            e02_binding.parse_binding_config_v1(
+            e02_binding.parse_binding_config_v2(
                 _binding_config_bytes(Path("e02.toml")),
             ).interpreter.call_policy,
         )
@@ -1293,7 +1348,7 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
                 interruption = asyncio.CancelledError("original-caller-cancellation")
                 outcome = AsyncMock(side_effect=interruption) if when == "before_cleanup" else AsyncMock(return_value=0)
                 loop = asyncio.get_running_loop()
-                with _startup_patches(events, _process_plan(drain_timeout=330).lanes[0]), patch(
+                with _startup_patches(events, _process_plan(drain_timeout=330).lanes[0]), patch.object(AnalysisLaneService, "prepare"), patch(
                     "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
                 ), patch("magnet_provider.provider_process.run_with_shutdown_drain", outcome), patch(
                     "magnet_provider.provider_process.ProviderEventLogging.load",
@@ -1824,7 +1879,7 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
             return_value=(_process_plan(drain_timeout=330), _signing_credential()),
-        ), patch.object(
+        ), patch.object(AnalysisLaneService, "prepare"), patch.object(
             loop, "add_signal_handler", side_effect=(None, primary),
         ), patch.object(
             loop, "remove_signal_handler", side_effect=remove_handler,

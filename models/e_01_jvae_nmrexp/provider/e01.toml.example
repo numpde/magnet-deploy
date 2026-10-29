@@ -1,4 +1,7 @@
-schema_id = "magnet.provider.binding.e01.config.v1"
+schema_id = "magnet.provider.binding.e01.config.v2"
+
+[scientific_retry]
+max_retries = 0
 
 [runner]
 startup_timeout_seconds = 45

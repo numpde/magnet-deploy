@@ -16,7 +16,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01InterpreterPolicy,
     E01RunnerPolicy,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import (
     MAXIMUM_DOCUMENT_BYTES,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (

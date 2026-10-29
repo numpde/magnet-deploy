@@ -232,7 +232,8 @@ def _implementation_policy(implementation: AnalysisImplementation) -> str:
 def _write_e01_binding_config(implementations: Path) -> None:
     _write(
         implementations / "e01.toml",
-        b'schema_id = "magnet.provider.binding.e01.config.v1"\n\n'
+        b'schema_id = "magnet.provider.binding.e01.config.v2"\n\n'
+        b"[scientific_retry]\nmax_retries = 0\n\n"
         b"[runner]\n"
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"
@@ -247,7 +248,8 @@ def _write_e01_binding_config(implementations: Path) -> None:
 def _write_e02_binding_config(implementations: Path) -> None:
     _write(
         implementations / "e02.toml",
-        b'schema_id = "magnet.provider.binding.e02.config.v1"\n\n'
+        b'schema_id = "magnet.provider.binding.e02.config.v2"\n\n'
+        b"[scientific_retry]\nmax_retries = 0\n\n"
         b"[runner]\n"
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"

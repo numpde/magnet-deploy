@@ -30,7 +30,7 @@ from provider_core.task_boundary import contain_task_exit
 from provider_core.api_config import ApiSettings, HttpsSettings, https_settings
 from provider_core.signing import SigningIdentity
 from provider_core.hello import AnalysisOffering, hello_body
-from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity, ScientificRetryNotImplemented
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
@@ -252,6 +252,9 @@ async def _run_provider(
     # configuration failure has no live transport that must be unwound.
     server_https = _load_server_https_settings(configured.shared)
     api_settings = _prepare_api_settings(configured.shared, credential, server_https)
+    services = tuple(AnalysisLaneService(spec) for spec in configured.lanes)
+    for service in services:
+        service.prepare(credential)
     delivery = configured.shared.delivery
     def new_attempt_api():
         return ProviderAPI(
@@ -299,8 +302,7 @@ async def _run_provider(
             api_settings.identity, api_settings.http.new_transport(),
             expected_topology=api_settings.expected_topology,
         )
-        for spec in configured.lanes:
-            service = AnalysisLaneService(spec)
+        for service in services:
             intake_api = new_attempt_api()
             lane_resources.append((service, intake_api))
         operations = (
@@ -863,6 +865,12 @@ def main(
                         Path(config_path),
                         maximum_shutdown_drain_seconds=maximum_drain,
                     )
+                )
+            except ScientificRetryNotImplemented as error:
+                failure_event = _command_failure_event(
+                    command,
+                    stage="scientific_retry_policy",
+                    detail=core_failure_diagnostic(error, maximum_chars=3072),
                 )
             except AnalysisImplementationPreparationStartupError as error:
                 failure_event = _command_failure_event(

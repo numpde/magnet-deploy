@@ -9,7 +9,6 @@ from typing import cast
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 
 from provider_core.result_verbosity import ResultVerbosity
-from magnet_provider.diagnostic_text import diagnostic_text, exception_diagnostic
 from magnet_provider.canonical_json import (
     JsonValue,
 )
@@ -19,8 +18,6 @@ from magnet_provider.runner_session import (
     RunnerTerminalOutcome,
 )
 from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
-from magnet_provider.provider_event_logging import ProviderEventLogging
-from magnet_provider.provider_events import RunnerGenerationRetryStarted
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GenerationExecutionFailed,
@@ -80,51 +77,19 @@ class UnixRunnerBackend:
         maximum_result_bytes: int,
         verbosity: ResultVerbosity,
     ) -> GenerationResult:
-        # Only generation is replayable: it has no external effects. The typed
-        # input, Attempt-derived seed and implementation-owned decode stay fixed.
-        for execution in range(2):
-            try:
-                outcome, response = await self._owner.use(
-                    lambda runner: runner.generate(
-                        client_input=client_input,
-                        provider_attempt_key=provider_attempt_key,
-                        result_context=result_context,
-                        maximum_result_bytes=maximum_result_bytes,
-                        verbosity=verbosity,
-                    )
+        try:
+            outcome, response = await self._owner.use(
+                lambda runner: runner.generate(
+                    client_input=client_input,
+                    provider_attempt_key=provider_attempt_key,
+                    result_context=result_context,
+                    maximum_result_bytes=maximum_result_bytes,
+                    verbosity=verbosity,
                 )
-            except RunnerRequestIndeterminate as error:
-                if execution == 1 or self._owner.is_closed:
-                    raise GenerationIndeterminate() from error
-                failure = None
-                reason = "response_unconfirmed"
-                diagnostic = diagnostic_text(f"{error}; {exception_diagnostic(error, include_messages=False)}")
-            else:
-                result = _generation_result(outcome, response)
-                if (
-                    outcome is not RunnerTerminalOutcome.EXECUTION_FAILED
-                    or execution == 1
-                    or self._owner.is_closed
-                ):
-                    return result
-                failure = result
-                reason = "execution_failed"
-                diagnostic = diagnostic_text(failure.diagnostic)
-
-            ProviderEventLogging.load().emit(RunnerGenerationRetryStarted(
-                provider_attempt_key=provider_attempt_key,
-                reason=reason,
-                diagnostic=diagnostic,
-            ))
-            # use() already retired and joined the old session. In the reviewed
-            # Docker composition a new READY follows retirement of its container.
-            try:
-                await self._owner.ensure_ready()
-            except TimeoutError as error:
-                if failure is not None:
-                    return failure
-                raise GenerationIndeterminate() from error
-        raise AssertionError
+            )
+        except RunnerRequestIndeterminate as error:
+            raise GenerationIndeterminate() from error
+        return _generation_result(outcome, response)
 
     async def validate_model_input(
         self,

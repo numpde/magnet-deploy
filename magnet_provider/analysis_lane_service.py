@@ -105,6 +105,9 @@ class AnalysisLaneService:
         repr=False,
     )
     _activation_started: bool = field(init=False, default=False, repr=False)
+    _prepared_activation: tuple[PreparedRuntimeActivation, RunAuthority] | None = field(
+        init=False, default=None, repr=False,
+    )
     current_controller: AttemptController | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -115,6 +118,12 @@ class AnalysisLaneService:
     def identity(self) -> AnalysisImplementationIdentity:
         return self.configured.implementation.identity
 
+    def prepare(self, credential: ProviderCredential) -> None:
+        """Capture admission before provider effects and retain it for activation."""
+        if self._activation_started or self._prepared_activation is not None:
+            raise RuntimeError("analysis lane preparation has already completed")
+        self._prepared_activation = _prepare_lane_activation(self.configured, credential)
+
     def activate(
         self,
         credential: ProviderCredential,
@@ -122,7 +131,10 @@ class AnalysisLaneService:
         if self._activation_started:
             raise RuntimeError("analysis lane activation has already been attempted")
         self._activation_started = True
-        prepared, authority = _prepare_lane_activation(self.configured, credential)
+        if self._prepared_activation is None:
+            self._prepared_activation = _prepare_lane_activation(self.configured, credential)
+        prepared, authority = self._prepared_activation
+        self._prepared_activation = None
         event_logging = ProviderEventLogging.load()
         try:
             candidate = prepared.construct_owner()

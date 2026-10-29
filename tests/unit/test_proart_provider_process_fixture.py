@@ -23,8 +23,8 @@ from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.provider_process import _read_configured_hello_offerings
 from provider_core.hello import hello_body
 from magnet_provider_products.proart import PRODUCT
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import parse_e01_binding_config_v1
-from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import parse_binding_config_v1 as parse_e02
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import parse_e01_binding_config_v2
+from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import parse_binding_config_v2 as parse_e02
 from magnet_provider_bindings.g_01_nmr_forward.binding_config_v2 import parse_binding_config_v2 as parse_g01
 
 
@@ -147,7 +147,7 @@ class ProArtProviderPeerTests(unittest.TestCase):
             self.assertEqual({p.name for p in (root / "provider/implementations").iterdir()},
                              {"e01.toml", "e02.toml", "g01.toml"})
             self.assertEqual({p.name for p in (root / "provider/secrets").iterdir()}, {"e01", "e02", "g01"})
-            for ref, parser in (("e01", parse_e01_binding_config_v1),
+            for ref, parser in (("e01", parse_e01_binding_config_v2),
                                 ("e02", parse_e02), ("g01", parse_g01)):
                 parser((root / f"provider/implementations/{ref}.toml").read_bytes())
             hello = hello_body(

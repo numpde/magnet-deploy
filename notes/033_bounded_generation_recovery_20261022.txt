@@ -3,6 +3,22 @@ Bounded E01/E02 generation recovery
 
 2026-10-22
 
+29 October 2026 policy change
+-----------------------------
+The two-execution behavior described below is historical. The current E01 and
+E02 source performs one generation execution per Attempt. Their v2 binding
+configuration requires [scientific_retry] max_retries = 0; a positive value is
+refused at startup because configurable scientific retries are not yet
+implemented. An unconfirmed response remains indeterminate, while a validated
+failure retains its classification. This setting does not change API delivery
+retries or G01 behavior. Deployment and the subsequent shared retry design
+require separate qualification; this note alone does not establish either.
+The E01 and E02 processors currently convert the backend's indeterminate
+exception to an empty outcome, losing the original transport cause before the
+session raises its unresolved-outcome error. Preserve that cause privately in
+the follow-on error-transparency work; do not turn uncertainty into a known
+failure or expose private transport text.
+
 27 October 2026 ownership update
 -------------------------------
 The retirement-authority section below describes the original 22 October

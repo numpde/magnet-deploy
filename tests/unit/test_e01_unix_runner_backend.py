@@ -19,6 +19,7 @@ from provider_core.runner import LOCK_NAME
 from native_runner_fixture import scripted_native_sessions
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationIndeterminate,
+    E01GenerationFailed,
     E01GenerationSucceeded,
     E01GenerationRejected,
     E01GenerationUnavailable,
@@ -192,7 +193,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(backend.aclose(), timeout=1)
         await backend.aclose()
 
-    async def test_reuses_one_boot_and_replays_failure_on_its_replacement(
+    async def test_reuses_one_boot_and_replaces_it_after_a_failure(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -205,7 +206,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                         RunnerTerminalOutcome.REQUEST_REJECTED,
                         RunnerTerminalOutcome.EXECUTION_FAILED,
                     ),
-                    (RunnerTerminalOutcome.SUCCEEDED, RunnerTerminalOutcome.SUCCEEDED),
+                    (RunnerTerminalOutcome.SUCCEEDED,),
                 ),
             )
             server.start()
@@ -221,7 +222,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 for expected in (
                     E01GenerationSucceeded,
                     E01GenerationRejected,
-                    E01GenerationSucceeded,
+                    E01GenerationFailed,
                 ):
                     result = await backend.generate(
                         result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,

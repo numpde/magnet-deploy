@@ -439,6 +439,17 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(raised.exception.preparation_stage, "runtime_activation")
             self.assertEqual(raised.exception.detail, "invalid_preparer_result")
 
+    def test_activation_is_one_shot_after_preparation_failure(self) -> None:
+        service = AnalysisLaneService(_configured_e01_lane())
+        failure = RuntimeError("private preparation failure")
+        with patch("magnet_provider.analysis_lane_service._prepare_lane_activation", side_effect=failure) as prepare:
+            with self.assertRaises(RuntimeError) as first:
+                service.activate(_signing_credential())
+            with self.assertRaisesRegex(RuntimeError, "already been attempted"):
+                service.activate(_signing_credential())
+        self.assertIs(first.exception, failure)
+        prepare.assert_called_once()
+
     def test_activation_is_one_shot_after_construction_failure(self) -> None:
         configured = _configured_e01_lane()
         failure = RuntimeError("private constructor failure")

@@ -76,90 +76,22 @@ _STAGES = (
 
 
 class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
-    async def test_replay_preserves_generation_payload_and_waits_for_retirement(self):
+    async def test_single_execution_keeps_known_failure_and_uncertainty_distinct(self):
         for stage in _STAGES:
-            for interruption in ("failure", "disconnect", "truncated", "timeout"):
-                with self.subTest(stage=stage.name, interruption=interruption):
-                    async with _running(stage, (("success", interruption), ("success",))) as (backend, server):
-                        # Earlier work advances the first boot's correlation ID.
-                        await _generate(backend, stage)
-                        with self.assertLogs("magnet_provider.provider_event_logging", level="WARNING") as logs:
+            for first in ("failure", "disconnect", "truncated", "timeout"):
+                with self.subTest(stage=stage.name, first=first):
+                    async with _running(stage, ((first,),)) as (backend, server):
+                        if first == "failure":
                             result = await _generate(backend, stage)
-                        self.assertIs(type(result), stage.succeeded)
-                        self.assertEqual(len(logs.output), 1)
-                        self.assertIn("runner_generation_retry_started", logs.output[0])
-                        self.assertIn("recovery-attempt", logs.output[0])
-                        self.assertIn(
-                            "execution_failed" if interruption == "failure" else "response_unconfirmed",
-                            logs.output[0],
-                        )
-                        if interruption == "failure":
-                            self.assertIn("private-worker-marker", logs.output[0])
+                            self.assertIs(type(result), stage.failed)
                         else:
-                            self.assertNotIn("private-worker-marker", logs.output[0])
-                            self.assertIn("RunnerRequestIndeterminate", logs.output[0])
-                            if interruption == "disconnect":
-                                self.assertIn("RunnerSessionClosed", logs.output[0])
-                            elif interruption == "truncated":
-                                self.assertIn("_RunnerSessionTruncated", logs.output[0])
-                        self.assertEqual(result.canonical_result, b'{"candidates":[{"smiles":"C","log_probability":-1.25}]}')
-                        self.assertEqual(len(server.requests), 3)
-                        first, replay = server.requests[1:]
-                        self.assertEqual((first["request_id"], replay["request_id"]), (2, 1))
-                        self.assertEqual(
-                            {key: value for key, value in first.items() if key != "request_id"},
-                            {key: value for key, value in replay.items() if key != "request_id"},
-                        )
-                        self.assertLess(server.lifecycle.index("retired:0"), server.lifecycle.index("ready:1"))
+                            with self.assertRaises(stage.indeterminate):
+                                await _generate(backend, stage)
+                        self.assertEqual(len(server.requests), 1)
+                        self.assertNotIn("ready:1", server.lifecycle)
 
-    async def test_recovered_failure_diagnostic_is_redacted_and_bounded_in_operator_event(self):
-        for stage in _STAGES:
-            with self.subTest(stage=stage.name):
-                async with _running(stage, (("failure",), ("success",))) as (backend, server):
-                    server.failure_diagnostic = "Allocator failed; api_key=retry-secret\n" + "\t" * 980
-                    with self.assertLogs("magnet_provider.provider_event_logging", level="WARNING") as logs:
-                        result = await _generate(backend, stage)
-                    self.assertIs(type(result), stage.succeeded)
-                    self.assertEqual(len(logs.output), 1)
-                    message = logs.output[0]
-                    self.assertIn("recovery-attempt", message)
-                    self.assertIn("Allocator failed", message)
-                    self.assertIn("[redacted]", message)
-                    self.assertIn("[truncated]", message)
-                    self.assertNotIn("retry-secret", message)
-                    self.assertNotIn("\n", message)
-                    self.assertNotIn("\t", message)
-                    self.assertLess(len(message), 2200)
-                    self.assertEqual(len(server.requests), 2)
 
-    async def test_recovered_io_event_preserves_standard_cause_without_private_message_or_path(self):
-        for stage in _STAGES:
-            with self.subTest(stage=stage.name):
-                async with _running(stage, (("disconnect",), ("success",))) as (backend, server):
-                    receive = runner_session._receive_runner_document
-                    pending_failure = OSError(errno.ECONNRESET, "private-cause-message", "/private/recovery-socket")
 
-                    def receive_after_one_failure(*args, **kwargs):
-                        nonlocal pending_failure
-                        if pending_failure is not None:
-                            failure, pending_failure = pending_failure, None
-                            raise failure
-                        return receive(*args, **kwargs)
-
-                    with patch.object(runner_session, "_receive_runner_document", side_effect=receive_after_one_failure):
-                        with self.assertLogs("magnet_provider.provider_event_logging", level="WARNING") as logs:
-                            result = await _generate(backend, stage)
-                    self.assertIs(type(result), stage.succeeded)
-                    self.assertEqual(len(server.requests), 2)
-                    self.assertEqual(result.canonical_result, b'{"candidates":[{"smiles":"C","log_probability":-1.25}]}')
-                    self.assertEqual(len(logs.output), 1)
-                    message = logs.output[0]
-                    self.assertIn("response_unconfirmed", message)
-                    self.assertIn("ECONNRESET", message)
-                    self.assertIn(os.strerror(errno.ECONNRESET), message)
-                    self.assertIn("ConnectionResetError", message)
-                    self.assertNotIn("private-cause-message", message)
-                    self.assertNotIn("/private/recovery-socket", message)
 
     async def test_verbosity_reaches_each_worker_without_changing_scientific_request(self):
         for stage in _STAGES:
@@ -172,33 +104,7 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     requests = [{k: v for k, v in r.items() if k not in ("request_id", "verbosity")} for r in server.requests]
                     self.assertEqual(requests, [requests[0]] * 3)
 
-    async def test_no_third_execution_after_second_failure_or_lost_reply(self):
-        for stage in _STAGES:
-            for second in ("failure", "disconnect", "timeout"):
-                with self.subTest(stage=stage.name, second=second):
-                    async with _running(stage, (("failure",), (second,))) as (backend, server):
-                        if second == "failure":
-                            result = await _generate(backend, stage)
-                            self.assertIs(type(result), stage.failed)
-                        else:
-                            with self.assertRaises(stage.indeterminate):
-                                await _generate(backend, stage)
-                        self.assertEqual(len(server.requests), 2)
 
-    async def test_restart_deadline_preserves_known_failure_or_uncertainty(self):
-        for stage in _STAGES:
-            for first in ("failure", "disconnect"):
-                with self.subTest(stage=stage.name, first=first):
-                    async with _running(stage, ((first,),)) as (backend, server):
-                        if first == "failure":
-                            result = await _generate(backend, stage)
-                            self.assertIs(type(result), stage.failed)
-                            self.assertIn("private-worker-marker", result.diagnostic)
-                        else:
-                            with self.assertRaises(stage.indeterminate) as raised:
-                                await _generate(backend, stage)
-                            self.assertIsInstance(raised.exception.__cause__, TimeoutError)
-                        self.assertEqual(len(server.requests), 1)
 
     async def test_rejections_and_protocol_faults_do_not_replay(self):
         for stage in _STAGES:
@@ -242,20 +148,6 @@ class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
                                 await generation
                         self.assertEqual(len(server.requests), 1)
 
-    async def test_cancellation_interrupts_replacement_readiness(self):
-        for stage in _STAGES:
-            with self.subTest(stage=stage.name):
-                async with _running(stage, (("disconnect",),), startup_timeout=10) as (backend, server):
-                    generation = asyncio.create_task(_generate(backend, stage))
-                    self.assertTrue(await asyncio.to_thread(server.stopped.wait, 2))
-                    # Wait for the actual owner to enter bounded replacement startup.
-                    async with asyncio.timeout(2):
-                        while len(server.sdk_sessions) < 2 or not server.sdk_sessions[-1].connecting.is_set():
-                            await asyncio.sleep(0)
-                    generation.cancel()
-                    with self.assertRaises(asyncio.CancelledError):
-                        await asyncio.wait_for(generation, 2)
-                    self.assertEqual(len(server.requests), 1)
 
 
 async def _generate(backend, stage, *, verbosity=ResultVerbosity.MAX):

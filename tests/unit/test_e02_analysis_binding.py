@@ -47,9 +47,9 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding import (
     IMPLEMENTATION,
     prepare_binding,
 )
-from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v1 import (
+from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import (
     MAXIMUM_DOCUMENT_BYTES,
-    parse_binding_config_v1,
+    parse_binding_config_v2,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
     BindingConfig,
@@ -532,7 +532,7 @@ class BindingContractTests(unittest.TestCase):
         )
 
     def test_example_configuration_and_failure_policy_are_complete(self) -> None:
-        parse_binding_config_v1(
+        parse_binding_config_v2(
             Path(
                 "/reviewed-root/models/e_02_ch_nmrexp/provider/e02.toml.example"
             ).read_bytes()

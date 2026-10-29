@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import tomllib
 
+from magnet_provider.analysis_implementation import require_no_scientific_retry
+
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01BindingConfig,
@@ -12,10 +14,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
 )
 
 
-SCHEMA_ID = "magnet.provider.binding.e01.config.v1"
+SCHEMA_ID = "magnet.provider.binding.e01.config.v2"
 # The closed document contains only one schema ID and five numeric policy values.
 MAXIMUM_DOCUMENT_BYTES = 8 * 1024
-_TOP_LEVEL = frozenset({"schema_id", "runner", "interpreter"})
+_TOP_LEVEL = frozenset({"schema_id", "runner", "interpreter", "scientific_retry"})
 _RUNNER_FIELDS = frozenset({"startup_timeout_seconds", "request_timeout_seconds"})
 _INTERPRETER_FIELDS = frozenset(
     {
@@ -26,7 +28,7 @@ _INTERPRETER_FIELDS = frozenset(
 )
 
 
-def parse_e01_binding_config_v1(raw: bytes, /) -> E01BindingConfig:
+def parse_e01_binding_config_v2(raw: bytes, /) -> E01BindingConfig:
     document = _document(raw)
     runner, interpreter = _policy_tables(document)
     return _binding_config(runner=runner, interpreter=interpreter)
@@ -42,6 +44,7 @@ def _document(raw: bytes) -> dict[str, object]:
     _require_fields(document, _TOP_LEVEL)
     if document["schema_id"] != SCHEMA_ID:
         raise ValueError("binding configuration schema_id is not supported")
+    require_no_scientific_retry(document["scientific_retry"])
     return document
 
 

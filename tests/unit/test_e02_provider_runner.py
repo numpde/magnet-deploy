@@ -173,10 +173,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 self.assertEqual(result, expected)
-                self.assertEqual(
-                    owner.use.await_count,
-                    2 if outcome is RunnerTerminalOutcome.EXECUTION_FAILED else 1,
-                )
+                self.assertEqual(owner.use.await_count, 1)
 
     async def test_model_input_rejection_retains_the_validated_diagnostic(self) -> None:
         backend, owner = _backend()
