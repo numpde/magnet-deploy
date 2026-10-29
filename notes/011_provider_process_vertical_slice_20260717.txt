@@ -925,6 +925,17 @@ reading the lifecycle record from the provider selected by that same snapshot.
 A retained health result must never disguise an exited process, and a second
 Docker query must not silently select a different process.
 
+Status does not take the deployment lock: it can run while a long
+drain or startup is in progress. During replacement, its captured API-route
+container can disappear, or its old Compose snapshot can be pruned, before
+status verifies that route. In that case status reports that the route or its
+snapshot is unavailable or changed; retry after the operation finishes. This limitation
+does not permit status to change containers or authorize image retirement.
+Supported startup and preview hold the checkout image lock before selecting
+images, while image retirement holds it exclusively. Startup and preview also
+serialize bundle access with the deployment and secret-directory locks. Direct
+Docker commands and other checkouts do not participate in these locks.
+
 
 First implementation shape
 --------------------------

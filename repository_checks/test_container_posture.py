@@ -1016,6 +1016,51 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             failed = status(FAKE_DOCKER_PS_STATUS="7")
             failed_commands = docker_log.read_text().splitlines()
             docker_log.unlink()
+            vanished_route = status(
+                FAKE_DOCKER_PS_OUTPUT=container_row(
+                    "api", "False", "a" * 64, "running", target="",
+                ),
+                FAKE_ROUTE_INSPECTION="\t".join((
+                    project, "proxy", "binding", deployment,
+                    str(root / "secrets" / "deployments" / deployment /
+                        "bundles" / "generation-old" / "compose.yml"),
+                    image_id,
+                )),
+            )
+            docker_log.unlink()
+            route_path = (root / "secrets" / "deployments" / deployment /
+                          "bundles" / "generation-old" / "compose.yml")
+            route_path.parent.mkdir(parents=True)
+            route_path.write_text("services: {}\n")
+            route_receipt = "\t".join(
+                (project, "proxy", "binding", deployment, str(route_path), image_id)
+            )
+            route_row = container_row("api", "False", "a" * 64, "running", target="")
+            inspect_failed = status(
+                FAKE_DOCKER_PS_OUTPUT=route_row, FAKE_ROUTE_INSPECTION=route_receipt,
+                FAKE_ROUTE_INSPECTION_STATUS="7",
+            )
+            docker_log.unlink()
+            inspect_interrupted = status(
+                FAKE_DOCKER_PS_OUTPUT=route_row, FAKE_ROUTE_INSPECTION=route_receipt,
+                FAKE_ROUTE_INSPECTION_STATUS="130",
+            )
+            docker_log.unlink()
+            compose_failed = status(
+                FAKE_DOCKER_PS_OUTPUT=route_row, FAKE_ROUTE_INSPECTION=route_receipt,
+                FAKE_DOCKER_COMPOSE_CONFIG_JSON_STATUS="7",
+            )
+            docker_log.unlink()
+            compose_interrupted = status(
+                FAKE_DOCKER_PS_OUTPUT=route_row, FAKE_ROUTE_INSPECTION=route_receipt,
+                FAKE_DOCKER_COMPOSE_CONFIG_JSON_STATUS="143",
+            )
+            docker_log.unlink()
+            foreign_route = status(
+                FAKE_DOCKER_PS_OUTPUT=route_row,
+                FAKE_ROUTE_INSPECTION=route_receipt.replace(project, "foreign-project", 1),
+            )
+            docker_log.unlink()
             _select_two_implementation_product(root)
             other_runner = container_row(
                 "runner-other", "False", "7" * 64, "running"
@@ -1107,6 +1152,19 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(failed.stdout, "")
         self.assertIn("Docker could not inspect deployment project", failed.stderr)
         assert_observation_commands(failed_commands, 1)
+        self.assertEqual(vanished_route.returncode, 2)
+        self.assertEqual(vanished_route.stdout, "")
+        self.assertIn("route or its deployment snapshot", vanished_route.stderr)
+        self.assertNotIn("unknown service", vanished_route.stderr)
+        for result in (inspect_failed, compose_failed):
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("route or its deployment snapshot", result.stderr)
+            self.assertNotIn("unknown service", result.stderr)
+        self.assertEqual(inspect_interrupted.returncode, 130)
+        self.assertEqual(compose_interrupted.returncode, 143, compose_interrupted.stderr)
+        self.assertEqual(foreign_route.returncode, 2)
+        self.assertIn("unknown service", foreign_route.stderr)
         self.assertEqual(multi_runner.returncode, 0, multi_runner.stderr)
         self.assertIn("service=runner-e01", multi_runner.stdout)
         self.assertIn("service=runner-other", multi_runner.stdout)

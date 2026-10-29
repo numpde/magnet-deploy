@@ -3979,16 +3979,20 @@ retain_status_runner() {
 is_owned_api_route_container() {
     local container=$1 project=$2 deployment=$3 service=$4 receipt status=0 route role binding owner snapshot image extra bundle expected
     receipt="$(run_bounded 60s docker inspect --format $'{{index .Config.Labels "org.nmr-provider-tools.route"}}\t{{index .Config.Labels "org.nmr-provider-tools.route-role"}}\t{{index .Config.Labels "org.nmr-provider-tools.binding"}}\t{{index .Config.Labels "io.magnet.deployment"}}\t{{index .Config.Labels "com.docker.compose.project.config_files"}}\t{{.Image}}' "$container")" || status=$?
-    (( status == 0 )) || return "$status"
+    (( status != 130 && status != 143 )) || return "$status"
+    (( status == 0 )) || return 3
     IFS=$'\t' read -r route role binding owner snapshot image extra <<< "$receipt"
     [[ "$route" == "$project" && ( "$role" == proxy || "$role" == initializer ) && \
         -n "$binding" && "$owner" == "$deployment" && -z "${extra:-}" && \
         "$snapshot" == */compose.yml && "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
     bundle=${snapshot%/compose.yml}
     [[ "${bundle%/*}" == "$repo_root/secrets/deployments/$deployment/bundles" && \
-        "${bundle##*/}" == generation-* && -d "$bundle" && ! -L "$bundle" && \
-        -f "$snapshot" && ! -L "$snapshot" ]] || return 1
-    expected="$(api_route_service "$project" "$snapshot" "$deployment" "$image" "$role" "$binding")" || return 1
+        "${bundle##*/}" == generation-* ]] || return 1
+    [[ -d "$bundle" && ! -L "$bundle" && -f "$snapshot" && ! -L "$snapshot" ]] || return 3
+    status=0
+    expected="$(api_route_service "$project" "$snapshot" "$deployment" "$image" "$role" "$binding")" || status=$?
+    (( status != 130 && status != 143 )) || return "$status"
+    (( status == 0 )) || return 3
     [[ "$expected" == "$service" ]]
 }
 
@@ -4011,7 +4015,7 @@ run_deployment_status() {
 
     local running_provider_id=''
     local provider_count=0 oneoff_count=0
-    local row service service_field oneoff_field deployment_field id_field image_field
+    local row service service_field oneoff_field deployment_field id_field image_field route_status
     local inputs_field revision_field target_field state_field status_field
     local checkout_field extra field
     local -a container_rows=()
@@ -4041,9 +4045,20 @@ run_deployment_status() {
             done
             service=${service_field#service=}
             if [[ "$service" != provider && -z "${runner_counts[$service]+declared}" ]]; then
-                [[ ( "$service" == api || "$service" == api-init ) && "$oneoff_field" == oneoff=False ]] && \
-                    is_owned_api_route_container "${id_field#id=}" "$project" "$deployment" "$service" ||
+                if [[ ( "$service" == api || "$service" == api-init ) && "$oneoff_field" == oneoff=False ]]; then
+                    if is_owned_api_route_container "${id_field#id=}" "$project" "$deployment" "$service"; then
+                        :
+                    else
+                        route_status=$?
+                        (( route_status != 130 && route_status != 143 )) || exit "$route_status"
+                        if (( route_status == 3 )); then
+                            fail 'Cannot complete provider status: the captured API route or its deployment snapshot is unavailable or changed. Retry, or wait for any deployment operation to finish.'
+                        fi
+                        fail "Cannot complete provider status: project $project contains an unknown service."
+                    fi
+                else
                     fail "Cannot complete provider status: project $project contains an unknown service."
+                fi
                 container_rows+=("$row")
                 continue
             fi

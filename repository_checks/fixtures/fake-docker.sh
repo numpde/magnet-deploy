@@ -151,6 +151,7 @@ fi
 if [ "${1:-}" = inspect ] && [ "${FAKE_ROUTE_INSPECTION+set}" = set ]; then
     case "${3:-}" in
         *'org.nmr-provider-tools.route-role'*)
+            [ "${FAKE_ROUTE_INSPECTION_STATUS:-0}" -eq 0 ] || exit "$FAKE_ROUTE_INSPECTION_STATUS"
             case "${3:-}" in *'\t'*) exit 86 ;; esac
             tab=$(printf '\t')
             case "${3:-}" in *"$tab"*) ;; *) exit 86 ;; esac
@@ -407,6 +408,7 @@ if [ "${1:-}" = compose ]; then
             exit "${FAKE_DOCKER_COMPOSE_VOLUMES_STATUS:-0}"
             ;;
         *" config --format json "*)
+            [ "${FAKE_DOCKER_COMPOSE_CONFIG_JSON_STATUS:-0}" -eq 0 ] || exit "$FAKE_DOCKER_COMPOSE_CONFIG_JSON_STATUS"
             project= previous=
             for argument in "$@"; do
                 [ "$previous" != -p ] || project=$argument
