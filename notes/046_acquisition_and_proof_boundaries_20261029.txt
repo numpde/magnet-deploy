@@ -1,0 +1,27 @@
+Acquisition and proof boundaries — 29 October 2026
+
+Wheel downloads using an explicitly selected interface send both IPv4 DNS
+queries and destination connections through sockets bound to that interface.
+This is cooperative proxy routing, not an egress firewall. Base-image
+bootstrap is allowed to use the default connection. Docker build's
+`--network none` applies to build steps; a loopback-only probe confirmed that
+the builder can still attempt to resolve a missing base image.
+
+Wheel-download cancellation now owns a separate client process group and
+retains private directories if client or exact container retirement cannot be
+confirmed. The regression uses the real wrapper with an authored Docker
+stand-in. It does not prove retirement of deliberately escaped descendants.
+
+Open question: image-build context cleanup follows the bounded Docker client
+call. The client exiting alone does not establish whether daemon-side BuildKit
+has stopped using its session. No daemon-side access to the host context after
+client exit has been demonstrated. Revisit with an isolated BuildKit witness
+before claiming a defect or changing the cleanup contract.
+
+Open issue: the disposable runner proof uses a stable, locked Compose project
+and calls `down --volumes --remove-orphans` without the provider proof's
+foreign-resource admission check. An isolated Docker test confirmed that
+Compose removes a stopped foreign container bearing the project's Compose
+recognition labels. The test did not touch any existing project. Before this
+path is considered safe, admit the exact containers and volumes at each
+removal, including cleanup after failure, and test interrupted-proof retry.
