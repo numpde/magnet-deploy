@@ -15,7 +15,6 @@ from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
-    MODEL_OPERATION_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
@@ -42,6 +41,17 @@ from magnet_provider.runner_session import (
 
 
 class E01RunnerWireTests(unittest.TestCase):
+    def test_retry_readiness_requires_loaded_cpu(self):
+        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cpu"}, require_cpu=True))
+        with self.assertRaises(RunnerSessionError):
+            validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cuda"}, require_cpu=True)
+        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cuda"}))
+        for device in (None, "", "gpu", 1, ["cpu"]):
+            with self.subTest(device=device), self.assertRaises(RunnerSessionError):
+                validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": device}, require_cpu=True)
+        with self.assertRaises(RunnerSessionError):
+            validate_ready_document({"schema_id": READY_SCHEMA_ID}, require_cpu=True)
+
     def test_model_input_validation_retains_exact_diagnostic(self) -> None:
         request = {
             "model_input": encode_model_input(_client_input()),
@@ -136,7 +146,7 @@ class E01RunnerWireTests(unittest.TestCase):
         self.assertIsNone(raised.exception.__cause__)
 
     def test_validates_loaded_worker_readiness(self) -> None:
-        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID}))
+        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cpu"}))
 
     def test_rejects_invalid_readiness(self) -> None:
         invalid_values = (
@@ -199,19 +209,10 @@ class E01RunnerWireTests(unittest.TestCase):
     def test_validates_both_exact_failure_outcomes(self) -> None:
         request = _generate_request()
         diagnostic = "runner terminal evidence"
-        for schema_id, outcome in (
-            (
-                GENERATE_REJECTED_SCHEMA_ID,
-                RunnerTerminalOutcome.REQUEST_REJECTED,
-            ),
-            (
-                GENERATE_FAILED_SCHEMA_ID,
-                RunnerTerminalOutcome.EXECUTION_FAILED,
-            ),
-            (
-                MODEL_OPERATION_FAILED_SCHEMA_ID,
-                RunnerTerminalOutcome.EXECUTION_FAILED,
-            ),
+        for schema_id, outcome, kind in (
+            (GENERATE_REJECTED_SCHEMA_ID, RunnerTerminalOutcome.REQUEST_REJECTED, None),
+            (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED, "other"),
+            (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED, "model_operation"),
         ):
             with self.subTest(schema_id=schema_id):
                 response = {
@@ -219,6 +220,13 @@ class E01RunnerWireTests(unittest.TestCase):
                     "request_id": request["request_id"],
                     "schema_id": schema_id,
                 }
+                if kind is not None:
+                    response["failure_kind"] = kind
+                    for invalid in (None, "unexpected", []):
+                        with self.assertRaises(RunnerSessionError):
+                            validate_generate_response(response | {"failure_kind": invalid}, request)
+                    with self.assertRaises(RunnerSessionError):
+                        validate_generate_response({key: value for key, value in response.items() if key != "failure_kind"}, request)
                 self.assertEqual(
                     validate_generate_response(response, request),
                     outcome,
@@ -244,6 +252,7 @@ class E01RunnerWireTests(unittest.TestCase):
                     "diagnostic": diagnostic,
                     "request_id": request["request_id"],
                     "schema_id": GENERATE_FAILED_SCHEMA_ID,
+                    "failure_kind": "other",
                 },
                 request,
             )
@@ -389,6 +398,8 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                                 "schema_id": schema_id,
                             }
                         )
+                        if schema_id == GENERATE_FAILED_SCHEMA_ID:
+                            response["failure_kind"] = "other"
                         send_document(runner, response)
             except BaseException as error:
                 runner_errors.append(error)

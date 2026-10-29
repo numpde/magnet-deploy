@@ -50,6 +50,13 @@ class RunnerSessionError(ValueError):
         super().__init__(f"runner session failed: {reason}")
 
 
+class ScientificRetryRequiresCpu(RunnerSessionError):
+    """A positive scientific retry policy cannot run on the loaded device."""
+
+    def __init__(self) -> None:
+        super().__init__("scientific retry requires a CPU runner")
+
+
 class RunnerSessionClosed(EOFError):
     """The peer closed the stream between complete frames."""
 
@@ -78,6 +85,14 @@ class RunnerRequestIndeterminate(RuntimeError):
 
     def __init__(self, message: str = "runner request has no exact final response") -> None:
         super().__init__(message)
+
+
+class RunnerPriorFailure(Exception):
+    """Retain a known first runner failure when later work fails."""
+
+    def __init__(self, result):
+        self.result = result
+        super().__init__("The first runner operation returned a known failure before cleanup or retry.")
 
 
 class NativeWorkerExited(RuntimeError):

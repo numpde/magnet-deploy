@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
+from functools import partial
 import json
 from pathlib import Path
 
@@ -303,7 +304,7 @@ class AnalysisProcessor:
     ) -> AnalysisSession:
         return _E02Session(self, authority, report_availability, wait_before_retry)
 
-    async def _interpret_request(self, request: AnalysisRequest):
+    async def _interpret_request(self, request: AnalysisRequest, report_condition):
         event_logging = ProviderEventLogging.load()
         try:
             source_text = admit_source_text(
@@ -325,7 +326,7 @@ class AnalysisProcessor:
                 ),
                 report_endpoint_failure=event_logging.emit,
                 provider_attempt_key=request.provider_attempt_key,
-                admit_interpretation=self._admit_model_input,
+                admit_interpretation=partial(self._admit_model_input, report_condition=report_condition),
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(
@@ -378,7 +379,7 @@ class AnalysisProcessor:
         )
         return interpretation
 
-    async def _generate_interpretation(self, request, interpretation):
+    async def _generate_interpretation(self, request, interpretation, report_condition):
         model_input = interpretation.value
         try:
             generation = await self._generation_backend.generate(
@@ -395,6 +396,7 @@ class AnalysisProcessor:
                 },
                 maximum_result_bytes=MAX_RESULT_BYTES,
                 verbosity=interpretation.verbosity,
+                report_condition=report_condition,
             )
         except GenerationIndeterminate as cause:
             raise AnalysisOutcomeUnresolved(
@@ -421,9 +423,10 @@ class AnalysisProcessor:
             case _:
                 raise RuntimeError("unexpected generation result")
 
-    async def _admit_model_input(self, model_input: ClientNmrInput) -> None:
+    async def _admit_model_input(self, model_input: ClientNmrInput, *, report_condition) -> None:
         admission = await self._generation_backend.validate_model_input(
             client_input=model_input,
+            report_condition=report_condition,
         )
         match admission:
             case None:
@@ -455,7 +458,7 @@ class _E02Session:
         unavailable = False
         condition = None
         while True:
-            interpretation = await self._processor._interpret_request(self._request)
+            interpretation = await self._processor._interpret_request(self._request, report_condition)
             if type(interpretation) is not AnalysisUnavailable:
                 break
             if not unavailable:
@@ -488,10 +491,10 @@ class _E02Session:
         if self._retired or self._prepared is None or prepared is not self._prepared:
             raise RuntimeError("Cannot execute E02 generation: its original prepared handle is absent, consumed or retired.")
         self._prepared = None
-        return await self._run_phase("running", self._execute)
+        return await self._run_phase("running", self._execute, report_condition)
 
-    async def _execute(self):
-        outcome = await self._processor._generate_interpretation(self._request, self._interpretation)
+    async def _execute(self, report_condition):
+        outcome = await self._processor._generate_interpretation(self._request, self._interpretation, report_condition)
         if type(outcome) is AnalysisUnavailable:
             raise AnalysisOutcomeUnresolved(
                 "Cannot publish E02 generation: the runner rejected an input admitted during preparation. "

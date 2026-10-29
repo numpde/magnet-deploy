@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import asyncio
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -64,6 +65,8 @@ def _value(label):
     })
 
 
+_TEST_PERMISSION = SimpleNamespace(require_execution=lambda: None)
+
 class _SessionContract:
     def setUp(self):
         self.value = _value(self.label)
@@ -99,10 +102,12 @@ class _SessionContract:
         prepared = await self.prepare()
         self.assertIs(type(prepared), PreparedAnalysis)
         self.backend.generate.assert_not_awaited()
-        result = await self.session.execute(prepared, report_condition=AsyncMock())
+        permission = AsyncMock()
+        result = await self.session.execute(prepared, report_condition=permission)
         self.assertIs(type(result), AnalysisSuccess)
         self.assertEqual(result.content, b'{"candidates":[]}')
         arguments = self.backend.generate.await_args.kwargs
+        self.assertIs(arguments['report_condition'], permission)
         self.assertIs(arguments['client_input'], self.value)
         self.assertIs(arguments['verbosity'], ResultVerbosity.MEDIUM)
         self.assertEqual(arguments['provider_attempt_key'], 'session-test-key')
@@ -146,11 +151,11 @@ class _SessionContract:
         await self.session.retire()
 
     async def test_observed_exit_bypasses_actual_backend_generation_retry(self):
-        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1)
+        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1, max_retries=0)
         carrier = NativeWorkerExited(object(), EOFError('original native exit'))
         with patch.object(backend._owner, 'use', new=AsyncMock(side_effect=carrier)) as use:
             with self.assertRaises(NativeWorkerExited) as caught:
-                await backend.generate(
+                await backend.generate(report_condition=_TEST_PERMISSION,
                     client_input=self.value, provider_attempt_key='session-test-key',
                     result_context={}, maximum_result_bytes=self.module.MAX_RESULT_BYTES,
                     verbosity=ResultVerbosity.MEDIUM,
@@ -159,12 +164,27 @@ class _SessionContract:
         use.assert_awaited_once()
         await backend.aclose()
 
+    async def test_validation_checks_phase_permission_before_runner_submission(self):
+        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1, max_retries=0)
+        runner = Mock(validate_model_input=AsyncMock())
+        permission = Mock()
+        failure = RuntimeError('Attempt permission withdrawn')
+        permission.require_execution.side_effect = failure
+        async def use(operation):
+            return await operation(runner)
+        with patch.object(backend._owner, 'use', side_effect=use):
+            with self.assertRaises(RuntimeError) as caught:
+                await backend.validate_model_input(client_input=self.value, report_condition=permission)
+        self.assertIs(caught.exception, failure)
+        runner.validate_model_input.assert_not_awaited()
+        await backend.aclose()
+
     async def test_validation_exit_bypasses_unavailability_translation(self):
-        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1)
+        backend = self.backend_type(socket_path='/tmp/unused-runner.sock', startup_timeout=1, request_timeout=1, max_retries=0)
         carrier = NativeWorkerExited(object(), EOFError('original validation exit'))
         with patch.object(backend._owner, 'use', new=AsyncMock(side_effect=carrier)) as use:
             with self.assertRaises(NativeWorkerExited) as caught:
-                await backend.validate_model_input(client_input=self.value)
+                await backend.validate_model_input(report_condition=_TEST_PERMISSION, client_input=self.value)
         self.assertIs(caught.exception, carrier)
         use.assert_awaited_once()
         await backend.aclose()

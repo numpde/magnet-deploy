@@ -46,7 +46,7 @@ def worker(name, session_fd, lease_fd, operation):
     assert Path.cwd().name == operation, "OOM worker is outside its SDK operation scratch"
     (Path.cwd() / "owned-scratch").write_text("synthetic")
     with socket.socket(fileno=session_fd) as connection:
-        wire.send_document(connection, {"schema_id": wire.READY_SCHEMA_ID})
+        wire.send_document(connection, {"schema_id": wire.READY_SCHEMA_ID, "device": "cpu"})
         request = wire.validate_generate_request(wire.receive_document(connection))
         execution = len(list(ROOT.glob("request-*.json"))) + 1
         assert execution <= 2, "OOM proof admitted more than one generation replay"

@@ -279,8 +279,6 @@ async def _run_selected_job(
     _raise_control_failure(control, failure)
     if failure is not None:
         cause = failure.cause
-        if held_unresolved and (failure.cleanup_failures or cause.cleanup_failures):
-            raise failure
         if isinstance(cause, LiveCapacityFull):
             if await call_provider_pace(pace, status_board.stop_event, policy.operational_poll_interval_seconds):
                 return SelectedJobDisposition.EXIT_SUCCESS
@@ -303,6 +301,7 @@ async def _run_selected_job(
                 event = events.JobCancelled if observed.job_state == "cancelled" else events.AttemptExpired
                 logging.emit(event(provider_attempt_key=key, execution_attempt_ref=observed.execution_attempt_ref))
             elif isinstance(cause.cause, (AnalysisOutcomeUnresolved, ObservationGapExpired)):
+                controller.require_held_failure(pending, failure)
                 logging.emit(events.AnalysisAttemptHeld(
                     provider_attempt_key=key, execution_attempt_ref=cause.attempt.admission.execution_attempt_ref,
                     failure_kind="analysis_outcome_unresolved" if isinstance(cause.cause, AnalysisOutcomeUnresolved)

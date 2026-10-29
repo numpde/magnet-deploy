@@ -104,6 +104,7 @@ def _activate_owner(
             socket_path=str(_RUNNER_SOCKET_PATH),
             startup_timeout=config.runner.startup_timeout_seconds,
             request_timeout=config.runner.request_timeout_seconds,
+            max_retries=config.max_retries,
         ),
     )
     return AnalysisProcessor(

@@ -51,7 +51,7 @@ from magnet_provider.analysis_contract import (
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
-    ScientificRetryNotImplemented,
+    ScientificRetryPolicyError,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.diagnostic_text import core_failure_diagnostic
@@ -300,7 +300,18 @@ class ProviderApiReadCheckTests(_ProviderProcessTestCase):
 
 
 class ProviderStartupInputTests(_ProviderProcessTestCase):
-    def test_run_reports_unsupported_retry_to_operator_before_effects(self) -> None:
+    def test_cuda_retry_refusal_reaches_operator_without_private_cause(self) -> None:
+        from magnet_provider.runner_session import ScientificRetryRequiresCpu
+        failure = ScientificRetryRequiresCpu()
+        failure.__cause__ = OSError("private-cause-marker")
+        with patch("magnet_provider.provider_process._run_provider", new_callable=AsyncMock, side_effect=failure), patch(
+            "magnet_provider.provider_process._configure_process_logging"
+        ), self.assertLogs("magnet_provider", logging.ERROR) as logs:
+            self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
+        self.assertIn("scientific retry requires a CPU runner", logs.output[-1])
+        self.assertNotIn("private-cause-marker", logs.output[-1])
+
+    def test_run_reports_invalid_retry_to_operator_before_effects(self) -> None:
         from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import parse_e01_binding_config_v2
         from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import parse_binding_config_v2
 
@@ -310,7 +321,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
         ):
             with self.subTest(model=model):
                 path = Path("/reviewed-root/models") / model / "provider" / filename
-                raw = path.read_bytes().replace(b"max_retries = 0", b"max_retries = 1")
+                raw = path.read_bytes().replace(b"max_retries = 0", b"max_retries = 2")
                 implementation = replace(_fixture_implementation(), prepare=lambda: parse(raw))
                 spec = _lane_spec(implementation, _lane_policy(), implementation.prepare)
                 configured = _process_plan(drain_timeout=330, spec=spec)
@@ -324,10 +335,10 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                     self.assertEqual(main(PRODUCT, ["run", "/unused", "--maximum-shutdown-drain-seconds", "330"]), 2)
                 lifetime.assert_not_called()
                 api.assert_not_called()
-                self.assertIn("scientific_retry.max_retries=1", logs.output[-1])
-                self.assertIn("only 0 is supported", logs.output[-1])
+                self.assertIn("max_retries", logs.output[-1])
+                self.assertIn("must be the integer 0 or 1", logs.output[-1])
 
-    async def test_unsupported_retry_refuses_run_before_provider_effects(self) -> None:
+    async def test_invalid_retry_refuses_run_before_provider_effects(self) -> None:
         from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import parse_e01_binding_config_v2
         from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import parse_binding_config_v2
 
@@ -337,7 +348,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
         ):
             with self.subTest(model=model):
                 path = Path("/reviewed-root/models") / model / "provider" / filename
-                raw = path.read_bytes().replace(b"max_retries = 0", b"max_retries = 1")
+                raw = path.read_bytes().replace(b"max_retries = 0", b"max_retries = 2")
                 implementation = replace(_fixture_implementation(), prepare=lambda: parse(raw))
                 spec = _lane_spec(implementation, _lane_policy(), implementation.prepare)
                 configured = _process_plan(drain_timeout=330, spec=spec)
@@ -348,7 +359,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                 ), patch("magnet_provider.provider_process.ProviderLifetime") as lifetime, patch(
                     "magnet_provider.provider_process.ProviderAPI",
                 ) as api, patch("magnet_provider.provider_process._publish_provider_hello") as hello:
-                    with self.assertRaises(ScientificRetryNotImplemented):
+                    with self.assertRaises(ScientificRetryPolicyError):
                         await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
                 lifetime.assert_not_called()
                 api.assert_not_called()

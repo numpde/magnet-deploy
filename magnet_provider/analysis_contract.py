@@ -19,7 +19,7 @@ from magnet_provider.attempt_progress import (
     is_attempt_progress_condition_code,
 )
 from provider_core.job_input import VerifiedJobInput
-from provider_core.analysis import AnalysisSession
+from provider_core.analysis import AnalysisOutcomeUnresolved, AnalysisSession
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.text_provenance import (
     ModelGeneratedText,
@@ -37,10 +37,6 @@ class AnalysisContractError(ValueError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(f"analysis contract rejected: {reason}")
-
-
-class AnalysisOutcomeUnresolved(RuntimeError):
-    """Science returned no publishable outcome; retain the live Attempt owner."""
 
 
 @dataclass(frozen=True, slots=True)

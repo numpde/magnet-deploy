@@ -524,6 +524,7 @@ class FatalRun(ProviderEvent):
     error_reason: str | None = _event_field(
         label="error.reason", omit_if_none=True, default=None
     )
+    detail: str | None = _event_field(omit_if_none=True, default=None)
 
     def _validate_shape(self) -> None:
         if (self.reason is None) == (self.error_reason is None):

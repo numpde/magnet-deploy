@@ -20,6 +20,7 @@ _ALLOWED_PROVIDER_DEPENDENCIES = {
     "magnet_provider.provider_pacing",
     "magnet_provider.provider_status",
     "magnet_provider.run_outcome",
+    "magnet_provider.runner_session",
 }
 
 

@@ -142,6 +142,34 @@ class NativeRunnerBootOwner(Generic[_RunnerT]):
     async def use(self, operation: Callable[[_RunnerT], Awaitable[_ResultT]]) -> _ResultT:
         return await self._owner.use(lambda boot: operation(boot.runner))
 
+    async def use_with_lifecycle(self, operation):
+        """Lend the runner with its actual SDK lifecycle for one operation."""
+        return await self._owner.use(lambda boot: operation(boot.runner, boot.lifecycle))
+
+    async def use_replacement(self, original, operation):
+        """Run only after the original child retired under this supervisor lifetime."""
+        if original.retirement is None or not original.retirement.scratch_released:
+            raise RuntimeError(
+                "Cannot retry the model operation: the original runner has not confirmed "
+                "retirement and scratch release."
+            )
+
+        async def checked(runner, replacement):
+            if (original.generation is None or original.operation is None
+                    or original.lock_identity is None
+                    or replacement.role != original.role
+                    or replacement.generation != original.generation
+                    or replacement.lock_identity != original.lock_identity
+                    or replacement.operation is None
+                    or replacement.operation == original.operation):
+                raise RuntimeError(
+                    "Cannot retry the model operation: the replacement does not have "
+                    "a new operation under the original supervisor lifetime."
+                )
+            return await operation(runner, replacement)
+
+        return await self.use_with_lifecycle(checked)
+
     def _interrupt_opening(self) -> None:
         control = self._opening_control
         if control is not None:

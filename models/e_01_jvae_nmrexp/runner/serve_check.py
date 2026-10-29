@@ -76,6 +76,7 @@ async def _check() -> None:
     semantic_value = json.loads(_INPUT_PATH.read_bytes())
     interpreted = Client1HNmrInput.from_json_dict(semantic_value)
     backend = E01UnixRunnerBackend(
+        max_retries=0,
         socket_path=RUNNER_SOCKET_PATH,
         # This proof owns the measured provider-attach boundary. Inference may
         # still consume the independent request timeout below.
@@ -107,6 +108,7 @@ async def _check() -> None:
             client_input=rejected,
             provider_attempt_key="serve-check-rejected",
             result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
+            report_condition=_local_condition,
         )
         if not isinstance(result, E01ModelInputRejected):
             raise AssertionError("loaded-vocabulary rejection was not classified")
@@ -240,8 +242,19 @@ async def _stop_retry() -> bool:
     return False
 
 
-async def _local_condition(_condition_code) -> None:
-    """Observe no API effects in this explicitly local scientific check."""
+class _LocalCondition:
+    """Own permission and condition reporting for this standalone proof."""
+
+    async def __call__(self, _condition_code) -> None:
+        """The proof has no Server A condition to publish."""
+
+    def require_execution(self) -> None:
+        task = asyncio.current_task()
+        if task is None or task.cancelling():
+            raise RuntimeError("Cannot submit the standalone runner check: its owning task is stopping.")
+
+
+_local_condition = _LocalCondition()
 
 
 def main() -> None:

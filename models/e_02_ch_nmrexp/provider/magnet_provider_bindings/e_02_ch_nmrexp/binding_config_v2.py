@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tomllib
 
-from magnet_provider.analysis_implementation import require_no_scientific_retry
+from magnet_provider.analysis_implementation import require_scientific_retry
 
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
@@ -29,9 +29,11 @@ _INTERPRETER_FIELDS = frozenset(
 
 def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
     document = _document(raw)
+    max_retries = require_scientific_retry(document["scientific_retry"])
     runner = _table(document, "runner", _RUNNER_FIELDS)
     interpreter = _table(document, "interpreter", _INTERPRETER_FIELDS)
     return BindingConfig(
+        max_retries=max_retries,
         runner=RunnerPolicy(
             startup_timeout_seconds=runner["startup_timeout_seconds"],
             request_timeout_seconds=runner["request_timeout_seconds"],
@@ -58,7 +60,6 @@ def _document(raw: bytes) -> dict[str, object]:
     _require_fields(document, _TOP_LEVEL)
     if document["schema_id"] != SCHEMA_ID:
         raise ValueError("binding configuration schema_id is not supported")
-    require_no_scientific_retry(document["scientific_retry"])
     return document
 
 

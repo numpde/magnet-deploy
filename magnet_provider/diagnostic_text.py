@@ -19,7 +19,8 @@ def core_failure_diagnostic(
     from provider_core.diagnostics import failure_evidence
     from provider_core.failure_projection import owned_details
     from provider_core.transport import ExchangeFailed
-    from magnet_provider.analysis_implementation import ScientificRetryNotImplemented
+    from magnet_provider.analysis_implementation import ScientificRetryPolicyError
+    from magnet_provider.runner_session import RunnerPriorFailure, ScientificRetryRequiresCpu
 
     admitted_details = {
         ApiFailure, ApiConfigurationRejected, ExchangeFailed,
@@ -29,7 +30,7 @@ def core_failure_diagnostic(
 
     def describe_owner(current, _text, _window):
         # Other core projections can contain scientific input or model replies.
-        if type(current) is ScientificRetryNotImplemented:
+        if type(current) in (ScientificRetryPolicyError, RunnerPriorFailure, ScientificRetryRequiresCpu):
             return {"message": str(current)}
         details = owned_details(current) if type(current) in admitted_details else {}
         if type(current) is ApiFailure and current.retry_after_seconds is not None:

@@ -65,7 +65,8 @@ class NativeStartupCrashTests(unittest.IsolatedAsyncioTestCase):
         for backend_type, unavailable in ((E01UnixRunnerBackend, E01GenerationUnavailable), (UnixRunnerBackend, GenerationUnavailable), (G01UnixRunnerBackend, None)):
             with self.subTest(backend=backend_type.__name__), patch.object(native_fixture, '_WORKER', _STARTUP_WORKER):
                 async with native_fixture._NativeFixture(self, mode='startup-exit') as fixture:
-                    backend = backend_type(socket_path=str(fixture.root/'unused.sock'), startup_timeout=5, request_timeout=1)
+                    retry_policy = {} if backend_type is G01UnixRunnerBackend else {'max_retries': 0}
+                    backend = backend_type(socket_path=str(fixture.root/'unused.sock'), startup_timeout=5, request_timeout=1, **retry_policy)
                     empty_owner, backend._owner = backend._owner, fixture.owner
                     await empty_owner.aclose()
                     entered, release = asyncio.Event(), asyncio.Event()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch, sentinel
 
@@ -36,6 +37,7 @@ _E01_CONFIG = Path(
 
 def _e01_config() -> E01BindingConfig:
     return E01BindingConfig(
+        max_retries=0,
         runner=E01RunnerPolicy(
             startup_timeout_seconds=45,
             request_timeout_seconds=300,
@@ -182,7 +184,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         processor.assert_not_called()
 
     async def test_activates_owner_with_e01_resource_facts(self) -> None:
-        config = _e01_config()
+        config = replace(_e01_config(), max_retries=1)
         specs = (object(),)
         endpoints = Mock(
             endpoints=(sentinel.endpoint,),
@@ -216,6 +218,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             socket_path="/run/magnet/implementations/e01/runner.sock",
             startup_timeout=45.0,
             request_timeout=300.0,
+            max_retries=1,
         )
         bind_endpoints.assert_called_once_with(
             specs,

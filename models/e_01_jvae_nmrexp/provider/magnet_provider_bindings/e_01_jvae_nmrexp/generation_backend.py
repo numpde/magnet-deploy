@@ -68,6 +68,7 @@ class E01GenerationBackend(Protocol):
         self,
         *,
         client_input: Client1HNmrInput,
+        report_condition,
     ) -> E01ModelInputValidation: ...
 
     async def generate(
@@ -78,6 +79,7 @@ class E01GenerationBackend(Protocol):
         result_context: dict[str, JsonValue],
         maximum_result_bytes: int,
         verbosity: ResultVerbosity,
+        report_condition,
     ) -> E01GenerationResult: ...
 
     async def aclose(self) -> None: ...

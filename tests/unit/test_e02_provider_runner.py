@@ -38,6 +38,8 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
 )
 
 
+_TEST_PERMISSION = SimpleNamespace(require_execution=lambda: None)
+
 class ProviderRunnerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.client, self.peer = socket.socketpair()
@@ -124,7 +126,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         response = _response()
         backend, owner = _backend()
         owner.use.return_value = (RunnerTerminalOutcome.SUCCEEDED, response)
-        result = await backend.generate(
+        result = await backend.generate(report_condition=_TEST_PERMISSION,
             client_input=_client_input(), provider_attempt_key="attempt-key",
             result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
         )
@@ -148,6 +150,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     "diagnostic": diagnostic,
                     "request_id": 1,
                     "schema_id": GENERATE_FAILED_SCHEMA_ID,
+                    "failure_kind": "other",
                 },
                 GenerationExecutionFailed(ProviderDiagnosticText(diagnostic)),
             ),
@@ -165,7 +168,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 backend, owner = _backend()
                 owner.use.return_value = (outcome, response)
 
-                result = await backend.generate(
+                result = await backend.generate(report_condition=_TEST_PERMISSION,
 
                     result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
@@ -187,7 +190,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
-        result = await backend.validate_model_input(client_input=_client_input())
+        result = await backend.validate_model_input(report_condition=_TEST_PERMISSION, client_input=_client_input())
 
         self.assertEqual(
             result,
@@ -210,7 +213,7 @@ class UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         owner.use.side_effect = failure
 
         with self.assertRaises(GenerationIndeterminate) as raised:
-            await backend.generate(
+            await backend.generate(report_condition=_TEST_PERMISSION,
                 result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                 client_input=_client_input(),
                 provider_attempt_key="attempt-key",
@@ -250,6 +253,7 @@ def _backend() -> tuple[UnixRunnerBackend, SimpleNamespace]:
         OwnerFactory,
     ):
         backend = UnixRunnerBackend(
+            max_retries=0,
             socket_path="/run/test/runner.sock",
             startup_timeout=1,
             request_timeout=1,

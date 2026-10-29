@@ -14,6 +14,7 @@ from magnet_provider.analysis_lane import RunningAnalysisLane
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_pacing import ProviderPace, call_provider_pace
 from magnet_provider.provider_status import AnalysisLaneStatusBoard
+from magnet_provider.runner_session import ScientificRetryRequiresCpu
 
 
 async def wait_for_processor_ready(
@@ -58,6 +59,8 @@ async def wait_for_processor_ready(
     while not stop_event.is_set():
         try:
             processor_ready = await lane.processor.ensure_ready()
+        except ScientificRetryRequiresCpu as error:
+            raise _run_outcome.FatalRunError("scientific_retry_requires_cpu") from error
         except Exception:
             raise _run_outcome.FatalRunError(
                 "analysis_processor_readiness_exception"

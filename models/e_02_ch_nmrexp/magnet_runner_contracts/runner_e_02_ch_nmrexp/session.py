@@ -22,6 +22,7 @@ from magnet_provider.canonical_json import (
 from magnet_provider.failure_message import is_failure_message
 from magnet_provider.runner_session import (
     RunnerSessionError,
+    ScientificRetryRequiresCpu,
     RunnerTerminalOutcome,
     receive_runner_document,
     send_runner_document,
@@ -33,7 +34,6 @@ GENERATE_REQUEST_SCHEMA_ID = "magnet.e02.runner.generate.request.v3"
 GENERATE_RESPONSE_SCHEMA_ID = "magnet.e02.runner.generate.response.v2"
 GENERATE_REJECTED_SCHEMA_ID = "magnet.e02.runner.generate.rejected.v2"
 GENERATE_FAILED_SCHEMA_ID = "magnet.e02.runner.generate.failed.v2"
-MODEL_OPERATION_FAILED_SCHEMA_ID = "magnet.e02.runner.generate.model-operation-failed.v1"
 GENERATE_RESULT_TOO_LARGE_SCHEMA_ID = "magnet.e02.runner.generate.result-too-large.v1"
 VALIDATE_MODEL_INPUT_REQUEST_SCHEMA_ID = (
     "magnet.e02.runner.validate-model-input.request.v1"
@@ -140,13 +140,17 @@ def _encode_measurement(value: object) -> str | None:
     return "0" if rendered == "-0" else rendered
 
 
-def validate_ready_document(document: JsonValue) -> None:
-    """Validate one loaded-worker readiness frame."""
+def validate_ready_document(document: JsonValue, *, require_cpu: bool = False) -> None:
+    """Validate the loaded device before admitting a worker for use."""
 
-    if type(document) is not dict or set(document) != {"schema_id"}:
+    if type(document) is not dict or set(document) != {"schema_id", "device"}:
         raise RunnerSessionError("invalid_ready_shape")
     if document["schema_id"] != READY_SCHEMA_ID:
         raise RunnerSessionError("unsupported_ready_schema")
+    if document["device"] not in ("cpu", "cuda"):
+        raise RunnerSessionError("invalid_ready_device")
+    if require_cpu and document["device"] != "cpu":
+        raise ScientificRetryRequiresCpu()
 
 
 def validate_generate_response(
@@ -182,7 +186,7 @@ def validate_generate_response(
             operation="generate",
         )
         return RunnerTerminalOutcome.REQUEST_REJECTED
-    if schema_id in (GENERATE_FAILED_SCHEMA_ID, MODEL_OPERATION_FAILED_SCHEMA_ID):
+    if schema_id == GENERATE_FAILED_SCHEMA_ID:
         _validate_generation_terminal_diagnostic(
             response,
             request=request_json,
@@ -444,8 +448,13 @@ def _validate_generation_terminal_diagnostic(
     *,
     request: dict[str, JsonValue],
 ) -> None:
-    if set(response) != {"diagnostic", "request_id", "schema_id"}:
+    fields = {"diagnostic", "request_id", "schema_id"}
+    if response["schema_id"] == GENERATE_FAILED_SCHEMA_ID:
+        fields.add("failure_kind")
+    if set(response) != fields:
         raise RunnerSessionError("invalid_generate_failure_shape")
+    if response["schema_id"] == GENERATE_FAILED_SCHEMA_ID and response["failure_kind"] not in ("model_operation", "other"):
+        raise RunnerSessionError("invalid_generate_failure_kind")
     _require_matching_field(
         response, request=request, operation="generate", field_name="request_id"
     )

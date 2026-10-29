@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from provider_core.result_verbosity import ResultVerbosity
 
 import asyncio
@@ -49,6 +51,8 @@ from magnet_provider.runner_session import (
 )
 
 
+_TEST_PERMISSION = SimpleNamespace(require_execution=lambda: None)
+
 class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         fixture = scripted_native_sessions()
@@ -57,6 +61,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_validation_rejection_retains_exact_diagnostic(self) -> None:
         backend = E01UnixRunnerBackend(
+            max_retries=0,
             socket_path="/tmp/runner.sock",
             startup_timeout=1,
             request_timeout=1,
@@ -74,7 +79,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 },
             )),
         ):
-            result = await backend.validate_model_input(client_input=_client_input())
+            result = await backend.validate_model_input(report_condition=_TEST_PERMISSION, client_input=_client_input())
 
         self.assertEqual(
             result,
@@ -84,6 +89,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_generation_rejection_retains_exact_diagnostic(self) -> None:
         backend = E01UnixRunnerBackend(
+            max_retries=0,
             socket_path="/tmp/runner.sock",
             startup_timeout=1,
             request_timeout=1,
@@ -101,7 +107,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 },
             )),
         ):
-            result = await backend.generate(
+            result = await backend.generate(report_condition=_TEST_PERMISSION,
                 result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                 client_input=_client_input(),
                 provider_attempt_key="e01-test-attempt",
@@ -115,6 +121,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_readiness_translates_only_bounded_boot_absence(self) -> None:
         backend = E01UnixRunnerBackend(
+            max_retries=0,
             socket_path="/tmp/runner.sock",
             startup_timeout=1,
             request_timeout=1,
@@ -169,6 +176,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "finite and positive"):
                     E01UnixRunnerBackend(
+                        max_retries=0,
                         socket_path="/tmp/runner.sock",
                         startup_timeout=value,
                         request_timeout=1,
@@ -178,6 +186,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         backend = E01UnixRunnerBackend(
+            max_retries=0,
             socket_path="/tmp/runner.sock",
             startup_timeout=1,
             request_timeout=1,
@@ -212,6 +221,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             server.start()
             self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
             backend = E01UnixRunnerBackend(
+                max_retries=0,
                 socket_path=socket_path,
                 startup_timeout=2,
                 request_timeout=1,
@@ -224,7 +234,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     E01GenerationRejected,
                     E01GenerationFailed,
                 ):
-                    result = await backend.generate(
+                    result = await backend.generate(report_condition=_TEST_PERMISSION,
                         result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
@@ -232,7 +242,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIs(type(result), expected)
 
                 await backend.ensure_ready()
-                result = await backend.generate(
+                result = await backend.generate(report_condition=_TEST_PERMISSION,
                     result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
@@ -257,6 +267,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             server.start()
             self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
             backend = E01UnixRunnerBackend(
+                max_retries=0,
                 socket_path=socket_path,
                 startup_timeout=2,
                 request_timeout=1,
@@ -267,7 +278,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.to_thread(server.idle_boot_closed.wait, 1)
                 )
                 await backend.ensure_ready()
-                result = await backend.generate(
+                result = await backend.generate(report_condition=_TEST_PERMISSION,
                     result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
@@ -301,7 +312,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                         with connection:
                             send_document(
                                 connection,
-                                {"schema_id": READY_SCHEMA_ID},
+                                {"schema_id": READY_SCHEMA_ID, "device": "cpu"},
                             )
                             request = validate_generate_request(
                                 receive_document(connection)
@@ -320,20 +331,21 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             peer = threading.Thread(target=serve, daemon=True)
             peer.start()
             backend = E01UnixRunnerBackend(
+                max_retries=0,
                 socket_path=socket_path,
                 startup_timeout=1,
                 request_timeout=1,
             )
             try:
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
-                    await backend.generate(
+                    await backend.generate(report_condition=_TEST_PERMISSION,
                         result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
                     )
                 await backend.ensure_ready()
                 generation = asyncio.create_task(
-                    backend.generate(
+                    backend.generate(report_condition=_TEST_PERMISSION,
                         result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
@@ -343,7 +355,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.to_thread(request_started.wait, 1)
                 )
                 with self.assertRaisesRegex(RuntimeError, "already active"):
-                    await backend.generate(
+                    await backend.generate(report_condition=_TEST_PERMISSION,
                         result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                         client_input=_client_input(),
                         provider_attempt_key="boot-backend-test",
@@ -365,6 +377,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             backend = E01UnixRunnerBackend(
+                max_retries=0,
                 socket_path=os.path.join(directory, "missing.sock"),
                 startup_timeout=30,
                 request_timeout=1,
@@ -387,6 +400,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_close_interrupts_startup_owned_by_another_task(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             backend = E01UnixRunnerBackend(
+                max_retries=0,
                 socket_path=os.path.join(directory, "missing.sock"),
                 startup_timeout=30,
                 request_timeout=1,
@@ -412,7 +426,7 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                         with connection:
                             send_document(
                                 connection,
-                                {"schema_id": READY_SCHEMA_ID},
+                                {"schema_id": READY_SCHEMA_ID, "device": "cpu"},
                             )
                             receive_document(connection)
                             request_started.set()
@@ -423,13 +437,14 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             peer = threading.Thread(target=serve_without_response, daemon=True)
             peer.start()
             backend = E01UnixRunnerBackend(
+                max_retries=0,
                 socket_path=socket_path,
                 startup_timeout=1,
                 request_timeout=30,
             )
             await backend.ensure_ready()
             generation = asyncio.create_task(
-                backend.generate(
+                backend.generate(report_condition=_TEST_PERMISSION,
                     result_context={}, maximum_result_bytes=786432, verbosity=ResultVerbosity.MAX,
                     client_input=_client_input(),
                     provider_attempt_key="boot-backend-test",
@@ -482,7 +497,7 @@ class _ScriptedBootServer:
                     with connection:
                         send_document(
                             connection,
-                            {"schema_id": READY_SCHEMA_ID},
+                            {"schema_id": READY_SCHEMA_ID, "device": "cpu"},
                         )
                         if not outcomes:
                             connection.close()
@@ -517,11 +532,14 @@ def _response(
         if outcome is RunnerTerminalOutcome.REQUEST_REJECTED
         else GENERATE_FAILED_SCHEMA_ID
     )
-    return {
+    response = {
         "diagnostic": "scripted runner failure",
         "request_id": request["request_id"],
         "schema_id": schema_id,
     }
+    if schema_id == GENERATE_FAILED_SCHEMA_ID:
+        response["failure_kind"] = "other"
+    return response
 
 
 def _success_response(request: dict[str, JsonValue]) -> dict[str, JsonValue]:

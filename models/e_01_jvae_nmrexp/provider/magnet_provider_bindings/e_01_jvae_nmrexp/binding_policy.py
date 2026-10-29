@@ -46,6 +46,11 @@ class E01BindingConfig:
 
     runner: E01RunnerPolicy
     interpreter: E01InterpreterPolicy
+    max_retries: int
+
+    def __post_init__(self) -> None:
+        if type(self.max_retries) is not int or self.max_retries not in (0, 1):
+            raise ValueError("Cannot configure scientific retries: max_retries must be 0 or 1.")
 
 
 def _positive_timeout(value: object, name: str) -> float:

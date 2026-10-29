@@ -10,7 +10,8 @@ from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from magnet_provider.runner_session import RunnerSessionError, RunnerTerminalOutcome
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
-    MODEL_OPERATION_FAILED_SCHEMA_ID,
+    READY_SCHEMA_ID,
+    validate_ready_document,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
@@ -27,6 +28,17 @@ from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
 
 
 class RunnerSessionTests(unittest.TestCase):
+    def test_retry_readiness_requires_loaded_cpu(self):
+        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cpu"}, require_cpu=True))
+        with self.assertRaises(RunnerSessionError):
+            validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cuda"}, require_cpu=True)
+        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": "cuda"}))
+        for device in (None, "", "gpu", 1, ["cpu"]):
+            with self.subTest(device=device), self.assertRaises(RunnerSessionError):
+                validate_ready_document({"schema_id": READY_SCHEMA_ID, "device": device}, require_cpu=True)
+        with self.assertRaises(RunnerSessionError):
+            validate_ready_document({"schema_id": READY_SCHEMA_ID}, require_cpu=True)
+
     def test_model_input_round_trips_integer_nullable_and_both_nuclei(self) -> None:
         value = ClientNmrInput.from_json_dict(
             {
@@ -146,10 +158,10 @@ class RunnerSessionTests(unittest.TestCase):
     def test_generation_terminal_failures_retain_exact_diagnostics(self) -> None:
         request = _request()
         diagnostic = "runner terminal evidence"
-        for schema_id, expected in (
-            (GENERATE_REJECTED_SCHEMA_ID, RunnerTerminalOutcome.REQUEST_REJECTED),
-            (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED),
-            (MODEL_OPERATION_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED),
+        for schema_id, expected, kind in (
+            (GENERATE_REJECTED_SCHEMA_ID, RunnerTerminalOutcome.REQUEST_REJECTED, None),
+            (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED, "other"),
+            (GENERATE_FAILED_SCHEMA_ID, RunnerTerminalOutcome.EXECUTION_FAILED, "model_operation"),
         ):
             with self.subTest(schema_id=schema_id):
                 response = {
@@ -157,6 +169,13 @@ class RunnerSessionTests(unittest.TestCase):
                     "request_id": request["request_id"],
                     "schema_id": schema_id,
                 }
+                if kind is not None:
+                    response["failure_kind"] = kind
+                    for invalid in (None, "unexpected", []):
+                        with self.assertRaises(RunnerSessionError):
+                            validate_generate_response(response | {"failure_kind": invalid}, request)
+                    with self.assertRaises(RunnerSessionError):
+                        validate_generate_response({key: value for key, value in response.items() if key != "failure_kind"}, request)
                 self.assertIs(validate_generate_response(response, request), expected)
                 with self.assertRaisesRegex(
                     RunnerSessionError, "invalid_generate_failure_shape"

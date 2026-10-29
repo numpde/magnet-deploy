@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from hashlib import sha256
 import json
 from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch, sentinel
@@ -83,6 +84,8 @@ _MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.processor"
 _BINDING_MODULE = "magnet_provider_bindings.e_02_ch_nmrexp.binding"
 
 
+_TEST_PERMISSION = SimpleNamespace(require_execution=lambda: None)
+
 class _Backend:
     def __init__(self, result: object, *, validation: object = None) -> None:
         self.result = result
@@ -97,6 +100,7 @@ class _Backend:
         self,
         *,
         client_input: ClientNmrInput,
+        report_condition,
     ) -> object:
         self.validated.append(client_input)
         if type(self.validation) is list:
@@ -113,6 +117,7 @@ class _Backend:
         result_context: dict,
         maximum_result_bytes: int,
         verbosity,
+        report_condition,
     ) -> object:
         self.calls.append((client_input, provider_attempt_key))
         self.result_context = result_context
@@ -366,7 +371,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
     async def test_admission_reason_reaches_terminal_bytes_before_interpretation(self):
         backend = _Backend(sentinel.unused)
         with patch(f"{_MODULE}.interpret", new=AsyncMock()) as interpret:
-            outcome = await _processor(backend)._interpret_request(_request("source\rtext"))
+            outcome = await _processor(backend)._interpret_request(_request("source\rtext"), _TEST_PERMISSION)
         interpret.assert_not_awaited()
         self.assertEqual(backend.calls, [])
         policy = IMPLEMENTATION.parse_failure_policy(IMPLEMENTATION.failure_policy_path.read_bytes())
@@ -401,8 +406,8 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
         ):
             processor = _processor(backend)
             request = _request()
-            admitted = await processor._interpret_request(request)
-            outcome = await processor._generate_interpretation(request, admitted)
+            admitted = await processor._interpret_request(request, _TEST_PERMISSION)
+            outcome = await processor._generate_interpretation(request, admitted, _TEST_PERMISSION)
 
         self.assertIs(type(outcome), AnalysisSucceeded)
         self.assertIs(outcome.canonical_result, generation.canonical_result)
@@ -455,8 +460,8 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
             ):
                 processor = _processor(_Backend(generation))
                 request = _request()
-                admitted = await processor._interpret_request(request)
-                outcome = await processor._generate_interpretation(request, admitted)
+                admitted = await processor._interpret_request(request, _TEST_PERMISSION)
+                outcome = await processor._generate_interpretation(request, admitted, _TEST_PERMISSION)
             self.assertEqual(outcome, expected)
 
     async def test_exhausted_model_input_repair_never_starts_generation(
@@ -484,7 +489,7 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 },
             }]}
 
-        outcome = await _processor(backend, endpoint=endpoint)._interpret_request(_request())
+        outcome = await _processor(backend, endpoint=endpoint)._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -630,7 +635,7 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
     async def test_activation_uses_the_prepared_snapshot_and_owned_resources(
         self,
     ) -> None:
-        config = _binding_config()
+        config = replace(_binding_config(), max_retries=1)
         specs = (sentinel.endpoint_spec,)
         endpoints = Mock(
             endpoints=(sentinel.endpoint,),
@@ -664,6 +669,7 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             socket_path="/run/magnet/implementations/e02/runner.sock",
             startup_timeout=45.0,
             request_timeout=300.0,
+            max_retries=1,
         )
         bind_endpoints.assert_called_once_with(
             specs,
@@ -764,6 +770,7 @@ def _processor(
 
 def _binding_config() -> BindingConfig:
     return BindingConfig(
+        max_retries=0,
         runner=RunnerPolicy(
             startup_timeout_seconds=45,
             request_timeout_seconds=300,

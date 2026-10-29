@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 
 import asyncio
@@ -70,6 +72,8 @@ from magnet_provider.text_provenance import ProviderDiagnosticText
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
 _INTERPRETATION_TIMEOUT_SECONDS = 1.0
 
+
+_TEST_PERMISSION = SimpleNamespace(require_execution=lambda: None)
 
 class _ScriptedEndpointCall:
     def __init__(
@@ -142,6 +146,7 @@ class _RecordingGenerationBackend:
         self,
         *,
         client_input: Client1HNmrInput,
+        report_condition,
     ) -> E01ModelInputRejected | None:
         self.validated.append(client_input)
         if self.validation:
@@ -156,6 +161,7 @@ class _RecordingGenerationBackend:
         result_context: dict,
         maximum_result_bytes: int,
         verbosity,
+        report_condition,
     ) -> E01GenerationResult:
         self.calls.append((client_input, provider_attempt_key))
         self.result_context = result_context
@@ -299,7 +305,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         generation_backend = _RecordingGenerationBackend()
 
         processor = _processor(_endpoint("only", call), generation_backend)
-        outcome = await processor._interpret_request(_request("private\rinput"))
+        outcome = await processor._interpret_request(_request("private\rinput"), _TEST_PERMISSION)
 
         self.assertEqual(processor.analysis_kind_ref, ANALYSIS_KIND_REF)
         self.assertEqual(outcome.kind, "provider_input_rejected")
@@ -316,7 +322,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         outcome = await _processor(
             _endpoint("only", call),
             generation_backend,
-        )._interpret_request(_request())
+        )._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -336,7 +342,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _endpoint("remote", primary),
             generation_backend,
             _endpoint("local", fallback),
-        )._interpret_request(_request())
+        )._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -361,7 +367,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             generation_backend=generation_backend,
         )
 
-        outcome = await processor._interpret_request(_request())
+        outcome = await processor._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -380,8 +386,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 backend = _RecordingGenerationBackend()
                 processor = _processor(_endpoint("only", call), backend)
                 request = _request()
-                interpretation = await processor._interpret_request(request)
-                result = await processor._generate_interpretation(request, interpretation)
+                interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+                result = await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
                 self.assertIsInstance(result, AnalysisSucceeded)
                 self.assertIs(backend.verbosity, level)
                 self.assertEqual(backend.calls[0][0].as_json_dict(), _semantic_input())
@@ -399,8 +405,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 backend = _RecordingGenerationBackend()
                 processor = _processor(_endpoint("only", call), backend)
                 request = _request()
-                interpretation = await processor._interpret_request(request)
-                result = await processor._generate_interpretation(request, interpretation)
+                interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+                result = await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
                 self.assertIsInstance(result, AnalysisSucceeded)
                 self.assertEqual(len(call.prompts), 2)
                 self.assertEqual(len(backend.calls), 1)
@@ -419,10 +425,10 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         processor = _processor(_endpoint("only", call), _RecordingGenerationBackend())
 
-        await processor._interpret_request(_request())
+        await processor._interpret_request(_request(), _TEST_PERMISSION)
         self.generic_prompt_path.write_text("generic-v2\n", encoding="utf-8")
         self.e01_prompt_path.write_text("e01-v2\n", encoding="utf-8")
-        await processor._interpret_request(_request())
+        await processor._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             [message["content"] for message in call.prompts[0]],
@@ -446,7 +452,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             outcome = await _processor(
                 _endpoint("only", call),
                 generation_backend,
-            )._interpret_request(_request())
+            )._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -557,7 +563,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        outcome = await _processor(_endpoint("only", call), backend)._interpret_request(_request())
+        outcome = await _processor(_endpoint("only", call), backend)._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -796,8 +802,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _endpoint("local", fallback, model="local-model"),
         )
         request = _request()
-        interpretation = await processor._interpret_request(request)
-        outcome = await processor._generate_interpretation(request, interpretation)
+        interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+        outcome = await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual([len(prompt) for prompt in primary.prompts], [3, 6, 9])
@@ -835,8 +841,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _endpoint("local", fallback),
             )
             request = _request()
-            interpretation = await processor._interpret_request(request)
-            outcome = await processor._generate_interpretation(request, interpretation)
+            interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+            outcome = await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual(len(primary.prompts), 1)
@@ -946,7 +952,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _endpoint("remote", primary),
                 _RecordingGenerationBackend(),
                 _endpoint("local", fallback),
-            )._interpret_request(_request())
+            )._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(
             outcome,
@@ -976,7 +982,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         outcome = await _processor(
             _endpoint("only", call),
             _RecordingGenerationBackend(),
-        )._interpret_request(_request())
+        )._interpret_request(_request(), _TEST_PERMISSION)
 
         self.assertEqual(outcome.reported_message, REPORTED_MESSAGE)
         self.assertEqual(len(call.prompts), 2)
@@ -1126,7 +1132,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 outcome = await _processor(
                     _endpoint("only", call),
                     generation_backend,
-                )._interpret_request(_request())
+                )._interpret_request(_request(), _TEST_PERMISSION)
 
                 self.assertEqual(
                     outcome,
@@ -1151,8 +1157,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             generation_backend,
         )
         request = _request()
-        interpretation = await processor._interpret_request(request)
-        outcome = await processor._generate_interpretation(request, interpretation)
+        interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+        outcome = await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
 
         self.assertIs(type(outcome), AnalysisSucceeded)
         self.assertEqual(len(call.prompts), 2)
@@ -1181,7 +1187,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(generation_backend, "validate_model_input", side_effect=failure):
             with self.assertRaises(E01GenerationIndeterminate) as caught:
-                await processor._interpret_request(_request())
+                await processor._interpret_request(_request(), _TEST_PERMISSION)
         self.assertIs(caught.exception, failure)
         self.assertEqual(generation_backend.calls, [])
 
@@ -1223,8 +1229,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                     generation_backend,
                 )
                 request = _request()
-                interpretation = await processor._interpret_request(request)
-                outcome = await processor._generate_interpretation(request, interpretation)
+                interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+                outcome = await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
 
                 self.assertIs(type(outcome), expected_type)
                 if expected_code is not None:
@@ -1246,8 +1252,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             "unexpected generation result",
         ):
             request = _request()
-            interpretation = await processor._interpret_request(request)
-            await processor._generate_interpretation(request, interpretation)
+            interpretation = await processor._interpret_request(request, _TEST_PERMISSION)
+            await processor._generate_interpretation(request, interpretation, _TEST_PERMISSION)
 
 
 class PackagedPromptTests(unittest.TestCase):

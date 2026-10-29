@@ -152,7 +152,7 @@ class ServingWorkerTests(unittest.TestCase):
                     thread = threading.Thread(target=serve)
                     thread.start()
                     try:
-                        self.assertEqual(receive_document(client), {"schema_id": READY_SCHEMA_ID})
+                        self.assertEqual(receive_document(client), {"schema_id": READY_SCHEMA_ID, "device": "cpu"})
                         send_document(client, request)
                         self.assertEqual(receive_document(client), {
                             "schema_id": GENERATE_RESULT_TOO_LARGE_SCHEMA_ID, "request_id": 1,
@@ -168,10 +168,10 @@ class ServingWorkerTests(unittest.TestCase):
 
     def test_only_cpu_model_invocation_failure_gets_distinct_response(self):
         for device, location, expected in (
-            ("cpu", "model", "magnet.e02.runner.generate.model-operation-failed.v1"),
-            ("cuda", "model", GENERATE_FAILED_SCHEMA_ID),
-            ("cpu", "other", GENERATE_FAILED_SCHEMA_ID),
-            ("cpu", "result", GENERATE_FAILED_SCHEMA_ID),
+            ("cpu", "model", "model_operation"),
+            ("cuda", "model", "other"),
+            ("cpu", "other", "other"),
+            ("cpu", "result", "other"),
         ):
             with self.subTest(device=device, location=location):
                 sent = []
@@ -190,7 +190,9 @@ class ServingWorkerTests(unittest.TestCase):
                     patch("runner.serving_worker.generation_result_json", side_effect=failure),
                 ):
                     _serve_loaded(object(), inference=inference, load_seconds=0.1)
-                self.assertEqual(sent[-1]["schema_id"], expected)
+                self.assertEqual(sent[0], {"schema_id": READY_SCHEMA_ID, "device": device})
+                self.assertEqual(sent[-1]["schema_id"], GENERATE_FAILED_SCHEMA_ID)
+                self.assertEqual(sent[-1]["failure_kind"], expected)
                 self.assertEqual(sent[-1]["request_id"], 19)
 
     def test_execution_error_retains_exact_message_and_cause(self) -> None:
@@ -290,7 +292,7 @@ class ServingWorkerTests(unittest.TestCase):
         diagnostic = "Cannot prepare model input: loaded admission changed."
         inference = SimpleNamespace(
             codec=SimpleNamespace(node_slots=80),
-            device="cpu",
+            device=SimpleNamespace(type="cpu"),
         )
 
         with (
@@ -315,7 +317,7 @@ class ServingWorkerTests(unittest.TestCase):
         self.assertEqual(
             sent,
             [
-                {"schema_id": READY_SCHEMA_ID},
+                {"schema_id": READY_SCHEMA_ID, "device": "cpu"},
                 {
                     "diagnostic": diagnostic,
                     "request_id": 6,
@@ -329,7 +331,7 @@ class ServingWorkerTests(unittest.TestCase):
         source_diagnostic = "x" * 2_000
         inference = SimpleNamespace(
             codec=_FailingCodec(ModelInputRejected(source_diagnostic)),
-            device="cpu",
+            device=SimpleNamespace(type="cpu"),
         )
         diagnostic = (
             source_diagnostic[: 1_024 - len("... [truncated]")]

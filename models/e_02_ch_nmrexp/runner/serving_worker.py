@@ -35,7 +35,6 @@ from magnet_provider.failure_message import truncate_failure_message
 from magnet_provider.runner_session import RunnerSessionClosed, RunnerSessionError
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
-    MODEL_OPERATION_FAILED_SCHEMA_ID,
     GENERATE_RESULT_TOO_LARGE_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     MODEL_INPUT_REJECTED_SCHEMA_ID,
@@ -119,7 +118,7 @@ def _serve_loaded(
         raise RuntimeError("loaded model has invalid atom-slot capacity")
     send_document(
         connection,
-        {"schema_id": READY_SCHEMA_ID},
+        {"schema_id": READY_SCHEMA_ID, "device": inference.device.type},
     )
     _LOGGER.info(
         "event=model_ready device=%s load_seconds=%.3f "
@@ -396,9 +395,8 @@ def _finish_execution_failure(
         {
             "diagnostic": diagnostic,
             "request_id": request_id,
-            "schema_id": (MODEL_OPERATION_FAILED_SCHEMA_ID
-                          if type(error) is ServingModelOperationError
-                          else GENERATE_FAILED_SCHEMA_ID),
+            "schema_id": GENERATE_FAILED_SCHEMA_ID,
+            "failure_kind": "model_operation" if type(error) is ServingModelOperationError else "other",
         },
     )
     return EXECUTION_FAILURE_STATUS

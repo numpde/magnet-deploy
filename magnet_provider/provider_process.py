@@ -30,7 +30,7 @@ from provider_core.task_boundary import contain_task_exit
 from provider_core.api_config import ApiSettings, HttpsSettings, https_settings
 from provider_core.signing import SigningIdentity
 from provider_core.hello import AnalysisOffering, hello_body
-from magnet_provider.analysis_implementation import AnalysisImplementationIdentity, ScientificRetryNotImplemented
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity, ScientificRetryPolicyError
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
@@ -866,7 +866,7 @@ def main(
                         maximum_shutdown_drain_seconds=maximum_drain,
                     )
                 )
-            except ScientificRetryNotImplemented as error:
+            except ScientificRetryPolicyError as error:
                 failure_event = _command_failure_event(
                     command,
                     stage="scientific_retry_policy",

@@ -24,6 +24,8 @@ def scripted_native_sessions():
 
         def __init__(self, path, *, role, expected_lock_identity, startup_seconds, retirement_seconds):
             self.path, self.role = path, role
+            self.generation = "scripted-supervisor-generation"
+            self.lock_identity = tuple(expected_lock_identity)
             self.retirement_seconds = retirement_seconds
             self.operation = format(len(sessions) + 1, "032x")
             self.science = None

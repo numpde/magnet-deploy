@@ -157,7 +157,7 @@ _PHASE_PROGRAM = textwrap.dedent('''
     fatal = (SystemExit if sys.argv[1] == 'SystemExit' else KeyboardInterrupt)('PRIVATE_PHASE_FATAL')
     async def run_provider(product, path, *, maximum_shutdown_drain_seconds):
         acknowledged, instructions = _admission(identity.ANALYSIS_KIND_REF)
-        async def interpret(request):
+        async def interpret(request, *phase_authority):
             assert request.job_input is instructions
             assert request.provider_attempt_key == 'session-test-key'
             raise fatal

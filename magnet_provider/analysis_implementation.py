@@ -22,22 +22,22 @@ from magnet_provider.local_input import (
 )
 
 
-class ScientificRetryNotImplemented(NotImplementedError):
-    """The requested scientific retry policy is not available yet."""
+class ScientificRetryPolicyError(ValueError):
+    """The requested scientific retry setting is not supported."""
 
 
-def require_no_scientific_retry(value: object) -> None:
-    """Admit the deploy-first policy before acquiring an implementation."""
+def require_scientific_retry(value: object) -> int:
+    """Admit the explicit bound on additional scientific executions."""
     if type(value) is not dict or set(value) != {"max_retries"}:
-        raise ValueError("scientific_retry must contain only max_retries")
-    count = value["max_retries"]
-    if type(count) is not int or count < 0:
-        raise ValueError("scientific_retry.max_retries must be a nonnegative integer")
-    if count:
-        raise ScientificRetryNotImplemented(
-            f"Cannot start the implementation: scientific_retry.max_retries={count}; "
-            "only 0 is supported until scientific retries are implemented."
+        raise ScientificRetryPolicyError(
+            "Cannot configure scientific retry: the table must contain only max_retries."
         )
+    count = value["max_retries"]
+    if type(count) is not int or count not in (0, 1):
+        raise ScientificRetryPolicyError(
+            "Cannot configure scientific retry: max_retries must be the integer 0 or 1."
+        )
+    return count
 
 
 _RUNNER_REF = re.compile(r"[a-z0-9][a-z0-9_]*", re.ASCII)

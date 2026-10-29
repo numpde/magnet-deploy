@@ -180,6 +180,62 @@ class _NativeFixture:
 
 
 class NativeCrashBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_operation_retains_original_native_owner_after_actual_retirement(self):
+        async with _NativeFixture(self, mode="reply") as fixture:
+            first, _ = await fixture.ready()
+            called = []
+            async def should_not_run(_runner, _lifecycle):
+                called.append(True)
+            with self.assertRaisesRegex(RuntimeError, "retirement and scratch release"):
+                await fixture.owner.use_replacement(first, should_not_run)
+            self.assertEqual(called, [])
+
+            async def fail_and_retire(runner, lifecycle):
+                self.assertIs(lifecycle, first)
+                runner._session.retire()
+                return lifecycle
+
+            retained = await fixture.owner.use_with_lifecycle(fail_and_retire)
+            self.assertIs(retained, first)
+            self.assertIsNotNone(first.retirement)
+            self.assertTrue(first.retirement.scratch_released)
+            await fixture.owner.ensure_ready()
+
+            async def inspect_replacement(_runner, lifecycle):
+                self.assertEqual(lifecycle.role, first.role)
+                self.assertEqual(lifecycle.generation, first.generation)
+                self.assertEqual(lifecycle.lock_identity, first.lock_identity)
+                self.assertNotEqual(lifecycle.operation, first.operation)
+                return lifecycle
+
+            replacement = await fixture.owner.use_replacement(first, inspect_replacement)
+            self.assertIsNot(replacement, first)
+
+    async def test_supervisor_replacement_refuses_before_scientific_request(self):
+        async with _NativeFixture(self, mode="reply") as fixture:
+            first, _ = await fixture.ready()
+            await fixture.owner.aclose()
+            previous = fixture.supervisor
+            previous.terminate()
+            await asyncio.to_thread(previous.wait, 3)
+            fixture.supervisor = subprocess.Popen(
+                previous.args, stdin=subprocess.DEVNULL,
+                stdout=fixture.output, stderr=subprocess.STDOUT,
+            )
+            fixture.owner = NativeRunnerBootOwner(
+                socket_path=str(fixture.root / "runner.sock"), role="g_01_nmr_forward",
+                resource_key="native crash fixture", startup_timeout=5,
+                maximum_frame_bytes=session.MAX_FRAME_BYTES,
+                validate_ready=session.validate_ready_document, build_runner=fixture.build_runner,
+            )
+            await fixture.ready()
+            called = []
+            async def should_not_run(_runner, _lifecycle):
+                called.append(True)
+            with self.assertRaisesRegex(RuntimeError, "supervisor lifetime"):
+                await fixture.owner.use_replacement(first, should_not_run)
+            self.assertEqual(called, [])
+
     async def test_supervisor_restart_changes_generation_even_with_same_lock(self):
         async with _NativeFixture(self, mode='reply') as fixture:
             first, _record = await fixture.ready()

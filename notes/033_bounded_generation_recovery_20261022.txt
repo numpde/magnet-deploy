@@ -5,19 +5,32 @@ Bounded E01/E02 generation recovery
 
 29 October 2026 policy change
 -----------------------------
-The two-execution behavior described below is historical. The current E01 and
-E02 source performs one generation execution per Attempt. Their v2 binding
-configuration requires [scientific_retry] max_retries = 0; a positive value is
-refused at startup because configurable scientific retries are not yet
-implemented. An unconfirmed response remains indeterminate, while a validated
-failure retains its classification. This setting does not change API delivery
-retries or G01 behavior. Deployment and the subsequent shared retry design
-require separate qualification; this note alone does not establish either.
+The two-execution behavior described below is historical. The deployed E01 and
+E02 bindings require [scientific_retry] max_retries = 0 and refuse a positive
+value at startup. The current in-progress source admits 0 or 1 and implements
+one additional execution only for a classified CPU model-invocation failure,
+subject to the active Attempt permission and native replacement checks described
+below. It is not yet a qualified or deployed replacement. An unconfirmed
+response remains indeterminate, while a validated failure retains its
+classification. This setting does not change API delivery retries or G01
+behavior. Deployment requires separate qualification; this note alone does not
+establish it.
+
+For a configured retry, the candidate retains the first failure and checks the
+original phase permission before replacement and again before submitting the
+second request. The same input, Attempt key, seed and decode settings are used.
+The old native child and scratch must be retired, and the replacement must have
+the same supervisor generation, role and lock with a different operation.
+Those facts establish the reviewed replacement boundary, not numerical
+reproducibility or a fresh Server A observation. A broad runner failure, lost
+response, observed crash or unqualified CUDA operation cannot authorize the
+second execution. If a second response is lost, its outcome remains unknown.
+
 The follow-on error-transparency change retains the original indeterminate
 transport cause privately when an outcome is unresolved. The operator event
 states that the Attempt is held and renders bounded, safe cause facts. It does
 not turn uncertainty into a known failure or expose private transport text.
-This source change is qualified independently of deployment.
+That error-transparency source change was qualified independently of deployment.
 
 Positive-retry qualification boundary (29 October 2026)
 -------------------------------------------------------
@@ -38,8 +51,9 @@ the same frozen input and Attempt, and no replay after an unknown response or
 crash. The generated model closures must continue to derive from the selected
 upstream revision; copying inference internals into the provider would create a
 second authority. The shared package's held-owner check does not establish any
-of these scientific facts. The precise upstream boundary remains under joint
-review.
+of these scientific facts. The upstream invocation boundary is committed at
+cc8f22025d28ecbc29d48bf7a9b3129af2b13943; the in-progress consumer cut and
+its shared SDK permission still require final artifact qualification.
 
 CUDA attribution is a separate open part of that boundary. Device-wide
 synchronization waits for work on all streams, and an asynchronous failure may
@@ -59,12 +73,17 @@ original fence failure for E01, E02 and the shared decoder. These are mocked
 observations, not GPU execution, stream-isolation, performance, or replay
 qualification. The alternative of treating every failure at the completion
 fence as a model failure was rejected because it can assign an earlier failure
-to the wrong operation. The proposed source change remains unimplemented.
+to the wrong operation. The upstream invocation boundary adds no CUDA fences;
+the in-progress positive-retry policy requires the loaded runner to be CPU.
 
 The selected runner images contain the reviewed model artifacts in a read-only
 tree. That supports stable artifact bytes within a retained runner service, but
-the E01/E02 READY frames contain only a schema ID. READY alone does not identify
-the checkpoint, configuration, or device loaded by a replacement child. The
+the deployed E01/E02 READY frames contain only a schema ID. The in-progress
+frame also reports the loaded device, but does not identify the checkpoint or
+configuration loaded by a replacement child. The in-progress provider and
+runner require the new readiness and failure shapes together: an old endpoint
+is refused rather than interpreted through a compatibility fallback. Build and
+cut over those private peers as one coordinated change. The
 retry qualification must establish the appropriate identity from its actual
 owner and test rejection of a mismatched replacement. The existing native
 supervisor generates one lifetime identifier and sends it with each opened
@@ -85,13 +104,13 @@ The retirement-authority section below describes the original 22 October
 implementation. It is superseded by the SDK ownership recorded in note 040:
 child reap and scratch release are acknowledged through the SDK control session
 before a replacement child is admitted; the supervisor/container persists.
-The same two-execution generation policy remains. The updated minimal OOM proof
-passed with the real SDK and one kernel OOM kill per stage. Abandoned API Attempt
+The two-execution generation policy still applied at that milestone. The updated
+minimal OOM proof passed with the real SDK and one kernel OOM kill per stage. Abandoned API Attempt
 handling follows note 041, not the removed local reconciler described below.
 
-Contract
---------
-E01UnixRunnerBackend.generate and E02 UnixRunnerBackend.generate allow two
+Historical contract (22 October 2026)
+-----------------------------------
+At that milestone, E01UnixRunnerBackend.generate and E02 UnixRunnerBackend.generate allowed two
 generation executions at most within one call and the same API Attempt.
 After the first classified execution failure or unconfirmed runner response,
 the backend waits for replacement readiness and replays generation once.

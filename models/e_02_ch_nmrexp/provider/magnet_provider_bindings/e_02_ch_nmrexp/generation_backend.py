@@ -70,6 +70,7 @@ class GenerationBackend(Protocol):
         self,
         *,
         client_input: ClientNmrInput,
+        report_condition,
     ) -> GenerationInputValidation: ...
 
     async def generate(
@@ -80,6 +81,7 @@ class GenerationBackend(Protocol):
         result_context: dict[str, JsonValue],
         maximum_result_bytes: int,
         verbosity: ResultVerbosity,
+        report_condition,
     ) -> GenerationResult: ...
 
     async def aclose(self) -> None: ...

@@ -47,6 +47,7 @@ import magnet_provider.provider_events as _events
 from provider_core.controller import ControllerFailed
 from provider_core.analysis import AnalysisSuccess
 from provider_core.execution import ObservationGapExpired
+from provider_core.transport import ExchangeFailed
 from test_live_attempt_controller import _Scenario as _LiveScenario, _response as _live_response
 from provider_core.ownership import AttemptClaims
 
@@ -633,7 +634,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(caught.exception.cause.cause, fault)
             self.assertEqual(scenario.deliveries[0]._transport.requests, [])
 
-    async def test_unresolved_event_includes_retained_api_evidence_without_response_body(self):
+    async def test_unresolved_with_independent_api_failure_preserves_both_without_continuing(self):
         with tempfile.TemporaryDirectory() as directory:
             scenario = _LiveScenario(directory)
             _ready_live_scenario(scenario)
@@ -657,9 +658,11 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
             with patch("magnet_provider.provider_status._replace_status"), patch.object(
                 _controller.AttemptController, "run", new=run_with_retained_api_failure,
-            ), self.assertLogs("magnet_provider", level="WARNING") as logs:
+            ), self.assertRaises(ControllerFailed) as caught:
                 await scenario.run()
-            rendered = "\n".join(logs.output)
+            self.assertIs(caught.exception.cause.cause, unresolved)
+            self.assertIs(caught.exception.cause.api_failure, api_failure)
+            rendered = core_failure_diagnostic(caught.exception)
             self.assertIn('"status": 503', rendered)
             self.assertIn('"errno": 104', rendered)
             self.assertNotIn("private-response-marker", rendered)
@@ -758,6 +761,72 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             held, = scenario.controllers
             self.assertFalse(held.shutdown_ready)
             self.assertEqual(scenario.claims.live_owners(), (held,))
+
+    async def test_cuda_retry_readiness_refusal_is_explained_in_lane_event(self):
+        from magnet_provider.runner_session import ScientificRetryRequiresCpu
+
+        failure = ScientificRetryRequiresCpu()
+        failure.__cause__ = OSError("private-readiness-cause")
+        processor = _ReadyProcessor()
+        processor.ensure_ready = AsyncMock(side_effect=failure)
+        provider = _FeedClient(())
+        with patch("magnet_provider.provider_status._replace_status"), self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs:
+            result = await _admit_serially(**_admission_arguments(
+                provider, asyncio.Event(), Path("/unused"), AsyncMock(return_value=False),
+                analysis_processor=processor,
+            ))
+        self.assertEqual(result, 1)
+        rendered = "\n".join(logs.output)
+        self.assertIn("scientific retry requires a CPU runner", rendered)
+        self.assertNotIn("private-readiness-cause", rendered)
+
+    async def test_gap_retirement_race_retains_nested_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            lane = scenario.lane
+            policy = replace(lane.configured.policy, maximum_cancellation_observation_gap_seconds=0.1)
+            scenario.lane = replace(lane, configured=replace(lane.configured, policy=policy))
+            transport_type = type(scenario.intake._transport)
+            original_exchange = transport_type.exchange
+            original_retire = transport_type.retire
+            nested = OSError(13, "PRIVATE_CLEANUP")
+            gate = asyncio.Event()
+
+            async def outage(transport, request, *, maximum_bytes, owner):
+                if not transport.intake and request.method == "GET":
+                    transport.pending_owner = owner
+                    transport.retirement_confirmed = False
+                    raise ExchangeFailed("scripted exchange", primary=TimeoutError(), cleanup_failures=(nested,))
+                return await original_exchange(transport, request, maximum_bytes=maximum_bytes, owner=owner)
+
+            async def retire(transport, *, owner):
+                if not transport.intake and transport.pending_owner is not None:
+                    gate.set()
+                    try:
+                        await asyncio.sleep(2)
+                    finally:
+                        transport.pending_owner = None
+                        transport.retirement_confirmed = True
+                    return
+                await original_retire(transport, owner=owner)
+
+            with patch("magnet_provider.provider_status._replace_status"), patch.object(
+                transport_type, "exchange", new=outage,
+            ), patch.object(transport_type, "retire", new=retire), self.assertRaises(ControllerFailed) as caught:
+                await scenario.run()
+            self.assertTrue(gate.is_set())
+            held, = scenario.controllers
+            self.assertTrue(held.shutdown_ready)
+            self.assertIs(caught.exception, held.last_failure)
+            error = held.last_failure.cause
+            self.assertIs(type(error.cause), ObservationGapExpired)
+            self.assertIs(error.api_failure, error.cause.cause)
+            self.assertEqual(error.cleanup_failures, ())
+            self.assertIn(nested, error.api_failure.cause.cleanup_failures)
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
 
     async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()

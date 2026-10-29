@@ -39,6 +39,7 @@ from magnet_provider.analysis_runtime import (
 from magnet_provider.local_input import LocalInputSnapshotError, read_bounded_regular_file
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.diagnostic_text import core_failure_diagnostic
+from magnet_provider.runner_session import ScientificRetryRequiresCpu
 from magnet_provider.provider_pacing import (
     ProviderPace,
     call_provider_pace,
@@ -491,8 +492,12 @@ async def _admit_serially(
             traversal_event_logging.emit(_events.StatusPublishFailed(detail=core_failure_diagnostic(error)))
             return 1
         except _run_outcome.FatalRunError as error:
+            detail = (
+                core_failure_diagnostic(error.__cause__)
+                if type(error.__cause__) is ScientificRetryRequiresCpu else None
+            )
             traversal_event_logging.emit(_events.FatalRun(
-                implementation_ref=lane.identity.implementation_ref, error_reason=error.reason,
+                implementation_ref=lane.identity.implementation_ref, error_reason=error.reason, detail=detail,
             ))
         except _job_feed.JobFeedError as error:
             traversal_event_logging.emit(_events.JobFeedInvalid(reason=error.reason))
