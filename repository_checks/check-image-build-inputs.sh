@@ -11,6 +11,7 @@ fail() {
 }
 
 readonly source_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
+bash "$source_root/repository_checks/check-runner-proof-cleanup.sh"
 work=$(mktemp -d)
 cleanup_work() {
     chmod -R u+w "$work" 2>/dev/null || true
@@ -1502,31 +1503,96 @@ run_runner_runtime() {
     set -e
 }
 
-for proof_action in runner-check runner-memory-check; do
-    if [[ "$proof_action" == runner-check ]]; then
-        run_runner_runtime
+for outcome in success lost-volume lost-probe probe-failed; do
+    rm -f "$work/runner-proof-state.json"
+    lost=0
+    [[ "$outcome" != lost-volume ]] || lost=1
+    lost_probe=0
+    [[ "$outcome" != lost-probe ]] || lost_probe=1
+    failed_probe=0
+    [[ "$outcome" != probe-failed ]] || failed_probe=1
+    run_runner_runtime \
+        FAKE_RUNNER_PROOF_MODE=1 \
+        FAKE_RUNNER_PROOF_ENGINE="$source_root/repository_checks/fixtures/runner-proof-engine.py" \
+        FAKE_RUNNER_PROOF_STATE="$work/runner-proof-state.json" \
+        FAKE_RUNNER_PROOF_LOST_VOLUME="$lost" \
+        FAKE_RUNNER_PROOF_LOST_PROBE="$lost_probe" \
+        FAKE_RUNNER_PROOF_FAILED_PROBE="$failed_probe"
+    if [[ "$outcome" == success ]]; then
+        [[ "$runner_runtime_status" == 0 ]] || { cat "$runner_runtime_stderr" >&2; fail 'runner proof replacement did not complete'; }
+        assert_file_contains "$runner_runtime_stdout" 'Runner composition proved:' 'runner proof replacement lost its result'
+        assert_file_contains "$docker_log" 'volume rm ' 'runner proof did not remove its exact volume'
+        assert_file_excludes "$docker_log" 'down --volumes' 'runner proof used broad Compose cleanup'
+    elif [[ "$outcome" == probe-failed ]]; then
+        [[ "$runner_runtime_status" == 17 ]] || fail 'runner proof lost the probe exit status'
+        assert_file_contains "$runner_runtime_stderr" 'probe exited with status 17' 'runner proof hid the probe failure'
+        assert_file_excludes "$docker_log" 'rm --force ' 'failed probe evidence was removed'
+        assert_file_excludes "$docker_log" 'volume rm ' 'failed probe volume was removed'
+        python3 - "$work/runner-proof-state.json" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert state.get('volume') and set(state['containers']) == {'a' * 64, 'b' * 64}
+PY
     else
-        run_runner_runtime "$proof_action"
+        [[ "$runner_runtime_status" != 0 ]] || fail 'runner proof accepted a lost volume creation reply'
+        assert_file_contains "$runner_runtime_stderr" 'creation outcome is uncertain' 'lost creation reply was not reported'
+        assert_file_excludes "$docker_log" 'volume rm ' 'lost creation reply led to volume removal'
+        assert_file_excludes "$docker_log" 'rm --force ' 'lost creation reply led to container removal'
+        python3 - "$work/runner-proof-state.json" "$outcome" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert state.get('volume'), 'uncertain volume was not retained'
+if sys.argv[2] == 'lost-probe':
+    assert set(state['containers']) == {'a' * 64, 'b' * 64}, 'uncertain probe or runner was not retained'
+    assert state['containers']['a' * 64]['labels']['com.docker.compose.service'] == 'runner'
+    assert state['containers']['b' * 64]['labels']['com.docker.compose.service'] == 'provider-check'
+PY
     fi
-    [[ "$runner_runtime_status" == 2 && ! -s "$runner_runtime_stdout" ]] ||
-        fail "$proof_action did not refuse the unsafe proof"
-    assert_file_contains "$runner_runtime_stderr" 'ownership of disposable resources cannot be confirmed' \
-        "$proof_action did not explain the ownership refusal"
-    [[ ! -s "$docker_log" ]] || fail \
-        "$proof_action reached Docker despite the ownership refusal"
 done
 
-for target in runner/test/runtime runner/test/memory; do
-    : > "$docker_log"
-    status=0
-    PATH="$test_tools:$PATH" FAKE_DOCKER_LOG="$docker_log" \
-        make --no-print-directory -C "$source_root" "$target" \
-        > "$runner_runtime_stdout" 2> "$runner_runtime_stderr" || status=$?
-    [[ "$status" == 2 && ! -s "$runner_runtime_stdout" && ! -s "$docker_log" ]] ||
-        fail "$target did not refuse before Docker"
-    assert_file_contains "$runner_runtime_stderr" 'ownership of disposable resources cannot be confirmed' \
-        "$target did not explain the ownership refusal"
+rm -f "$work/runner-proof-state.json" "$work/runner-proof-held"
+: > "$docker_log"
+env PATH="$test_tools:$PATH" XDG_RUNTIME_DIR="$work/runtime" IMAGE_PLATFORM=linux/amd64 \
+    RUNNER_INPUT=test_runner RUNNER_INPUT_ORIGIN='command line' \
+    TARGET_INPUT=cpu TARGET_INPUT_ORIGIN='command line' GPU_DEVICE_INPUT_ORIGIN=undefined \
+    DEPLOYMENT_INPUT_ORIGIN=undefined FAKE_DOCKER_LOG="$docker_log" \
+    FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" FAKE_DOCKER_IMAGE_REVISION="$revision" \
+    FAKE_DOCKER_RUNNER_REF=test_runner FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.test-runner.v1 \
+    FAKE_DOCKER_RUNNER_TARGET=cpu FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
+    FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$'services:\n  runner: {}\n' \
+    FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider-check\nrunner\n' \
+    FAKE_RUNNER_CHECK_LOG="$runner_check_log" FAKE_RUNNER_PROOF_MODE=1 \
+    FAKE_RUNNER_PROOF_ENGINE="$source_root/repository_checks/fixtures/runner-proof-engine.py" \
+    FAKE_RUNNER_PROOF_STATE="$work/runner-proof-state.json" \
+    FAKE_RUNNER_PROOF_HOLD_VOLUME="$work/runner-proof-held" \
+    "$fixture/scripts/provider-deployment.sh" runner-check > "$runner_runtime_stdout" 2> "$runner_runtime_stderr" &
+proof_pid=$!
+for ((attempt=0; attempt<200; attempt++)); do
+    [[ ! -e "$work/runner-proof-held" ]] || break
+    sleep 0.05
 done
+if [[ ! -e "$work/runner-proof-held" ]]; then
+    kill "$proof_pid" 2>/dev/null || :
+    wait "$proof_pid" 2>/dev/null || :
+    fail 'runner proof cancellation fixture did not reach volume creation'
+fi
+kill -TERM "$proof_pid"
+status=0
+wait "$proof_pid" || status=$?
+[[ "$status" == 143 ]] || fail 'runner proof did not preserve the termination status'
+grep -Fq 'its Docker effect remains uncertain' "$runner_runtime_stderr" || {
+    cat "$runner_runtime_stderr" >&2
+    fail 'runner proof cancellation hid client uncertainty'
+}
+if kill -0 "$(<"$work/runner-proof-held")" 2>/dev/null; then
+    fail 'runner proof cancellation returned while its client still ran'
+fi
+assert_file_contains "$docker_log" 'volume create' 'runner proof cancellation did not reach volume creation'
+assert_file_excludes "$docker_log" 'volume rm ' 'runner proof cancellation removed an uncertain volume'
+python3 - "$work/runner-proof-state.json" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1])).get('volume'), 'cancelled volume was not retained'
+PY
 
 # Bootstrap proof exercises host orchestration with an authored engine and
 # fixtures. Actual CONNECT, TLS and child behavior are qualified elsewhere.

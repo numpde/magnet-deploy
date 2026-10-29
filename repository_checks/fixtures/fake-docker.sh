@@ -7,6 +7,11 @@ fi
 if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
     printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 fi
+if [ "${FAKE_RUNNER_PROOF_MODE:-0}" = 1 ]; then
+    proof_status=0
+    python3 "$FAKE_RUNNER_PROOF_ENGINE" "$@" || proof_status=$?
+    [ "$proof_status" -eq 90 ] || exit "$proof_status"
+fi
 
 lookup_fake_fact() {
     key=$1

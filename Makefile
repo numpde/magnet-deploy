@@ -192,7 +192,7 @@ help:
 		'                                Copy-pasteable CPU declaration example.' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
 		'                                Copy-pasteable CUDA declaration example.' \
-		'  For unattended CUDA provider proofs, pass GPU_DEVICE=GPU-<uuid>.' \
+		'  For unattended CUDA runner/provider proofs, pass GPU_DEVICE=GPU-<uuid>.' \
 		'  Named deployments instead read each implementation gpu_device from deployment.toml.' \
 		'  Lock artifact: models/<RUNNER>/runner/targets/<TARGET>/requirements.lock' \
 		'  make runner/lock/check RUNNER=<runner> TARGET=<target>' \
@@ -281,7 +281,12 @@ help:
 		'  make packages/images/retire  Retire obsolete owned images; preserve selected and container-referenced images.' \
 		'                                Also runs after successful deployment; cleanup failure leaves deployment success intact.' \
 		'' \
-		'Runner runtime and memory proofs are temporarily unavailable: their cleanup cannot confirm resource ownership.' \
+		'Runner component proof (prebuilt image, networkless runtime):' \
+		'  make runner/test/runtime RUNNER=<runner> TARGET=<target>' \
+		'                                Exercise the selected runner and provider-side probe.' \
+		'  make runner/test/memory RUNNER=<runner> TARGET=<target>' \
+		'                                Run the proof and report whole-container cgroup peak memory.' \
+		'                                Failed or uncertain proofs may retain resources; later runs do not remove them.' \
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
 		'  make provider/test/g01/api API_ORIGIN=<https-origin> PROJECT_REF=<project> PROVIDER_REF=<provider> CLIENT_CREDENTIAL=<file> OUTPUT=<fresh-dir> API_CLIENT_IMAGE=<sha256:id> G01_RUNNER_IMAGE=<sha256:id>' \
@@ -433,10 +438,7 @@ provider/image/build runner/image/build provider/logs runner/logs:
 # Provider proofs share the reviewed probe image prerequisite and exercise
 # HTTPS to a run-local peer and UDS to the product's selected runners.
 .PHONY: provider/test/g01-recovery provider/test/g01-start-replay
-runner/test/runtime runner/test/memory:
-	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
-
-provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
+runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

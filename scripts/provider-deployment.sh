@@ -80,8 +80,6 @@ case "$action" in
         ;;
     runner-check|runner-memory-check)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
-        fail 'Cannot run the disposable runner proof: ownership of disposable resources cannot be confirmed before cleanup.' \
-            'No Docker operation was started. See notes/046_acquisition_and_proof_boundaries_20261029.txt for the pending correction.'
         ;;
     provider-check|provider-interpreter-outage-check|provider-g01-recovery-check|provider-g01-start-replay-check) \
         reject_deployment_and_runner_inputs ;;
@@ -1072,6 +1070,164 @@ runner_check_snapshot=''
 runner_check_service=''
 runner_check_cleanup_required=0
 runner_check_assertions_passed=0
+runner_check_unknown_effect=0
+runner_check_preserve_failure=0
+runner_check_retirement_attempted=0
+runner_check_runner_id=''
+runner_check_probe_id=''
+runner_check_runner_receipt=''
+runner_check_probe_receipt=''
+runner_check_volume=''
+runner_check_volume_receipt=''
+runner_check_client_pid=''
+runner_check_reply=''
+
+runner_proof_effect() {
+    local deadline=$1 status=0
+    shift
+    runner_check_signal=0
+    trap 'runner_check_signal=129' HUP
+    trap 'runner_check_signal=130' INT
+    trap 'runner_check_signal=143' TERM
+    setsid timeout --signal=TERM --kill-after=5s "$deadline" "$@" > "$runner_check_reply" &
+    runner_check_client_pid=$!
+    if (( runner_check_signal == 0 )); then
+        wait "$runner_check_client_pid" || status=$?
+    fi
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    (( runner_check_signal == 0 )) || exit "$runner_check_signal"
+    if kill -0 -- "-$runner_check_client_pid" 2>/dev/null; then
+        return 1
+    fi
+    runner_check_client_pid=''
+    return "$status"
+}
+
+select_runner_proof_volume() {
+    local plan=$1 project=$2 runner_service=$3
+    python3 -B -P -c '
+import json, re, sys
+try:
+    plan = json.loads(sys.argv[1])
+    project, runner = sys.argv[2:]
+    volumes = plan["volumes"]
+    if len(volumes) != 1:
+        raise ValueError()
+    logical, volume = next(iter(volumes.items()))
+    options = volume["driver_opts"]
+    name = volume["name"]
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", logical)
+        or name != project + "_" + logical or volume.get("external", False)
+        or volume.get("driver") != "local"
+        or set(options) != {"type", "device", "o"}
+        or options["type"] != "tmpfs" or options["device"] != "tmpfs"
+        or not isinstance(options["o"], str) or not re.fullmatch(r"[A-Za-z0-9_,=.-]+", options["o"])):
+        raise ValueError()
+    services = plan["services"]
+    if set(services) != {runner, "provider-check"}:
+        raise ValueError()
+    for service in services.values():
+        mounts = service.get("volumes", [])
+        if (service.get("network_mode") != "none" or len(mounts) != 1
+            or mounts[0].get("type") != "volume" or mounts[0].get("source") != logical):
+            raise ValueError()
+    if services[runner].get("restart") != "no":
+        raise ValueError()
+    print(logical)
+    print(name)
+    print(options["o"])
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+' "$plan" "$project" "$runner_service"
+}
+
+capture_runner_proof_container() {
+    local id=$1 service=$2 image=$3 operation=$4 receipt
+    receipt="$(run_bounded 60s docker inspect --format $'{{.Id}}\t{{.Image}}\t{{json .Config.Labels}}\t{{json .Mounts}}\t{{.HostConfig.NetworkMode}}\t{{.HostConfig.RestartPolicy.Name}}' "$id")" || return 1
+    printf '%s\n' "$receipt" | python3 -B -P -c '
+import json, sys
+try:
+    expected_id, image, project, service, checkout, operation, volume = sys.argv[1:]
+    actual_id, actual_image, label_json, mount_json, network, restart = sys.stdin.read().rstrip("\n").split("\t")
+    labels, mounts = json.loads(label_json), json.loads(mount_json)
+    if (actual_id != expected_id or actual_image != image or network != "none" or restart != "no"
+        or labels.get("com.docker.compose.project") != project
+        or labels.get("com.docker.compose.service") != service
+        or labels.get("com.docker.compose.project.working_dir") != checkout
+        or labels.get("com.docker.compose.oneoff") != "True"
+        or labels.get("io.magnet.runner-proof") != operation
+        or len(mounts) != 1 or mounts[0].get("Type") != "volume"
+        or mounts[0].get("Name") != volume or mounts[0].get("RW") is not True):
+        raise ValueError()
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+' "$id" "$image" "$runner_check_project" "$service" "$repo_root" "$operation" "$runner_check_volume" || return 1
+    printf '%s\n' "$receipt"
+}
+
+capture_runner_proof_volume() {
+    local logical=$1 operation=$2 options=$3 receipt
+    receipt="$(run_bounded 60s docker volume inspect --format '{{json .}}' "$runner_check_volume")" || return 1
+    printf '%s\n' "$receipt" | python3 -B -P -c '
+import json, sys
+try:
+    name, project, logical, operation, options = sys.argv[1:]
+    volume = json.load(sys.stdin)
+    labels = volume["Labels"]
+    if (volume["Name"] != name or volume["Driver"] != "local" or not volume["CreatedAt"]
+        or volume["Options"] != {"type": "tmpfs", "device": "tmpfs", "o": options}
+        or labels.get("com.docker.compose.project") != project
+        or labels.get("com.docker.compose.volume") != logical
+        or labels.get("io.magnet.runner-proof") != operation):
+        raise ValueError()
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+' "$runner_check_volume" "$runner_check_project" "$logical" "$operation" "$options" || return 1
+    printf '%s\n' "$receipt"
+}
+
+retire_runner_proof_resources() {
+    local receipt borrowers id expected runner_seen=0 probe_seen=0
+    (( runner_check_unknown_effect == 0 )) || return 1
+    [[ "$runner_check_runner_id" =~ ^[0-9a-f]{64}$ && \
+       "$runner_check_probe_id" =~ ^[0-9a-f]{64}$ && \
+       "$runner_check_runner_id" != "$runner_check_probe_id" && \
+       -n "$runner_check_runner_receipt" && -n "$runner_check_probe_receipt" && \
+       -n "$runner_check_volume" && -n "$runner_check_volume_receipt" ]] || return 1
+    receipt="$(run_bounded 60s docker volume inspect --format '{{json .}}' "$runner_check_volume")" || return 1
+    [[ "$receipt" == "$runner_check_volume_receipt" ]] || return 1
+    borrowers="$(run_bounded 60s docker ps -aq --no-trunc --filter "volume=$runner_check_volume")" || return 1
+    while IFS= read -r id; do
+        [[ -n "$id" ]] || continue
+        if [[ "$id" == "$runner_check_runner_id" && "$runner_seen" == 0 ]]; then
+            runner_seen=1
+        elif [[ "$id" == "$runner_check_probe_id" && "$probe_seen" == 0 ]]; then
+            probe_seen=1
+        else
+            return 1
+        fi
+    done <<< "$borrowers"
+    (( runner_seen && probe_seen )) || return 1
+    for id in "$runner_check_probe_id" "$runner_check_runner_id"; do
+        if [[ "$id" == "$runner_check_probe_id" ]]; then expected=$runner_check_probe_receipt; else expected=$runner_check_runner_receipt; fi
+        receipt="$(run_bounded 60s docker inspect --format $'{{.Id}}\t{{.Image}}\t{{json .Config.Labels}}\t{{json .Mounts}}\t{{.HostConfig.NetworkMode}}\t{{.HostConfig.RestartPolicy.Name}}' "$id")" || return 1
+        [[ "$receipt" == "$expected" ]] || return 1
+    done
+    for id in "$runner_check_probe_id" "$runner_check_runner_id"; do
+        runner_check_retirement_attempted=1
+        run_bounded 60s docker rm --force "$id" >/dev/null || return 1
+    done
+    borrowers="$(run_bounded 60s docker ps -aq --no-trunc --filter "volume=$runner_check_volume")" || return 1
+    [[ -z "$borrowers" ]] || return 1
+    receipt="$(run_bounded 60s docker volume inspect --format '{{json .}}' "$runner_check_volume")" || return 1
+    [[ "$receipt" == "$runner_check_volume_receipt" ]] || return 1
+    runner_check_retirement_attempted=1
+    run_bounded 60s docker volume rm "$runner_check_volume" >/dev/null || return 1
+    receipt="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || return 1
+    ! compose_inventory_contains "$receipt" "$runner_check_volume"
+}
 
 derive_disposable_proof_scope() {
     local -n derive_disposable_proof_project_output=$1
@@ -1116,77 +1272,63 @@ select_runner_check_service() {
     printf '%s\n' "$candidate"
 }
 
-exit_interrupted_runner_check() {
-    local interruption_status=$1 snapshot_status=0
-    if [[ -n "$runner_check_snapshot" ]]; then
-        rm -f -- "$runner_check_snapshot" || snapshot_status=$?
-    fi
-    if (( runner_check_cleanup_required )); then
-        printf '%s\n' \
-            "Runner proof cleanup was interrupted; disposable project $runner_check_project may remain." \
-            'Rerun the same make command to reconcile it before the next proof.' >&2
-    fi
-    if (( snapshot_status != 0 )); then
-        printf 'The private Compose snapshot may also remain: %s\n' \
-            "$runner_check_snapshot" >&2
-    fi
-    exit "$interruption_status"
-}
-
 cleanup_runner_check() {
-    local primary_status=$? cleanup_status=0 evidence_status=0
-    local snapshot_status=0
+    local primary_status=$? cleanup_status=0 attempts
     trap - EXIT
-    set +e
-    if (( primary_status == 130 || primary_status == 143 )); then
-        exit_interrupted_runner_check "$primary_status"
+    trap '' HUP INT TERM
+    if [[ -n "$runner_check_client_pid" ]]; then
+        kill -TERM -- "-$runner_check_client_pid" 2>/dev/null || :
+        kill -TERM "$runner_check_client_pid" 2>/dev/null || :
+        for ((attempts=0; attempts<50; attempts++)); do
+            kill -0 -- "-$runner_check_client_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        kill -KILL -- "-$runner_check_client_pid" 2>/dev/null || :
+        for ((attempts=0; attempts<20; attempts++)); do
+            kill -0 -- "-$runner_check_client_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 -- "-$runner_check_client_pid" 2>/dev/null || kill -0 "$runner_check_client_pid" 2>/dev/null; then
+            printf 'Runner proof client process group %s was interrupted; its retirement is not confirmed.\n' "$runner_check_client_pid" >&2
+        else
+            wait "$runner_check_client_pid" 2>/dev/null || :
+            printf 'Runner proof client process group %s stopped; its Docker effect remains uncertain.\n' "$runner_check_client_pid" >&2
+        fi
+        runner_check_unknown_effect=1
     fi
-
-    if (( primary_status != 0 && runner_check_cleanup_required && \
-        ! runner_check_assertions_passed )); then
-        printf '%s\n' \
-            "Runner proof failed; bounded evidence follows for project $runner_check_project." >&2
-        run_runner_check_compose 60s ps -a >&2 || evidence_status=$?
-        if (( evidence_status == 130 || evidence_status == 143 )); then
-            exit_interrupted_runner_check "$evidence_status"
-        fi
-        evidence_status=0
-        run_runner_check_compose 60s logs --no-color --tail 80 \
-            "$runner_check_service" >&2 ||
-            evidence_status=$?
-        if (( evidence_status == 130 || evidence_status == 143 )); then
-            exit_interrupted_runner_check "$evidence_status"
-        fi
+    if (( primary_status != 0 && runner_check_unknown_effect == 0 )) && \
+        [[ -n "$runner_check_runner_id" && -n "$runner_check_probe_id" ]]; then
+        runner_check_preserve_failure=1
     fi
     if (( runner_check_cleanup_required )); then
-        run_runner_check_compose 2m down --volumes --remove-orphans \
-            >/dev/null 2>&1 || cleanup_status=$?
-        if (( cleanup_status == 130 || cleanup_status == 143 )); then
-            exit_interrupted_runner_check "$cleanup_status"
+        if (( runner_check_preserve_failure )); then
+            cleanup_status=1
+        else
+            retire_runner_proof_resources || cleanup_status=$?
         fi
-        if (( cleanup_status == 0 )); then
-            runner_check_cleanup_required=0
-            if (( primary_status != 0 && runner_check_assertions_passed )); then
-                printf '%s\n' \
-                    'Runner assertions passed; cleanup succeeded on retry.' >&2
+        if (( cleanup_status != 0 )); then
+            if (( runner_check_retirement_attempted )); then
+                printf '%s\n' 'Runner proof cleanup is incomplete; some recorded resources may already have been removed.' >&2
+            elif (( runner_check_preserve_failure )); then
+                printf '%s\n' 'Runner proof cleanup did not remove the recorded resources; inspect their current state.' >&2
+            else
+                printf 'Cannot confirm runner proof cleanup for project %s; resources were retained where ownership or retirement was uncertain.\n' "$runner_check_project" >&2
             fi
+            printf '%s\n' \
+                "Runner: ${runner_check_runner_id:-unknown}; probe: ${runner_check_probe_id:-unknown}; volume: ${runner_check_volume:-unknown}." \
+                "Frozen plan: ${runner_check_snapshot:-unknown}; last client reply: ${runner_check_reply:-unknown}." \
+                'Inspect these resources before removing them; no project-wide cleanup was attempted.' >&2
+            (( primary_status != 0 )) || primary_status=1
         fi
     fi
-    [[ -z "$runner_check_snapshot" ]] ||
-        rm -f -- "$runner_check_snapshot" || snapshot_status=$?
-    if (( snapshot_status == 130 || snapshot_status == 143 )); then
-        exit_interrupted_runner_check "$snapshot_status"
+    if (( cleanup_status == 0 )) && [[ -n "$runner_check_snapshot" ]]; then
+        rm -f -- "$runner_check_snapshot" || {
+            printf 'Cannot remove the frozen runner proof plan: %s\n' "$runner_check_snapshot" >&2
+            (( primary_status != 0 )) || primary_status=1
+        }
     fi
-    if (( cleanup_status != 0 )); then
-        printf '%s\n' \
-            "Warning: could not fully remove disposable runner proof project $runner_check_project." \
-            'Rerun the same make command to reconcile it.' >&2
-        (( primary_status != 0 )) || primary_status=$cleanup_status
-    fi
-    if (( snapshot_status != 0 )); then
-        printf 'Warning: could not remove the private Compose snapshot: %s\n' \
-            "$runner_check_snapshot" >&2
-        (( primary_status != 0 )) || primary_status=$snapshot_status
+    if (( cleanup_status == 0 )) && [[ -n "$runner_check_reply" ]]; then
+        rm -f -- "$runner_check_reply" || (( primary_status != 0 )) || primary_status=1
     fi
     exit "$primary_status"
 }
@@ -1278,6 +1420,11 @@ run_runner_check() {
     acquire_runtime_lock \
         "$check_lock" \
         "runner proof for RUNNER=$runner TARGET=$target"
+    local operation
+    operation=$(cat /proc/sys/kernel/random/uuid)
+    [[ "$operation" =~ ^[0-9a-f-]{36}$ ]] || fail \
+        'Cannot begin runner proof: a unique operation identity could not be obtained. No proof resource was created.'
+    runner_check_project="$runner_check_project-${operation//-/}"
 
     local rendered_compose
     status=0
@@ -1306,6 +1453,11 @@ run_runner_check() {
         'Cannot begin runner proof: a private Compose snapshot could not be created.' \
         'No disposable runner service was started.'
     trap cleanup_runner_check EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    runner_check_reply="$(umask 077; mktemp "$runtime_directory/.magnet-runner-reply.XXXXXX")" || fail \
+        'Cannot begin runner proof: a private operation receipt could not be created.'
     status=0
     freeze_compose_snapshot "$runner_check_snapshot" "$rendered_compose" || \
         status=$?
@@ -1335,23 +1487,73 @@ run_runner_check() {
         'No disposable runner service was started.'
     runner_check_service="$(select_runner_check_service "$service_inventory")"
 
-    # A failed Compose call may have partially committed, so cleanup ownership
-    # begins before the first requested mutation rather than after success.
+    local plan volume_selection inventory logical options runner_container probe_status
+    plan="$(run_runner_check_compose 60s config --format json)" || fail \
+        'Cannot begin runner proof: the frozen composition could not be inspected. No proof resource was created.'
+    volume_selection="$(select_runner_proof_volume "$plan" "$runner_check_project" "$runner_check_service")" || fail \
+        'Cannot begin runner proof: the frozen composition does not declare one isolated shared tmpfs volume. No proof resource was created.'
+    local -a volume_fields=()
+    mapfile -t volume_fields <<< "$volume_selection"
+    [[ ${#volume_fields[@]} == 3 ]] || fail 'Cannot begin runner proof: the volume plan was incomplete. No proof resource was created.'
+    logical=${volume_fields[0]} runner_check_volume=${volume_fields[1]} options=${volume_fields[2]}
+    inventory="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || fail \
+        'Cannot begin runner proof: Docker could not inspect existing volumes. No proof resource was created.'
+    ! compose_inventory_contains "$inventory" "$runner_check_volume" || fail \
+        'Cannot begin runner proof: its unique volume name is already in use. No proof resource was created.'
+    inventory="$(run_bounded 60s docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$runner_check_project")" || fail \
+        'Cannot begin runner proof: Docker could not inspect existing containers. No proof resource was created.'
+    [[ -z "$inventory" ]] || fail 'Cannot begin runner proof: its unique project already has containers. No proof resource was created.'
+
     runner_check_cleanup_required=1
-    run_runner_check_compose 2m down --volumes --remove-orphans
-    run_runner_check_compose 3m up -d --no-build --pull never \
-        "$runner_check_service"
-    local runner_container
-    runner_container="$(
-        run_runner_check_compose 60s ps -q "$runner_check_service"
-    )"
-    [[ "$runner_container" =~ ^[0-9a-f]{64}$ ]] || fail \
-        'Cannot complete runner proof: the disposable project did not identify exactly one runner container.'
-    status=0
-    run_runner_check_compose 10m run --rm --no-deps --no-TTY provider-check ||
-        status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot complete runner proof: the provider-side composition probe did not complete successfully.'
+    runner_check_unknown_effect=1
+    runner_proof_effect 60s docker volume create --driver local \
+        --label "com.docker.compose.project=$runner_check_project" \
+        --label "com.docker.compose.volume=$logical" --label "io.magnet.runner-proof=$operation" \
+        --opt type=tmpfs --opt device=tmpfs --opt "o=$options" "$runner_check_volume" || fail \
+        'Cannot create the runner proof volume: its creation outcome is uncertain.'
+    [[ "$(<"$runner_check_reply")" == "$runner_check_volume" ]] || fail \
+        'Cannot identify the runner proof volume: Docker returned an unexpected creation receipt.'
+    runner_check_volume_receipt="$(capture_runner_proof_volume "$logical" "$operation" "$options")" || fail \
+        'Cannot confirm the runner proof volume: its ownership or settings are uncertain.'
+    runner_check_unknown_effect=0
+
+    runner_check_unknown_effect=1
+    runner_proof_effect 3m docker compose -p "$runner_check_project" --project-directory "$repo_root" \
+        -f "$runner_check_snapshot" run -d --no-deps --no-TTY --pull never \
+        --label "io.magnet.runner-proof=$operation" "$runner_check_service" || fail \
+        'Cannot start the runner proof container: its creation outcome is uncertain.'
+    runner_check_runner_id="$(<"$runner_check_reply")"
+    [[ "$runner_check_runner_id" =~ ^[0-9a-f]{64}$ ]] || fail \
+        'Cannot identify the runner proof container: its creation receipt is invalid.'
+    runner_check_runner_receipt="$(capture_runner_proof_container "$runner_check_runner_id" "$runner_check_service" "$exact_runner_image" "$operation")" || fail \
+        'Cannot confirm the runner proof container: its ownership or configuration is uncertain.'
+    runner_check_unknown_effect=0
+    runner_container=$runner_check_runner_id
+
+    runner_check_unknown_effect=1
+    runner_proof_effect 3m docker compose -p "$runner_check_project" --project-directory "$repo_root" \
+        -f "$runner_check_snapshot" run -d --no-deps --no-TTY --pull never \
+        --label "io.magnet.runner-proof=$operation" provider-check || fail \
+        'Cannot start the provider-side runner probe: its creation outcome is uncertain.'
+    runner_check_probe_id="$(<"$runner_check_reply")"
+    [[ "$runner_check_probe_id" =~ ^[0-9a-f]{64}$ ]] || fail \
+        'Cannot identify the provider-side runner probe: its creation receipt is invalid.'
+    runner_check_probe_receipt="$(capture_runner_proof_container "$runner_check_probe_id" provider-check "$exact_probe_image" "$operation")" || fail \
+        'Cannot confirm the provider-side runner probe: its ownership or configuration is uncertain.'
+    runner_check_unknown_effect=0
+    runner_check_unknown_effect=1
+    runner_proof_effect 10m docker wait "$runner_check_probe_id" || fail \
+        'Cannot complete runner proof: the provider-side probe outcome is uncertain.'
+    probe_status="$(<"$runner_check_reply")"
+    [[ "$probe_status" =~ ^[0-9]+$ ]] || fail 'Cannot complete runner proof: the provider-side probe returned an invalid exit status.'
+    runner_check_unknown_effect=0
+    run_bounded 60s docker logs "$runner_check_probe_id" || fail \
+        'Cannot complete runner proof: the provider-side probe output could not be read; its resources were retained.'
+    if (( probe_status != 0 )); then
+        runner_check_preserve_failure=1
+        exit_external_failure "$probe_status" \
+            "Cannot complete runner proof: the provider-side probe exited with status $probe_status; cleanup will leave its resources for inspection."
+    fi
     local runner_exit_status
     local retirement_deadline=$((SECONDS + 30)) retirement_observed=0 runner_logs operation
     while (( SECONDS < retirement_deadline )); do
@@ -1380,9 +1582,9 @@ run_runner_check() {
             "$runner" "$target" "$peak_memory_bytes" "$exact_runner_image"
     fi
     status=0
-    run_runner_check_compose 45s stop "$runner_check_service" || status=$?
+    run_bounded 45s docker stop --time 30 "$runner_container" >/dev/null || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot complete runner proof: the retired child supervisor could not be stopped.'
+        "Cannot complete runner proof: the supervisor stop was not confirmed (status $status); it may have stopped or may still be stopping."
     status=0
     runner_exit_status="$(run_bounded 30s docker wait "$runner_container")" || status=$?
     if (( status == 130 || status == 143 )); then
@@ -1393,14 +1595,18 @@ run_runner_check() {
     [[ "$runner_exit_status" == 0 ]] || fail \
         "Cannot complete runner proof: the supervisor returned $runner_exit_status after acknowledged child retirement and explicit stop; expected status 0."
     runner_check_assertions_passed=1
-    run_runner_check_compose 2m down --volumes --remove-orphans
+    retire_runner_proof_resources || fail \
+        'Cannot complete runner proof: exact resource retirement could not be confirmed.'
     runner_check_cleanup_required=0
     status=0
     rm -f -- "$runner_check_snapshot" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot complete runner proof: runtime assertions passed, but the private Compose snapshot could not be removed: $runner_check_snapshot"
     runner_check_snapshot=''
+    rm -f -- "$runner_check_reply" || fail 'Cannot complete runner proof: its private receipt file could not be removed.'
+    runner_check_reply=''
     trap - EXIT
+    trap - HUP INT TERM
     printf 'Runner composition proved: RUNNER=%s TARGET=%s image=%s\n' \
         "$runner" "$target" "$exact_runner_image"
 }
@@ -4473,7 +4679,7 @@ case "$action" in
         (hold_image_operation_lock "$repo_root"; run_provider_check interpreter-outage) ;;
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
-    runner-check|runner-memory-check) (hold_image_operation_lock "$repo_root"; run_runner_check) ;;
+    runner-check|runner-memory-check) hold_image_operation_lock "$repo_root"; run_runner_check ;;
     runner-logs) follow_runner_logs ;;
     status) run_deployment_status ;;
     image-retire)

@@ -184,10 +184,12 @@ the container. Host Python is not a supported verification lane. Dependency
 resolution and package acquisition are explicit networked operations documented
 by `make help`. Image construction consumes the prepared dependencies offline.
 
-The runner runtime and memory proofs are temporarily unavailable because their
-cleanup cannot confirm ownership of all disposable resources. See
-[note 046](notes/046_acquisition_and_proof_boundaries_20261029.txt) for the
-required correction. Provider deployment and provider proofs remain available.
+With a built runner image, `make runner/test/memory RUNNER=<runner> TARGET=<target>`
+runs the composition proof and reads Linux `memory.peak` after child retirement,
+before stopping its supervisor. This measures whole-container charged memory,
+including the worker, supervisor and accounted file cache; it does not measure
+GPU memory. Failed or uncertain proof operations retain their resources for
+inspection. See [note 046](notes/046_acquisition_and_proof_boundaries_20261029.txt).
 
 The model-behavior lane receives the interpreter endpoint directory as
 `CONFIG_DIR`; the production provider container mounts it read-only at

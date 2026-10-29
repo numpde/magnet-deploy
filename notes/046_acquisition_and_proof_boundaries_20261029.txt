@@ -18,13 +18,19 @@ has stopped using its session. No daemon-side access to the host context after
 client exit has been demonstrated. Revisit with an isolated BuildKit witness
 before claiming a defect or changing the cleanup contract.
 
-The disposable runner runtime and memory proof commands are temporarily
-disabled before any Docker operation. Their previous cleanup used a stable,
-locked Compose project
-and calls `down --volumes --remove-orphans` without the provider proof's
-foreign-resource admission check. An isolated Docker test confirmed that
-Compose removes a stopped foreign container bearing the project's Compose
-recognition labels. The test did not touch any existing project. Before this
-path is considered safe, admit the exact containers and volumes at each
-removal, including cleanup after failure, and test interrupted-proof retry.
-The provider deployment and provider proof commands are unaffected.
+The runner runtime and memory proof previously used a stable Compose project
+and called `down --volumes --remove-orphans` without admitting each resource.
+An isolated Docker test confirmed that Compose removes a stopped foreign
+container carrying that project's recognition labels. The test did not touch
+an existing project.
+
+The replacement uses a fresh operation identity, creates the shared tmpfs
+volume explicitly, and records the detached runner and probe container IDs.
+Cleanup checks their receipts and all volume borrowers, removes only the two
+recorded IDs, then rechecks and removes the recorded volume. It never uses
+project-wide down. A lost creation reply, interrupted client, failed proof or
+unconfirmed cleanup leaves the relevant resources and the frozen plan for
+inspection; partial removal is reported as possible. This is a cooperative
+Docker boundary, not protection against an administrator deliberately racing
+or impersonating a proof operation. A later run does not automatically adopt
+leftovers from an earlier one.
