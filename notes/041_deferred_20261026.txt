@@ -30,16 +30,18 @@ distinct. The joint alternatives and decisions are recorded in
 The deployed service retains this limitation until the shared design and
 Magnet's composition are qualified and deployed.
 
-Work in progress: a candidate SDK retains the original controller driver and
-separates admission stop from the scientific cutoff. The Magnet checkout
+The published SDK 0.5.0 retains the original controller driver and separates
+admission stop from the scientific cutoff. The Magnet checkout
 retains the selected Job until its result and cleanup are observed. A canceled
 observer requests provider stop and waits for that same Job; it does not cancel
 the selected report. Tests with scripted API and delivery replies show the
 report is acknowledged after capacity returns, and show that independent
 sibling and Job failures both remain visible. Separate tests exercise the real
 local lifetime lock with scripted transport and cleanup. These results do not
-establish model behavior or a complete production shutdown. The shared SDK's
-final artifact and its complete cross-runtime qualification remain pending.
+establish a complete production shutdown. The private G01 CPU composition and
+its recovery scenarios were subsequently qualified as described below. These
+changes are not yet deployed to the incumbent Magnet services. A further SDK
+availability fix is under qualification separately.
 
 Current implementation -- 27 October 2026
 -----------------------------------------
@@ -106,9 +108,28 @@ or expiry proof.
 This decision supersedes the lost-START-reply behavior recorded in notes/029,
 lines 804-850, which permitted the first prediction after an active replay. The
 native g01-start-replay scenario now requires zero predictions for that Attempt
-and one prediction for the next Job. That updated native campaign must be run
-before claiming new native end-to-end qualification; the earlier run does not
-qualify the changed policy.
+and one prediction for the next Job. The updated private G01 CPU campaign
+passed on 29 October with the published SDK 0.5.0; this does not establish live
+API behavior or deployment.
+
+Operator diagnostics -- 29 October 2026
+---------------------------------------
+The current Magnet renderer can cut a large structured failure graph at 8192
+characters, leaving invalid JSON; a synthetic 64-error case reproduced this.
+The captured ProArt outage records were shorter and valid, so that witness does
+not establish that those records were truncated. A separate synthetic test of
+the configured Python logging handler showed that a failed output stream can
+cause logging's fallback traceback to expose the sink exception text when
+stderr remains writable. It does not establish a live disclosure.
+
+The shared owner is designing bounded structured output and output-failure
+handling for each actual sink. Keep original operation and cleanup evidence,
+avoid raw private exception text, and do not let reporting failure erase a
+selected terminal report. The shared alternatives are recorded in decision
+D125 of `nmr-provider-tools/notes/014_joint_provider_refactor_decisions_20261028.txt`;
+the owner plans to record deferred refinements in its existing deferred note.
+Assess any release or deployment against its actual disclosure and delivery
+boundaries.
 
 Interpreter carrier recovery policy
 -----------------------------------
