@@ -127,9 +127,36 @@ handling for each actual sink. Keep original operation and cleanup evidence,
 avoid raw private exception text, and do not let reporting failure erase a
 selected terminal report. The shared alternatives are recorded in decision
 D125 of `nmr-provider-tools/notes/014_joint_provider_refactor_decisions_20261028.txt`;
-the owner plans to record deferred refinements in its existing deferred note.
+deferred refinements are recorded in `nmr-provider-tools/notes/015_deferred_items.txt`.
 Assess any release or deployment against its actual disclosure and delivery
 boundaries.
+
+Late runner failure during cancellation -- 29 October 2026
+---------------------------------------------------------
+An isolated E01 test used a real local socket, the runner framing and response
+validator, and a synthetic execution-failure response. Immediately after the
+validator accepted that response, the test cancelled the awaiting runner task.
+The original codec thread and socket retired, but the cancellation carried no
+cause identifying the accepted failure. The join retrieved the completed
+outcome and did not expose it. This is a deliberately controlled ordering, not
+evidence that a live failure was lost or that physical cleanup failed.
+
+An executor-level experiment that directly cancelled its internal task showed
+an unselected AnalysisFailure remaining on the session's private phase task.
+In the same framed scenario, cancelling only the public executor run instead
+preserved the AnalysisFailure in the executor and kept shutdown readiness false
+until its disposition was addressed. The internal-task experiment alone does
+not establish that normal production cancellation loses a selected outcome.
+
+The checked-in E01, E02 and G01 rules forward the reviewed runner-failure
+message when a FAIL is selected. The remaining question is how to retain safe
+operator evidence of a validated failure seen during cancellation, separately
+from physical retirement. Runner-provided text can contain private material and
+must not be copied to logs merely because it is bounded. Do not infer a crash,
+automatic retry or new terminal-report duty from this witness. The shared
+decision record owns the alternatives; no source change has been chosen here.
+Synthetic reproductions: `/tmp/magnet-late-frame-runner-audit.py` and
+`/tmp/magnet-late-parent-cancel-audit.py`.
 
 Interpreter carrier recovery policy
 -----------------------------------
