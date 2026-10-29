@@ -720,6 +720,8 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             held, = scenario.controllers
             self.assertTrue(held.shutdown_ready)
             self.assertEqual(scenario.claims.live_owners(), (held,))
+            execution_failure = held.last_failure.cause
+            self.assertIs(execution_failure.api_failure, execution_failure.cause.cause)
             rendered = "\n".join(logs.output)
             self.assertIn("observation_gap_expired", rendered)
             self.assertNotIn("response-canary", rendered)
