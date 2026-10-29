@@ -518,6 +518,7 @@ class TerminalHandoffRetry(ProviderEvent):
 class FatalRun(ProviderEvent):
     EVENT_CODE = "fatal_run"
 
+    implementation_ref: str | None = _event_field(omit_if_none=True, default=None)
     reason: str | None = _event_field(omit_if_none=True, default=None)
     error_reason: str | None = _event_field(
         label="error.reason", omit_if_none=True, default=None

@@ -479,7 +479,9 @@ async def _admit_serially(
             traversal_event_logging.emit(_events.StatusPublishFailed(detail=core_failure_diagnostic(error)))
             return 1
         except _run_outcome.FatalRunError as error:
-            traversal_event_logging.emit(_events.FatalRun(error_reason=error.reason))
+            traversal_event_logging.emit(_events.FatalRun(
+                implementation_ref=lane.identity.implementation_ref, error_reason=error.reason,
+            ))
         except _job_feed.JobFeedError as error:
             traversal_event_logging.emit(_events.JobFeedInvalid(reason=error.reason))
         except Exception as error:

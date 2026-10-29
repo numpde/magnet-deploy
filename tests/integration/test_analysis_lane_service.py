@@ -1059,6 +1059,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "fatal_run",
+                        "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
                         "error.reason": (
                             "provider_feed_read_failed"
                         ),
@@ -1276,6 +1277,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "fatal_run",
+                        "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
                         "error.reason": (
                             "provider_feed_read_failed"
                         ),
