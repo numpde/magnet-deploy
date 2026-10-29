@@ -20,6 +20,8 @@ The shared owner is assessing how to carry the caller's absolute turn deadline
 to the pre-dispatch check. The transport's exchange allowance and the caller's
 turn allowance are separate contracts; neither should be silently extended.
 The current SDK retains ownership of any started exchange and its cleanup.
+The shared follow-up, including its owner, trigger and required dispatch proof,
+is in `nmr-provider-tools/notes/015_deferred_items.txt`.
 
 Cross-lane report delivery -- 29 October 2026
 ---------------------------------------------
