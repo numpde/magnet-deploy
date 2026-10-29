@@ -631,6 +631,34 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(caught.exception.cause.cause, fault)
             self.assertEqual(scenario.deliveries[0]._transport.requests, [])
 
+    async def test_unresolved_job_excludes_itself_but_allows_another_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            create_session = scenario.processor.create_session
+
+            def create_unresolved_session(**settings):
+                session = create_session(**settings)
+                session.execute = AsyncMock(side_effect=AnalysisOutcomeUnresolved("no verified outcome"))
+                return session
+
+            scenario.processor.create_session = create_unresolved_session
+            with patch("magnet_provider.provider_status._replace_status"):
+                await scenario.run("job:a")
+                held, = scenario.controllers
+                scenario.processor.create_session = create_session
+                await scenario.run("job:b")
+                await scenario.run("job:a")
+            self.assertTrue(held.shutdown_ready)
+            self.assertEqual(scenario.claims.live_owners(), (held,))
+            self.assertEqual(len(scenario.controllers), 2)
+            scenario.processor.sessions[0].execute.assert_awaited_once()
+            self.assertIsNot(scenario.apis[0], scenario.apis[1])
+            self.assertIsNot(scenario.deliveries[0], scenario.deliveries[1])
+            self.assertEqual(len(scenario.deliveries[0]._transport.requests), 0)
+            self.assertEqual(len(scenario.deliveries[1]._transport.requests), 1)
+            self.assertEqual(scenario.order.count("input:job:a"), 1)
+
 
     async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()
