@@ -172,8 +172,6 @@ from physical retirement. Runner-provided text can contain private material and
 must not be copied to logs merely because it is bounded. Do not infer a crash,
 automatic retry or new terminal-report duty from this witness. The shared
 decision record owns the alternatives; no source change has been chosen here.
-Synthetic reproductions: `/tmp/magnet-late-frame-runner-audit.py` and
-`/tmp/magnet-late-parent-cancel-audit.py`.
 
 Interpreter carrier recovery policy
 -----------------------------------
@@ -209,10 +207,7 @@ Source and scientific follow-ups
   runner through the normal offline build. On 29 October the isolated
   `g01_local` runtime proof completed a checkpoint prediction and a rejected
   input through the provider, private API route, delivery and runner; the
-  disposable project was removed. It used provider image
-  `sha256:99722464e486c1bb6ebd9e00528f77ebf08100efbbdbc087cd3123e084aa01b8`
-  and runner image
-  `sha256:5b133588140e532e79ac2829362e8960a1eaeb04ef871cdb4c27ea239f390430`.
+  disposable project was removed.
   The same images also passed the isolated output-failure recovery and lost
   START-reply scenarios, including their required cleanup.
   The default CPU composition also completed its nominal proof. The ProArt
@@ -246,10 +241,8 @@ verbosity levels with stable provider key serve-check-succeeded; this varies
 field selection, not scientific settings. E01's fixture is serve-check-input.json;
 E02's is serve_check.py::_model_input. No OpenAI request or API Job was created.
 
-E01: 695271424 bytes (663.1 MiB), image
- sha256:402df366e68d983093e38c07a0497c918edc0ecf05c9973e2621db95500060ff.
-E02: 729280512 bytes (695.5 MiB), image
- sha256:3f5b983c6f16a8d6300af2af777652c55c5b9cb5b2732f9a59a3b2ae47c1a886.
+E01: 695271424 bytes (663.1 MiB).
+E02: 729280512 bytes (695.5 MiB).
 
 The Linux memory.peak counter was read after acknowledged native child
 retirement and before explicit supervisor stop. It measures whole-container
@@ -258,9 +251,9 @@ Both proofs include cold worker/model loading and complete successful generation
 all disposable containers and volumes were removed afterward. Shared host caches
 were not evicted, and background activity was not controlled.
 
-Host: AMD Ryzen 5 7640U, x86_64, 6 cores/12 threads; Linux 7.0.0-38-generic;
-Docker 29.9.2. Each runner's configured limits were 4 CPU cores, 4 GiB RAM,
+The measurements used x86_64 Linux containers. Each runner's configured limits
+were 4 CPU cores, 4 GiB RAM,
 4 GiB RAM-plus-swap (no additional swap), OMP_NUM_THREADS=4, network disabled.
-These are observations for the exact fixtures and images above, not model RSS,
+These are observations for the specific fixtures and builds tested, not model RSS,
 all-input/worst-case bounds, the wider 256-token/100-beam internal protocol,
 GPU allocation measurements or qualification of future rebuilt images.
