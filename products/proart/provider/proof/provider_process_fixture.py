@@ -326,7 +326,6 @@ class _Job:
     succeeded: bool = False
     receipt_sent: bool = False
     drained: bool = False
-    feed_views: list = field(default_factory=list)
 
     @property
     def input_fingerprint(self) -> str:
@@ -494,21 +493,15 @@ class _Handler(_BaseHandler):
         matches = [job for job in self.server.jobs
                    if job.implementation.identity.analysis_kind_ref == fields.get("analysis_kind_ref")]
         if (len(matches) != 1 or fields.get("limit") != "10"
-                or fields.get("has_provider_execution_attempt") not in {"true", "false"}):
+                or fields.get("has_provider_execution_attempt") != "false"):
             raise ValueError("feed_selection")
         job = matches[0]
-        attempted = fields["has_provider_execution_attempt"] == "true"
-        if len(job.feed_views) < 2 and attempted != (True, False)[len(job.feed_views)]:
-            raise ValueError("initial_feed_order")
-        job.feed_views.append(attempted)
-        # Native lanes switch permanently to unattempted feeds after startup;
-        # requiring another attempted view would prevent a completed proof.
-        if job.receipt_sent and not attempted:
+        if job.receipt_sent:
             job.drained = True
-        visible = not job.succeeded and ((job.provider_attempt_key is not None) == attempted)
+        visible = not job.succeeded and job.provider_attempt_key is None
         kind = job.implementation.identity.analysis_kind_ref
         return {
-            "analysis_kind_ref": kind, "has_provider_execution_attempt": attempted,
+            "analysis_kind_ref": kind, "has_provider_execution_attempt": False,
             "schema_id": "nmr.provider.jobs.list.response.v1", "next_cursor": None,
             "jobs": [{"analysis_kind_ref": kind, "created_at": "2026-07-17T01:00:00Z",
                       "input_byte_length": len(job.input), "input_fingerprint": job.input_fingerprint,

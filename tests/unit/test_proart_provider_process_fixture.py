@@ -77,8 +77,15 @@ class ProArtProviderPeerTests(unittest.TestCase):
             "limit": "10", "has_provider_execution_attempt": "true" if attempted else "false",
         }))
 
+    def test_each_lane_accepts_fresh_only_first_feed(self):
+        for job in self.server.jobs:
+            with self.subTest(job=job.job_ref):
+                page = self.feed(job, False)
+                self.assertIsNotNone(page)
+                self.assertFalse(page["has_provider_execution_attempt"])
+                self.assertEqual(page["jobs"][0]["job_ref"], job.job_ref)
+
     def start(self, job):
-        self.assertEqual(self.feed(job, True)["jobs"], [])
         self.assertEqual(self.feed(job, False)["jobs"][0]["job_ref"], job.job_ref)
         command = start_body(job_ref=job.job_ref, provider_attempt_key="attempt-" + job.job_ref)
         response = self.exchange("POST", "/provider/v1/execution-attempts/start", command)

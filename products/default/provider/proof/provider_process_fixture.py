@@ -327,7 +327,6 @@ class _State:
         self.input_fingerprint = "sha256:" + sha256(self.input).hexdigest()
         self.provider_attempt_key: str | None = None
         self.progress_snapshots: list[tuple[AttemptProgressPhase, str | None]] = []
-        self.feed_views: list[bool] = []
         # Startup presence remains the scenario obligation after the host removes
         # the live marker. The OpenAI thread records monotonic outage evidence
         # before a later completion thread reads it.
@@ -499,34 +498,23 @@ class _ServerAHandler(_BaseHandler):
         if (
             analysis_kind_ref not in _PRODUCT_ANALYSIS_KIND_REFS
             or query.get("limit") != "10"
-            or query.get("has_provider_execution_attempt") not in {"true", "false"}
+            or query.get("has_provider_execution_attempt") != "false"
         ):
             raise ValueError("invalid_feed_query_value")
-        has_provider_execution_attempt = (
-            query["has_provider_execution_attempt"] == "true"
-        )
         if analysis_kind_ref != E01_ANALYSIS_KIND_REF:
             return {
                 "analysis_kind_ref": analysis_kind_ref,
-                "has_provider_execution_attempt": has_provider_execution_attempt,
+                "has_provider_execution_attempt": False,
                 "jobs": [],
                 "next_cursor": None,
                 "schema_id": "nmr.provider.jobs.list.response.v1",
             }
 
         state = self.server.state
-        expected_initial_views = (True, False)
-        if len(state.feed_views) < len(expected_initial_views):
-            expected_view = expected_initial_views[len(state.feed_views)]
-            if has_provider_execution_attempt is not expected_view:
-                raise ValueError("invalid_initial_feed_view_order")
-        state.feed_views.append(has_provider_execution_attempt)
-        job_is_visible = (
-            state.provider_attempt_key is not None
-        ) is has_provider_execution_attempt
+        job_is_visible = state.provider_attempt_key is None
         return {
             "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
-            "has_provider_execution_attempt": has_provider_execution_attempt,
+            "has_provider_execution_attempt": False,
             "jobs": [
                 {
                     "analysis_kind_ref": E01_ANALYSIS_KIND_REF,

@@ -101,6 +101,17 @@ class ProviderProcessFixtureContractTests(unittest.TestCase):
                     ),
                 )
 
+    def test_scenario_lane_accepts_fresh_only_first_feed(self) -> None:
+        state = self.fixture["_State"](unavailability_expected=False)
+        handler = SimpleNamespace(server=SimpleNamespace(state=state))
+        query = jobs_query(
+            analysis_kind_ref=self.fixture["E01_ANALYSIS_KIND_REF"],
+            has_provider_execution_attempt=False, limit=10, cursor=None,
+        ).decode("ascii")
+        page = self.fixture["_ServerAHandler"]._feed(handler, query)
+        self.assertFalse(page["has_provider_execution_attempt"])
+        self.assertEqual(len(page["jobs"]), 1)
+
     def test_missing_first_progress_fails_the_fixture_promptly(self) -> None:
         failures: list[str] = []
         server = SimpleNamespace(
