@@ -31,5 +31,6 @@ class FatalRunErrorTests(unittest.TestCase):
     def test_actual_operator_event_carries_the_same_bounded_reason(self):
         error = FatalRunError("provider_start_failed")
         with self.assertLogs("magnet_provider.provider_event_logging", level="INFO") as captured:
-            ProviderEventLogging.load().emit(FatalRun(error_reason=error.reason))
+            ProviderEventLogging.load().emit(FatalRun(implementation_ref="e01", error_reason=error.reason))
         self.assertIn(error.reason, " ".join(captured.output))
+        self.assertIn("implementation_ref='e01'", " ".join(captured.output))
