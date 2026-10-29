@@ -727,6 +727,32 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("response-canary", rendered)
 
 
+    async def test_gap_after_returned_science_retains_unhanded_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            lane = scenario.lane
+            policy = replace(lane.configured.policy, maximum_cancellation_observation_gap_seconds=0.5)
+            scenario.lane = replace(lane, configured=replace(lane.configured, policy=policy))
+            transport_type = type(scenario.intake._transport)
+            original_exchange = transport_type.exchange
+
+            async def outage(transport, request, **options):
+                if not transport.intake and request.method == "GET" and scenario.processor.executed:
+                    return _live_response({"private": "response-canary"}, status=503)
+                return await original_exchange(transport, request, **options)
+
+            with patch("magnet_provider.provider_status._replace_status"), patch.object(
+                transport_type, "exchange", new=outage,
+            ), self.assertRaises(ControllerFailed) as caught:
+                await scenario.run()
+            self.assertTrue(scenario.processor.executed)
+            self.assertIsNotNone(caught.exception.cause.outcome)
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
+            held, = scenario.controllers
+            self.assertFalse(held.shutdown_ready)
+            self.assertEqual(scenario.claims.live_owners(), (held,))
+
     async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()
         processor = _ReadyProcessor((False, True))
