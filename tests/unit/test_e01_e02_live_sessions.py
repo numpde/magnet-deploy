@@ -134,9 +134,13 @@ class _SessionContract:
 
     async def test_generation_unknown_never_repeats_science(self):
         prepared = await self.prepare()
-        self.backend.generate.side_effect = self.indeterminate()
-        with self.assertRaises(AnalysisOutcomeUnresolved):
+        original = self.indeterminate()
+        original.__cause__ = OSError(104, 'private transport detail')
+        self.backend.generate.side_effect = original
+        with self.assertRaises(AnalysisOutcomeUnresolved) as caught:
             await self.session.execute(prepared, report_condition=AsyncMock())
+        self.assertIs(caught.exception.__cause__, original)
+        self.assertNotIn('private transport detail', str(caught.exception))
         self.backend.generate.assert_awaited_once()
         self.retry.assert_not_awaited()
         await self.session.retire()

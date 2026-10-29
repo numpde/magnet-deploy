@@ -13,11 +13,11 @@ implemented. An unconfirmed response remains indeterminate, while a validated
 failure retains its classification. This setting does not change API delivery
 retries or G01 behavior. Deployment and the subsequent shared retry design
 require separate qualification; this note alone does not establish either.
-The E01 and E02 processors currently convert the backend's indeterminate
-exception to an empty outcome, losing the original transport cause before the
-session raises its unresolved-outcome error. Preserve that cause privately in
-the follow-on error-transparency work; do not turn uncertainty into a known
-failure or expose private transport text.
+The follow-on error-transparency change retains the original indeterminate
+transport cause privately when an outcome is unresolved. The operator event
+states that the Attempt is held and renders bounded, safe cause facts. It does
+not turn uncertainty into a known failure or expose private transport text.
+This source change is qualified independently of deployment.
 
 27 October 2026 ownership update
 -------------------------------

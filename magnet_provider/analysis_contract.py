@@ -80,11 +80,6 @@ class AnalysisSucceeded:
 
 
 @dataclass(frozen=True, slots=True)
-class AnalysisIndeterminate:
-    """The provider cannot establish an exact outcome; preserve the Attempt."""
-
-
-@dataclass(frozen=True, slots=True)
 class AnalysisUnavailable:
     """Certify that re-invoking this immutable request is safe in this Attempt.
 

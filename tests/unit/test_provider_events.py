@@ -82,14 +82,15 @@ _EVENT_CASES = (
         "execution_attempt_ref='execution:one'; detail='Cannot read the Attempt.'",
     ),
     (
-        events.AnalysisFailureRecoveryPending(
+        events.AnalysisAttemptHeld(
             provider_attempt_key="attempt-key",
             execution_attempt_ref="execution:one",
             failure_kind="blank_input",
+            detail="No verified result was received.",
         ),
-        "provider_event='analysis_failure_recovery_pending'; "
+        "provider_event='analysis_attempt_held'; "
         "provider_attempt_key='attempt-key'; "
-        "execution_attempt_ref='execution:one'; failure_kind='blank_input'",
+        "execution_attempt_ref='execution:one'; failure_kind='blank_input'; detail='No verified result was received.'",
     ),
     (
         events.RunnerGenerationRetryStarted(

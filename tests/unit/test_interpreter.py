@@ -21,7 +21,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
 from magnet_provider.analysis_contract import (
     AnalysisFailed,
     ClassifiedAnalysisFailure,
-    AnalysisIndeterminate,
     AnalysisRequest,
     AnalysisSucceeded,
     AnalysisUnavailable,
@@ -1211,7 +1210,6 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 "runner_admission_changed",
                 None,
             ),
-            (E01GenerationIndeterminate(), AnalysisIndeterminate, None, None),
         )
         for generation_result, expected_type, expected_code, diagnostic in cases:
             with self.subTest(generation_result=generation_result):

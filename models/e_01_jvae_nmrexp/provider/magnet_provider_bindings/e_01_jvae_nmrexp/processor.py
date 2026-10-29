@@ -33,7 +33,6 @@ from magnet_provider.analysis_contract import (
     AnalysisContractError,
     AnalysisOutcomeUnresolved,
     RunAuthority,
-    AnalysisIndeterminate,
     AnalysisUnavailable,
     AnalysisRequest,
     AnalysisSucceeded,
@@ -364,8 +363,10 @@ class E01AnalysisProcessor:
                 maximum_result_bytes=MAX_RESULT_BYTES,
                 verbosity=interpretation.verbosity,
             )
-        except E01GenerationIndeterminate:
-            return AnalysisIndeterminate()
+        except E01GenerationIndeterminate as cause:
+            raise AnalysisOutcomeUnresolved(
+                "Cannot establish the E01 generation outcome; retain this Attempt without repeating its calculation."
+            ) from cause
 
         match generation:
             case E01ModelInputRejected():

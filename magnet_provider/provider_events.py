@@ -331,14 +331,15 @@ class CleanupFailed(ProviderEvent):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisFailureRecoveryPending(ProviderEvent):
-    """Reviewed policy left the in-progress Attempt to continual recovery."""
+class AnalysisAttemptHeld(ProviderEvent):
+    """An in-progress Attempt remains held after an unresolved failure."""
 
-    EVENT_CODE = "analysis_failure_recovery_pending"
+    EVENT_CODE = "analysis_attempt_held"
 
     provider_attempt_key: str
     execution_attempt_ref: str
     failure_kind: str
+    detail: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -745,7 +746,7 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     ProgressUnconfirmed,
     CleanupFailed,
     AttemptObservationReadFailed,
-    AnalysisFailureRecoveryPending,
+    AnalysisAttemptHeld,
     RunnerGenerationRetryStarted,
     AnalysisImplementationActivationFailed,
     ProcessFailed,

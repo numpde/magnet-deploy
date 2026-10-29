@@ -250,10 +250,16 @@ async def _run_selected_job(
     except ControllerFailed as error:
         failure = error
     finally:
+        held_unresolved = (
+            failure is not None
+            and isinstance(failure.cause, ExecutionFailed)
+            and isinstance(failure.cause.cause, (AnalysisOutcomeUnresolved, ObservationGapExpired))
+        )
         try:
-            await controller.settle()
+            if not (held_unresolved and controller.shutdown_ready):
+                await controller.settle()
         except ControllerFailed as error:
-            if not controller.work_settled:
+            if held_unresolved or not controller.work_settled:
                 if cancellation is not None:
                     independent = [cause for cause in error.cleanup_failures if cause is not cancellation]
                     if control.operation_control_error is not None:
@@ -273,6 +279,8 @@ async def _run_selected_job(
     _raise_control_failure(control, failure)
     if failure is not None:
         cause = failure.cause
+        if held_unresolved and (failure.cleanup_failures or cause.cleanup_failures):
+            raise failure
         if isinstance(cause, LiveCapacityFull):
             if await call_provider_pace(pace, status_board.stop_event, policy.operational_poll_interval_seconds):
                 return SelectedJobDisposition.EXIT_SUCCESS
@@ -295,10 +303,16 @@ async def _run_selected_job(
                 event = events.JobCancelled if observed.job_state == "cancelled" else events.AttemptExpired
                 logging.emit(event(provider_attempt_key=key, execution_attempt_ref=observed.execution_attempt_ref))
             elif isinstance(cause.cause, (AnalysisOutcomeUnresolved, ObservationGapExpired)):
-                logging.emit(events.AnalysisFailureRecoveryPending(
+                logging.emit(events.AnalysisAttemptHeld(
                     provider_attempt_key=key, execution_attempt_ref=cause.attempt.admission.execution_attempt_ref,
                     failure_kind="analysis_outcome_unresolved" if isinstance(cause.cause, AnalysisOutcomeUnresolved)
                     else "observation_gap_expired",
+                    detail=(
+                        ("Cannot confirm the analysis outcome; this Attempt remains held without repeating the calculation. "
+                         if isinstance(cause.cause, AnalysisOutcomeUnresolved)
+                         else "Cannot maintain Attempt observation; this Attempt remains held. ")
+                        + core_failure_diagnostic(cause.cause)
+                    ),
                 ))
                 return SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL
             else:

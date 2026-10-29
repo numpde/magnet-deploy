@@ -21,7 +21,6 @@ from magnet.stairway.e_02_ch_nmrexp.client_input import (
 
 from magnet_provider.analysis_contract import (
     AnalysisFailed,
-    AnalysisIndeterminate,
     AnalysisRequest,
     AnalysisSucceeded,
     AnalysisUnavailable,
@@ -59,7 +58,6 @@ from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GenerationExecutionFailed,
     GenerationInputRejected,
-    GenerationIndeterminate,
     GenerationTooLarge,
     GenerationSucceeded,
     GenerationRequestRejected,
@@ -442,7 +440,6 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                     "runner_execution_failed", "runner execution evidence"
                 ),
             ),
-            (GenerationIndeterminate(), AnalysisIndeterminate()),
         )
         interpretation = InterpretationResult(
             value=_client_input(),

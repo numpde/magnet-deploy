@@ -63,6 +63,7 @@ from magnet_provider.analysis_implementation import (
 
 
 from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 
 
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysisLane
@@ -578,6 +579,57 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(caught.exception.exceptions[1].cause.cause, fault)
                 self.assertFalse(scenario.processor.executed)
                 self.assertEqual(scenario.deliveries[0]._transport.requests, [])
+
+    async def test_unresolved_attempt_reports_safe_original_cause(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            fault = AnalysisOutcomeUnresolved("no verified outcome")
+            fault.__cause__ = OSError(104, "private transport detail")
+            _prepare_with_availability_recovery(scenario, self, fault=fault)
+            with patch("magnet_provider.provider_status._replace_status"), self.assertLogs("magnet_provider", level="WARNING") as logs:
+                await scenario.run()
+            rendered = "\n".join(logs.output)
+            self.assertIn('"errno": 104', rendered)
+            self.assertIn("this Attempt remains held without repeating the calculation", rendered)
+            self.assertNotIn("private transport detail", rendered)
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
+            self.assertIn(scenario.controllers[0], scenario.claims.live_owners())
+
+    async def test_unresolved_attempt_retains_independent_retirement_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            fault = AnalysisOutcomeUnresolved("no verified outcome")
+            cleanup = OSError(13, "private cleanup detail")
+            _prepare_with_availability_recovery(scenario, self, fault=fault)
+            create_session = scenario.processor.create_session
+
+            def create_with_failed_retirement(**settings):
+                session = create_session(**settings)
+                original_retire = session.retire
+                attempts = 0
+
+                async def retire():
+                    nonlocal attempts
+                    attempts += 1
+                    if attempts == 1:
+                        raise cleanup
+                    await original_retire()
+
+                session.retire = retire
+                return session
+
+            scenario.processor.create_session = create_with_failed_retirement
+            with patch("magnet_provider.provider_status._replace_status"):
+                with self.assertRaises(ControllerFailed) as caught:
+                    await scenario.run()
+            diagnostic = core_failure_diagnostic(caught.exception)
+            self.assertIn('"errno": 13', diagnostic)
+            self.assertNotIn("private cleanup detail", diagnostic)
+            self.assertIs(caught.exception.cause.cause, fault)
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
 
 
     async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
