@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 from pathlib import Path
+import signal
 import socket
 import ssl
 import threading
@@ -395,7 +396,7 @@ class _Server(ThreadingHTTPServer):
         if (self.failure is None and not self.completed and self.hello_observed
                 and all(job.receipt_sent and job.drained for job in self.jobs)):
             self.completed = True
-            threading.Thread(target=self.shutdown, daemon=True).start()
+            print("event=proart_jobs_drained", flush=True)
 
     def handle_error(self, request, client_address):
         """Suppress socketserver's default traceback of private handler state."""
@@ -674,7 +675,7 @@ class _OpenAIServer(ThreadingHTTPServer):
 
 
 def _serve(directory):
-    """Run the private listeners; all three sent receipts and drained feeds close it."""
+    """Keep private listeners available until the host drains the provider."""
     server = _Server(("0.0.0.0", 8443))
     interpreter = _OpenAIServer(("0.0.0.0", 8080), server)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -683,9 +684,13 @@ def _serve(directory):
     interpreter.socket = context.wrap_socket(interpreter.socket, server_side=True)
     worker = threading.Thread(target=interpreter.serve_forever, daemon=True)
     worker.start()
+    def release(_signum, _frame):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    previous_handler = signal.signal(signal.SIGUSR1, release)
     try:
         server.serve_forever()
     finally:
+        signal.signal(signal.SIGUSR1, previous_handler)
         interpreter.shutdown()
         worker.join()
         interpreter.server_close()

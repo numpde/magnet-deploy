@@ -169,6 +169,17 @@ class ProArtProviderPeerTests(unittest.TestCase):
             self.assertEqual(self.feed(job, False)["jobs"], [])
             self.assertEqual(self.server.completed, index == 2)
 
+    def test_drained_peer_remains_available_until_host_releases_it(self):
+        self.server.hello_observed = True
+        for job in self.server.jobs:
+            job.receipt_sent = True
+            job.drained = True
+        with patch.object(peer.threading, "Thread") as background, patch("builtins.print") as output:
+            self.server.finish_if_drained()
+        self.assertTrue(self.server.completed)
+        background.assert_not_called()
+        output.assert_called_once_with("event=proart_jobs_drained", flush=True)
+
     def test_three_completions_without_hello_do_not_finish(self):
         for job in self.server.jobs:
             self.start(job)

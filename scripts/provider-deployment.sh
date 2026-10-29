@@ -2387,16 +2387,38 @@ except (AttributeError, KeyError, TypeError, ValueError):
         printf 'G01 recovery replaced failed runner %s with %s using the same immutable image.\n' \
             "$first_runner" "$container"
     fi
-    status=0
-    fixture_status="$(run_bounded 10m docker wait "$fixture_container")" || \
-        status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
+    if [[ "$provider_product_selection" == proart && "$scenario" == nominal ]]; then
+        local peer_logs peer_running peer_drained=0 peer_deadline=$((SECONDS + 600))
+        while (( SECONDS < peer_deadline )); do
+            status=0
+            peer_logs="$(run_bounded 5s docker logs --tail 80 "$fixture_container" 2>&1)" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot complete provider proof: the ProArt fixture readiness could not be observed.'
+            status=0
+            peer_running="$(run_bounded 5s docker inspect --format '{{.State.Running}}' "$fixture_container")" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot complete provider proof: the ProArt fixture running state could not be observed.'
+            [[ "$peer_running" == true ]] || fail \
+                'Cannot complete provider proof: the ProArt fixture stopped before the provider drained.'
+            if [[ $'\n'"$peer_logs"$'\n' == *$'\n'event=proart_jobs_drained$'\n'* ]]; then
+                peer_drained=1
+                break
+            fi
+            sleep 1
+        done
+        (( peer_drained )) || fail \
+            'Cannot complete provider proof: the ProArt fixture did not observe all three completed Jobs and drained feeds within 10 minutes.'
+    else
+        status=0
+        fixture_status="$(run_bounded 10m docker wait "$fixture_container")" || status=$?
+        if (( status == 130 || status == 143 )); then
+            exit "$status"
+        fi
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete provider proof: the fixture terminal status was not observed within 10 minutes.'
+        [[ "$fixture_status" == 0 ]] || fail \
+            "Cannot complete provider proof: the fixture rejected or did not observe the completed Job (exit $fixture_status)."
     fi
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot complete provider proof: the fixture terminal status was not observed within 10 minutes.'
-    [[ "$fixture_status" == 0 ]] || fail \
-        "Cannot complete provider proof: the fixture rejected or did not observe the completed Job (exit $fixture_status)."
 
     if [[ "$scenario" == g01-recovery ]]; then
         local participant_logs
@@ -2424,6 +2446,18 @@ except (AttributeError, KeyError, TypeError, ValueError):
         'Cannot complete provider proof: provider shutdown returned, but the exact provider terminal status was not observed within 30 seconds.'
     [[ "$provider_status" == 0 ]] || fail \
         "Cannot complete provider proof: the provider exited with status $provider_status after completing the Job."
+    if [[ "$provider_product_selection" == proart && "$scenario" == nominal ]]; then
+        status=0
+        run_bounded 30s docker kill --signal USR1 "$fixture_container" >/dev/null || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete provider proof: the drained ProArt fixture could not be released after provider shutdown.'
+        status=0
+        fixture_status="$(run_bounded 30s docker wait "$fixture_container")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot complete provider proof: the released ProArt fixture did not exit within 30 seconds.'
+        [[ "$fixture_status" == 0 ]] || fail \
+            "Cannot complete provider proof: the released ProArt fixture exited with status $fixture_status."
+    fi
     for index in "${!runner_containers[@]}"; do
         service=${runner_services[$index]}
         wait_runner_provider_retirement "${runner_containers[$index]}" "$provider_container" \
