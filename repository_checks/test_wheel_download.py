@@ -17,6 +17,54 @@ import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
+    def test_pip_selects_the_locked_wheel_from_a_second_catalog(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ('pool', 'stage', 'cache', 'index/simple/probe', 'index/bad', 'index/catalog'):
+                (root / name).mkdir(parents=True)
+            filename = 'probe-1.0-py3-none-any.whl'
+            for directory, marker in (('bad', 'other-source'), ('catalog', 'locked-source')):
+                with zipfile.ZipFile(root / 'index' / directory / filename, 'w') as archive:
+                    archive.writestr('probe-1.0.dist-info/METADATA', 'Metadata-Version: 2.1\nName: probe\nVersion: 1.0\n')
+                    archive.writestr('probe-1.0.dist-info/WHEEL', 'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+                    archive.writestr('probe-1.0.dist-info/RECORD', '')
+                    archive.writestr('source.txt', marker)
+            good = root / 'index/catalog' / filename
+            bad = root / 'index/bad' / filename
+            good_hash, bad_hash = sha256(good.read_bytes()).hexdigest(), sha256(bad.read_bytes()).hexdigest()
+            (root / 'index/simple/probe/index.html').write_text(
+                f'<a href="../../bad/{filename}#sha256={bad_hash}">{filename}</a>')
+            (root / 'index/catalog/index.html').write_text(
+                f'<a href="{filename}#sha256={good_hash}">{filename}</a>')
+            (root / 'requirements.lock').write_text(f'probe==1.0 --hash=sha256:{good_hash}\n')
+            class Handler(SimpleHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(root / 'index')))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                code = '''
+from pathlib import Path
+import runpy, sys
+root = Path(sys.argv[1])
+helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+helper['download'].__globals__.update(POOL=root/'pool', STAGE=root/'stage', PIP_CACHE=root/'cache')
+helper['download'](sys.executable, root/'requirements.lock', index=sys.argv[2]+'/simple/', catalogs=(sys.argv[2]+'/catalog/',))
+'''
+                environment = {key: value for key, value in os.environ.items()
+                               if key.lower() not in ('http_proxy', 'https_proxy', 'ftp_proxy', 'all_proxy', 'no_proxy')}
+                result = subprocess.run([sys.executable, '-I', '-c', code, str(root),
+                                         f'http://127.0.0.1:{server.server_port}'],
+                                        capture_output=True, text=True, env=environment, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual((root / 'stage' / filename).read_bytes(), good.read_bytes())
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
     def test_corrupt_cached_sdk_falls_back_to_its_release_without_replacing_cache(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -123,6 +171,7 @@ main()
                 }))
                 (inputs / 'Dockerfile.lock').write_text(
                     'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
+                    '"--find-links", "https://example.invalid/other-wheels", '
                     '"--index-url", "https://example.invalid/simple"]\n'
                 )
                 calls = []
@@ -136,6 +185,10 @@ main()
                     main()
                     self.assertEqual(calls[-1][0], lock)
                     self.assertIn('provider-core @ https://github.com/', calls[-1][1]['direct'])
+                    if mode == 'native':
+                        native = next(settings for selected, settings in calls if selected.name == 'requirements.lock')
+                        self.assertEqual(native['catalogs'], (
+                            'https://example.invalid/wheels', 'https://example.invalid/other-wheels'))
                     calls.clear()
                     lock.write_bytes(b'tampered')
                     (stage / '.tmp').rmdir()
