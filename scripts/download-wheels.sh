@@ -59,8 +59,10 @@ create_attempted=0
 cleanup() {
     local status=$? retirement_error='' directory
     trap - EXIT
+    trap '' HUP INT TERM
     if [[ -n "$client_pid" ]]; then
-        kill "$client_pid" 2>/dev/null || :
+        kill -TERM -- "-$client_pid" 2>/dev/null || :
+        kill -TERM "$client_pid" 2>/dev/null || :
     fi
     if (( create_attempted )) && [[ -z "$container" ]]; then
         if ! container=$(docker ps -aq --no-trunc --filter "label=io.magnet.wheel-download=$token"); then
@@ -79,10 +81,27 @@ cleanup() {
         docker rm --force "$container" >/dev/null || retirement_error='exact container removal failed'
     fi
     if [[ -n "$client_pid" ]]; then
-        wait "$client_pid" 2>/dev/null || :
+        # Bound the local attachment separately from the Engine container.
+        local attempts
+        for ((attempts=0; attempts<50; attempts++)); do
+            kill -0 -- "-$client_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 -- "-$client_pid" 2>/dev/null; then
+            kill -KILL -- "-$client_pid" 2>/dev/null || :
+            for ((attempts=0; attempts<20; attempts++)); do
+                kill -0 -- "-$client_pid" 2>/dev/null || break
+                sleep 0.1
+            done
+        fi
+        if kill -0 -- "-$client_pid" 2>/dev/null || kill -0 "$client_pid" 2>/dev/null; then
+            retirement_error="${retirement_error:+$retirement_error; }local Docker client processes have not retired"
+        else
+            wait "$client_pid" 2>/dev/null || :
+        fi
     fi
     if [[ -n "$retirement_error" ]]; then
-        printf 'Cannot confirm retirement of wheel download container %s: %s. Input directory %q and stage %q were retained.\n' \
+        printf 'Cannot confirm retirement of wheel download %s: %s. Input directory %q and stage %q were retained.\n' \
             "$container_name" "$retirement_error" "$inputs" "$stage" >&2
         (( status != 0 )) || status=1
     else
@@ -167,7 +186,7 @@ for selection in common "${selected_pairs[@]}"; do
         exit 2
     }
     client_status=0
-    timeout --signal=TERM --kill-after=5s 6h docker --context default start --attach "$container" &
+    setsid timeout --signal=TERM --kill-after=5s 6h docker --context default start --attach "$container" &
     client_pid=$!
     wait "$client_pid" || client_status=$?
     client_pid=''

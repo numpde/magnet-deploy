@@ -51,6 +51,11 @@ case "$action" in
     start)
         if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
             touch "$CANCELLATION_STARTED"
+            if [[ ${CANCELLATION_RESIST:-0} == 1 ]]; then
+                trap '' TERM
+                sleep 20
+                exit
+            fi
             sleep 20 &
             child=$!
             trap 'kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; exit 143' TERM
@@ -154,11 +159,12 @@ import time
 
 started = pathlib.Path(os.environ['CANCELLATION_STARTED'])
 removed = pathlib.Path(os.environ['CANCELLATION_REMOVED'])
-for fail_remove in (False, True):
+for fail_remove, resist in ((False, False), (True, False), (True, True)):
     started.unlink(missing_ok=True)
     removed.unlink(missing_ok=True)
     environment = os.environ.copy()
     environment['CANCELLATION_FAIL_REMOVE'] = str(int(fail_remove))
+    environment['CANCELLATION_RESIST'] = str(int(resist))
     process = subprocess.Popen(['bash', 'scripts/download-wheels.sh'], cwd=sys.argv[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=environment, start_new_session=True)
     try:
         deadline = time.monotonic() + 10
@@ -166,8 +172,11 @@ for fail_remove in (False, True):
             time.sleep(0.02)
         assert started.exists(), 'download did not reach the attached Docker client'
         process.send_signal(signal.SIGTERM)
+        if resist:
+            time.sleep(0.2)
+            process.send_signal(signal.SIGTERM)
         try:
-            status = process.wait(timeout=3)
+            status = process.wait(timeout=10 if resist else 3)
         except subprocess.TimeoutExpired:
             raise AssertionError('download wrapper did not retire promptly after TERM')
         assert status == 143, status
