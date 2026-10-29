@@ -15,7 +15,7 @@ For CPython 3.12 on x86-64 Linux, the two public artifacts have different
 SHA-256 hashes: PyPI 8f111161d49bf903c0eaedde3962353a3d841c08a836839b7cc1025b8426efcf;
 PyTorch 1f70c2b92b45a1ad978f9cc04872fec0ba2c838bfb975c1f6369d4ce4d83f54e.
 Both downloaded files matched their respective published hashes. Their 415
-archive member names match. The metadata files match, but libtriton.so and
+archive member names match. METADATA and WHEEL match, but libtriton.so and
 libproton.so differ, including their .text and .rodata sections. This proves
 different binary bytes, not a functional or compatibility difference.
 The 14 Triton hashes in the previous E01, E02 and G01 CUDA locks were identical;
@@ -42,7 +42,7 @@ checkout and running the maintained lock writer produced narrower E01, E02 and
 G01 candidates: all package versions and other lock entries remained unchanged,
 and Triton's 14 hashes changed to the complete PyPI 3.7.0 artifact hash set,
 independently compared with PyPI's JSON release metadata. These outputs were
-used for the lock change below; runner tests are still required.
+used for the lock change below and were initially untested with runners.
 
 The previous lock authorized the PyTorch artifact, not the PyPI artifact. The
 upstream release documentation points to PyPI for canonical Triton releases;
@@ -50,16 +50,48 @@ the lock alone does not establish a deliberate choice of the PyTorch build.
 Choosing the long-term source requires an explicit, qualified lock regeneration
 and runner verification if the binary changes. Adding the missing PyTorch
 catalog can reproduce the existing lock, but would preserve the inherited
-source choice; it is not evidence that PyTorch's copy is the canonical release.
+source choice; that does not establish that PyTorch's copy is canonical.
 An earlier G01 CUDA image built with the then-current lock passed the recorded
 checkpoint-backed runner scenario; see note 029. That is evidence for that
 specific image and test, not proof that the two Triton binaries are equivalent.
 
+Decision: use the PyPI Triton release for all three CUDA runners. This follows
+the Triton release channel and PyTorch's documented release dependency, while
+retaining the existing package versions and every unrelated lock entry. Keeping
+the PyTorch-hosted wheel would preserve the previously tested bytes, but would
+also preserve the source selected by the earlier index priority. Neither source
+is presumed defective or functionally equivalent to the other.
+
 The CUDA locks now select the PyPI release hashes, and the temporary PyTorch
 Triton catalog addition has been removed. The maintained lock generator and
 downloader again use the existing PyPI index and Torch-specific catalog. The
-changed binary requires runner qualification; the lock change alone does not
-establish runtime equivalence.
+lock change alone does not establish runtime equivalence; the runner proofs
+below qualify the exercised scenarios only.
+
+Qualification on ProArt: the maintained wheelhouse target acquired all three
+CUDA targets over WLAN, and the published CPython 3.12 Triton wheel matched
+the PyPI SHA-256 above. G01's offline-built CUDA image
+sha256:81ac5dec3cc8818b2825110f2b980c6d7a30cb7fba9ecd23e06ed456dd0175c3
+passed its runner runtime proof on the RTX 2000 Ada: repeated shared-solvent
+H/C prediction, rejection and reuse. The proof's containers and volume were
+removed; the live Magnet deployment remained ready. GPU memory snapshots before
+and after both showed 8,622 MiB used and 7,329 MiB free; they do not establish
+the proof's peak memory or absence of contention between snapshots.
+
+E01's offline-built CUDA image
+sha256:0f4f8c0d3bc634209dca0e5805e9d53b579091eee133b5d68485eb6ecd187eb6
+also passed its provider-to-runner composition proof on the same GPU. Its
+proof resources were removed, the live deployment remained ready, and GPU
+memory returned to the same 8,622 MiB used / 7,329 MiB free snapshot.
+
+E02's offline-built CUDA image
+sha256:048a4e5dac183776fdc6a5f360c5e16a5dba5b92a18615fababff3a1b8fd72a0
+passed its provider-to-runner composition proof on the same GPU. Its proof
+resources were removed, and the live Magnet deployment remained ready. The
+post-proof GPU snapshot again showed 8,622 MiB used and 7,329 MiB free. These
+proofs establish the exercised runner scenarios with the PyPI artifact; they do
+not establish binary equivalence or cover every possible GPU, input or scientific
+result.
 
 Both distributions use the same wheel filename. A flat wheelhouse cannot hold
 both byte variants under that name: additive publication refuses a conflicting
