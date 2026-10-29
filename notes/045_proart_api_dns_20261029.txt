@@ -1,0 +1,34 @@
+ProArt API route: intermittent DNS failures
+===========================================
+
+On 29 October 2026, Magnet on ProArt intermittently reported its Job feed
+unavailable and then recovered. Its API proxy logged failed DNS queries and
+returned HTTP 502 to the provider. A check from that proxy, using a two-second
+budget per query, observed one timeout in five queries to its configured DNS
+server. A separate small comparison with the same budget saw one timeout in
+five direct default-route queries as well as one in five interface-bound
+queries. These samples establish an intermittent DNS
+symptom, not whether the router, its upstream resolver, or the network caused it.
+The two-second budget was chosen for these diagnostic probes; the production
+proxy permits up to three seconds per DNS query within its connection budget.
+Host name resolution succeeded in three checks, but that may have used a cache.
+The gateway responded during a four-packet ping test and the interface reported
+no packet errors or drops; neither result proves DNS is reliable. The ping
+command's exit status does not establish that all four packets returned.
+
+The API route binds DNS and connection traffic to a configured interface. Its
+read-only resolver file is a captured deployment input. Both matched the host's
+default connection and its DNS server during this check, but a later route or
+DHCP DNS change will not automatically change the running proxy. This differs
+from continuously following the host's default connection. Deployment input
+capture is in magnet_provider/deployment_inputs.py; the shared proxy and route
+contract belong to nmr-provider-tools.
+
+The shared SDK owner should decide how an API route can follow the host default
+while retaining bounded DNS, connection ownership and explicit access limits.
+The host/network owner should investigate the configured resolver if timeouts
+continue. Recheck the captured interface and resolver after a default-route or
+DNS change. Do not change host-wide routing or assume another DNS server is
+authorized. This observation does not justify restarting healthy services,
+discarding reports or submitting a scientific Job. No resolver fix or dynamic
+default-route behavior is claimed here.
