@@ -189,6 +189,10 @@ for selection in common "${selected_pairs[@]}"; do
     setsid timeout --signal=TERM --kill-after=5s 6h docker --context default start --attach "$container" &
     client_pid=$!
     wait "$client_pid" || client_status=$?
+    if kill -0 -- "-$client_pid" 2>/dev/null; then
+        printf 'Cannot complete %s: the attached Docker client exited while local client processes remain. Staged packages were not added; earlier pool additions remain.\n' "$label" >&2
+        exit 1
+    fi
     client_pid=''
     if (( client_status != 0 )); then
         printf 'Cannot complete %s: the attached Docker client exited with status %s. Its staged packages were not added; earlier pool additions remain.\n' "$label" "$client_status" >&2

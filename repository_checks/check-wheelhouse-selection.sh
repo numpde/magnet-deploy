@@ -51,6 +51,10 @@ case "$action" in
     start)
         if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
             touch "$CANCELLATION_STARTED"
+            if [[ ${CANCELLATION_ORPHAN:-0} == 1 ]]; then
+                sleep 20 >/dev/null 2>&1 &
+                exit 0
+            fi
             if [[ ${CANCELLATION_RESIST:-0} == 1 ]]; then
                 trap '' TERM
                 sleep 20
@@ -193,5 +197,13 @@ for fail_remove, resist in ((False, False), (True, False), (True, True)):
     finally:
         os.killpg(process.pid, signal.SIGKILL) if process.poll() is None else None
         process.wait()
+started.unlink(missing_ok=True)
+removed.unlink(missing_ok=True)
+environment = os.environ.copy()
+environment['CANCELLATION_ORPHAN'] = '1'
+process = subprocess.run(['bash', 'scripts/download-wheels.sh'], cwd=sys.argv[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=environment, timeout=10)
+assert process.returncode != 0, 'download accepted an attached client with a surviving descendant'
+assert removed.exists(), 'owned container removal was not attempted after client leader exited'
+assert not (pathlib.Path(os.environ['WHEELHOUSE_INPUT']) / 'probe-1.0-py3-none-any.whl').exists()
 PY
 printf '%s\n' 'Wheelhouse choices discover new declarations and reject unsupported pairs before effects.'
