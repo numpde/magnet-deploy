@@ -135,12 +135,13 @@ and terminal publication retain their separate admission and ownership rules.
 Source and scientific follow-ups
 --------------------------------
 - The deployed native runner images install the complete shared SDK lock through
-  `scripts/install-native-sdk.py`. This checkout selects the candidate SDK's
-  native-only lock for runners and its full API lock for the provider. The
-  current candidate's native lock installed offline in the pinned Python 3.12
-  runner base and passed dependency and import checks. All six scientific target
-  locks passed no-write checks with this candidate. The final SDK release and
-  complete scientific runner images remain to be qualified.
+  `scripts/install-native-sdk.py`. This checkout selects the qualified 0.5.0
+  native-only lock for runners and the full API lock for the provider. The
+  earlier f23ac0d candidate's native lock installed offline in the pinned
+  Python 3.12 runner base and passed dependency and import checks; all six
+  scientific target locks also passed no-write checks with it. The final wheel
+  passed focused Magnet tests, but its native installation and complete
+  scientific runner images remain to be qualified through the normal build.
 - At the 27 October snapshot, removed unused COMPLETE/FAIL receipt parsers/carriers, persisted-request
   restorers and their response-only tests from attempt_outcome.py. The SDK owns
   terminal receipt admission. Producer body builders and result/failure policy
