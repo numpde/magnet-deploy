@@ -147,8 +147,19 @@ class G01ProviderPeerTests(unittest.TestCase):
         ))
         return fail_body(job.attempt_ref, failure.failure_code, failure.failure_message)
 
+    def test_first_feed_accepts_only_jobs_without_provider_attempts(self):
+        response = self.feed(False)
+        self.assertIsNotNone(response)
+        self.assertEqual(self.statuses[-1], 200)
+        self.assertFalse(response["has_provider_execution_attempt"])
+        self.assertIsNone(self.server.failure)
+
+    def test_attempted_job_feed_is_rejected(self):
+        self.assertIsNone(self.feed(True))
+        self.assertEqual(self.statuses[-1], 500)
+        self.assertEqual(self.server.failure, "invalid_get")
+
     def test_two_jobs_canonical_receipts_and_post_receipt_feed(self):
-        self.assertEqual(self.feed(True)["jobs"], [])
         self.assertEqual([item["job_ref"] for item in self.feed(False)["jobs"]],
                          [job.job_ref for job in self.server.jobs])
         prediction, rejected = self.server.jobs
@@ -200,11 +211,9 @@ class G01ProviderPeerTests(unittest.TestCase):
             self.assertEqual(first.raw_input, second.raw_input)
             self.assertNotEqual(first.job_ref, second.job_ref)
             self.assertNotEqual(first.attempt_ref, second.attempt_ref)
-            self.assertEqual(self.feed(True)["jobs"], [])
             self.assertEqual([row["job_ref"] for row in self.feed(False)["jobs"]], [first.job_ref])
             self.start(first)
             self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(first))
-            self.assertEqual(self.feed(True)["jobs"], [])
             self.assertFalse(self.server.named_first_job_quiescent)
             self.assertEqual(self.feed(False)["jobs"], [])
             self.assertEqual(self.feed(False)["jobs"], [])
@@ -228,7 +237,6 @@ class G01ProviderPeerTests(unittest.TestCase):
         root = self.named_replacement()
 
         def release_before_empty_feed():
-            self.feed(True)
             self.feed(False)
             first, second = self.server.jobs
             self.start(first)
@@ -306,7 +314,6 @@ class G01ProviderPeerTests(unittest.TestCase):
     def test_recovery_requires_failure_receipt_and_host_release_before_prediction(self):
         hold = self.recovery()
         failed, prediction = self.server.jobs
-        self.feed(True)
         self.assertEqual([item["job_ref"] for item in self.feed(False)["jobs"]], [failed.job_ref])
         self.start(failed)
         output = io.StringIO()
@@ -375,7 +382,6 @@ class G01ProviderPeerTests(unittest.TestCase):
 
     def test_terminal_replay_is_gated_exact_and_fresh_before_next_job(self):
         root = self.terminal_replay()
-        self.feed(True)
         self.assertEqual(len(self.feed(False)["jobs"]), 1)
         first, body = self.commit_lost_receipt()
         self.exchange("POST", "/provider/v1/execution-attempts/complete", body, headers=self.signed_headers("b"))
@@ -483,7 +489,7 @@ class G01ProviderPeerTests(unittest.TestCase):
             progress = progress_body(phase.value, None)
             self.exchange("PUT", f"/provider/v1/execution-attempts/{second.attempt_ref}/progress", progress)
         self.exchange("POST", "/provider/v1/execution-attempts/complete", self.complete_body(second))
-        self.server.finish_after_feed(False)
+        self.server.finish_after_feed()
         self.assertTrue(self.server.completed)
         self.assertEqual(first.attempt.state, "in_progress")
         self.assertFalse(first.attempt.receipt_sent)

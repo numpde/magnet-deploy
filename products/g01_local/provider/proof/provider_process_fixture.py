@@ -305,7 +305,6 @@ class _Server(ThreadingHTTPServer):
                      "2026-07-17T01:00:01Z", job_input.copy()),
             )
         self.hello_observed = False
-        self.feed_views: list[bool] = []
         self.failure: str | None = None
         self.completed = False
         self.named_first_job_quiescent = False
@@ -338,16 +337,15 @@ class _Server(ThreadingHTTPServer):
             self.failure = self.failure or reason
         threading.Thread(target=self.shutdown, daemon=True).start()
 
-    def finish_after_feed(self, attempted_view: bool) -> None:
+    def finish_after_feed(self) -> None:
         """Require an empty unattempted feed after the scenario's receipts.
 
-        The provider traverses attempted Jobs only at startup, then permanently
-        switches to unattempted Jobs (analysis_lane_service.py:352-405). A later
-        attempted view would never arrive. This observation is not evidence of
-        provider journal persistence; the host subsequently proves clean drain.
+        The provider discovers only Jobs without a provider Attempt. This
+        observation is not evidence of provider journal persistence; the host
+        subsequently proves clean drain.
         """
 
-        if (self.scenario is _Scenario.NAMED_REPLACEMENT and not attempted_view
+        if (self.scenario is _Scenario.NAMED_REPLACEMENT
                 and self.hello_observed and self.failure is None
                 and not self.named_first_job_quiescent
                 and self.jobs[0].attempt is not None
@@ -366,7 +364,7 @@ class _Server(ThreadingHTTPServer):
                         and second.attempt is not None and second.attempt.receipt_sent)
         else:
             finished = all(job.attempt is not None and job.attempt.receipt_sent for job in self.jobs)
-        if (not attempted_view and self.hello_observed and self.failure is None and finished):
+        if self.hello_observed and self.failure is None and finished:
             self.completed = True
             threading.Thread(target=self.shutdown, daemon=True).start()
 
@@ -447,8 +445,8 @@ class _Handler(BaseHTTPRequestHandler):
             path = unquote(target.path)
             with self.server.lock:
                 if path == "/provider/v1/jobs":
-                    attempted = self._feed(target.query)
-                    self.server.finish_after_feed(attempted)
+                    self._feed(target.query)
+                    self.server.finish_after_feed()
                     return
                 job = self._job(path.split("/")[-2] if path.endswith("/input") else path.split("/")[-1],
                                 attempt=not path.endswith("/input"))
@@ -478,23 +476,17 @@ class _Handler(BaseHTTPRequestHandler):
         pairs = parse_qsl(raw_query, keep_blank_values=True, strict_parsing=True)
         query = dict(pairs)
         if (len(pairs) != 3 or len(query) != 3 or query.get("analysis_kind_ref") != ANALYSIS_KIND_REF
-                or query.get("limit") != "10" or query.get("has_provider_execution_attempt") not in {"true", "false"}):
+                or query.get("limit") != "10" or query.get("has_provider_execution_attempt") != "false"):
             raise ValueError("feed_query")
-        attempted = query["has_provider_execution_attempt"] == "true"
-        if len(self.server.feed_views) < 2 and attempted != (len(self.server.feed_views) == 0):
-            raise ValueError("initial_feed_view_order")
-        self.server.feed_views.append(attempted)
         self._send_json({
             "schema_id": "nmr.provider.jobs.list.response.v1", "analysis_kind_ref": ANALYSIS_KIND_REF,
-            "has_provider_execution_attempt": attempted, "next_cursor": None,
+            "has_provider_execution_attempt": False, "next_cursor": None,
             "jobs": [{
                 "analysis_kind_ref": ANALYSIS_KIND_REF, "job_ref": job.job_ref,
                 "created_at": job.created_at, "input_byte_length": len(job.raw_input),
                 "input_fingerprint": job.fingerprint, "input_schema_id": INPUT_SCHEMA,
-            } for job in self.server.jobs if self.server.visible(job) and (job.attempt is not None) == attempted
-                     and (job.attempt is None or job.attempt.state == "in_progress")],
+            } for job in self.server.jobs if self.server.visible(job) and job.attempt is None],
         })
-        return attempted
 
     def do_POST(self):
         """Accept exact hello/start/terminal commands without claiming journal persistence."""
