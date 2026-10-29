@@ -488,7 +488,7 @@ class G01RunnerShellDiagnosticsTests(unittest.TestCase):
     def test_recovery_recreation_follows_retirement_and_keeps_job_held(self) -> None:
         source = Path("/reviewed-root/scripts/provider-deployment.sh").read_text(encoding="utf-8")
         start = source.index("        local first_runner=${runner_containers[0]}")
-        end = source.index("\n    fi\n    status=0\n    fixture_status=", start)
+        end = source.index('\n    fi\n    if [[ "$provider_product_selection" == proart', start)
         actual = source[start:end]
         first, replacement = "a" * 64, "b" * 64
         script = r"""
