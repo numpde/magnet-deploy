@@ -32,3 +32,12 @@ DNS change. Do not change host-wide routing or assume another DNS server is
 authorized. This observation does not justify restarting healthy services,
 discarding reports or submitting a scientific Job. No resolver fix or dynamic
 default-route behavior is claimed here.
+
+Later on 29 October, the restored Magnet API proxy continued to log DNS query
+timeouts, including at 17:21:18 UTC. A bounded follow-up sample of ten queries
+through the running proxy's configured interface and resolver succeeded in all
+ten cases; ten host queries to the same configured resolver also completed.
+The proxy was lightly loaded and the interface reported no RX/TX errors or
+drops when checked. These observations confirm that the failure is intermittent;
+they do not identify its cause or establish that it has stopped. The provider
+was ready after recovery. No resolver or route setting was changed.
