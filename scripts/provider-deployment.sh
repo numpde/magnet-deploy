@@ -3126,7 +3126,7 @@ reconcile_retained_validation_routes() {
 }
 
 require_frozen_volume_ownership() {
-    local deployment=$1 project=$2 composition=$3 effect_state=$4 rendered selected inventory logical actual row receipt owner observed deployment_label extra status=0
+    local deployment=$1 project=$2 composition=$3 effect_state=$4 rendered selected inventory logical actual driver options row receipt owner observed deployment_label actual_driver actual_options extra status=0
     rendered="$(run_captured_deployment_compose 60s "$project" "$composition" config --format json)" || fail \
         'Cannot inspect frozen route volumes: Docker Compose could not read the plan.' "$effect_state"
     selected="$(printf '%s' "$rendered" | python3 -B -P -c '
@@ -3139,23 +3139,51 @@ try:
         actual = settings["name"]
         if not all(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", value) for value in (logical, actual)):
             raise ValueError()
-        print(logical + "\t" + actual)
+        driver = settings.get("driver")
+        options = settings.get("driver_opts")
+        if driver is None:
+            driver = "local"
+        if options is None:
+            options = {}
+        if (not isinstance(driver, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", driver)
+            or not isinstance(options, dict)
+            or any(not isinstance(k, str) or not isinstance(v, str) for k, v in options.items())):
+            raise ValueError()
+        print(logical + "\t" + actual + "\t" + driver + "\t" + json.dumps(options, sort_keys=True, separators=(",", ":")))
 except (AttributeError, KeyError, TypeError, ValueError):
     sys.exit(1)
 ')" || fail 'Cannot inspect the frozen route volumes: its Compose plan is invalid.' "$effect_state"
     inventory="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot inspect frozen route volumes: Docker volume inventory is unavailable.' "$effect_state"
-    while IFS=$'\t' read -r logical actual extra; do
-        [[ -n "$logical" && -n "$actual" && -z "${extra:-}" ]] || continue
+    while IFS=$'\t' read -r logical actual driver options extra; do
+        [[ -n "$logical" && -n "$actual" && -n "$driver" && -n "$options" && -z "${extra:-}" ]] || continue
         compose_inventory_contains "$inventory" "$actual" || continue
         status=0
-        receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}' "$actual")" || status=$?
+        receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}\t{{.Driver}}\t{{json .Options}}' "$actual")" || status=$?
         (( status == 0 )) || exit_external_failure "$status" \
             'Cannot inspect a frozen route volume: Docker could not confirm its ownership.' "$effect_state"
-        IFS=$'\t' read -r owner observed deployment_label extra <<< "$receipt"
+        IFS=$'\t' read -r owner observed deployment_label actual_driver actual_options extra <<< "$receipt"
         [[ "$owner" == "$project" && "$observed" == "$logical" && "$deployment_label" == "$deployment" && -z "${extra:-}" ]] || fail \
             "Cannot use frozen route volume $actual: its ownership does not match this deployment." "$effect_state"
+        status=0
+        if [[ "$actual_driver" != "$driver" ]]; then
+            status=1
+        else
+            python3 -B -P -c '
+import json, sys
+try:
+    actual, expected = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+    if actual is None:
+        actual = {}
+    sys.exit(0 if type(actual) is dict and actual == expected else 1)
+except (TypeError, ValueError):
+    sys.exit(1)
+' "$actual_options" "$options" || status=$?
+        fi
+        (( status != 130 && status != 143 )) || exit "$status"
+        (( status == 0 )) || fail \
+            "Cannot use deployment volume $actual: its driver or options do not match the selected configuration, or could not be verified." "$effect_state"
     done <<< "$selected"
 }
 

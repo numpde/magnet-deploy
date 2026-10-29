@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 import re
 import shutil
@@ -72,6 +73,73 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_frozen_volume_checks_declared_driver_options(self) -> None:
+        script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
+        start = script.index("require_frozen_volume_ownership() {")
+        end = script.index("\n}\n\napi_route_service()", start) + 2
+        function = script[start:end]
+        composition = json.dumps({"volumes": {"runner-session-e01": {
+            "name": "test_runner-session-e01", "driver": "local",
+            "driver_opts": {"type": "tmpfs", "device": "tmpfs",
+                            "o": "size=1m,uid=65532,gid=65532,mode=0700"},
+        }}})
+        shell = r'''
+run_captured_deployment_compose() { printf '%s' "$COMPOSITION"; }
+compose_inventory_contains() { [[ "$1" == "$2" ]]; }
+python3() {
+    if [[ "${COMPARATOR_STATUS:-0}" != 0 && "${4:-}" == *'actual, expected = json.loads'* ]]; then
+        return "$COMPARATOR_STATUS"
+    fi
+    command python3 "$@"
+}
+run_bounded() {
+    if [[ "$*" == *"volume ls"* ]]; then
+        [[ "${OBSERVED_PRESENT:-1}" != 1 ]] || printf '%s\n' test_runner-session-e01
+    elif [[ "$*" == *'.Driver'* ]]; then
+        printf 'test\trunner-session-e01\tfixture\t%s\t%s\n' "$OBSERVED_DRIVER" "$OBSERVED_OPTIONS"
+    else
+        printf 'test\trunner-session-e01\tfixture\n'
+    fi
+}
+fail() { printf '%s\n' "$1" >&2; exit 2; }
+exit_external_failure() { exit "$1"; }
+''' + function + '\nrequire_frozen_volume_ownership fixture test ignored "No provider was stopped."\n'
+        for size, driver, expected in (("1m", "local", 0), ("2m", "local", 2), ("1m", "other", 2)):
+            options = json.dumps({"type": "tmpfs", "device": "tmpfs",
+                                  "o": f"size={size},uid=65532,gid=65532,mode=0700"})
+            result = subprocess.run(
+                ["bash", "-c", shell],
+                env=os.environ | {"COMPOSITION": composition, "OBSERVED_OPTIONS": options,
+                                  "OBSERVED_DRIVER": driver},
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, expected, result.stderr)
+            if expected:
+                self.assertIn("test_runner-session-e01", result.stderr)
+                self.assertIn("driver or options", result.stderr)
+                self.assertNotIn("uid=65532", result.stderr)
+        empty_composition = json.dumps({"volumes": {"runner-session-e01": {
+            "name": "test_runner-session-e01",
+        }}})
+        for present, options in (("1", "null"), ("0", "not-json")):
+            result = subprocess.run(
+                ["bash", "-c", shell],
+                env=os.environ | {"COMPOSITION": empty_composition,
+                                  "OBSERVED_PRESENT": present,
+                                  "OBSERVED_OPTIONS": options,
+                                  "OBSERVED_DRIVER": "local"},
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for interruption in (130, 143):
+            result = subprocess.run(
+                ["bash", "-c", shell],
+                env=os.environ | {"COMPOSITION": composition, "OBSERVED_DRIVER": "local",
+                                  "OBSERVED_OPTIONS": "{}", "COMPARATOR_STATUS": str(interruption)},
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, interruption, result.stderr)
+
     def test_implementation_manifest_has_two_closed_shapes(self) -> None:
         parser = REVIEWED_ROOT / "scripts/provider-implementation-manifest.py"
         cases = (

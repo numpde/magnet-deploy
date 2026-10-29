@@ -936,6 +936,15 @@ images, while image retirement holds it exclusively. Startup and preview also
 serialize bundle access with the deployment and secret-directory locks. Direct
 Docker commands and other checkouts do not participate in these locks.
 
+Before reusing a provider-owned volume, startup checks its Compose ownership
+labels, driver and options against the frozen deployment. Docker can otherwise
+reuse a labelled tmpfs with a different capacity or mount policy. A mismatch
+stops the operation without changing that volume; it is not authority to delete
+or recreate it. Options are compared exactly, with Docker's null options treated
+as an empty map. Equivalent reordered option strings may therefore be refused.
+The SDK-owned external delivery volume remains under the shared service's
+ownership. Direct Docker clients do not participate in this admission check.
+
 
 First implementation shape
 --------------------------
