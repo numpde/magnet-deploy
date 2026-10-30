@@ -108,13 +108,13 @@ have independent input identities; a matching image can be reused across
 unrelated commits. Image builds use `--pull=false --network none` and do not
 request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
 
-Select the same shared service settings for preview and startup:
+Select the SDK-owned shared service settings for preview and startup:
 
 ```sh
 make provider/deployment/config DEPLOYMENT=example \
-  SHARED_SETTINGS=/absolute/shared-settings.toml
+  SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml
 make provider/deployment/up DEPLOYMENT=example \
-  SHARED_SETTINGS=/absolute/shared-settings.toml
+  SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml
 ```
 
 Preview requires the input-matched provider image because it executes its
