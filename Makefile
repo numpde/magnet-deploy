@@ -25,6 +25,9 @@ override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
+ifneq ($(origin SHARED_SETTINGS),undefined)
+$(error SHARED_SETTINGS is not used; set delivery.project and delivery.socket_group_id in config/deployments/<name>/provider.toml)
+endif
 override WHEELHOUSE_INPUT := $(value WHEELHOUSE)
 override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
 unexport WHEELHOUSE
@@ -43,8 +46,6 @@ ifneq ($(filter-out help test-image/base/build,$(MAKECMDGOALS)),)
 $(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build or help)
 endif
 endif
-override SHARED_SETTINGS_INPUT := $(value SHARED_SETTINGS)
-override SHARED_SETTINGS_INPUT_ORIGIN := $(origin SHARED_SETTINGS)
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
 ifneq ($(filter-out help provider/image/build provider/test/runtime provider/deployment/init,$(MAKECMDGOALS)),)
 $(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
@@ -131,8 +132,6 @@ export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
-unexport SHARED_SETTINGS
-export SHARED_SETTINGS_INPUT SHARED_SETTINGS_INPUT_ORIGIN
 export NETWORK_INTERFACE_INPUT NETWORK_INTERFACE_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
@@ -230,10 +229,10 @@ help:
 		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
 		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \
-		'  make provider/deployment/config DEPLOYMENT=localhost SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml' \
-		'                                Read shared proxy/outbox policy from SHARED_SETTINGS and local provider config/secrets.' \
+		'  make provider/deployment/config DEPLOYMENT=<name>' \
+		'                                Read provider policy from config and API settings/credentials from private deployment files.' \
 		'                                Render only; running services are unchanged.' \
-		'  make provider/deployment/up DEPLOYMENT=localhost SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml' \
+		'  make provider/deployment/up DEPLOYMENT=<name>' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \

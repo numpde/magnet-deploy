@@ -108,13 +108,14 @@ have independent input identities; a matching image can be reused across
 unrelated commits. Image builds use `--pull=false --network none` and do not
 request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
 
-Select the SDK-owned shared service settings for preview and startup:
+The deployment's `config/deployments/<name>/provider.toml` selects the shared
+socket project and group under `[delivery]`. Preview and startup use that same
+provider-owned file; provider API identity and credentials remain under
+`secrets/deployments/<name>/`.
 
 ```sh
-make provider/deployment/config DEPLOYMENT=localhost \
-  SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml
-make provider/deployment/up DEPLOYMENT=localhost \
-  SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml
+make provider/deployment/config DEPLOYMENT=localhost
+make provider/deployment/up DEPLOYMENT=localhost
 ```
 
 Preview requires the input-matched provider image because it executes its

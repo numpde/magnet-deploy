@@ -18,4 +18,7 @@ _API = {
 
 
 def runtime_policy_for_example(raw):
+    raw = raw.replace(b'replace-with-shared-delivery-project', b'fixture-delivery').replace(
+        b'socket_group_id = 1000', b'socket_group_id = 65531'
+    )
     return runtime_policy_bytes(raw, _API, CREDENTIAL, SharedGrants("fixture-delivery", 65531))

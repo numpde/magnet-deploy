@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tomllib
 
@@ -12,7 +13,7 @@ import tomli_w
 from provider_core.api_config import ApiConfigurationRejected, require_api_fields
 from provider_core.credential import MAX_CREDENTIAL_BYTES, CredentialRejected, ProviderCredential, parse_provider_credential
 from provider_core.diagnostics import failure_evidence
-from provider_core.shared_grants import shared_grants
+from provider_core.shared_grants import SharedGrants
 from provider_core.startup_file import StartupFileRejected, read_startup_file
 
 from magnet_provider.diagnostic_text import diagnostic_text
@@ -66,8 +67,12 @@ def runtime_policy_bytes(raw: bytes, api, credential: ProviderCredential, grants
             "Cannot freeze provider inputs: provider policy must contain product_id, shutdown, hello, implementations and delivery budgets only."
         )
     delivery = document["delivery"]
-    if type(delivery) is not dict or set(delivery) != {"exchange_seconds", "retirement_seconds"}:
-        raise ProviderInputFreezeRefused("Cannot freeze provider inputs: [delivery] requires exchange_seconds and retirement_seconds.")
+    if type(delivery) is not dict or set(delivery) != {
+        "project", "socket_group_id", "exchange_seconds", "retirement_seconds",
+    }:
+        raise ProviderInputFreezeRefused("Cannot freeze provider inputs: [delivery] requires project, socket_group_id and delivery budgets.")
+    if delivery["project"] != grants.project or delivery["socket_group_id"] != grants.gid:
+        raise ProviderInputFreezeRefused("Cannot freeze provider inputs: shared socket grants changed during capture.")
     if (credential.profile, credential.provider_ref) != (api["profile"], api["provider_ref"]):
         raise ProviderInputFreezeRefused("Cannot freeze provider inputs: the signing credential does not match the configured API profile and provider.")
     document["schema_id"] = SCHEMA_ID
@@ -81,6 +86,7 @@ def runtime_policy_bytes(raw: bytes, api, credential: ProviderCredential, grants
     }
     if "ca_file" in api:
         document["server_a"]["tls_ca_certificate_path"] = _RUNTIME_CA_PATH
+    delivery.pop("project")
     delivery["socket_path"] = str(grants.outbox_socket)
     delivery["socket_group_id"] = grants.gid
     return tomli_w.dumps(document).encode("utf-8")
@@ -97,11 +103,10 @@ def delivery_compose(grants, runtime_bundle: Path, *, has_ca: bool):
     return {"services": {"provider": provider}, "volumes": projection["volumes"]}
 
 
-def capture_provider_inputs(policy, api, settings, output):
+def capture_provider_inputs(policy, api, output):
     files = {
         output / "provider-policy.toml": _read_input(policy, 65536, "provider policy"),
         output / "provider-api.toml": _read_input(api, 65536, "provider API settings", secret=True),
-        output / "shared-settings.toml": _read_input(settings, 65536, "shared service settings"),
     }
     for path, content in files.items():
         with path.open("xb") as stream:
@@ -109,12 +114,21 @@ def capture_provider_inputs(policy, api, settings, output):
             stream.write(content)
 
 
-def freeze_provider_inputs(product, policy_path, api_path, settings_path, output, runtime_bundle, *, input_root):
+def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundle, *, input_root):
     api = read_provider_api(api_path)
     try:
-        grants = shared_grants(settings_path)
+        policy_document = tomllib.loads(_read_input(policy_path, 65536, "provider policy").decode("utf-8"))
+        delivery = policy_document["delivery"]
+        project, group_id = delivery["project"], delivery["socket_group_id"]
+        if (type(project) is not str or re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,48}", project) is None
+                or type(group_id) is not int or not 0 < group_id <= 4294967294):
+            raise ValueError("provider socket grants require a project name and nonzero group ID")
+        grants = SharedGrants(project, group_id)
+        grants.compose()
     except ValueError as cause:
         raise ProviderInputFreezeRefused(f"Cannot freeze shared socket grants: {cause}") from cause
+    except (KeyError, TypeError, tomllib.TOMLDecodeError, UnicodeError) as cause:
+        raise ProviderInputFreezeRefused("Cannot freeze provider socket grants: provider [delivery] requires project and socket_group_id.") from cause
     credential_bytes = _read_input(
         input_root / Path(api["credential_file"]).relative_to("/"), MAX_CREDENTIAL_BYTES,
         "the selected API signing credential", secret=True,
@@ -142,18 +156,18 @@ def freeze_provider_inputs(product, policy_path, api_path, settings_path, output
 def main(product: ProviderProduct, arguments: list[str]) -> int:
     try:
         match arguments:
-            case ["capture", policy, api, settings, output]:
-                capture_provider_inputs(Path(policy), Path(api), Path(settings), Path(output))
+            case ["capture", policy, api, output]:
+                capture_provider_inputs(Path(policy), Path(api), Path(output))
             case ["paths", api]:
                 fields = read_provider_api(Path(api))
                 paths = [fields["credential_file"]]
                 if "ca_file" in fields:
                     paths.append(fields["ca_file"])
                 sys.stdout.buffer.write(b"".join(os.fsencode(path) + b"\0" for path in paths))
-            case ["freeze", policy, api, settings, output, runtime_bundle]:
-                freeze_provider_inputs(product, Path(policy), Path(api), Path(settings), Path(output), Path(runtime_bundle), input_root=Path("/grants"))
+            case ["freeze", policy, api, output, runtime_bundle]:
+                freeze_provider_inputs(product, Path(policy), Path(api), Path(output), Path(runtime_bundle), input_root=Path("/grants"))
             case _:
-                print("Usage: provider-inputs capture POLICY API SETTINGS OUTPUT | paths API | freeze POLICY API SETTINGS OUTPUT RUNTIME_BUNDLE", file=sys.stderr)
+                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API | freeze POLICY API OUTPUT RUNTIME_BUNDLE", file=sys.stderr)
                 return 2
     except Exception as error:
         print("Cannot freeze provider inputs; no replacement was started. Unpublished output may be partial.", file=sys.stderr)

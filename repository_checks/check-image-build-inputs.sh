@@ -193,11 +193,9 @@ mkdir -p \
 write_fixture selected-ca.crt $'fixture CA\n'
 write_fixture selected-credential.json $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/api.toml $'definition = "captured"\n'
-write_fixture shared-settings.toml $'settings = "captured"\n'
-export SHARED_SETTINGS_INPUT_ORIGIN=undefined SHARED_SETTINGS_INPUT="$fixture/shared-settings.toml"
 export FAKE_DELIVERY_CREDENTIAL="$fixture/selected-credential.json" FAKE_DELIVERY_CA="$fixture/selected-ca.crt"
 export FAKE_DELIVERY_DEFINITION="$fixture/secrets/deployments/test/api.toml"
-chmod 0600 "$fixture/secrets/deployments/test/api.toml" "$fixture/shared-settings.toml" "$fixture/config/deployments/test/provider.toml"
+chmod 0600 "$fixture/secrets/deployments/test/api.toml" "$fixture/config/deployments/test/provider.toml"
 
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
@@ -742,7 +740,6 @@ run_named_deployment_action() {
     env \
         PATH="$test_tools:$PATH" IMAGE_PLATFORM=linux/amd64 \
         DEPLOYMENT_INPUT=test DEPLOYMENT_INPUT_ORIGIN='command line' \
-        SHARED_SETTINGS_INPUT_ORIGIN='command line' \
         XDG_RUNTIME_DIR="$work/runtime" \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
@@ -772,11 +769,6 @@ run_deployment_config() {
 
 # A preview resolves the provider image, freezes selected inputs and removes its private staging.
 write_fixture unrelated.txt $'dirty preview\n'
-ln -s "$fixture/shared-settings.toml" "$work/shared-settings-link.toml"
-run_deployment_config SHARED_SETTINGS_INPUT="$work/shared-settings-link.toml"
-[[ "$config_status" != 0 && "$(<"$config_stderr")" == *'canonical regular file without symlinks'* ]] ||
-    fail 'provider preview accepted symlinked shared settings'
-assert_file_excludes "$docker_log" ' run ' 'symlinked shared settings started a helper'
 run_deployment_config
 mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
 [[ "$config_status" == 0 && "$(<"$config_stderr")" == *'Preview only:'* && \
@@ -1221,27 +1213,23 @@ mkdir "$status_old_bundle"
 printf 'retained historical API composition\n' > "$status_old_bundle/compose.yml"
 route_receipt=$'magnet-deploy-provider-test\tproxy\tfixture\ttest\t'"$status_old_bundle/compose.yml"$'\t'"$provider_image_id"
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="$route_status_row" FAKE_ROUTE_INSPECTION="$route_receipt"
 [[ "$deployment_action_status" == 0 && "$(<"$up_stdout")" == *'service=api'* ]] ||
     fail "provider status did not recognize the route in its retained frozen plan: $(<"$up_stderr")"
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="$route_status_row" \
     FAKE_ROUTE_INSPECTION="${route_receipt/$'\tfixture\t'/$'\tforeign\t'}"
 [[ "$deployment_action_status" != 0 ]] ||
     fail 'provider status accepted a route container with a foreign binding receipt'
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="${route_status_row/service=api/service=unapproved-name}" \
     FAKE_ROUTE_INSPECTION="$route_receipt" FAKE_ROUTE_SERVICE_NAME=unapproved-name
 [[ "$deployment_action_status" != 0 ]] ||
     fail 'provider status accepted a route outside the SDK stable service names'
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="$route_status_row" FAKE_ROUTE_INSPECTION="$route_receipt" \
     FAKE_ROUTE_BAD_DEPENDENCY=1
@@ -1729,7 +1717,6 @@ run_provider_bootstrap() {
     : > "$docker_log"
     rm -f "$work/proof-count" "$work/proof-project" "$work/route-project" "$work/proof-route-started" "$work/proof-fixture-started"
     run_named_deployment_action provider-check "$work/proof.stdout" "$work/proof.stderr" \
-        SHARED_SETTINGS_INPUT_ORIGIN=undefined \
         DEPLOYMENT_INPUT_ORIGIN=undefined DEPLOYMENT_INPUT='' \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \

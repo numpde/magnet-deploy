@@ -47,18 +47,6 @@ reject_command_line_input() {
 [[ "$action" == runner-logs ]] ||
     reject_command_line_input IMPLEMENTATION "${IMPLEMENTATION_INPUT_ORIGIN:-}"
 
-if [[ "$action" == config || "$action" == up ]]; then
-    [[ "${SHARED_SETTINGS_INPUT_ORIGIN:-}" == 'command line' && \
-        "${SHARED_SETTINGS_INPUT:-}" == /* && \
-        "${SHARED_SETTINGS_INPUT}" != *[$'\r\n,']* ]] || fail \
-        'Select the shared service settings with SHARED_SETTINGS=/absolute/settings.toml on this make command.'
-    [[ -f "$SHARED_SETTINGS_INPUT" && ! -L "$SHARED_SETTINGS_INPUT" && \
-        "$(realpath -m -- "$SHARED_SETTINGS_INPUT")" == "$SHARED_SETTINGS_INPUT" ]] || fail \
-        'Cannot select shared service settings: use a canonical regular file without symlinks.'
-else
-    reject_command_line_input SHARED_SETTINGS "${SHARED_SETTINGS_INPUT_ORIGIN:-}"
-fi
-
 reject_non_deployment_inputs() {
     reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
     reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
@@ -2888,16 +2876,13 @@ run_provider_input_helper() {
         local api_config="$repo_root/secrets/deployments/$deployment/api.toml"
         [[ -f "$api_config" && ! -L "$api_config" ]] || fail \
             'Cannot freeze provider inputs: the private provider API settings file is missing or is not a regular file.'
-        arguments=(provider-inputs capture /input/provider-policy.toml /input/provider-api.toml /input/shared-settings.toml /output)
+        arguments=(provider-inputs capture /input/provider-policy.toml /input/provider-api.toml /output)
         mounts=(--mount "type=bind,src=$live_config/provider.toml,dst=/input/provider-policy.toml,readonly" \
             --mount "type=bind,src=$api_config,dst=/input/provider-api.toml,readonly" \
-            --mount "type=bind,src=$SHARED_SETTINGS_INPUT,dst=/input/shared-settings.toml,readonly" \
             --mount "type=bind,src=$stage/.inputs,dst=/output")
     elif [[ "$mode" == freeze ]]; then
-        arguments=(provider-inputs freeze /input/provider-policy.toml /input/provider-api.toml \
-            /input/shared-settings.toml /output "$runtime_bundle")
+        arguments=(provider-inputs freeze /input/provider-policy.toml /input/provider-api.toml /output "$runtime_bundle")
         mounts+=(--mount "type=bind,src=$stage/.inputs/provider-policy.toml,dst=/input/provider-policy.toml,readonly" \
-            --mount "type=bind,src=$stage/.inputs/shared-settings.toml,dst=/input/shared-settings.toml,readonly" \
             --mount "type=bind,src=$stage/config,dst=/output/config" \
             --mount "type=bind,src=$stage/secrets,dst=/output/secrets")
         local -a selected_paths=()
@@ -4388,7 +4373,7 @@ initialize_deployment() {
         describe_implementation_initialization "$config_directory" "$secret_directory"
     printf '%s\n' \
         "  Create private API settings: secrets/deployments/$deployment/api.toml (see README)" \
-        '  Select shared sockets with SHARED_SETTINGS=/absolute/settings.toml on config/up.'
+        '  Set delivery.project and delivery.socket_group_id in provider.toml to select shared socket grants.'
 }
 
 resolve_observed_deployment() {

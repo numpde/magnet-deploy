@@ -24,6 +24,8 @@ API catalog."""
 publication_interval_seconds = 3600
 
 [delivery]
+project = "replace-with-shared-delivery-project"
+socket_group_id = 1000
 exchange_seconds = 30
 retirement_seconds = 5
 

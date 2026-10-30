@@ -67,7 +67,7 @@ if [ "${1:-}" = run ]; then
         previous_argument=$argument
     done
     if [ -n "$helper_action" ]; then
-        api_source= settings_source= policy_source= config_output= secrets_output=
+        api_source= policy_source= config_output= secrets_output=
         credential_source= ca_source= capture_output=
         for argument in "$@"; do
             case "$argument" in
@@ -78,7 +78,6 @@ if [ "${1:-}" = run ]; then
                     target=${target%%,*}
                     case "$target" in
                         /input/provider-api.toml) api_source=$source ;;
-                        /input/shared-settings.toml) settings_source=$source ;;
                         /input/provider-policy.toml) policy_source=$source ;;
                         /output/config) config_output=$source ;;
                         /output/secrets) secrets_output=$source ;;
@@ -93,12 +92,11 @@ if [ "${1:-}" = run ]; then
         [ -n "$api_source" ] || exit 95
         [ "$(cat "$api_source")" = 'definition = "captured"' ] || exit 94
         if [ "$helper_action" = capture ]; then
-            [ -n "$policy_source" ] && [ -n "$settings_source" ] && [ -n "$capture_output" ] || exit 93
+            [ -n "$policy_source" ] && [ -n "$capture_output" ] || exit 93
             [ -z "$credential_source$ca_source$config_output$secrets_output" ] || exit 93
             cp "$policy_source" "$capture_output/provider-policy.toml"
             cp "$api_source" "$capture_output/provider-api.toml"
-            cp "$settings_source" "$capture_output/shared-settings.toml"
-            chmod 0600 "$capture_output/provider-policy.toml" "$capture_output/provider-api.toml" "$capture_output/shared-settings.toml"
+            chmod 0600 "$capture_output/provider-policy.toml" "$capture_output/provider-api.toml"
         elif [ "$helper_action" = paths ]; then
             [ -z "$credential_source$ca_source$config_output$secrets_output$policy_source" ] || exit 93
             printf '%s\0%s\0' "$FAKE_DELIVERY_CA" "$FAKE_DELIVERY_CREDENTIAL"
@@ -106,7 +104,6 @@ if [ "${1:-}" = run ]; then
                 printf '%s\n' 'definition = "changed"' > "$FAKE_DELIVERY_DEFINITION"
             fi
         elif [ "$helper_action" = freeze ]; then
-            [ -n "$settings_source" ] || exit 89
             [ "$credential_source" = "$FAKE_DELIVERY_CREDENTIAL" ] || exit 92
             [ "$ca_source" = "$FAKE_DELIVERY_CA" ] || exit 91
             [ "${FAKE_DELIVERY_FREEZE_STATUS:-0}" = 0 ] || exit "$FAKE_DELIVERY_FREEZE_STATUS"

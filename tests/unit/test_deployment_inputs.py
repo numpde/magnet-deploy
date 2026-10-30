@@ -51,8 +51,9 @@ class DeploymentInputsTests(unittest.TestCase):
         self.grants, self.output = self.root / 'grants', self.root / 'output'
         (self.output / 'config').mkdir(parents=True)
         (self.output / 'secrets').mkdir()
-        self.policy, self.api, self.settings = (self.root / name for name in ('provider.toml', 'api.toml', 'settings.toml'))
-        self.policy.write_bytes(Path('/reviewed-root/config/provider.toml.example').read_bytes())
+        self.policy, self.api = (self.root / name for name in ('provider.toml', 'api.toml'))
+        policy = Path('/reviewed-root/config/provider.toml.example').read_text()
+        self.policy.write_text(policy.replace('replace-with-shared-delivery-project', 'fixture-delivery').replace('socket_group_id = 1000', 'socket_group_id = 65531'))
         self.api_document = {'api': {
             'origin': 'https://api.example.test', 'profile': 'run', 'topology': 'dev-local',
             'provider_ref': 'provider:selected', 'credential_file': '/private/credential.json',
@@ -60,15 +61,13 @@ class DeploymentInputsTests(unittest.TestCase):
         }}
         self.api.write_text(tomli_w.dumps(self.api_document))
         self.api.chmod(0o600)
-        self.settings.write_text('[deployment]\nproject = "fixture-delivery"\ngid = 65531\n')
-        self.settings.chmod(0o600)
         self.credential, self.ca = _credential(), b'synthetic CA snapshot\n'
         _grant(self.grants, '/private/credential.json', self.credential)
         _grant(self.grants, '/private/ca.pem', self.ca)
         self.bundle = Path('/private/frozen-generation')
 
     def freeze(self):
-        freeze_provider_inputs(PRODUCT, self.policy, self.api, self.settings, self.output, self.bundle, input_root=self.grants)
+        freeze_provider_inputs(PRODUCT, self.policy, self.api, self.output, self.bundle, input_root=self.grants)
 
     def assert_no_outputs(self):
         self.assertEqual([], list((self.output / 'config').iterdir()))
@@ -139,23 +138,23 @@ class DeploymentInputsTests(unittest.TestCase):
         captured.mkdir()
         self.api.chmod(0o644)
         with self.assertRaises(ProviderInputFreezeRefused):
-            capture_provider_inputs(self.policy, self.api, self.settings, captured)
+            capture_provider_inputs(self.policy, self.api, captured)
         self.assertEqual([], list(captured.iterdir()))
         self.api.chmod(0o600)
-        capture_provider_inputs(self.policy, self.api, self.settings, captured)
-        for name in ('provider-policy.toml', 'provider-api.toml', 'shared-settings.toml'):
+        capture_provider_inputs(self.policy, self.api, captured)
+        for name in ('provider-policy.toml', 'provider-api.toml'):
             self.assertEqual(0o600, (captured / name).stat().st_mode & 0o777)
 
     def test_shared_grants_failure_is_rendered_without_private_paths(self):
-        self.settings.write_text('[deployment]\nproject = "invalid project"\ngid = 65531\n')
+        self.policy.write_text(self.policy.read_text().replace('project = "fixture-delivery"', 'project = "invalid project"'))
         error = io.StringIO()
         actual = freeze_provider_inputs
         def freeze_with_grants(*args, **kwargs):
             return actual(*args, **(kwargs | {'input_root': self.grants}))
         with patch.object(deployment_inputs, 'freeze_provider_inputs', side_effect=freeze_with_grants), redirect_stderr(error):
-            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.settings), str(self.output), str(self.bundle)])
+            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle)])
         self.assertEqual(2, status)
-        self.assertIn('shared socket grants', error.getvalue())
+        self.assertIn('provider socket grants', error.getvalue())
         self.assertNotIn(str(self.root), error.getvalue())
         self.assert_no_outputs()
 
@@ -168,7 +167,7 @@ class DeploymentInputsTests(unittest.TestCase):
         def freeze_with_grants(*args, **kwargs):
             return actual(*args, **(kwargs | {'input_root': self.grants}))
         with patch.object(deployment_inputs, 'freeze_provider_inputs', side_effect=freeze_with_grants), redirect_stderr(error):
-            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.settings), str(self.output), str(self.bundle)])
+            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle)])
         self.assertEqual(2, status)
         self.assertIn('PEM', error.getvalue())
         self.assertNotIn('PRIVATE_KEY_MARKER', error.getvalue())
