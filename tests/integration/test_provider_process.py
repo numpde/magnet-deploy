@@ -1118,31 +1118,40 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
     def test_startup_rejects_a_credential_for_another_configured_identity(
         self,
     ) -> None:
-        credential = ProviderCredential(
-            profile="run",
-            provider_ref="provider:other",
-            credential_ref="credential:run-other-ed25519",
-            private_key=Ed25519PrivateKey.generate(),
+        credentials = (
+            ProviderCredential(
+                profile="run",
+                provider_ref="provider:other",
+                credential_ref="credential:run-other-ed25519",
+                private_key=Ed25519PrivateKey.generate(),
+            ),
+            ProviderCredential(
+                profile=_SIGNING_IDENTITY.profile,
+                provider_ref=_SIGNING_IDENTITY.provider_ref,
+                credential_ref="credential:run-other-ed25519",
+                private_key=Ed25519PrivateKey.generate(),
+            ),
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_text(_CONFIG, encoding="utf-8")
-            with patch(
-                "magnet_provider.provider_process._load_signing_credential",
-                return_value=credential,
-            ), self.assertRaises(_StartupValidationError) as raised:
-                _load_startup_inputs(
-                    PRODUCT,
-                    path,
-                    maximum_shutdown_drain_seconds=330,
-                )
-
-        self.assertEqual(raised.exception.stage, "signing_identity")
-        self.assertEqual(
-            raised.exception.detail,
-            "mounted signing credential identity does not match provider "
-            "configuration",
-        )
+            for credential in credentials:
+                with self.subTest(credential_ref=credential.credential_ref):
+                    with patch(
+                        "magnet_provider.provider_process._load_signing_credential",
+                        return_value=credential,
+                    ), self.assertRaises(_StartupValidationError) as raised:
+                        _load_startup_inputs(
+                            PRODUCT,
+                            path,
+                            maximum_shutdown_drain_seconds=330,
+                        )
+                    self.assertEqual(raised.exception.stage, "signing_identity")
+                    self.assertEqual(
+                        raised.exception.detail,
+                        "mounted signing credential identity does not match provider "
+                        "configuration",
+                    )
 
     def test_rejects_unknown_fields_boolean_numbers_and_symlinks(self) -> None:
         changes = (
