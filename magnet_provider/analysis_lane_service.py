@@ -18,7 +18,7 @@ import magnet_provider.controller as _controller
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 from provider_core.controller import AttemptController
-from provider_core.delivery_client import DeliveryClient
+from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.ownership import AttemptClaims
 from collections.abc import Callable
 import magnet_provider.run_outcome as _run_outcome
@@ -182,7 +182,7 @@ class AnalysisLaneService:
         *,
         credential: ProviderCredential,
         new_attempt_api: Callable[[], ProviderAPI],
-        new_delivery_client: Callable[[], DeliveryClient],
+        new_delivery_client: Callable[[], SharedDeliveryClient],
         intake_api: ProviderAPI,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
@@ -337,7 +337,7 @@ async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
     new_attempt_api: Callable[[], ProviderAPI],
-    new_delivery_client: Callable[[], DeliveryClient],
+    new_delivery_client: Callable[[], SharedDeliveryClient],
     intake_api: ProviderAPI,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,

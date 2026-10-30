@@ -57,20 +57,17 @@ if [ "${1:-}" = run ]; then
     helper_action=
     previous_argument=
     runtime_bundle=
-    freeze_project= freeze_validation_project=
     freeze_index=0
     for argument in "$@"; do
         [ "$previous_argument" != provider-inputs ] || helper_action=$argument
         if [ "$helper_action" = freeze ]; then
             freeze_index=$((freeze_index + 1))
             [ "$freeze_index" -ne 6 ] || runtime_bundle=$argument
-            [ "$freeze_index" -ne 8 ] || freeze_project=$argument
-            [ "$freeze_index" -ne 10 ] || freeze_validation_project=$argument
         fi
         previous_argument=$argument
     done
     if [ -n "$helper_action" ]; then
-        definition_source= policy_source= config_output= secrets_output=
+        api_source= settings_source= policy_source= config_output= secrets_output=
         credential_source= ca_source= capture_output=
         for argument in "$@"; do
             case "$argument" in
@@ -80,7 +77,8 @@ if [ "${1:-}" = run ]; then
                     target=${argument#*,dst=}
                     target=${target%%,*}
                     case "$target" in
-                        /input/delivery-bindings.toml|/input/live-bindings.toml) definition_source=$source ;;
+                        /input/provider-api.toml) api_source=$source ;;
+                        /input/shared-settings.toml) settings_source=$source ;;
                         /input/provider-policy.toml) policy_source=$source ;;
                         /output/config) config_output=$source ;;
                         /output/secrets) secrets_output=$source ;;
@@ -92,14 +90,15 @@ if [ "${1:-}" = run ]; then
                     ;;
             esac
         done
-        [ -n "$definition_source" ] || exit 95
-        [ "$(cat "$definition_source")" = 'definition = "captured"' ] || exit 94
+        [ -n "$api_source" ] || exit 95
+        [ "$(cat "$api_source")" = 'definition = "captured"' ] || exit 94
         if [ "$helper_action" = capture ]; then
-            [ -n "$policy_source$capture_output" ] || exit 93
+            [ -n "$policy_source" ] && [ -n "$settings_source" ] && [ -n "$capture_output" ] || exit 93
             [ -z "$credential_source$ca_source$config_output$secrets_output" ] || exit 93
             cp "$policy_source" "$capture_output/provider-policy.toml"
-            cp "$definition_source" "$capture_output/delivery-bindings.toml"
-            chmod 0600 "$capture_output/provider-policy.toml" "$capture_output/delivery-bindings.toml"
+            cp "$api_source" "$capture_output/provider-api.toml"
+            cp "$settings_source" "$capture_output/shared-settings.toml"
+            chmod 0600 "$capture_output/provider-policy.toml" "$capture_output/provider-api.toml" "$capture_output/shared-settings.toml"
         elif [ "$helper_action" = paths ]; then
             [ -z "$credential_source$ca_source$config_output$secrets_output$policy_source" ] || exit 93
             printf '%s\0%s\0' "$FAKE_DELIVERY_CA" "$FAKE_DELIVERY_CREDENTIAL"
@@ -107,15 +106,14 @@ if [ "${1:-}" = run ]; then
                 printf '%s\n' 'definition = "changed"' > "$FAKE_DELIVERY_DEFINITION"
             fi
         elif [ "$helper_action" = freeze ]; then
-            expected_namespace="$freeze_project-$(printf '%s' "${runtime_bundle##*/}" | od -An -v -tx1 | tr -d ' \n')"
-            [ "$freeze_validation_project" = "$expected_namespace" ] || exit 89
+            [ -n "$settings_source" ] || exit 89
             [ "$credential_source" = "$FAKE_DELIVERY_CREDENTIAL" ] || exit 92
             [ "$ca_source" = "$FAKE_DELIVERY_CA" ] || exit 91
             [ "${FAKE_DELIVERY_FREEZE_STATUS:-0}" = 0 ] || exit "$FAKE_DELIVERY_FREEZE_STATUS"
             cp "$policy_source" "$config_output/provider.toml"
             cp "$credential_source" "$secrets_output/provider.signing.private.json"
             cp "$ca_source" "$config_output/server-a-ca.crt"
-            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"shared-delivery","target":"/run/provider-delivery","read_only":true},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]},"api":{},"api-init":{}},"volumes":{"shared-delivery":{"external":true,"name":"fixture-delivery-ipc"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
+            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"fixture-proxy-socket","target":"/run/nmr-api-proxy","read_only":true,"volume":{"nocopy":true}},{"type":"volume","source":"fixture-outbox-socket","target":"/run/nmr-api-outbox","read_only":true,"volume":{"nocopy":true}},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]}},"volumes":{"fixture-proxy-socket":{"external":true,"name":"fixture-proxy-socket"},"fixture-outbox-socket":{"external":true,"name":"fixture-outbox-socket"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
             cp "$config_output/delivery.compose.json" "$config_output/validation-route.compose.json"
         else
             exit 90
@@ -351,6 +349,13 @@ if [ "${1:-}" = volume ] && [ "${2:-}" = ls ]; then
 fi
 
 if [ "${1:-}" = volume ] && [ "${2:-}" = inspect ]; then
+    if [ "${4:-}" = '{{.Name}}' ]; then
+        [ "${FAKE_SHARED_VOLUME_MISSING:-}" != "${5:-}" ] || exit 1
+        if [ "${FAKE_SHARED_VOLUME_DISAPPEARS:-}" = "${5:-}" ] && \
+            grep -q ' validate-startup ' "$FAKE_DOCKER_LOG"; then exit 1; fi
+        printf '%s\n' "${5:-}"
+        exit 0
+    fi
     if [ -n "${FAKE_OLD_API_VOLUME:-}" ] && [ "${5:-}" = "$FAKE_OLD_API_VOLUME" ]; then
         [ "${FAKE_OLD_API_INSPECT_STATUS:-0}" -eq 0 ] || exit "$FAKE_OLD_API_INSPECT_STATUS"
         created=fixture-created
@@ -467,10 +472,17 @@ if [ "${1:-}" = compose ]; then
             [ "${FAKE_ROUTE_BAD_DEPENDENCY:-0}" != 1 ] || condition=service_started
             deployment=test
             [ "${FAKE_PROOF_MODE:-0}" != 1 ] || deployment=$project
-            if [ -n "${FAKE_OLD_API_VOLUME:-}" ]; then
-                printf '{"services":{"api":{"image":"%s","depends_on":{"api-init":{"condition":"service_completed_successfully"}},"labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"proxy","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"test"},"volumes":[{"type":"volume","source":"route","target":"/route"}]},"api-init":{"image":"%s","labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"initializer","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"test"},"volumes":[{"type":"volume","source":"route","target":"/route"}]}},"volumes":{"route":{"name":"%s-route-fixture","labels":{"io.magnet.deployment":"test"}},"shared-delivery":{"name":"fixture-delivery-ipc","external":true}}}\n' "$FAKE_PROVIDER_IMAGE_ID" "$project" "$FAKE_PROVIDER_IMAGE_ID" "$project" "$project"
-                exit 0
-            fi
+            case " $* " in
+                *'/generation-status/compose.yml '*) ;;
+                *)
+                    if [ "${FAKE_PROOF_MODE:-0}" != 1 ]; then
+                        retained=
+                        [ -z "${FAKE_CURRENT_EXTERNAL_VOLUME:-}" ] || retained="\"retained\":{\"name\":\"$FAKE_CURRENT_EXTERNAL_VOLUME\",\"external\":true},"
+                        printf '{"services":{"provider":{}},"volumes":{%s"proxy":{"name":"fixture-proxy-socket","external":true},"outbox":{"name":"fixture-outbox-socket","external":true}}}\n' "$retained"
+                        exit 0
+                    fi
+                    ;;
+            esac
             proof_services=
             if [ "${FAKE_PROOF_MODE:-0}" = 1 ]; then
                 proof_services='"fixture":{"image":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},'

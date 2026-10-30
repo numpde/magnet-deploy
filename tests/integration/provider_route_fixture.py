@@ -46,6 +46,9 @@ def prepare_route(policy_path, policy_output, compose_output, *, network_id, fix
     compose['services']['provider'] = {
         'volumes': [projection.client_mount], 'depends_on': projection.client_depends_on,
     }
+    compose['services']['delivery'] = {
+        'volumes': [projection.client_mount], 'depends_on': projection.client_depends_on,
+    }
     policy_bytes = tomli_w.dumps(policy).encode('utf-8')
     compose_bytes = (json.dumps(compose, ensure_ascii=True) + '\n').encode('utf-8')
     for path, contents in ((policy_output, policy_bytes), (compose_output, compose_bytes)):

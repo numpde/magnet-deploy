@@ -1,4 +1,4 @@
-# One shared binding serves the complete E01/E02/G01 offering list.
+# One provider identity serves the complete E01/E02/G01 offering list.
 # Select its API identity separately and set the release windows before activation.
 # When migrating E01/E02, retain their intended attempt-key generations and
 # eligibility windows; changing a generation creates a new attempt-key domain.

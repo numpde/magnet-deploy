@@ -43,10 +43,8 @@ ifneq ($(filter-out help test-image/base/build,$(MAKECMDGOALS)),)
 $(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build or help)
 endif
 endif
-override DELIVERY_BINDINGS_INPUT := $(value DELIVERY_BINDINGS)
-override DELIVERY_BINDINGS_INPUT_ORIGIN := $(origin DELIVERY_BINDINGS)
-override DELIVERY_BINDING_INPUT := $(value DELIVERY_BINDING)
-override DELIVERY_BINDING_INPUT_ORIGIN := $(origin DELIVERY_BINDING)
+override SHARED_SETTINGS_INPUT := $(value SHARED_SETTINGS)
+override SHARED_SETTINGS_INPUT_ORIGIN := $(origin SHARED_SETTINGS)
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
 ifneq ($(filter-out help provider/image/build provider/test/runtime provider/deployment/init,$(MAKECMDGOALS)),)
 $(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
@@ -133,8 +131,8 @@ export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
-unexport DELIVERY_BINDINGS DELIVERY_BINDING
-export DELIVERY_BINDINGS_INPUT DELIVERY_BINDINGS_INPUT_ORIGIN DELIVERY_BINDING_INPUT DELIVERY_BINDING_INPUT_ORIGIN
+unexport SHARED_SETTINGS
+export SHARED_SETTINGS_INPUT SHARED_SETTINGS_INPUT_ORIGIN
 export NETWORK_INTERFACE_INPUT NETWORK_INTERFACE_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
@@ -232,10 +230,10 @@ help:
 		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
 		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \
-		'  make provider/deployment/config DEPLOYMENT=<name> DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name>' \
+		'  make provider/deployment/config DEPLOYMENT=<name> SHARED_SETTINGS=/absolute/settings.toml' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
-		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
-		'  make provider/deployment/up DEPLOYMENT=<name> DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name>' \
+		'                                This preview validates captured inputs without changing running services.' \
+		'  make provider/deployment/up DEPLOYMENT=<name> SHARED_SETTINGS=/absolute/settings.toml' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \

@@ -92,8 +92,9 @@ class ProcessConfigV17Tests(unittest.TestCase):
             _document("first"), expected_product_id="fixture",
             expected_implementation_refs=("first",),
         )
-        settings = _load_server_https_settings(decoded.shared)
+        settings, ca_bytes = _load_server_https_settings(decoded.shared)
         self.assertEqual(settings.proxy_socket, decoded.shared.server_a_proxy_socket)
+        self.assertIsNone(ca_bytes)
 
     def test_refuses_api_proxy_paths_at_the_sdk_unix_socket_boundary(self) -> None:
         for proxy_socket in (

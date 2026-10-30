@@ -52,12 +52,14 @@ _FORCED_CLEANUP_PROGRAM = textwrap.dedent('''
 
     fatal = (SystemExit if sys.argv[1] == 'SystemExit' else KeyboardInterrupt)('PRIVATE_CLEANUP_FATAL')
     shared = SimpleNamespace(delivery=SimpleNamespace(endpoint=object(), exchange_seconds=1, retirement_seconds=1),
-                             shutdown_drain_timeout_seconds=1)
+                             shutdown_drain_timeout_seconds=1, server_a_origin='https://api.example.test',
+                             server_a_topology='dev-local', server_a_http_io_timeout_seconds=1,
+                             server_a_retirement_seconds=1)
     lane = SimpleNamespace(implementation=SimpleNamespace(identity=SimpleNamespace(implementation_ref='fixture')))
     configured = SimpleNamespace(shared=shared, lanes=(lane,))
     settings = SimpleNamespace(identity=object(), http=SimpleNamespace(new_transport=Mock(return_value=object())),
                                expected_topology='dev-local')
-    credential = SimpleNamespace(provider_ref='provider:fixture')
+    credential = SimpleNamespace(provider_ref='provider:fixture', profile='run')
 
     async def force_campaign(*args, force_close, **kwargs):
         await force_close()
@@ -73,8 +75,8 @@ _FORCED_CLEANUP_PROGRAM = textwrap.dedent('''
     def status(_path, _lanes, stop_event):
         return SimpleNamespace(stop_event=stop_event)
 
-    with (patch.object(provider_process, '_load_startup_inputs', return_value=(configured, credential)),
-          patch.object(provider_process, '_load_server_https_settings', return_value=object()),
+    with (patch.object(provider_process, '_load_startup_inputs', return_value=(configured, credential, b'credential')),
+          patch.object(provider_process, '_load_server_https_settings', return_value=(object(), None)),
           patch.object(provider_process, '_prepare_api_settings', return_value=settings),
           patch.object(provider_process.AttemptClaims, 'live', return_value=Mock()),
           patch.object(provider_process, 'ProviderLifetime', return_value=Mock()),
@@ -103,8 +105,8 @@ _CHECK_API_PROGRAM = textwrap.dedent('''
     configured = SimpleNamespace(shared=object(), lanes=(lane,))
     settings = SimpleNamespace(identity=object(), http=SimpleNamespace(new_transport=Mock(return_value=object())),
                                expected_topology='dev-local')
-    with (patch.object(provider_process, '_load_startup_inputs', return_value=(configured, object())),
-          patch.object(provider_process, '_load_server_https_settings', return_value=object()),
+    with (patch.object(provider_process, '_load_startup_inputs', return_value=(configured, object(), b'credential')),
+          patch.object(provider_process, '_load_server_https_settings', return_value=(object(), None)),
           patch.object(provider_process, '_prepare_api_settings', return_value=settings),
           patch.object(provider_process, 'ProviderAPI', return_value=api)):
         raise SystemExit(provider_process.main(None, [

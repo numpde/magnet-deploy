@@ -22,12 +22,12 @@ from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from provider_core.lifetime import ProviderLifetime
 from provider_core.controller import ControllerFailed
 from provider_core.execution import AttemptExecutor, ExecutionFailed, ExecutionRefused, ExecutionStopped, ObservationGapExpired
-from provider_core.delivery_client import DeliveryClient
+from provider_core.shared_delivery_client import SharedDeliveryClient
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.task_boundary import contain_task_exit
-from provider_core.api_config import ApiSettings, HttpsSettings, https_settings
+from provider_core.api_config import ApiPublicationMaterial, ApiSettings, HttpsSettings, https_settings
 from provider_core.signing import SigningIdentity
 from provider_core.hello import AnalysisOffering, hello_body
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity, ScientificRetryPolicyError
@@ -243,15 +243,20 @@ async def _run_provider(
 ) -> int:
     """Load process authority and run continual provider work."""
 
-    configured, credential = _load_startup_inputs(
+    configured, credential, credential_bytes = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
-    server_https = _load_server_https_settings(configured.shared)
+    server_https, ca_bytes = _load_server_https_settings(configured.shared)
     api_settings = _prepare_api_settings(configured.shared, credential, server_https)
+    publication = ApiPublicationMaterial(
+        configured.shared.server_a_origin, credential.profile, configured.shared.server_a_topology,
+        credential.provider_ref, configured.shared.server_a_http_io_timeout_seconds,
+        configured.shared.server_a_retirement_seconds, credential_bytes, ca_bytes,
+    )
     services = tuple(AnalysisLaneService(spec) for spec in configured.lanes)
     for service in services:
         service.prepare(credential)
@@ -263,8 +268,8 @@ async def _run_provider(
         )
 
     def new_delivery_client():
-        return DeliveryClient(delivery.endpoint, exchange_seconds=delivery.exchange_seconds,
-                              retirement_seconds=delivery.retirement_seconds)
+        return SharedDeliveryClient(delivery.endpoint, publication, exchange_seconds=delivery.exchange_seconds,
+                                    retirement_seconds=delivery.retirement_seconds)
 
     maximum_attempts = 2 * len(configured.lanes)
     claims = AttemptClaims.live(limits=LiveAttemptLimits(
@@ -506,11 +511,11 @@ async def _check_api(
     topology. It does not establish START capacity or terminal delivery.
     """
 
-    configured, credential = _load_startup_inputs(
+    configured, credential, _credential_bytes = _load_startup_inputs(
         product, config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    https = _load_server_https_settings(configured.shared)
+    https, _ca_bytes = _load_server_https_settings(configured.shared)
     settings = _prepare_api_settings(configured.shared, credential, https)
     api = ProviderAPI(
         settings.identity, settings.http.new_transport(),
@@ -559,14 +564,14 @@ async def _validate_startup(
 
     # This local name owns the established structured diagnostic field rendered
     # below; debug interpolation keeps its label mechanically checked.
-    configured, credential = _load_startup_inputs(
+    configured, credential, _credential_bytes = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     # Preflight proves the same local trust and signing facts as runtime, but
     # deliberately leaves connection-pool ownership to runtime activation.
-    trust = _load_server_https_settings(configured.shared)
+    trust, _ca_bytes = _load_server_https_settings(configured.shared)
     _prepare_api_settings(configured.shared, credential, trust)
     offerings = _read_configured_hello_offerings(configured)
     try:
@@ -640,7 +645,7 @@ def _load_startup_inputs(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> tuple[ConfiguredProvider, ProviderCredential]:
+) -> tuple[ConfiguredProvider, ProviderCredential, bytes]:
     """Load configuration and signing identity before resource acquisition."""
 
     try:
@@ -655,7 +660,7 @@ def _load_startup_inputs(
             detail=str(error),
         ) from None
     try:
-        credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
+        credential, credential_bytes = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
     except (TypeError, ValueError) as error:
         # The credential parser deliberately names only structural or
         # cryptographic defects; it never renders key or identity values.
@@ -674,10 +679,10 @@ def _load_startup_inputs(
                 "configuration"
             ),
         )
-    return config, credential
+    return config, credential, credential_bytes
 
 
-def _load_server_https_settings(config: ProviderSharedPolicy) -> HttpsSettings:
+def _load_server_https_settings(config: ProviderSharedPolicy) -> tuple[HttpsSettings, bytes | None]:
     """Admit shared TLS settings using the frozen runtime's existing file grant."""
     table = {
         "exchange_seconds": config.server_a_http_io_timeout_seconds,
@@ -686,14 +691,19 @@ def _load_server_https_settings(config: ProviderSharedPolicy) -> HttpsSettings:
     if config.server_a_tls_ca_certificate_path is not None:
         table["ca_file"] = str(config.server_a_tls_ca_certificate_path)
 
+    ca_bytes = None
+
     def read_file(path, *, maximum_bytes, label):
-        return _read_regular_file(Path(path), maximum_bytes=maximum_bytes, purpose=label)
+        nonlocal ca_bytes
+        ca_bytes = _read_regular_file(Path(path), maximum_bytes=maximum_bytes, purpose=label)
+        return ca_bytes
 
     try:
-        return replace(
+        settings = replace(
             https_settings(table, "Server A TLS", read_file),
             proxy_socket=config.server_a_proxy_socket,
         )
+        return settings, ca_bytes
     except ValueError as error:
         raise _StartupValidationError(
             stage="server_a_tls_trust",
@@ -718,7 +728,7 @@ def _load_config(
     return configured
 
 
-def _load_signing_credential(path: Path) -> ProviderCredential:
+def _load_signing_credential(path: Path) -> tuple[ProviderCredential, bytes]:
     """Read the configured file and delegate its credential contract."""
 
     raw = _read_regular_file(
@@ -726,7 +736,7 @@ def _load_signing_credential(path: Path) -> ProviderCredential:
         maximum_bytes=MAX_CREDENTIAL_BYTES,
         purpose="provider signing credential",
     )
-    return parse_provider_credential(raw)
+    return parse_provider_credential(raw), raw
 
 
 def _read_regular_file(

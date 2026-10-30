@@ -15,12 +15,13 @@ class ProviderApiRouteSettingsTests(unittest.TestCase):
             server_a_proxy_socket="/run/provider-api/proxy.sock",
         )
 
-        settings = _load_server_https_settings(config)
+        settings, ca_bytes = _load_server_https_settings(config)
 
         self.assertEqual(settings.proxy_socket, config.server_a_proxy_socket)
         self.assertEqual(settings.exchange_seconds, 30)
         self.assertEqual(settings.retirement_seconds, 3)
         self.assertTrue(settings.trust.check_hostname)
+        self.assertIsNone(ca_bytes)
 
 
 if __name__ == "__main__":

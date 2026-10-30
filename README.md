@@ -36,12 +36,9 @@ older design notes.
 
 ### Shared API and delivery binding
 
-The API owns provider credential issuance and public registration. The
-[shared delivery service](https://github.com/numpde/nmr-provider-tools/tree/v0.2.1)
-owns the operator binding definition and terminal publication. Install that
-service before starting a provider; keep the original API-issued credential and
-optional CA paths in its binding. This repository no longer installs a second
-API credential or owns a terminal outbox.
+The API issues provider credentials. The [shared provider tools](https://github.com/numpde/nmr-provider-tools)
+run the host API proxy and durable result outbox. Install both services before
+starting a provider.
 
 Initialize the scientific deployment and review its policy, implementation
 inputs and runner targets:
@@ -50,27 +47,38 @@ inputs and runner targets:
 make provider/deployment/init DEPLOYMENT=example
 ```
 
-`config/deployments/example/provider.toml` owns process/lane policy and local
-handoff time budgets. API origin, signing identity, trust, socket and group come
-from the selected shared binding. Interpreter credentials remain separate under
+`config/deployments/example/provider.toml` owns process and lane policy. Create
+`secrets/deployments/example/api.toml` with the API settings and paths to the
+issued provider credential and optional CA. For example, using placeholder values:
+
+```toml
+[api]
+origin = "https://api.example.invalid"
+profile = "run"
+topology = "dev-local"
+provider_ref = "provider:example"
+credential_file = "/absolute/private/provider-credential.json"
+exchange_seconds = 30
+retirement_seconds = 5
+# ca_file = "/absolute/private/api-ca.pem"
+```
+
+The shared operator settings select the socket volumes and access group.
+Interpreter credentials remain separate under
 `secrets/deployments/example/implementations/<implementation>/`.
+The API profile and provider reference must match the issued credential; the
+topology must match the API deployment.
 
-Config preview and startup capture the same selected definition and inputs,
-using the installed provider image. The signing credential must be owned by the
-operator with mode 0400 or 0600; configuration and CA inputs must be owned by
-root or the operator and must not allow group/other writes. The provider mounts
-its frozen generation, which is retained for container restart.
+Config preview and startup capture the same selected settings and inputs,
+using the installed provider image. The private API settings and signing
+credential must be owned by the operator with mode 0400 or 0600; other
+configuration and CA inputs must be owned by root or the operator and must not
+allow group/other writes. The provider mounts its frozen generation, which is
+retained for container restart.
 
-The producer owns Hello, START, progress and reads; the shared service owns
-terminal HTTP delivery. For `local` and `mapped` routes, the producer preserves
-the API hostname and maps an explicit loopback peer address to Docker's
-`host-gateway`. The API must listen on an address reachable through that gateway;
-a host listener bound only to loopback is insufficient. `local` also joins the
-binding's selected Docker network. For `external` routes, the producer uses its
-own container network and DNS; the publisher's interface and resolver grants
-remain with the shared service. Literal loopback API origins and unspecified
-peer addresses are refused. These settings preserve the configured API origin
-and TLS trust; successful input freezing does not establish API reachability.
+The provider owns Hello, START, progress and reads; the outbox owns terminal
+HTTP delivery after its durable acknowledgement. Both use the shared API proxy.
+Freezing inputs does not establish API reachability.
 
 ### Build and inspect
 
@@ -100,13 +108,13 @@ have independent input identities; a matching image can be reused across
 unrelated commits. Image builds use `--pull=false --network none` and do not
 request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
 
-Select the same shared definition and binding for preview and startup:
+Select the same shared service settings for preview and startup:
 
 ```sh
 make provider/deployment/config DEPLOYMENT=example \
-  DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=example
+  SHARED_SETTINGS=/absolute/shared-settings.toml
 make provider/deployment/up DEPLOYMENT=example \
-  DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=example
+  SHARED_SETTINGS=/absolute/shared-settings.toml
 ```
 
 Preview requires the input-matched provider image because it executes its
@@ -241,9 +249,10 @@ not prove API completion. The shared service owns publication, retries and
 pending or held obligations. Scientific execution is never replayed to recover a
 terminal report.
 
-While intake is full or temporarily unavailable, the provider retains the result
-in memory, retries the same bytes and pauses new admissions across lanes. A lost
-acknowledgment can be retried safely: the shared queue deduplicates exact outcomes.
+While intake is full or temporarily unavailable, the affected lane retains the
+result in memory and retries the same handoff. A lost
+acknowledgment can be retried safely: the shared queue deduplicates the identical
+outcome and publication inputs.
 If the producer dies before receiving an acknowledgment, the Attempt may remain
 unresolved. The provider does not infer failure from a missing queue row or
 synthesize an orphan FAIL. API expiry remains server-owned; this work does not

@@ -51,7 +51,7 @@ class ProviderRouteFixtureTests(unittest.TestCase):
         self.assertEqual(policy['delivery'], self.original['delivery'])
         self.assertEqual(policy['implementations'], self.original['implementations'])
         provider = overlay['services']['provider']
-        self.assertEqual(set(overlay['services']), {'provider', 'api', 'api-init'})
+        self.assertEqual(set(overlay['services']), {'provider', 'delivery', 'api', 'api-init'})
         self.assertEqual(len(provider['volumes']), 1)
         mount = provider['volumes'][0]
         self.assertTrue(mount['read_only'])
@@ -59,6 +59,8 @@ class ProviderRouteFixtureTests(unittest.TestCase):
         proxy_role, = provider['depends_on']
         self.assertEqual(proxy_role, 'api')
         self.assertEqual(provider['depends_on'][proxy_role], {'condition': 'service_healthy'})
+        self.assertEqual(overlay['services']['delivery']['volumes'], [mount])
+        self.assertEqual(overlay['services']['delivery']['depends_on'], provider['depends_on'])
         proxy = overlay['services'][proxy_role]
         self.assertEqual(proxy['labels']['io.magnet.deployment'], self.inputs['project'])
         self.assertEqual(proxy['image'], self.inputs['image'])

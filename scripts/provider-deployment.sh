@@ -48,16 +48,15 @@ reject_command_line_input() {
     reject_command_line_input IMPLEMENTATION "${IMPLEMENTATION_INPUT_ORIGIN:-}"
 
 if [[ "$action" == config || "$action" == up ]]; then
-    [[ "${DELIVERY_BINDINGS_INPUT_ORIGIN:-}" == 'command line' && \
-        "${DELIVERY_BINDING_INPUT_ORIGIN:-}" == 'command line' && \
-        -n "${DELIVERY_BINDING_INPUT:-}" ]] || fail \
-        'Select shared delivery with DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name> on this make command.'
-    [[ "${DELIVERY_BINDINGS_INPUT:-}" == /* && \
-        "${DELIVERY_BINDINGS_INPUT}" != *[$'\r\n,']* ]] || fail \
-        'Cannot select delivery bindings: use an absolute definition path without commas or line breaks.'
+    [[ "${SHARED_SETTINGS_INPUT_ORIGIN:-}" == 'command line' && \
+        "${SHARED_SETTINGS_INPUT:-}" == /* && \
+        "${SHARED_SETTINGS_INPUT}" != *[$'\r\n,']* ]] || fail \
+        'Select the shared service settings with SHARED_SETTINGS=/absolute/settings.toml on this make command.'
+    [[ -f "$SHARED_SETTINGS_INPUT" && ! -L "$SHARED_SETTINGS_INPUT" && \
+        "$(realpath -m -- "$SHARED_SETTINGS_INPUT")" == "$SHARED_SETTINGS_INPUT" ]] || fail \
+        'Cannot select shared service settings: use a canonical regular file without symlinks.'
 else
-    reject_command_line_input DELIVERY_BINDINGS "${DELIVERY_BINDINGS_INPUT_ORIGIN:-}"
-    reject_command_line_input DELIVERY_BINDING "${DELIVERY_BINDING_INPUT_ORIGIN:-}"
+    reject_command_line_input SHARED_SETTINGS "${SHARED_SETTINGS_INPUT_ORIGIN:-}"
 fi
 
 reject_non_deployment_inputs() {
@@ -2881,27 +2880,31 @@ freeze_implementation_input_bundle() {
 
 run_provider_input_helper() {
     local deployment=$1 project=$2 image=$3 stage=$4 mode=$5 runtime_bundle=$6
-    local validator="$project-startup-validation" status=0 path validation_project
-    local -a arguments=(provider-inputs paths /input/delivery-bindings.toml "$DELIVERY_BINDING_INPUT")
-    local -a mounts=(--mount "type=bind,src=$stage/.inputs/delivery-bindings.toml,dst=/input/delivery-bindings.toml,readonly")
+    local validator="$project-startup-validation" status=0 path
+    local -a arguments=(provider-inputs paths /input/provider-api.toml)
+    local -a mounts=(--mount "type=bind,src=$stage/.inputs/provider-api.toml,dst=/input/provider-api.toml,readonly")
     if [[ "$mode" == capture ]]; then
         local live_config="$repo_root/config/deployments/$deployment"
-        arguments=(provider-inputs capture /input/provider-policy.toml /input/live-bindings.toml /output)
+        local api_config="$repo_root/secrets/deployments/$deployment/api.toml"
+        [[ -f "$api_config" && ! -L "$api_config" ]] || fail \
+            'Cannot freeze provider inputs: the private provider API settings file is missing or is not a regular file.'
+        arguments=(provider-inputs capture /input/provider-policy.toml /input/provider-api.toml /input/shared-settings.toml /output)
         mounts=(--mount "type=bind,src=$live_config/provider.toml,dst=/input/provider-policy.toml,readonly" \
-            --mount "type=bind,src=$DELIVERY_BINDINGS_INPUT,dst=/input/live-bindings.toml,readonly" \
+            --mount "type=bind,src=$api_config,dst=/input/provider-api.toml,readonly" \
+            --mount "type=bind,src=$SHARED_SETTINGS_INPUT,dst=/input/shared-settings.toml,readonly" \
             --mount "type=bind,src=$stage/.inputs,dst=/output")
     elif [[ "$mode" == freeze ]]; then
-        validation_project="$(validation_project_for_bundle "$project" "$runtime_bundle")" || return
-        arguments=(provider-inputs freeze /input/provider-policy.toml /input/delivery-bindings.toml \
-            "$DELIVERY_BINDING_INPUT" /output "$runtime_bundle" "$image" "$project" "$deployment" "$validation_project")
+        arguments=(provider-inputs freeze /input/provider-policy.toml /input/provider-api.toml \
+            /input/shared-settings.toml /output "$runtime_bundle")
         mounts+=(--mount "type=bind,src=$stage/.inputs/provider-policy.toml,dst=/input/provider-policy.toml,readonly" \
+            --mount "type=bind,src=$stage/.inputs/shared-settings.toml,dst=/input/shared-settings.toml,readonly" \
             --mount "type=bind,src=$stage/config,dst=/output/config" \
             --mount "type=bind,src=$stage/secrets,dst=/output/secrets")
         local -a selected_paths=()
         mapfile -d '' -t selected_paths < "$stage/.inputs/paths"
         for path in "${selected_paths[@]}"; do
             [[ -f "$path" && ! -L "$path" ]] || fail \
-                'Cannot freeze the selected API inputs: a credential, CA certificate or resolver is not a regular non-symlink file.'
+                'Cannot freeze the selected API inputs: a credential or CA certificate is not a regular non-symlink file.'
             mounts+=(--mount "type=bind,src=$path,dst=/grants$path,readonly")
         done
     fi
@@ -2923,6 +2926,33 @@ run_provider_input_helper() {
     reconcile_owned_provider_validation_container "$deployment" "$project" "$validator"
     bundle_may_be_referenced=0
     return "$status"
+}
+
+require_shared_socket_volumes() {
+    local composition=$1 selected volume observed status=0
+    selected="$(python3 -B -P -c '
+import json, re, sys
+try:
+    volumes = json.load(open(sys.argv[1], encoding="utf-8"))["volumes"]
+    if len(volumes) != 2:
+        raise ValueError()
+    for item in volumes.values():
+        name = item["name"]
+        if item.get("external") is not True or not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
+            raise ValueError()
+        print(name)
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+' "$composition")" || fail \
+        'Cannot use shared sockets: the selected shared-volume grants could not be read. No existing provider was stopped.'
+    while IFS= read -r volume; do
+        status=0
+        observed="$(run_bounded 60s docker volume inspect --format '{{.Name}}' "$volume")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot use shared sockets: a selected shared volume is unavailable. Start the shared services first. No existing provider was stopped.'
+        [[ "$observed" == "$volume" ]] || fail \
+            'Cannot use shared sockets: Docker did not confirm the selected volume. No existing provider was stopped.'
+    done <<< "$selected"
 }
 
 stage_deployment_input_bundle() {
@@ -2956,8 +2986,7 @@ stage_deployment_input_bundle() {
     local generated
     for generated in "$stage_output/config/provider.toml" "$stage_output/config/delivery.compose.json" \
         "$stage_output/config/validation-route.compose.json" \
-        "$stage_output/secrets/provider.signing.private.json" "$stage_output/config/server-a-ca.crt" \
-        "$stage_output/config/api-resolv.conf"; do
+        "$stage_output/secrets/provider.signing.private.json" "$stage_output/config/server-a-ca.crt"; do
         [[ ! -e "$generated" ]] || provider_input_apply_file_acl "$generated" || return
     done
     rm -rf -- "$stage_output/.inputs" || return
@@ -3672,19 +3701,6 @@ except (AttributeError, KeyError, TypeError, ValueError):
 ' "$project" "$deployment" "$image" "$role" "$binding"
 }
 
-start_api_route() {
-    local deployment=$1 project=$2 composition=$3 image=$4 effect_state=$5 service status=0
-    require_frozen_volume_ownership "$deployment" "$project" "$composition" "$effect_state"
-    service="$(api_route_service "$project" "$composition" "$deployment" "$image")" || fail \
-        'Cannot start the API route: its frozen composition does not identify exactly one proxy.' "$effect_state"
-    run_captured_deployment_compose 3m "$project" "$composition" \
-        up -d --wait --wait-timeout "$provider_startup_wait_seconds" --no-build --pull never "$service" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot start the API route: proxy readiness was not confirmed.' "$effect_state"
-    require_running_service_image "$project" "$composition" "$service" "$image" \
-        "$effect_state The API route may have started; its state must be inspected." "$deployment"
-}
-
 # Ownership was admitted before this call. Stop without an automatic kill,
 # then require the exact incumbent's clean exit before changing its runners.
 stop_provider_and_require_stable_stop() {
@@ -4002,6 +4018,7 @@ run_deployment_up() (
         'Cannot begin provider replacement: the validation route composition could not be rendered. No existing provider was stopped.'
     freeze_compose_snapshot "$bundle_stage/validation-route.compose.yml" "$validation_rendered" || fail \
         'Cannot begin provider replacement: the validation route snapshot could not be frozen. No existing provider was stopped.'
+    require_shared_socket_volumes "$bundle_stage/config/delivery.compose.json"
     status=0
     publish_deployment_input_bundle \
         "$bundle_stage" "$bundle_directory" || status=$?
@@ -4029,8 +4046,7 @@ run_deployment_up() (
     validation_snapshot="$bundle_directory/validation-route.compose.yml"
     validation_started=1
     reconcile_validation_route "$deployment" "$validation_project" "$validation_snapshot"
-    start_api_route "$deployment" "$validation_project" "$validation_snapshot" "$provider_image_id" \
-        'No existing provider was stopped.'
+    require_shared_socket_volumes "$bundle_directory/config/delivery.compose.json"
     run_captured_deployment_compose 60s "$validation_project" "$validation_snapshot" \
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \
@@ -4046,6 +4062,7 @@ run_deployment_up() (
     # Use the same frozen candidate network, mounts and identity before the
     # incumbent is stopped. This signed read creates no Attempt or model work.
     status=0
+    require_shared_socket_volumes "$bundle_directory/config/delivery.compose.json"
     run_captured_deployment_compose 60s "$validation_project" "$validation_snapshot" \
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \
@@ -4071,9 +4088,6 @@ run_deployment_up() (
         "$deployment" "$project" "$composition_snapshot"
 
     repair_temporary_volumes "$deployment" "$project"
-
-    start_api_route "$deployment" "$project" "$composition_snapshot" "$provider_image_id" \
-        'The incumbent provider is stopped or absent.'
 
     reconcile_selected_runners \
         "$project" "$composition_snapshot" runner_images "$deployment"
@@ -4373,7 +4387,8 @@ initialize_deployment() {
     visit_provider_implementations with_implementation_initialization_paths \
         describe_implementation_initialization "$config_directory" "$secret_directory"
     printf '%s\n' \
-        '  Select API identity, routing and trust with DELIVERY_BINDINGS=/absolute/bindings.toml DELIVERY_BINDING=<name> on config/up.'
+        "  Create private API settings: secrets/deployments/$deployment/api.toml (see README)" \
+        '  Select shared sockets with SHARED_SETTINGS=/absolute/settings.toml on config/up.'
 }
 
 resolve_observed_deployment() {

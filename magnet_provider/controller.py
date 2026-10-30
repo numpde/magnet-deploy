@@ -16,7 +16,7 @@ from provider_core.attempt_request import start_body
 from provider_core.controller import (
     ActiveStartReplayHeld, AttemptController, ControllerFailed, LiveStartPolicy, StartDeferred,
 )
-from provider_core.delivery_client import DeliveryClient
+from provider_core.shared_delivery_client import SharedDeliveryClient
 from provider_core.execution import (
     AttemptExecutor, ConditionRecovery, ExecutionFailed, ExecutionStopped,
     ObservationGapExpired, ObservationRecovery,
@@ -56,7 +56,7 @@ def lane_scope(lane: RunningAnalysisLane, api_origin: str) -> RecoveryScope:
 
 async def run_selected_job(
     selection: DiscoveredJob, *, lane: RunningAnalysisLane, intake_api: ProviderAPI,
-    new_attempt_api: Callable[[], ProviderAPI], new_delivery_client: Callable[[], DeliveryClient],
+    new_attempt_api: Callable[[], ProviderAPI], new_delivery_client: Callable[[], SharedDeliveryClient],
     claims: AttemptClaims, retain_controller: Callable[[AttemptController], None],
     status_board: AnalysisLaneStatusBoard, forced_shutdown: asyncio.Event, pace: ProviderPace,
 ) -> SelectedJobDisposition:
@@ -106,7 +106,7 @@ async def run_selected_job(
 
 async def _run_selected_job(
     selection: DiscoveredJob, *, lane: RunningAnalysisLane, intake_api: ProviderAPI,
-    new_attempt_api: Callable[[], ProviderAPI], new_delivery_client: Callable[[], DeliveryClient],
+    new_attempt_api: Callable[[], ProviderAPI], new_delivery_client: Callable[[], SharedDeliveryClient],
     claims: AttemptClaims, retain_controller: Callable[[AttemptController], None],
     status_board: AnalysisLaneStatusBoard, forced_shutdown: asyncio.Event, pace: ProviderPace,
 ) -> SelectedJobDisposition:

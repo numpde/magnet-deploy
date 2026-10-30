@@ -192,12 +192,12 @@ mkdir -p \
     "$fixture/secrets/deployments/test/implementations/embedded_fixture"
 write_fixture selected-ca.crt $'fixture CA\n'
 write_fixture selected-credential.json $'{"fixture": true}\n'
-write_fixture delivery-bindings.toml $'definition = "captured"\n'
-export DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDINGS_INPUT="$fixture/delivery-bindings.toml"
-export DELIVERY_BINDING_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT=selected
+write_fixture secrets/deployments/test/api.toml $'definition = "captured"\n'
+write_fixture shared-settings.toml $'settings = "captured"\n'
+export SHARED_SETTINGS_INPUT_ORIGIN=undefined SHARED_SETTINGS_INPUT="$fixture/shared-settings.toml"
 export FAKE_DELIVERY_CREDENTIAL="$fixture/selected-credential.json" FAKE_DELIVERY_CA="$fixture/selected-ca.crt"
-export FAKE_DELIVERY_DEFINITION="$fixture/delivery-bindings.toml"
-chmod 0600 "$fixture/delivery-bindings.toml" "$fixture/config/deployments/test/provider.toml"
+export FAKE_DELIVERY_DEFINITION="$fixture/secrets/deployments/test/api.toml"
+chmod 0600 "$fixture/secrets/deployments/test/api.toml" "$fixture/shared-settings.toml" "$fixture/config/deployments/test/provider.toml"
 
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
@@ -742,7 +742,7 @@ run_named_deployment_action() {
     env \
         PATH="$test_tools:$PATH" IMAGE_PLATFORM=linux/amd64 \
         DEPLOYMENT_INPUT=test DEPLOYMENT_INPUT_ORIGIN='command line' \
-        DELIVERY_BINDINGS_INPUT_ORIGIN='command line' DELIVERY_BINDING_INPUT_ORIGIN='command line' \
+        SHARED_SETTINGS_INPUT_ORIGIN='command line' \
         XDG_RUNTIME_DIR="$work/runtime" \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
@@ -772,6 +772,11 @@ run_deployment_config() {
 
 # A preview resolves the provider image, freezes selected inputs and removes its private staging.
 write_fixture unrelated.txt $'dirty preview\n'
+ln -s "$fixture/shared-settings.toml" "$work/shared-settings-link.toml"
+run_deployment_config SHARED_SETTINGS_INPUT="$work/shared-settings-link.toml"
+[[ "$config_status" != 0 && "$(<"$config_stderr")" == *'canonical regular file without symlinks'* ]] ||
+    fail 'provider preview accepted symlinked shared settings'
+assert_file_excludes "$docker_log" ' run ' 'symlinked shared settings started a helper'
 run_deployment_config
 mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
 [[ "$config_status" == 0 && "$(<"$config_stderr")" == *'Preview only:'* && \
@@ -791,15 +796,15 @@ mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
     fail 'successful preview retained its private input staging'
 run_deployment_config FAKE_DELIVERY_MUTATE_DEFINITION=1
-[[ "$config_status" == 0 && "$(<"$fixture/delivery-bindings.toml")" == 'definition = "changed"' ]] ||
+[[ "$config_status" == 0 && "$(<"$fixture/secrets/deployments/test/api.toml")" == 'definition = "changed"' ]] ||
     fail 'preview did not freeze the captured definition across source mutation'
 assert_file_contains "$docker_log" "dst=/grants$fixture/selected-credential.json,readonly" \
     'freeze did not receive the exact selected credential grant'
 assert_file_contains "$docker_log" "dst=/grants$fixture/selected-ca.crt,readonly" \
     'freeze did not receive the exact selected CA grant'
 assert_file_excludes "$docker_log" '/unselected/' 'helper received an unselected trust input'
-git -C "$fixture" restore -- delivery-bindings.toml
-chmod 0600 "$fixture/delivery-bindings.toml"
+printf '%s\n' 'definition = "captured"' > "$fixture/secrets/deployments/test/api.toml"
+chmod 0600 "$fixture/secrets/deployments/test/api.toml"
 
 git -C "$fixture" restore -- unrelated.txt
 
@@ -1066,6 +1071,28 @@ assert_file_excludes "$docker_log" ' up -d ' \
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
     fail 'a retired failed freezer left unpublished inputs'
 
+for missing_shared_volume in fixture-proxy-socket fixture-outbox-socket; do
+    run_deployment_up FAKE_SHARED_VOLUME_MISSING="$missing_shared_volume"
+    [[ "$up_status" != 0 && "$(<"$up_stderr")" == *'selected shared volume is unavailable'* ]] ||
+        fail 'a missing shared socket volume did not refuse provider replacement'
+    assert_file_excludes "$docker_log" ' run --name ' \
+        'a missing shared socket volume started a one-off validator'
+    assert_file_excludes "$docker_log" ' stop --timeout -1 provider' \
+        'a missing shared socket volume stopped the incumbent'
+done
+
+for missing_shared_volume in fixture-proxy-socket fixture-outbox-socket; do
+    run_deployment_up FAKE_SHARED_VOLUME_DISAPPEARS="$missing_shared_volume"
+    [[ "$up_status" != 0 && "$(<"$up_stderr")" == *'selected shared volume is unavailable'* ]] ||
+        fail 'a shared socket volume lost after startup validation did not refuse the signed read'
+    assert_file_contains "$docker_log" ' validate-startup ' 'the disappearing-volume witness did not reach startup validation'
+    assert_file_excludes "$docker_log" ' check-api ' 'a missing shared socket volume reached the signed read'
+    assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'a missing shared socket volume stopped the incumbent'
+    assert_file_excludes "$docker_log" 'volume create' 'provider validation created a shared volume'
+    find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -maxdepth 1 -type d -name 'generation-*' \
+        -exec chmod -R u+w {} \; -exec rm -rf {} \;
+done
+
 run_deployment_up \
     FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-lifetime\n'
 [[ "$up_status" != 0 && \
@@ -1167,16 +1194,20 @@ mapfile -t input_bundles < <(
 )
 [[ "$up_status" == 0 && ! -s "$up_stderr" ]] ||
     fail "provider replacement did not reach healthy readiness: $(<"$up_stderr")"
-assert_file_contains "$docker_log" 'up -d --wait --wait-timeout 120 --no-build --pull never api' \
-    'provider replacement did not establish the isolated validation API proxy'
+assert_file_contains "$docker_log" 'volume inspect --format {{.Name}} fixture-proxy-socket' \
+    'provider replacement did not inspect the shared proxy volume'
+assert_file_contains "$docker_log" 'volume inspect --format {{.Name}} fixture-outbox-socket' \
+    'provider replacement did not inspect the shared outbox volume'
+assert_file_excludes "$docker_log" 'up -d --wait --wait-timeout 120 --no-build --pull never api' \
+    'provider replacement started a private API proxy'
 assert_file_contains "$docker_log" 'validation-route.compose.yml' \
     'signed validation did not use its isolated frozen route snapshot'
-validation_start_line=$(first_file_line "$docker_log" 'up -d --wait --wait-timeout 120 --no-build --pull never api')
+validation_start_line=$(first_file_line "$docker_log" 'volume inspect --format {{.Name}} fixture-proxy-socket')
 validation_read_line=$(first_file_line "$docker_log" 'check-api /run/config/magnet-provider/provider.toml')
 validation_cleanup_line=$(awk -v start="$validation_read_line" 'NR > start && /validation-route[.]compose[.]yml down --volumes --remove-orphans/ {print NR; exit}' "$docker_log")
 provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout -1 provider')
 [[ -n "$validation_cleanup_line" ]] && (( validation_start_line < validation_read_line && validation_read_line < validation_cleanup_line && validation_cleanup_line < provider_stop_line )) ||
-    fail 'validation proxy was not established and retired around the signed read before incumbent stop'
+    fail 'shared-volume inspection and validation cleanup did not surround the signed read before incumbent stop'
 [[ ${#input_bundles[@]} -eq 1 && ! -e "$input_bundle" && \
     ! -e "$stale_stage" && "$(stat -Lc '%a' "$external_sentinel")" == 400 && \
     "$(<"$external_sentinel")" == unchanged ]] ||
@@ -1185,27 +1216,38 @@ assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
 route_container_id=$(printf 'd%.0s' {1..64})
 route_status_row=$'service=api\toneoff=False\tdeployment=test\tid='"$route_container_id"$'\timage=fixture\tinputs=\trevision=\ttarget=\tstate=running\tstatus=healthy\tcheckout='"$fixture"
-route_receipt=$'magnet-deploy-provider-test\tproxy\tfixture\ttest\t'"${input_bundles[0]}/compose.yml"$'\t'"$provider_image_id"
+status_old_bundle="$fixture/secrets/deployments/test/bundles/generation-status"
+mkdir "$status_old_bundle"
+printf 'retained historical API composition\n' > "$status_old_bundle/compose.yml"
+route_receipt=$'magnet-deploy-provider-test\tproxy\tfixture\ttest\t'"$status_old_bundle/compose.yml"$'\t'"$provider_image_id"
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="$route_status_row" FAKE_ROUTE_INSPECTION="$route_receipt"
 [[ "$deployment_action_status" == 0 && "$(<"$up_stdout")" == *'service=api'* ]] ||
     fail "provider status did not recognize the route in its retained frozen plan: $(<"$up_stderr")"
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="$route_status_row" \
     FAKE_ROUTE_INSPECTION="${route_receipt/$'\tfixture\t'/$'\tforeign\t'}"
 [[ "$deployment_action_status" != 0 ]] ||
     fail 'provider status accepted a route container with a foreign binding receipt'
 run_named_deployment_action status "$up_stdout" "$up_stderr" \
-    DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
     FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_DOCKER_PS_OUTPUT="${route_status_row/service=api/service=unapproved-name}" \
     FAKE_ROUTE_INSPECTION="$route_receipt" FAKE_ROUTE_SERVICE_NAME=unapproved-name
 [[ "$deployment_action_status" != 0 ]] ||
     fail 'provider status accepted a route outside the SDK stable service names'
+run_named_deployment_action status "$up_stdout" "$up_stderr" \
+    SHARED_SETTINGS_INPUT_ORIGIN=undefined \
+    FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+    FAKE_DOCKER_PS_OUTPUT="$route_status_row" FAKE_ROUTE_INSPECTION="$route_receipt" \
+    FAKE_ROUTE_BAD_DEPENDENCY=1
+[[ "$deployment_action_status" != 0 ]] ||
+    fail 'provider status accepted a historical API route without its completed initializer'
+rm -rf "$status_old_bundle"
 provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout -1 provider')
 runner_reconciliation_line=$(first_file_line "$docker_log" \
     'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01')
@@ -1224,12 +1266,17 @@ run_deployment_up \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
 [[ "$up_status" == 0 && -f "$retired_api_receipt" && ! -e "$retired_api_bundle" ]] ||
     fail 'provider replacement did not retire the unused old API volume before pruning its frozen inputs'
+assert_file_excludes "$docker_log" 'volume rm fixture-proxy-socket' \
+    'old API retirement attempted to remove the shared proxy socket'
+assert_file_excludes "$docker_log" 'volume rm fixture-outbox-socket' \
+    'old API retirement attempted to remove the shared outbox socket'
 
 rm -f "$retired_api_receipt"
 mkdir "$retired_api_bundle"
 printf 'retained old composition\n' > "$retired_api_bundle/compose.yml"
 run_deployment_up \
     FAKE_OLD_API_VOLUME=magnet-deploy-provider-test-route-fixture \
+    FAKE_CURRENT_EXTERNAL_VOLUME=magnet-deploy-provider-test-route-fixture \
     FAKE_OLD_API_REMOVED="$retired_api_receipt" \
     FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
     FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
@@ -1272,8 +1319,10 @@ for retirement_failure in borrower foreign inspect replaced remove remove-after 
         [[ ! -f "$retired_api_receipt" ]] ||
             fail "old API retirement removed a volume after $retirement_failure"
     fi
-    assert_file_excludes "$docker_log" 'volume rm fixture-delivery-ipc' \
-        'old API retirement attempted to remove shared delivery storage'
+    assert_file_excludes "$docker_log" 'volume rm fixture-proxy-socket' \
+        'old API retirement attempted to remove the shared proxy socket'
+    assert_file_excludes "$docker_log" 'volume rm fixture-outbox-socket' \
+        'old API retirement attempted to remove the shared outbox socket'
     if [[ "$retirement_failure" == replaced ]]; then
         assert_file_contains "$up_stderr" 'changed during inspection' \
             'old API replacement lost its ownership-change diagnosis'
@@ -1309,14 +1358,10 @@ for stop_status in 124 130 143; do
 done
 
 run_deployment_up FAKE_DOCKER_COMPOSE_UP_STATUS=7
-[[ "$up_status" == 7 ]] || fail 'failed validation proxy startup did not fail the deployment'
-assert_file_excludes "$docker_log" ' check-api ' 'failed validation proxy startup reached the signed read'
-assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'failed validation proxy startup stopped the incumbent'
-
-run_deployment_up FAKE_ROUTE_BAD_DEPENDENCY=1
-[[ "$up_status" != 0 ]] || fail 'validation route without completed initializer dependency was accepted'
-assert_file_excludes "$docker_log" ' up -d ' 'invalid initializer dependency started a route or provider'
-assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'invalid initializer dependency stopped the incumbent'
+[[ "$up_status" == 7 && "$(<"$up_stderr")" == *'runner reconciliation did not complete'* ]] ||
+    fail 'failed runner reconciliation lost its stopped-provider diagnosis'
+assert_file_contains "$docker_log" ' check-api ' 'runner reconciliation preceded the signed candidate read'
+assert_file_excludes "$docker_log" '--force-recreate provider' 'failed runner reconciliation started the provider'
 
 run_deployment_up FAKE_DOCKER_DOWN_STATUS=7
 [[ "$up_status" != 0 ]] || fail 'unconfirmed validation route cleanup allowed provider replacement'
@@ -1328,13 +1373,6 @@ run_deployment_up FAKE_VALIDATION_FOREIGN=1
 [[ "$up_status" != 0 ]] || fail 'foreign validation-project container was accepted for cleanup'
 assert_file_excludes "$docker_log" ' down --volumes --remove-orphans' 'foreign validation-project container reached removal'
 assert_file_excludes "$docker_log" 'stop --timeout -1 provider' 'foreign validation-project container stopped the incumbent'
-
-for collision in validation production; do
-    run_deployment_up FAKE_FOREIGN_VOLUME_MODE="$collision"
-    [[ "$up_status" != 0 ]] || fail "foreign $collision route volume was accepted"
-    assert_file_contains "$up_stderr" 'ownership does not match this deployment' "foreign $collision volume refusal lost its reason"
-    assert_file_excludes "$docker_log" 'stop --timeout -1 provider' "foreign $collision volume stopped the incumbent"
-done
 
 readonly orphan_generation="$fixture/secrets/deployments/test/bundles/generation-orphan"
 mkdir "$orphan_generation"
@@ -1691,7 +1729,7 @@ run_provider_bootstrap() {
     : > "$docker_log"
     rm -f "$work/proof-count" "$work/proof-project" "$work/route-project" "$work/proof-route-started" "$work/proof-fixture-started"
     run_named_deployment_action provider-check "$work/proof.stdout" "$work/proof.stderr" \
-        DELIVERY_BINDINGS_INPUT_ORIGIN=undefined DELIVERY_BINDING_INPUT_ORIGIN=undefined \
+        SHARED_SETTINGS_INPUT_ORIGIN=undefined \
         DEPLOYMENT_INPUT_ORIGIN=undefined DEPLOYMENT_INPUT='' \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \

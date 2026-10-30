@@ -409,6 +409,79 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(controller.shutdown_ready)
         self.assertEqual(s.claims.live_owners(), ())
 
+    async def test_shared_intake_full_then_lost_ack_retries_identical_handoff(self):
+        from provider_core.api_config import ApiPublicationMaterial
+        from provider_core.attempt_record import TerminalOperation
+        from provider_core.attempt_request import fail_body
+        from provider_core.delivery_handoff import DeliveryHandoff
+        from provider_core.delivery_store import DeliveryOutcome, DeliveryQueue, QueueLimits
+        from provider_core.shared_delivery_client import SharedDeliveryClient
+        from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
+        from test_provider_process import _credential
+
+        root = Path(self.directory.name)
+        state, ipc = root / 'state', root / 'ipc'
+        state.mkdir(mode=0o700)
+        ipc.mkdir(mode=0o700)
+        socket_path = ipc / 'outbox.sock'
+        credential = _credential(Ed25519PrivateKey.generate(), provider_ref=PROVIDER,
+                                 credential_ref='credential:run-fixture-ed25519')
+        material = ApiPublicationMaterial(ORIGIN, 'run', 'dev-local', PROVIDER, 1, 1, credential, None)
+        queue = DeliveryQueue(state, limits=QueueLimits(1, 8192, 1, 8192))
+        old_attempt = 'execution_attempt:sha256:' + 'a' * 64
+        old = DeliveryOutcome(ORIGIN, PROVIDER, 'job:older', old_attempt, TerminalOperation.FAIL,
+                              fail_body(old_attempt, 'provider_interrupted', 'fixture'))
+        queue.enqueue_handoff(DeliveryHandoff(old, material))
+        full, accepted = asyncio.Event(), asyncio.Event()
+
+        class LostAckInbox(SharedDeliveryInbox):
+            def __init__(self):
+                super().__init__(queue, SharedDeliverySocket(socket_path, None), request_seconds=2,
+                                 on_accepted=lambda _item: accepted.set(), on_failure=lambda *_args: None)
+                self.bodies, self.dropped = [], False
+
+            async def _dispatch(self, endpoint, request, body):
+                self.bodies.append(body)
+                return await super()._dispatch(endpoint, request, body)
+
+            async def _respond(self, connection, writer, status, document):
+                if status == 429:
+                    full.set()
+                if status == 200 and not self.dropped:
+                    self.dropped = True
+                    writer.close()
+                    await writer.wait_closed()
+                    return
+                await super()._respond(connection, writer, status, document)
+
+        inbox = LostAckInbox()
+        await inbox.start()
+        s = self.scenario
+        s.delivery = lambda: SharedDeliveryClient(DeliveryEndpoint(ORIGIN, PROVIDER, socket_path), material,
+                                                   exchange_seconds=1, retirement_seconds=1)
+        task = None
+        try:
+            with patch('provider_core.execution.random.uniform', return_value=.001):
+                task = asyncio.create_task(s.run())
+                await asyncio.wait_for(full.wait(), 2)
+                self.assertFalse(s.controllers[0].shutdown_ready)
+                queue.remove_published(old)
+                await asyncio.wait_for(accepted.wait(), 2)
+                result = await asyncio.wait_for(task, 5)
+            self.assertEqual(SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL, result)
+            self.assertGreaterEqual(len(inbox.bodies), 3)
+            self.assertTrue(all(body == inbox.bodies[0] for body in inbox.bodies))
+            retained = queue.next_pending_handoff(ORIGIN, PROVIDER)
+            self.assertEqual(credential, retained.publication.credential_bytes)
+            self.assertEqual(1, s.order.count('execute'))
+            self.assertTrue(s.controllers[0].shutdown_ready)
+        finally:
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            await inbox.close()
+            queue.close()
+
     async def test_nonretryable_start_responses_preserve_disposition_and_uncertainty(self):
         # These 404 and unrecognized 400 replies do not prove no domain change.
         # Their exact campaigns stay excluded after physical cleanup.

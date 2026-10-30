@@ -36,6 +36,8 @@ from unittest.mock import AsyncMock, call, Mock, patch, sentinel
 
 import magnet_provider.provider_events as _events
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography import x509
+from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
@@ -173,7 +175,7 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
         async def read(api, **_query):
             readers.append(api)
 
-        with patch("magnet_provider.provider_process._load_signing_credential", return_value=_signing_credential()), patch(
+        with patch("magnet_provider.provider_process._load_signing_credential", return_value=(_signing_credential(), b"credential")), patch(
             "provider_core.api_config.HttpTransport", wraps=HttpTransport,
         ) as transport, patch.object(ProviderAPI, "jobs", read):
             result = await _check_api(PRODUCT, self.config_path, maximum_shutdown_drain_seconds=330)
@@ -186,7 +188,7 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
 
     async def test_run_builds_transports_from_decoded_proxy_and_preserves_origin(self):
         loop = asyncio.get_running_loop()
-        with patch("magnet_provider.provider_process._load_signing_credential", return_value=_signing_credential()), patch(
+        with patch("magnet_provider.provider_process._load_signing_credential", return_value=(_signing_credential(), b"credential")), patch(
             "provider_core.api_config.HttpTransport", wraps=HttpTransport,
         ) as transport, patch("magnet_provider.provider_process.ProviderAPI", wraps=ProviderAPI) as api, patch(
             "magnet_provider.provider_process.run_with_shutdown_drain", new=AsyncMock(return_value=0),
@@ -201,6 +203,74 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
         for call in api.call_args_list:
             self.assertEqual(call.args[0].origin, "https://api.example.test")
 
+    async def test_outbox_receives_original_startup_credential_and_ca_after_files_change(self):
+        from provider_core.attempt_record import TerminalOperation
+        from provider_core.attempt_request import fail_body
+        from provider_core.delivery_store import DeliveryOutcome, DeliveryQueue, QueueLimits
+        from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state, ipc = root / "state", root / "ipc"
+            state.mkdir(mode=0o700)
+            ipc.mkdir(mode=0o700)
+            key = Ed25519PrivateKey.generate()
+            credential_bytes = _credential(key)
+            credential_path = root / "credential.json"
+            credential_path.write_bytes(credential_bytes)
+            name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fixture CA")])
+            certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+                           .public_key(key.public_key()).serial_number(1)
+                           .not_valid_before(datetime(2024, 1, 1, tzinfo=UTC))
+                           .not_valid_after(datetime(2034, 1, 1, tzinfo=UTC)).sign(key, None))
+            ca_bytes = certificate.public_bytes(Encoding.PEM)
+            ca_path = root / "ca.pem"
+            ca_path.write_bytes(ca_bytes)
+            socket_path = ipc / "outbox.sock"
+            config_path = root / "provider.toml"
+            config_path.write_text(_CONFIG.replace(
+                'origin = "https://api.example.test"',
+                f'origin = "https://api.example.test"\ntls_ca_certificate_path = "{ca_path}"',
+            ).replace('/run/provider-delivery/api.sock', str(socket_path)))
+            queue = DeliveryQueue(state, limits=QueueLimits(2, 8192, 2, 8192))
+            inbox = SharedDeliveryInbox(queue, SharedDeliverySocket(socket_path, None), request_seconds=5,
+                                        on_accepted=Mock(), on_failure=Mock())
+            await inbox.start()
+            attempt = "execution_attempt:sha256:" + "a" * 64
+            outcome = DeliveryOutcome("https://api.example.test", "provider:nmr-core", "job:queue", attempt,
+                                      TerminalOperation.FAIL, fail_body(attempt, "provider_interrupted", "fixture"))
+
+            async def submit_after_replacement(operations, **_settings):
+                credential_path.write_bytes(b"replacement credential")
+                ca_path.write_bytes(b"replacement CA")
+                lifecycle = operations.keywords["operations"][0][1]
+                client = lifecycle.keywords["new_delivery_client"]()
+                try:
+                    acknowledgement = await client.submit(outcome)
+                    self.assertEqual(acknowledgement["body_sha256"], outcome.body_sha256)
+                finally:
+                    await client.retire()
+                return 0
+
+            loop = asyncio.get_running_loop()
+            try:
+                with patch("magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH", credential_path), patch.object(
+                    AnalysisLaneService, "prepare",
+                ), patch.object(loop, "add_signal_handler"), patch.object(loop, "remove_signal_handler"), patch(
+                    "magnet_provider.provider_process.run_with_shutdown_drain", side_effect=submit_after_replacement,
+                ), patch("magnet_provider.provider_process._read_regular_file", wraps=_read_regular_file) as reads:
+                    self.assertEqual(await _run_provider(PRODUCT, config_path, maximum_shutdown_drain_seconds=330), 0)
+                read_paths = [arguments.args[0] for arguments in reads.call_args_list]
+                self.assertEqual(read_paths.count(credential_path), 1)
+                self.assertEqual(read_paths.count(ca_path), 1)
+                retained = queue.next_pending_handoff(outcome.api_origin, outcome.provider_ref)
+                self.assertEqual(retained.outcome, outcome)
+                self.assertEqual(retained.publication.credential_bytes, credential_bytes)
+                self.assertEqual(retained.publication.ca_bytes, ca_bytes)
+            finally:
+                await inbox.close()
+                queue.close()
+
 
 class ProviderApiReadCheckTests(_ProviderProcessTestCase):
     async def test_one_read_uses_configured_api_owner_and_retires_without_activation(self):
@@ -211,8 +281,8 @@ class ProviderApiReadCheckTests(_ProviderProcessTestCase):
         credential = _signing_credential()
         api = Mock(jobs=AsyncMock(), retire=AsyncMock())
         settings = Mock(identity=sentinel.identity, expected_topology="dev-local")
-        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, credential)) as load, patch(
-            "magnet_provider.provider_process._load_server_https_settings", return_value=sentinel.https,
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, credential, b"credential")) as load, patch(
+            "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
         ), patch("magnet_provider.provider_process._prepare_api_settings", return_value=settings) as prepare, patch(
             "magnet_provider.provider_process.ProviderAPI", return_value=api,
         ) as construct, patch("magnet_provider.provider_process.AnalysisLaneService.activate") as activate, patch(
@@ -236,8 +306,8 @@ class ProviderApiReadCheckTests(_ProviderProcessTestCase):
 
         failure = RuntimeError("private-api-marker")
         api = Mock(jobs=AsyncMock(side_effect=failure), retire=AsyncMock())
-        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential())), patch(
-            "magnet_provider.provider_process._load_server_https_settings",
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential(), b"credential")), patch(
+            "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
         ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
             "magnet_provider.provider_process.ProviderAPI", return_value=api,
         ):
@@ -252,8 +322,8 @@ class ProviderApiReadCheckTests(_ProviderProcessTestCase):
 
         failure = OSError(13, "private-retirement-marker")
         api = Mock(jobs=AsyncMock(), retire=AsyncMock(side_effect=failure))
-        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential())), patch(
-            "magnet_provider.provider_process._load_server_https_settings",
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential(), b"credential")), patch(
+            "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
         ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
             "magnet_provider.provider_process.ProviderAPI", return_value=api,
         ):
@@ -276,8 +346,8 @@ class ProviderApiReadCheckTests(_ProviderProcessTestCase):
             raise failure
 
         api = Mock(jobs=AsyncMock(), retire=AsyncMock(side_effect=retire))
-        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential())), patch(
-            "magnet_provider.provider_process._load_server_https_settings",
+        with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(_process_plan(drain_timeout=330), _signing_credential(), b"credential")), patch(
+            "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
         ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
             "magnet_provider.provider_process.ProviderAPI", return_value=api,
         ):
@@ -325,8 +395,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                 implementation = replace(_fixture_implementation(), prepare=lambda: parse(raw))
                 spec = _lane_spec(implementation, _lane_policy(), implementation.prepare)
                 configured = _process_plan(drain_timeout=330, spec=spec)
-                with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, _signing_credential())), patch(
-                    "magnet_provider.provider_process._load_server_https_settings",
+                with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, _signing_credential(), b"credential")), patch(
+                    "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
                 ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
                     "magnet_provider.analysis_lane_service._load_failure_policy", return_value=_FIXTURE_FAILURE_POLICY,
                 ), patch("magnet_provider.provider_process.ProviderLifetime") as lifetime, patch(
@@ -352,8 +422,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                 implementation = replace(_fixture_implementation(), prepare=lambda: parse(raw))
                 spec = _lane_spec(implementation, _lane_policy(), implementation.prepare)
                 configured = _process_plan(drain_timeout=330, spec=spec)
-                with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, _signing_credential())), patch(
-                    "magnet_provider.provider_process._load_server_https_settings",
+                with patch("magnet_provider.provider_process._load_startup_inputs", return_value=(configured, _signing_credential(), b"credential")), patch(
+                    "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
                 ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
                     "magnet_provider.analysis_lane_service._load_failure_policy", return_value=_FIXTURE_FAILURE_POLICY,
                 ), patch("magnet_provider.provider_process.ProviderLifetime") as lifetime, patch(
@@ -903,10 +973,10 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
 
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(config, credential),
+            return_value=(config, credential, b"credential"),
         ), patch(
             "magnet_provider.provider_process._load_server_https_settings",
-            side_effect=record("tls", ssl.create_default_context()),
+            side_effect=record("tls", (ssl.create_default_context(), None)),
         ), patch(
             "magnet_provider.provider_process._prepare_api_settings",
             side_effect=record("api", object()),
@@ -1139,7 +1209,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                 with self.subTest(credential_ref=credential.credential_ref):
                     with patch(
                         "magnet_provider.provider_process._load_signing_credential",
-                        return_value=credential,
+                        return_value=(credential, b"credential"),
                     ), self.assertRaises(_StartupValidationError) as raised:
                         _load_startup_inputs(
                             PRODUCT,
@@ -1218,7 +1288,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
             server_a_origin="http://api.example.test",
         )
         with self.assertRaises(ValueError):
-            _prepare_api_settings(config, _signing_credential(), _load_server_https_settings(config))
+            _prepare_api_settings(config, _signing_credential(), _load_server_https_settings(config)[0])
 
     def test_enforces_the_deployment_drain_maximum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1316,7 +1386,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                     credential_ref="credential:run-magnet-pa-a-ed25519",
                 )
             )
-            parsed = _load_signing_credential(path)
+            parsed, original = _load_signing_credential(path)
+            self.assertEqual(path.read_bytes(), original)
             self.assertEqual(parsed.profile, "run")
             self.assertEqual(parsed.provider_ref, "provider:magnet-pa-a")
             self.assertEqual(
@@ -1478,7 +1549,7 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
                 signals = []
                 loop = asyncio.get_running_loop()
                 with tempfile.TemporaryDirectory() as temporary, _process_patches_with_status(
-                    _load_startup_inputs=Mock(return_value=(configured, credential)),
+                    _load_startup_inputs=Mock(return_value=(configured, credential, b"credential")),
                     ProviderAPI=Mock(side_effect=lambda identity, _transport, *, expected_topology: ProviderAPI(
                         identity, _HelloTransport(handle), expected_topology=expected_topology,
                     )),
@@ -1864,9 +1935,9 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
 
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(plan, credential),
+            return_value=(plan, credential, b"credential"),
         ), patch(
-            "magnet_provider.provider_process._load_server_https_settings"
+            "magnet_provider.provider_process._load_server_https_settings", return_value=(sentinel.https, None),
         ), patch(
             "magnet_provider.provider_process._prepare_api_settings"
         ), patch(
@@ -1898,7 +1969,7 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
 
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(_process_plan(drain_timeout=330), _signing_credential()),
+            return_value=(_process_plan(drain_timeout=330), _signing_credential(), b"credential"),
         ), patch.object(AnalysisLaneService, "prepare"), patch.object(
             loop, "add_signal_handler", side_effect=(None, primary),
         ), patch.object(
@@ -2370,6 +2441,7 @@ def _startup_patches(
             return_value=(
                 _process_plan(drain_timeout=330, spec=spec),
                 _signing_credential(),
+                b"credential",
             )
         ),
         ProviderAPI=Mock(side_effect=_process_api_factory(events)),

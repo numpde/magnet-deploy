@@ -83,14 +83,6 @@ services:
         source: "${PROVIDER_CONFIG_PATH:?set through make}"
         target: /fixture/provider.toml
         read_only: true
-      - type: bind
-        source: "${PROVIDER_SIGNING_CREDENTIAL_PATH:?set through make}"
-        target: /fixture/provider.signing.private.json
-        read_only: true
-      - type: bind
-        source: "${PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE:?set through make}"
-        target: /fixture/server-a-ca.crt
-        read_only: true
     healthcheck:
       test: [CMD, test, -S, /run/provider-delivery/api.sock]
       interval: 1s

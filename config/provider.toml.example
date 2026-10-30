@@ -1,4 +1,4 @@
-# API identity, credentials, CA and socket grants come from DELIVERY_BINDINGS.
+# API identity and trust are private deployment inputs; socket grants are shared.
 product_id = "default"
 
 [shutdown]
