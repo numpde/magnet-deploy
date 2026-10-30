@@ -230,10 +230,10 @@ help:
 		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
 		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
 		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \
-		'  make provider/deployment/config DEPLOYMENT=<name> SHARED_SETTINGS=/absolute/settings.toml' \
-		'                                Require local config and secret paths; render the Compose configuration.' \
-		'                                This preview validates captured inputs without changing running services.' \
-		'  make provider/deployment/up DEPLOYMENT=<name> SHARED_SETTINGS=/absolute/settings.toml' \
+		'  make provider/deployment/config DEPLOYMENT=localhost SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml' \
+		'                                Read shared proxy/outbox policy from SHARED_SETTINGS and local provider config/secrets.' \
+		'                                Render only; running services are unchanged.' \
+		'  make provider/deployment/up DEPLOYMENT=localhost SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \

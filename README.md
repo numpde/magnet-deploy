@@ -111,9 +111,9 @@ request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
 Select the SDK-owned shared service settings for preview and startup:
 
 ```sh
-make provider/deployment/config DEPLOYMENT=example \
+make provider/deployment/config DEPLOYMENT=localhost \
   SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml
-make provider/deployment/up DEPLOYMENT=example \
+make provider/deployment/up DEPLOYMENT=localhost \
   SHARED_SETTINGS=/path/to/nmr-provider-tools/config/deployments/localhost/settings.toml
 ```
 
