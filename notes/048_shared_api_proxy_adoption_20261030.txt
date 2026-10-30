@@ -1,323 +1,209 @@
-Magnet adoption of the shared API proxy
-=======================================
+Magnet adoption of the shared proxy and outbox
+==============================================
 
-Status: proposed Magnet design, 30 October 2026. Implementation and deployment
-are not established by this note. Shared ownership and the working SDK contract
-are defined in nmr-provider-tools note 020; Magnet owns its consumer and lifecycle.
+Status: design, 30 October 2026. Shared design and ownership are in
+nmr-provider-tools note 020. This note describes Magnet's integration; it does
+not claim an SDK release, implementation or deployment.
 
-Outcome and boundaries
-------------------------
+Outcome
+-------
 
-Magnet's production provider, startup validator and signed API preflight use
-the host-owned proxy socket. Magnet no longer starts API proxy/initializer
-services, freezes their network settings, or removes their socket storage.
-All four providers and delivery must reach that topology for the joint rollout
-to be complete. Magnet alone cannot establish joint completion.
+Magnet uses two independently managed shared services: an API CONNECT proxy
+and a durable result outbox. Its provider borrows each service's Unix socket;
+it does not create, restart or remove either service or socket volume. The
+provider signs its own API requests and verifies TLS through the proxy. It
+submits terminal results and publication inputs to the outbox through the
+shared SDK. There is no provider registration or provider-specific intake socket.
 
-First joint integration uses the existing local API at nmr.localhost. Use its
-configured origin, credential and trust with the actual candidate image. Report
-local and remote observations separately. Each deployment host acquires the
-issued SDK/source through ordinary GitHub paths and builds through maintained
-targets. No temporary artifact transfers, source overlays or side checkouts.
+The outbox owns an accepted result and the material needed to publish it after
+the provider exits. Its durable acknowledgement transfers the delivery duty;
+it is not API acceptance. A lost acknowledgement retains the existing producer
+uncertainty and exact-handoff reconciliation rules. A transport failure never
+proves START had no effect or authorizes another Attempt, science rerun or
+replacement result. Existing scientific, native-owner and drain rules remain.
 
-The shared proxy's deployed contract, group, socket storage, destination and
-network settings are fixed after the first joint deployment. Later Magnet
-client improvements use that baseline. Replacing a provider or its SDK version
-must not restart, reconfigure or replace the proxy or recreate its volume.
-This makes normal provider maintenance independent and avoids operator repair.
+The first joint deployment uses the existing local API at nmr.localhost. All
+four providers and the outbox must use the shared services and retire their old
+API proxies and private intake resources. A Magnet build or API read alone is
+not joint completion. Remote hosts acquire source and issued SDK artifacts from
+GitHub and build locally through maintained targets; local results do not prove
+remote deployment.
 
-Scientific models, runner/native ownership, START uncertainty, graceful drain,
-terminal command bytes and durable-delivery handoff keep their existing rules.
-An API connection failure cannot justify a new Attempt, science rerun, changed
-result, or weakened TLS verification. A delivery intake acknowledgement still
-means durable enqueue, not API acceptance. Queue ownership remains with delivery.
+The shared proxy is a stable host service after first deployment. Provider and
+outbox changes must not restart, replace or reconfigure it or recreate its socket
+volume. Its first deployment includes live controls for capacity, logging and
+allowed CONNECT authorities. One operator-owned file also supplies live outbox
+capacity, retry and logging settings; the shared owner applies them. Fixed socket
+and network grants remain host deployment inputs, not per-provider registration.
 
-Shared interface needed in the first tier
-------------------------------------------
+Shared SDK handoff and access
+------------------------------
 
-The working contract in shared note 020 fits Magnet's requirements:
+The SDK supplies client grants for both host-owned volumes: read-only mounts,
+socket paths and supplementary access groups. Magnet adds them to its existing
+mounts and groups, preserving scientific grants and runtime isolation. Neither
+provider nor candidate validator creates, initializes, relabels or deletes shared
+storage. Compose declares both volumes external; any direct docker run borrower
+checks the exact volume exists first. Shared proxy and outbox identities remain
+separate from the provider identity.
 
-* Extend the existing binding TOML with top-level api_proxy project, uid, gid,
-  origin and api_proxy.route. Remove repeated bindings.route. Preserve selected
-  bindings.api identity, trust and budgets and all delivery identity/limits.
-* render_api_client(binding) returns ApiClientProjection with compose,
-  client_socket, client_mount and client_group_add. Its compose contains only
-  the shared-api external volume. Mount that alias read-only with nocopy at
-  /run/nmr-api-proxy; client_socket is /run/nmr-api-proxy/proxy.sock.
-  client_group_add contains the API GID as a decimal string. The volume name is
-  derived from api_proxy.project, with the suffix -socket. These are working
-  public interface constants, not private deployed resource names.
-* Shell callers can use deployment_route client --definition FILE --binding NAME
-  in the installed SDK image. The same four fields are emitted; no image,
-  provider UID, namespace or resolver relocation argument belongs to projection.
-* input_paths for the selected binding returns credential and optional CA only.
-  Router-only file capture stays with the host owner. Binding selection must
-  retain enough admitted host information for the shared projection, without
-  retaining another provider-owned route policy.
-* Selected DeploymentBinding.api_proxy carries only project/gid. The SDK's
-  client_definition_bytes(definition, *, binding_name) exports the selected
-  binding, unchanged delivery settings and only those two api_proxy fields in
-  the existing TOML format. Its client-definition --definition FILE --binding
-  NAME CLI emits the same bytes. The client loader admits that reduced capture;
-  host rendering requires the original uid/origin/route and cannot use it.
+For each selected terminal result, the SDK handoff must carry the exact operation
+and body, Job/Attempt and API/provider identity, and usable publication inputs:
+the original issued signing credential, API origin/settings and optional CA
+material. The handoff cannot depend on a provider-only pathname, an in-memory
+private-key object, an SSL context or a stale pre-signed HTTP request. The SDK
+owns the wire representation, admission and durable acknowledgement. The outbox
+stores the exact result and publication material together before acknowledging,
+signs fresh requests, verifies receipts and preserves the original identity.
 
-Use these working-agreement names rather than inventing competing aliases.
-Selected-binding access/capture fits Magnet's pipeline. Dependency adoption uses
-an issued SDK version through the maintained release path. Private instance
-settings stay in existing operator inputs or private handoffs, not this note.
+The credential and optional CA can be read from Magnet's existing bounded,
+private frozen inputs. Today _load_signing_credential parses credential bytes
+and returns an object; _load_server_https_settings builds TLS settings. Integrate
+with the issued SDK's publication-input API so usable original material is
+available to the handoff owner, without logging it, exposing it in diagnostics,
+or inventing an independent credential serialization. Preserve the currently
+configured API origin, topology, trust and exchange/retirement budgets where
+applicable. Do not pass secrets through public notes or operator output.
 
-Magnet needs this grant in both normal Compose and one-off provider containers.
-Production, validate-startup and check-api use the same client socket and group.
-They do not depend on a local api/api-init service. An absent external volume
-blocks launch; the shared owner supplies it. Magnet does not initialize it,
-relabel it, add root privileges or create a fallback route.
-Compose run uses that external declaration for candidate validators. A maintained
-direct docker run client that actually borrows the API socket must first inspect
-the exact volume's existence: nocopy alone does not prevent auto-creation. The
-provider-inputs capture/paths/freeze helpers need no socket and receive none.
+The current SDK permits a terminal body up to 2 MiB and its delivery IPC request
+also has a 2 MiB ceiling. Publication credentials, optional CA bytes and handoff
+encoding add data. The shared handoff must establish a bounded encoded envelope
+that can carry every supported terminal body together with its publication
+inputs, and its queue/accounting and transport limits must agree. Do not silently
+reduce Magnet's supported terminal result size or truncate a selected result.
+Qualify the supported boundary with the issued SDK and actual outbox.
 
-Keep the proxy UID distinct from the provider UID; add its access GID to the
-existing supplementary groups, including durable-delivery intake. Avoid replacing
-the whole mount/group lists. These are ordinary mount and group grants, not a
-route registration or network-attestation protocol. The stable CONNECT socket
-already allows request signing and TLS to stay with the client.
+The provider-facing outbox socket is push-only: it accepts a submission and
+returns that handoff's durable acknowledgement or refusal. It offers no pending,
+status, inventory or capacity reads. Queue and credential inspection belongs to
+the separate operator path; providers receive no stored publication material.
+The shared socket is a trusted local submission capability, not proof of
+provider identity. Checking credential fields and key-pair consistency cannot
+by itself establish API issuance or authorization; the API authenticates the
+publication. A conflict refusal for a guessed matching identity can reveal
+limited existence information even though the intake offers no queue reads.
+This limited disclosure is accepted for the controlled host. Do not describe
+the socket as cryptographic provider authentication or claim that it leaks no
+metadata. No additional registry or authentication system is part of this design.
+Magnet's current production source does not call delivery pending/status reads.
+The existing SDK executor submits the selected outcome directly; it retains that
+outcome on a full or unavailable outbox, settles the exchange and retries under
+its bounded owner. Preserve that behavior with the complete identical handoff,
+including publication inputs. A lost acknowledgement does not transfer the duty
+by assumption: retain the handoff and use the existing permitted exact retry
+after settling the original exchange. Shutdown cannot report ready while an
+unhanded outcome remains. A supervisor crash before durable acknowledgement
+does not authorize a reconstructed submission or scientific rerun.
+An acknowledgement of a replay must describe the publication inputs actually
+retained; different inputs cannot silently overwrite the original or be reported
+as though they were stored.
 
-Host proxy setup must support the existing local API topology and verified TLS
-name before its baseline is frozen. The client retains API origin, TLS trust and
-credential. Interface, DNS resolver and local destination mapping belong to the
-host proxy. Scientific/interpreter or source connections retain their existing
-grants: do not remove their routing merely because it has a similar hostname.
-Any demonstrated dependency on a provider-side host alias must be traced to its
-actual caller before deleting it; API tunnels alone do not need such an alias.
+NMRNet and NMRPeak replace their previous outbox reads with the API's
+provider-relative unattempted-Job feed and bounded live ownership. NMRNet's
+serial loop retains one unresolved handoff; NMRPeak bounds its two lane owners
+and pauses new admission after a retryable handoff refusal. The API excludes a
+Job while that provider's Attempt remains recorded; this is not a claim about
+uninspected removal or incomplete API observation. Both retain and retry the
+exact handoff under existing uncertainty rules.
 
-Configuration replacement and cutover
---------------------------------------
-
-This refactor accepts replacing configuration and interrupting providers and
-delivery during cutover, including while delivery has pending results. Preserving
-old configuration during preparation and keeping the old publisher continuously
-available are not deployment prerequisites. Add no parallel old/new definition
-staging, matching-selector recovery or rollback machinery for that purpose.
-
-Magnet already selects DELIVERY_BINDINGS and DELIVERY_BINDING explicitly on
-provider/deployment/config and up. Supply the new client definition through those
-maintained inputs and the ordinary capture workflow. No second selector, fallback
-reader or retained old-policy recovery mechanism is needed. Existing signing/TLS,
-storage ownership and queue rules still apply; accepting interruption does not
-authorize deleting queued results or changing provider identity.
-
-The selected-only export remains appropriate for Magnet. Delivery needs the SDK's
-all-binding client export so all four original bindings and pending obligations
-remain available. Its one shared API mount/group is independent of its four
-provider-specific intake grants. Delivery cutover stays with its owner, with
-its original queue and one settled publisher owner at a time. Shared transport
-access does not establish registration or justify a replacement provider identity.
-The all-binding form is client_definition_bytes(definition, binding_name=None)
-or client-definition --definition FILE --all. Magnet still passes its selected
-binding name explicitly; it does not need every provider's definition.
-
-Default joint order is host proxy, real candidate signed read, delivery on its
-original queue/intakes, then ready providers. Coordinate shared operations with
-their owner without an all-providers-ready barrier or an added continuity gate.
-Delivery interruption follows existing producer retention/retry and queue-owner
-rules. Keep only the concrete ownership evidence needed to retire unused API
-resources through maintained commands; this is not an old-configuration recovery
-system. Retiring those resources must not require parsing new fields with an old
-SDK or deleting unrelated storage.
+Without a pre-start outbox-capacity read, a full outbox can first be discovered
+after science. This is a change from the earlier capacity gate, not a capacity
+reservation or a promise of automatic recovery after a producer crash before
+durable acknowledgement. No provider registry or hidden read is added.
 
 Concrete Magnet changes
+------------------------
+
+magnet_provider/deployment_inputs.py currently captures a selected static
+binding, derives a provider-specific delivery endpoint and renders private
+production/validation API proxies. Replace those with the SDK's two shared
+client grants and provider-owned API/publication inputs. Remove binding-name
+selection, per-binding intake-volume derivation, copied API resolver/interface
+settings, and private production API service composition. Retain credential and
+CA capture, identity validation, scientific policy and product selection.
+Do not add a provider-specific registration record or copied SDK parser.
+
+magnet_provider/provider_policy.py and process_config_v1_7.py currently encode a
+DeliveryEndpoint derived from a selected binding. Adapt the provider policy and
+its owner to the issued shared-outbox endpoint and publication-input contract.
+Update maintained examples and generated configuration at the same boundary;
+remove obsolete static-binding fields rather than adding compatibility aliases.
+The operator input for shared service capacity or destinations is host-owned and
+must not be copied into provider generations.
+
+magnet_provider/provider_process.py currently creates DeliveryClient from that
+endpoint, while controller.py and analysis_lane_service.py pass a client factory
+into the shared attempt controller. Adapt those seams to the issued SDK handoff,
+with the provider's original publication inputs attached to each selected result.
+Keep exact terminal bytes, report ownership, acknowledgements and cancellation/
+settlement handling with their existing owners. No extra result store, retry
+controller, signing service or scientific recalculation is introduced.
+
+scripts/provider-deployment.sh must give the actual production provider and
+real-API validate-startup/check-api paths the API grant and appropriate outbox
+grant from the same candidate. Remove production and real-API validation
+api/api-init creation and associated resolver capture. Preserve selected-product
+and immutable image/input checks and existing validator retirement. A timed-out
+Docker command alone does not prove its validator has exited.
+
+Ordinary down preserves volumes; orphan reconciliation removes containers only.
+Add narrow retirement of obsolete Magnet-owned API route volumes using existing
+frozen composition and ownership evidence after actual borrowers stop. Exclude
+both shared volumes and all native/lifetime/scientific storage from custom
+removal. Retire old private delivery intake resources only through their actual
+shared-service owner. If cleanup fails, retain the evidence and report the
+unfinished retirement; do not bypass the maintained owner with manual repair.
+
+Disposable authored-API fixtures remain test-owned. Their private proxy is not a
+production fallback and must not retarget the deployed host proxy. Keep the
+fixture's real helper callers when removing production proxy creation. Interpreter
+and scientific/source network routes also retain their own authority.
+
+Cutover and verification
+-------------------------
+
+Configuration replacement and interruption are accepted for this refactor,
+including while results are pending. Do not add old/new configuration staging,
+rollback or incumbent-continuity machinery as a deployment gate. Use the normal
+shared and provider workflows; preserve existing durable queue ownership and
+exact accepted commands. A pending retry need not complete before cutover, but a
+publisher held by invalid credentials or grants needs attention rather than being
+reported as healthy.
+
+Adopt the issued SDK through maintained pin/lock/wheelhouse and image-build
+paths. Coordinate the shared service grants and SDK handoff before converting
+Magnet. Build the actual selected product, use existing candidate startup and
+signed API checks, and deploy through maintained provider commands. Verify the
+running provider and required runners, both shared mounts/groups, actual API
+access and functioning outbox intake. Observe delivery progress where work exists.
+Retire the old owned API resources and ensure ordinary provider replacement and
+cleanup leave both shared services and socket volumes intact. Check all four
+providers and delivery and count actual proxy roles before declaring joint
+completion; a healthy listener does not prove a scientific result.
+
+Use existing focused containerized unit, repository and integration lanes for
+changed deployment, policy and delivery boundaries. Cover exact handoff and
+acknowledgement/refusal, full or unavailable intake, lost reply with settled
+exact retry, retained original publication inputs after provider exit,
+credential/trust privacy, shared-volume access and cleanup. Use actual
+SDK/outbox tests for their respective owners. No new full-topology test system,
+load campaign or scientific requalification is a prerequisite.
+
+Alternatives and later work
 --------------------------
 
-magnet_provider/deployment_inputs.py
+A static provider list and separate outbox socket per binding require operator
+edits and service reconfiguration when a provider joins; the shared intake and
+self-contained handoff remove that coupling. A pre-signed HTTP request alone
+cannot supply fresh authentication after a long outage. A provider-container
+credential path cannot be used by an independent outbox. Running the proxy
+inside the outbox couples all provider API calls to publisher replacement. A
+central signer or provider registry adds a separate authority and control plane
+without being needed for this design.
 
-* Replace production and real-API validation render_api_route calls with the
-  shared client projection. Preserve runtime_policy_bytes origin, signing
-  identity, TLS certificate path, topology expectations and exchange budgets.
-* delivery_compose adds the external API volume/mount/GID alongside the existing
-  external delivery intake grant. It contributes no API services, initializer,
-  cross-project depends_on or router-only network membership.
-* paths/capture/freeze read and freeze the credential, trust and client settings
-  actually needed by the candidate. Remove API resolver/interface/address copies
-  and provider-owned API route outputs. Keep the one coherent frozen candidate
-  used for validation and replacement, without adding another config schema.
-  Today capture_policy_and_definition copies the raw operator definition under
-  .inputs and accepts no binding name. Change the capture callable and its CLI
-  to receive the selected binding name; run_provider_input_helper already has
-  DELIVERY_BINDING_INPUT and must pass it in the capture branch too. Use the
-  SDK client_definition_bytes export instead of implementing a TOML projection.
-  Its CLI output is raw TOML, not the client grant's four-field JSON object;
-  keep those outputs separate rather than passing capture through JSON decoding.
-  Preserve all-read/admission-before-output behavior and private file modes.
-  The later paths and freeze calls reparse this selected client definition with
-  the same SDK loader and retain the same binding name. They require no host
-  router fields or resolver file. Update the existing direct capture tests and
-  helper argument fixtures for the extra selection argument.
-  The staging area is deleted before publication as today; published provider
-  inputs contain the client projection, not a raw copy of host router policy.
-  The original host definition remains the existing operator input.
-
-scripts/provider-deployment.sh
-
-* Remove production/real-API validation start_api_route ownership and initializer
-  checks. Keep validate-startup and the signed check-api read before stopping the
-  incumbent, using the candidate's actual shared mount and runtime identity.
-* Remove separate real-API validation route snapshots and their proxy cleanup.
-  Keep ownership/reconciliation of the one-off validator and its frozen inputs.
-  A timed-out Docker client does not prove that its validator exited.
-* Update stage_deployment_input_bundle's hard-coded output/capture list, which
-  currently includes validation-route.compose.json and api-resolv.conf. Update
-  status's api-role classification and is_owned_api_route_container once old
-  roles have retired. Do not report the borrowed host proxy as Magnet-owned.
-* Keep selected-product and immutable image/input checks, exact runner selection,
-  provider lifetime exclusion, drain/settlement and existing startup recovery.
-  Build the retained deployment's selected product; do not retag a different
-  product to satisfy admission or bypass clean-checkout checks.
-* Treat the API socket volume as external in every generated composition. The
-  existing require_frozen_volume_ownership skips external volumes; retain that
-  boundary and verify custom removal/repair paths also leave this one untouched.
-  Do not weaken guards on owned native/session/lifetime volumes.
-* Retire obsolete API roles through maintained retirement/cleanup commands after
-  their clients settle. Remove displaced API compatibility code once unused.
-  Do not make permanent fallback schemas or scan other providers' resources.
-  A concrete missing seam must be fixed: provider/deployment/down deliberately
-  preserves volumes, and runner-orphan retirement removes containers only. Add
-  narrow old-API-volume retirement to the existing replacement/cleanup path,
-  using the old frozen composition and its ownership labels to identify only
-  displaced Magnet-owned route volumes. Confirm old clients/containers are gone
-  and no borrower remains before removal. Never include the external shared
-  volume. Do this before pruning the old frozen input bundle that supplies the
-  evidence. If retirement fails after healthy replacement, retain that evidence
-  and report serving-plus-incomplete-cleanup rather than losing the old owner
-  proof or silently declaring completion. No manual docker-volume repair lane.
-
-Disposable test APIs
-
-tests/integration/provider_route_fixture.py currently creates a private route to
-an authored API fixture. That route belongs to disposable test infrastructure,
-not the production host route. Preserve those tests and their scoped cleanup.
-The shell api_route_service helper also has real fixture callers: deleting
-production uses is not proof that every helper use can disappear. Separate the
-remaining fixture responsibility clearly without a general routing framework.
-The SDK's private renderer currently reads binding.route; with that field removed
-from client bindings, coordinate explicit disposable-fixture route inputs with
-the shared owner. Preserve those fixture callers without restoring production
-per-binding route policy or adding a compatibility fallback.
-Real-API preflight is a maintained operational path and cannot be called a test
-to postpone conversion.
-
-Tier 1: smallest complete local integration and rollout
---------------------------------------------------------
-
-1. Use the working SDK client projection recorded above. The shared owner
-   supplies the host's socket/group settings privately through existing inputs.
-   Trace production and validation consumers and update the narrow owned seam
-   when implementation is authorized. Record any concrete implementation conflict
-   with the shared owner instead of silently changing the working contract.
-2. Exercise changed freezer/projection and launcher behavior through existing
-   containerized tests. Update tests requiring private production proxies to
-   require the external mount/group instead. Preserve credentials/trust/input
-   identity and the existing startup failure semantics. Keep fixture-API tests.
-3. Acquire the shared owner's issued SDK through the ordinary pin/lock/build
-   workflow. No guessed release or private source import. Build the selected
-   product and use maintained provider/deployment/init, config and up workflows
-   with the local API's existing operator inputs. Missing credential or delivery
-   binding is an actual owner input, not authority to generate another identity.
-4. With the shared owner providing the local proxy, validate
-   startup and make a signed API read from the actual frozen candidate. On a
-   client fault, fix that client; on a shared fault, coordinate with the shared
-   owner. Do not restart healthy shared services to repair Magnet configuration.
-   Delivery and provider interruption during this cutover is accepted. Fix actual
-   launcher blockers through maintained paths; add no continuity prerequisite.
-5. Use existing provider/deployment/up replacement and settlement. Verify healthy
-   provider and required runners, expected image, shared mount/group, API read
-   and usable original delivery intake. If delivery has work, observe progress;
-   a paused publisher needs repair, while correctly retained retries may remain.
-6. Retire Magnet's obsolete proxy, initializer and unused private API volumes
-   after their actual clients and validators settle. Validate that maintained
-   down/up and cleanup preserve the shared proxy and its external volume.
-   A stopped scientific runner must not conceal an extra proxy in a total count.
-7. Carry this through each remote host separately by push, pull, host-local build
-   and maintained deployment, under the rollout's deployment authorization. Carry
-   forward confirmed milestones; do not repeat cutover without a concrete reason.
-
-Checks should answer changed behavior cheaply, using the existing lanes:
-tests/unit/test_deployment_inputs.py, test_deployment_api_route.py and
-test_deployment_loopback_policy.py; repository_checks/check-image-build-inputs.sh,
-the fake Docker fixture and container posture checks; the affected installed
-integration tests. Source inspection and no-write generation checks stay with
-their existing owners. Use make for orchestration. No new topology harness,
-load campaign or scientific requalification prerequisite for this router change.
-If a changed diagnostic is needed, inspect its renderer and disclosure boundary,
-preserve causal/effect truth, and apply the repository's error-writing skills.
-
-Magnet completion is observed local integration and authorized deployments using
-the shared grant, with its old API resources retired. A build or signed read
-alone is not completion. The shared owner tracks the remaining providers and
-delivery; no empty-queue requirement or scientific equivalence claim is added.
-The first acceptance scope is this machine's joint local deployment. Remote
-hosts form a separately authorized rollout scope supplied by the operator; this
-design neither enumerates private hosts nor grants deployment permission. Report
-local completion separately until each required remote cutover is observed.
-
-Alternatives and reasons
---------------------------
-
-Reuse delivery's current private route directly: rejected because its ownership,
-UID permissions and lifecycle are delivery-specific. A stable host grant avoids
-coupling live API calls to delivery replacement.
-
-Keep a private proxy for validation: rejected because real candidate validation
-must exercise the route it will actually use. Isolated authored-API fixtures
-remain scoped to tests; they establish different evidence.
-
-Give the provider host networking or broad API/store access: rejected because
-it bypasses the existing isolated-client boundary. The narrow socket grant is
-enough; separately required scientific/source grants stay explicit.
-
-Move signing into the router or delivery into the provider: rejected because
-neither is necessary to consolidate tunnels and both change obligation lifetime.
-
-Require simultaneous provider cutover or an empty delivery queue: rejected
-because each healthy consumer can move independently once its shared dependencies
-are ready. Pending exact commands keep their original delivery ownership.
-
-Later work and exclusions
----------------------------
-
-Tier 2: client status/help improvements, small regression cases for demonstrated
-faults, and cleanup exposed by this integration. Keep these within the deployed
-proxy contract; product-selection diagnostic improvements already belong to the
-shared deferred-note discussion and are not a reason to build the wrong product.
-
-Tier 3: route registry, multiple-API abstraction, per-provider proxy accounting,
-central trust/signing, dynamic registration and a new rehearsal system. None is
-a promised follow-up for this deployment. An actual correctness fault belongs
-in Tier 1; a hypothetical extension does not.
-
-Related provider designs
---------------------------
-
-Shared design: nmr-provider-tools notes 020 and 021. Related consumer designs:
-NMRNet notes/023_shared_api_proxy_adoption_20261030.txt;
-NMRPeak notes/010_shared_api_proxy_adoption_20261030.txt;
-SECS notes/010_shared_api_proxy_adoption_20261030.txt.
-
-The common boundary is an external read-only socket grant, additive client groups,
-original signing/TLS and delivery authority, conversion of maintained real-API
-paths, independently owned test APIs, and a stable first host baseline.
-
-Lifecycle differences matter: NMRPeak's direct docker run clients need
-explicit missing-volume refusal; Magnet's real-API validators use Compose run
-and must retain external-volume admission. SECS's foreign-old-role inventory
-trap means Magnet must admit and retire its old API resources using retained
-ownership evidence before narrowing status/cleanup classification. NMRNet's
-scientific resolver distinction means deleting API DNS capture cannot delete
-still-required interpreter/source routes. Each repo keeps its own storage owner:
-NMRNet has a private bind directory, NMRPeak already has owned-volume teardown,
-SECS needs narrow retirement, and Magnet must add the missing production-volume
-retirement identified above. Do not export one repo's cleanup assumptions to all.
-
-No later Magnet tier requires another listener, destination or proxy setting.
-Magnet must thread its existing binding selection into capture as specified above.
-Keep delivery settings, API identity/trust and selected name unchanged; the shared
-owner selects the issued artifact for adoption.
+Follow-up client diagnostics and small regressions belong to the affected
+consumer after the joint deployment, within the deployed proxy baseline. Multiple
+API orchestration, per-provider proxy fairness, generalized migration tooling and
+new test infrastructure are outside this refactor unless a concrete need arises.
+Exact SDK symbols, wire representation and host socket grants must be agreed
+with the shared owner before release; no particular implementation is assumed.
