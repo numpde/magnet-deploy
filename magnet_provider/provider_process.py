@@ -169,6 +169,7 @@ async def _publish_provider_hello(
                         for lane in configured.lanes
                     ),
                     retry_interval_seconds=str(interval),
+                    minimum_delay_seconds=None if not retry_after else str(retry_after),
                     detail=core_failure_diagnostic(failure),
                     description=(
                         "Cannot publish the complete provider announcement: the API "

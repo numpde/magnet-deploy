@@ -1622,6 +1622,22 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
         self.assertEqual(pace.await_args_list, [call(stop, 150), call(stop, 60)])
         client.retire.assert_awaited_once_with(owner=client)
 
+    async def test_rejected_hello_reports_the_server_retry_floor(self) -> None:
+        configured = _multi_implementation_plan(_multi_implementation_product())
+        failure = _hello_failure(404, "resource_not_found")
+        failure.response = HttpResponse(404, ((b"retry-after", b"120"),), b"")
+        pace = AsyncMock(return_value=True)
+        stop = asyncio.Event()
+        with patch("magnet_provider.provider_process._read_configured_hello_offerings", return_value=()), \
+                self.assertLogs("magnet_provider", logging.INFO) as logs:
+            await _publish_provider_hello(
+                pace, configured=configured, provider_ref=_SIGNING_IDENTITY.provider_ref,
+                hello_api=_mock_hello_api((failure,)), stop_event=stop, status_board=Mock(),
+            )
+        pace.assert_awaited_once_with(stop, 150)
+        event = next(record.getMessage() for record in logs.records if "provider_hello_rejected" in record.getMessage())
+        self.assertIn("minimum_delay_seconds='120.0'", event)
+
     async def test_rejected_hello_retries_complete_latest_snapshot_and_recovers(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             paths = (Path(temporary) / "first.md", Path(temporary) / "second.md")

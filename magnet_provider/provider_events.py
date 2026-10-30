@@ -727,6 +727,7 @@ class ProviderHelloRejected(ProviderEvent):
     retry_interval_seconds: str
     description: str
     detail: str
+    minimum_delay_seconds: str | None = _event_field(omit_if_none=True, default=None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
