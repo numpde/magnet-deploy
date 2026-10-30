@@ -235,6 +235,12 @@ if [ "${1:-}" = build ]; then
 fi
 
 if [ "${1:-}" = ps ]; then
+    case " $* " in
+        *" --filter volume=${FAKE_OLD_API_VOLUME:-__absent__} "*)
+            [ "${FAKE_OLD_API_BORROWER:-0}" != 1 ] || printf '%064d\n' 1
+            exit "${FAKE_OLD_API_BORROWER_STATUS:-0}"
+            ;;
+    esac
     ps_format=
     previous_argument=
     for argument in "$@"; do
@@ -315,6 +321,15 @@ fi
 if [ "${1:-}" = volume ] && [ "${2:-}" = ls ]; then
     [ "${FAKE_DOCKER_VOLUME_STATUS:-0}" -eq 0 ] ||
         exit "$FAKE_DOCKER_VOLUME_STATUS"
+    if [ -n "${FAKE_OLD_API_VOLUME:-}" ] && [ "${4:-}" = '{{.Name}}' ]; then
+        case " $* " in
+            *'label=com.docker.compose.project='*) ;;
+            *)
+                [ -e "$FAKE_OLD_API_REMOVED" ] || printf '%s\n' "$FAKE_OLD_API_VOLUME"
+                exit 0
+                ;;
+        esac
+    fi
     case " $* " in
         *'label=com.docker.compose.project=magnet-deploy-provider-test-67656e65726174696f6e2d'*) exit 0 ;;
     esac
@@ -336,6 +351,19 @@ if [ "${1:-}" = volume ] && [ "${2:-}" = ls ]; then
 fi
 
 if [ "${1:-}" = volume ] && [ "${2:-}" = inspect ]; then
+    if [ -n "${FAKE_OLD_API_VOLUME:-}" ] && [ "${5:-}" = "$FAKE_OLD_API_VOLUME" ]; then
+        [ "${FAKE_OLD_API_INSPECT_STATUS:-0}" -eq 0 ] || exit "$FAKE_OLD_API_INSPECT_STATUS"
+        created=fixture-created
+        if [ "${FAKE_OLD_API_SWAP:-0}" = 1 ]; then
+            if [ -e "$FAKE_OLD_API_INSPECTED" ]; then
+                created=fixture-replaced
+            else
+                : > "$FAKE_OLD_API_INSPECTED"
+            fi
+        fi
+        printf '%s\troute\ttest\tlocal\t{}\t%s\n' "${FAKE_OLD_API_OWNER:-magnet-deploy-provider-test}" "$created"
+        exit 0
+    fi
     case "${4:-}" in *'\t'*) exit 86 ;; esac
     tab=$(printf '\t')
     case "${4:-}" in *"$tab"*) ;; *) exit 86 ;; esac
@@ -345,6 +373,12 @@ if [ "${1:-}" = volume ] && [ "${2:-}" = inspect ]; then
 fi
 
 if [ "${1:-}" = volume ] && [ "${2:-}" = rm ]; then
+    if [ -n "${FAKE_OLD_API_VOLUME:-}" ] && [ "${3:-}" = "$FAKE_OLD_API_VOLUME" ]; then
+        if [ "${FAKE_DOCKER_VOLUME_RM_STATUS:-0}" -ne 0 ] && [ "${FAKE_OLD_API_REMOVE_AFTER:-0}" != 1 ]; then
+            exit "$FAKE_DOCKER_VOLUME_RM_STATUS"
+        fi
+        : > "$FAKE_OLD_API_REMOVED"
+    fi
     exit "${FAKE_DOCKER_VOLUME_RM_STATUS:-0}"
 fi
 
@@ -414,6 +448,14 @@ if [ "${1:-}" = compose ]; then
             ;;
         *" config --format json "*)
             [ "${FAKE_DOCKER_COMPOSE_CONFIG_JSON_STATUS:-0}" -eq 0 ] || exit "$FAKE_DOCKER_COMPOSE_CONFIG_JSON_STATUS"
+            case " $* " in
+                *'/generation-retire/compose.yml '* )
+                    if [ -n "${FAKE_OLD_API_VOLUME:-}" ]; then
+                        printf '{"services":{"api":{"image":"%s","depends_on":{"api-init":{"condition":"service_completed_successfully"}},"labels":{"org.nmr-provider-tools.route":"magnet-deploy-provider-test","org.nmr-provider-tools.route-role":"proxy","org.nmr-provider-tools.binding":"old","io.magnet.deployment":"test"},"volumes":[{"type":"volume","source":"route","target":"/route"}]},"api-init":{"image":"%s","labels":{"org.nmr-provider-tools.route":"magnet-deploy-provider-test","org.nmr-provider-tools.route-role":"initializer","org.nmr-provider-tools.binding":"old","io.magnet.deployment":"test"},"volumes":[{"type":"volume","source":"route","target":"/route"}]}},"volumes":{"route":{"name":"%s","labels":{"io.magnet.deployment":"test"}}}}\n' "$FAKE_PROVIDER_IMAGE_ID" "$FAKE_PROVIDER_IMAGE_ID" "$FAKE_OLD_API_VOLUME"
+                        exit 0
+                    fi
+                    ;;
+            esac
             project= previous=
             for argument in "$@"; do
                 [ "$previous" != -p ] || project=$argument
@@ -425,15 +467,19 @@ if [ "${1:-}" = compose ]; then
             [ "${FAKE_ROUTE_BAD_DEPENDENCY:-0}" != 1 ] || condition=service_started
             deployment=test
             [ "${FAKE_PROOF_MODE:-0}" != 1 ] || deployment=$project
+            if [ -n "${FAKE_OLD_API_VOLUME:-}" ]; then
+                printf '{"services":{"api":{"image":"%s","depends_on":{"api-init":{"condition":"service_completed_successfully"}},"labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"proxy","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"test"},"volumes":[{"type":"volume","source":"route","target":"/route"}]},"api-init":{"image":"%s","labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"initializer","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"test"},"volumes":[{"type":"volume","source":"route","target":"/route"}]}},"volumes":{"route":{"name":"%s-route-fixture","labels":{"io.magnet.deployment":"test"}},"shared-delivery":{"name":"fixture-delivery-ipc","external":true}}}\n' "$FAKE_PROVIDER_IMAGE_ID" "$project" "$FAKE_PROVIDER_IMAGE_ID" "$project" "$project"
+                exit 0
+            fi
             proof_services=
             if [ "${FAKE_PROOF_MODE:-0}" = 1 ]; then
                 proof_services='"fixture":{"image":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},'
             fi
-            volumes="\"route\":{\"name\":\"$project-route-fixture\"},"
+            volumes="\"route\":{\"name\":\"$project-route-fixture\",\"labels\":{\"io.magnet.deployment\":\"$deployment\"}},"
             if [ "${FAKE_PROOF_MODE:-0}" = 1 ]; then
                 case " $* " in *'/compose-route.yml '*|*'/compose-fault.yml '*) ;; *) volumes= ;; esac
             fi
-            printf '{"networks":{"default":{"name":"fixture-proof-default"}},"services":{%s"%s":{"image":"%s","depends_on":{"api-init":{"condition":"%s"}},"labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"proxy","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"%s"}},"api-init":{"image":"%s","labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"initializer","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"%s"}}},"volumes":{%s"shared-delivery":{"name":"fixture-delivery-ipc","external":true}}}\n' \
+            printf '{"networks":{"default":{"name":"fixture-proof-default"}},"services":{%s"%s":{"image":"%s","depends_on":{"api-init":{"condition":"%s"}},"labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"proxy","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"%s"},"volumes":[{"type":"volume","source":"route","target":"/route"}]},"api-init":{"image":"%s","labels":{"org.nmr-provider-tools.route":"%s","org.nmr-provider-tools.route-role":"initializer","org.nmr-provider-tools.binding":"fixture","io.magnet.deployment":"%s"},"volumes":[{"type":"volume","source":"route","target":"/route"}]}},"volumes":{%s"shared-delivery":{"name":"fixture-delivery-ipc","external":true}}}\n' \
                 "$proof_services" "${FAKE_ROUTE_SERVICE_NAME:-api}" "$FAKE_PROVIDER_IMAGE_ID" "$condition" "$project" "$deployment" "$FAKE_PROVIDER_IMAGE_ID" "$project" "$deployment" "$volumes"
             exit 0
             ;;

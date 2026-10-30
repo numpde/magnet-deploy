@@ -1212,6 +1212,86 @@ runner_reconciliation_line=$(first_file_line "$docker_log" \
 (( provider_stop_line < runner_reconciliation_line )) ||
     fail 'obsolete owned services were not retired after the provider stopped'
 
+readonly retired_api_bundle="$fixture/secrets/deployments/test/bundles/generation-retire"
+readonly retired_api_volume=magnet-deploy-provider-test-route-old
+readonly retired_api_receipt="$work/retired-api-volume"
+mkdir "$retired_api_bundle"
+printf 'retained old composition\n' > "$retired_api_bundle/compose.yml"
+run_deployment_up \
+    FAKE_OLD_API_VOLUME="$retired_api_volume" \
+    FAKE_OLD_API_REMOVED="$retired_api_receipt" \
+    FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+    FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
+[[ "$up_status" == 0 && -f "$retired_api_receipt" && ! -e "$retired_api_bundle" ]] ||
+    fail 'provider replacement did not retire the unused old API volume before pruning its frozen inputs'
+
+rm -f "$retired_api_receipt"
+mkdir "$retired_api_bundle"
+printf 'retained old composition\n' > "$retired_api_bundle/compose.yml"
+run_deployment_up \
+    FAKE_OLD_API_VOLUME=magnet-deploy-provider-test-route-fixture \
+    FAKE_OLD_API_REMOVED="$retired_api_receipt" \
+    FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+    FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
+[[ "$up_status" == 0 && ! -e "$retired_api_receipt" && ! -e "$retired_api_bundle" ]] ||
+    fail 'provider replacement removed an API volume still used by the selected plan'
+
+for retirement_failure in borrower foreign inspect replaced remove remove-after interrupt; do
+    rm -f "$retired_api_receipt"
+    mkdir "$retired_api_bundle"
+    printf 'retained old composition\n' > "$retired_api_bundle/compose.yml"
+    retirement_settings=()
+    case "$retirement_failure" in
+        borrower) retirement_settings+=(FAKE_OLD_API_BORROWER=1) ;;
+        foreign) retirement_settings+=(FAKE_OLD_API_OWNER=foreign-project) ;;
+        inspect) retirement_settings+=(FAKE_OLD_API_INSPECT_STATUS=7) ;;
+        replaced)
+            rm -f "$work/old-api-inspected"
+            retirement_settings+=(FAKE_OLD_API_SWAP=1 FAKE_OLD_API_INSPECTED="$work/old-api-inspected")
+            ;;
+        remove) retirement_settings+=(FAKE_DOCKER_VOLUME_RM_STATUS=7) ;;
+        remove-after) retirement_settings+=(FAKE_DOCKER_VOLUME_RM_STATUS=7 FAKE_OLD_API_REMOVE_AFTER=1) ;;
+        interrupt) retirement_settings+=(FAKE_DOCKER_VOLUME_RM_STATUS=130 FAKE_OLD_API_REMOVE_AFTER=1) ;;
+    esac
+    run_deployment_up \
+        FAKE_OLD_API_VOLUME="$retired_api_volume" \
+        FAKE_OLD_API_REMOVED="$retired_api_receipt" \
+        FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+        FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning' \
+        "${retirement_settings[@]}"
+    [[ "$up_status" != 0 && -d "$retired_api_bundle" && \
+        "$(<"$up_stderr")" == *'new provider may already be serving'* ]] ||
+        fail "old API retirement did not retain ownership evidence after $retirement_failure"
+    if [[ "$retirement_failure" == remove-after || "$retirement_failure" == interrupt ]]; then
+        [[ -f "$retired_api_receipt" && "$(<"$up_stderr")" == *'may have been removed'* ]] ||
+            fail 'old API retirement lost the uncertain removal effect'
+        if [[ "$retirement_failure" == interrupt && "$up_status" != 130 ]]; then
+            fail 'old API retirement lost the interrupted exit status'
+        fi
+    else
+        [[ ! -f "$retired_api_receipt" ]] ||
+            fail "old API retirement removed a volume after $retirement_failure"
+    fi
+    assert_file_excludes "$docker_log" 'volume rm fixture-delivery-ipc' \
+        'old API retirement attempted to remove shared delivery storage'
+    if [[ "$retirement_failure" == replaced ]]; then
+        assert_file_contains "$up_stderr" 'changed during inspection' \
+            'old API replacement lost its ownership-change diagnosis'
+    fi
+    rm -rf "$retired_api_bundle"
+done
+
+mkdir "$retired_api_bundle"
+run_deployment_up \
+    FAKE_OLD_API_VOLUME="$retired_api_volume" \
+    FAKE_OLD_API_REMOVED="$retired_api_receipt" \
+    FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+    FAKE_DOCKER_PROVIDER_STATE_OUTPUT="$provider_container_id"$'\trunning'
+[[ "$up_status" != 0 && -d "$retired_api_bundle" && \
+    "$(<"$up_stderr")" == *'retained deployment plan is missing'* ]] ||
+    fail 'old API retirement discarded a generation with missing ownership evidence'
+rmdir "$retired_api_bundle"
+
 for stop_status in 124 130 143; do
     run_deployment_up \
         FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
@@ -1342,7 +1422,7 @@ other_ps_line=$(first_file_line "$docker_log" \
 other_inspect_line=$(first_file_line "$docker_log" \
     "inspect --format {{.Image}} $other_container_id")
 provider_up_line=$(first_file_line "$docker_log" \
-    'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never --force-recreate provider')
+    'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never --force-recreate provider')
 (( e01_ps_line < e01_inspect_line && \
     e01_inspect_line < other_ps_line && \
     other_ps_line < other_inspect_line && \
@@ -1454,7 +1534,7 @@ assert_file_excludes "$docker_log" \
     'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-' \
     'provider-only replacement attempted runner reconciliation'
 assert_file_contains "$docker_log" \
-    'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never --force-recreate provider' \
+    'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never --force-recreate provider' \
     'provider-only replacement did not reach provider startup'
 select_two_implementation_deployment
 cp -- "$source_root/scripts/resolve-image-identity.sh" \

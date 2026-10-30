@@ -3006,6 +3006,123 @@ prune_superseded_input_bundles() (
     done
 )
 
+# Old API route volumes are owned by the deployment, but not by the runner
+# reconciliation. Retire only volumes proved by a superseded frozen plan.
+retire_superseded_api_volumes() {
+    local deployment=$1 project=$2 secret_root=$3 current=$4 composition=$5
+    local current_plan old_plan bundle candidates row logical volume inventory receipt original_receipt owner observed label driver options created extra status
+    status=0
+    current_plan="$(run_captured_deployment_compose 60s "$project" "$composition" config --format json)" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot retire the old API route: the current deployment plan could not be read. The new provider may already be serving; old inputs were retained.'
+    for bundle in "$secret_root"/bundles/generation-*; do
+        [[ -e "$bundle" || -L "$bundle" ]] || continue
+        [[ "$bundle" != "$current" ]] || continue
+        [[ -d "$bundle" && ! -L "$bundle" && -f "$bundle/compose.yml" && ! -L "$bundle/compose.yml" ]] || fail \
+            'Cannot retire the old API route: a retained deployment plan is missing or is not a regular file. The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.'
+        status=0
+        old_plan="$(run_captured_deployment_compose 60s "$project" "$bundle/compose.yml" config --format json)" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot retire the old API route: a retained deployment plan could not be read. The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.'
+        status=0
+        candidates="$(printf '%s\0%s' "$old_plan" "$current_plan" | python3 -B -P -c '
+import json, re, sys
+project, deployment = sys.argv[1:]
+try:
+    old, current = (json.loads(value) for value in sys.stdin.buffer.read().split(b"\0"))
+    services, volumes = old["services"], old["volumes"]
+    if "api" not in services and "api-init" not in services:
+        sys.exit(0)
+    sources, bindings = [], []
+    for name, role in (("api", "proxy"), ("api-init", "initializer")):
+        service = services[name]
+        labels = service["labels"]
+        if (labels.get("org.nmr-provider-tools.route") != project
+            or labels.get("org.nmr-provider-tools.route-role") != role
+            or labels.get("io.magnet.deployment") != deployment):
+            raise ValueError()
+        bindings.append(labels.get("org.nmr-provider-tools.binding"))
+        mounts = [mount for mount in service["volumes"] if mount.get("target") == "/route"]
+        if len(mounts) != 1 or mounts[0].get("type") != "volume":
+            raise ValueError()
+        sources.append(mounts[0]["source"])
+    if not bindings[0] or bindings[0] != bindings[1] or sources[0] != sources[1]:
+        raise ValueError()
+    logical = sources[0]
+    declaration = volumes[logical]
+    name = declaration["name"]
+    if (declaration.get("external", False) or declaration.get("labels", {}).get("io.magnet.deployment") != deployment
+        or not all(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", value) for value in (logical, name))):
+        raise ValueError()
+    current_names = {value["name"] for value in current.get("volumes", {}).values()}
+    if name not in current_names:
+        print(logical + "\t" + name)
+except (AttributeError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+' "$project" "$deployment")" || status=$?
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot retire the old API route: its frozen ownership or volume declaration could not be admitted.' \
+            'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+            "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+        while IFS= read -r row; do
+            [[ -n "$row" ]] || continue
+            IFS=$'\t' read -r logical volume extra <<< "$row"
+            [[ -n "$logical" && -n "$volume" && -z "${extra:-}" ]] || fail \
+                'Cannot retire the old API route: its volume identity is malformed. The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.'
+            status=0
+            inventory="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot retire the old API route: Docker volume inventory is unavailable. The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.'
+            compose_inventory_contains "$inventory" "$volume" || continue
+            status=0
+            receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}\t{{.Driver}}\t{{json .Options}}\t{{.CreatedAt}}' "$volume")" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                "Cannot retire old API volume $volume: inspection failed (command exit $status)." \
+                'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            original_receipt=$receipt
+            IFS=$'\t' read -r owner observed label driver options created extra <<< "$receipt"
+            [[ "$owner" == "$project" && "$observed" == "$logical" && "$label" == "$deployment" && "$driver" == local && ( "$options" == '{}' || "$options" == null ) && -n "$created" && -z "${extra:-}" ]] || fail \
+                "Cannot retire old API volume $volume: its ownership or settings could not be verified." \
+                'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            status=0
+            receipt="$(run_bounded 60s docker ps -aq --no-trunc --filter "volume=$volume")" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                "Cannot retire old API volume $volume: Docker could not inspect its borrowers (exit $status)." \
+                'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            [[ -z "$receipt" ]] || fail \
+                "Cannot retire old API volume $volume: a container still holds it." \
+                'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            status=0
+            receipt="$(run_bounded 60s docker volume inspect --format $'{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "com.docker.compose.volume"}}\t{{index .Labels "io.magnet.deployment"}}\t{{.Driver}}\t{{json .Options}}\t{{.CreatedAt}}' "$volume")" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                "Cannot retire old API volume $volume: its ownership could not be rechecked (command exit $status)." \
+                'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            [[ "$receipt" == "$original_receipt" ]] || fail \
+                "Cannot retire old API volume $volume: its ownership or settings changed during inspection." \
+                'The new provider may already be serving; old inputs were retained and earlier API volumes may already have been removed.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            status=0
+            api_volume_removal_attempted=1
+            run_bounded 60s docker volume rm "$volume" >/dev/null || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                "Cannot confirm removal of old API volume $volume (command exit $status)." \
+                'The new provider may already be serving; this and earlier API volumes may have been removed, and old inputs were retained.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+            status=0
+            inventory="$(run_bounded 60s docker volume ls --format '{{.Name}}')" || status=$?
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot confirm old API volume removal: Docker volume inventory is unavailable. The new provider may already be serving; this and earlier API volumes may have been removed, and old inputs were retained.'
+            ! compose_inventory_contains "$inventory" "$volume" || fail \
+                'Cannot confirm old API volume removal: Docker still lists it. The new provider may already be serving; earlier API volumes may have been removed, and old inputs were retained.'
+        done <<< "$candidates"
+    done
+}
+
 render_selected_compose_files() {
     local deployment=$1
     local -n files=$2
@@ -3692,6 +3809,7 @@ run_deployment_up() (
     hold_image_operation_lock "$repo_root"
     local repair_volume_removal_attempted=0
     local repair_container_removal_attempted=0
+    local api_volume_removal_attempted=0
     local -a repair_volume_names=() repair_volume_logicals=() repair_volume_receipts=() repair_borrower_ids=()
     local -A repair_borrower_services=()
     local image_platform=${IMAGE_PLATFORM:-}
@@ -3812,6 +3930,11 @@ run_deployment_up() (
         if (( operation_status != 0 && repair_volume_removal_attempted )); then
             printf '%s\n' \
                 'Temporary volume removal was requested; one or more volumes may have been removed, and recreation or provider startup may be incomplete.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment" >&2 || true
+        fi
+        if (( operation_status != 0 && api_volume_removal_attempted )); then
+            printf '%s\n' \
+                'Old API volume removal was requested; one or more volumes may have been removed. The new provider may already be serving, and old inputs were retained.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment" >&2 || true
         fi
         exit "$operation_status"
@@ -3961,7 +4084,7 @@ run_deployment_up() (
     status=0
     run_captured_deployment_compose 3m "$project" "$composition_snapshot" \
         up -d --wait --wait-timeout "$provider_startup_wait_seconds" \
-        --no-deps --no-build --pull never --force-recreate provider || status=$?
+        --remove-orphans --no-deps --no-build --pull never --force-recreate provider || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot complete provider replacement: exact runners were verified, but healthy provider readiness was not confirmed.' \
         'Provider startup may be partial; its current state is uncertain.' \
@@ -3971,6 +4094,9 @@ run_deployment_up() (
         "$project" "$composition_snapshot" provider "$provider_image_id" \
         'Provider startup reported healthy readiness and exact runners were verified; the deployment may already be serving jobs.' \
         "$deployment"
+    retire_superseded_api_volumes \
+        "$deployment" "$project" "$secret_directory" "$bundle_directory" "$composition_snapshot"
+    api_volume_removal_attempted=0
     status=0
     prune_superseded_input_bundles \
         "$secret_directory" "$bundle_directory" || status=$?

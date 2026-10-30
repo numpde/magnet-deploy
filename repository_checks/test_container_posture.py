@@ -73,6 +73,83 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_api_retirement_with_only_shared_client_volumes(self) -> None:
+        script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
+        start = script.index("retire_superseded_api_volumes() {")
+        end = script.index("\n}\n\nrender_selected_compose_files()", start) + 2
+        function = script[start:end]
+        old_services = {}
+        for name, role in (("api", "proxy"), ("api-init", "initializer")):
+            old_services[name] = {
+                "labels": {"org.nmr-provider-tools.route": "test-project",
+                           "org.nmr-provider-tools.route-role": role,
+                           "org.nmr-provider-tools.binding": "selected",
+                           "io.magnet.deployment": "fixture"},
+                "volumes": [{"type": "volume", "source": "route", "target": "/route"}],
+            }
+        old = json.dumps({"services": old_services, "volumes": {
+            "route": {"name": "old-route", "labels": {"io.magnet.deployment": "fixture"}},
+        }})
+        current = json.dumps({"services": {"provider": {}}, "volumes": {
+            "api": {"name": "shared-api-example", "external": True},
+            "outbox": {"name": "shared-outbox-example", "external": True},
+            "lifetime": {"name": "provider-lifetime"},
+            "runner": {"name": "runner-session"},
+        }})
+        shell = r'''
+run_captured_deployment_compose() {
+    if [[ "$3" == "$OLD_PLAN_PATH" ]]; then printf '%s' "$OLD_PLAN"; else printf '%s' "$CURRENT_PLAN"; fi
+}
+compose_inventory_contains() { [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]; }
+fail() { printf '%s\n' "$@" >&2; exit 2; }
+exit_external_failure() { local status=$1; shift; printf '%s\n' "$@" >&2; exit "$status"; }
+python3() {
+    [[ "${PARSER_STATUS:-0}" == 0 ]] || return "$PARSER_STATUS"
+    command python3 "$@"
+}
+run_bounded() {
+    shift
+    case "$*" in
+        "docker volume ls "*)
+            [[ -f "$REMOVALS" ]] || printf '%s\n' old-route
+            printf '%s\n' shared-api-example shared-outbox-example provider-lifetime runner-session ;;
+        "docker volume inspect "*)
+            printf '%s\n' "${!#}" >> "$INSPECTIONS"
+            printf 'test-project\troute\tfixture\tlocal\t{}\tcreated\n' ;;
+        "docker ps "*) : ;;
+        "docker volume rm "*) printf '%s\n' "${!#}" >> "$REMOVALS" ;;
+        *) return 97 ;;
+    esac
+}
+api_volume_removal_attempted=0
+''' + function + r'''
+retire_superseded_api_volumes fixture test-project "$ROOT" "$ROOT/bundles/generation-current" current
+'''
+        with tempfile.TemporaryDirectory() as root:
+            old_path = Path(root) / "bundles/generation-old/compose.yml"
+            old_path.parent.mkdir(parents=True)
+            old_path.write_text("fixture", encoding="ascii")
+            removals = Path(root) / "removals"
+            inspections = Path(root) / "inspections"
+            environment = os.environ | {
+                "ROOT": root, "OLD_PLAN_PATH": str(old_path), "OLD_PLAN": old,
+                "CURRENT_PLAN": current, "REMOVALS": str(removals),
+                "INSPECTIONS": str(inspections),
+            }
+            result = subprocess.run(["bash", "-c", shell], env=environment,
+                                    text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(removals.read_text(encoding="ascii"), "old-route\n")
+            self.assertEqual(set(inspections.read_text(encoding="ascii").splitlines()), {"old-route"})
+            removals.unlink()
+            for interruption in (130, 143):
+                result = subprocess.run(["bash", "-c", shell],
+                                        env=environment | {"PARSER_STATUS": str(interruption)},
+                                        text=True, capture_output=True, check=False)
+                self.assertEqual(result.returncode, interruption, result.stderr)
+                self.assertFalse(removals.exists())
+                self.assertTrue(old_path.exists())
+
     def test_frozen_volume_checks_declared_driver_options(self) -> None:
         script = (REVIEWED_ROOT / "scripts/provider-deployment.sh").read_text()
         start = script.index("require_frozen_volume_ownership() {")
