@@ -565,6 +565,9 @@ class AnalysisProcessorUnavailable(ProviderEvent):
 class AttemptObservationRecovered(ProviderEvent):
     EVENT_CODE = "attempt_observation_recovered"
 
+    provider_attempt_key: str
+    execution_attempt_ref: str
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisUnavailable(ProviderEvent):

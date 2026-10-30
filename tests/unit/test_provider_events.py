@@ -162,8 +162,8 @@ _EVENT_CASES = (
         "implementation.identity.analysis_kind_ref='mol_from_1h_peaks'",
     ),
     (
-        events.AttemptObservationRecovered(),
-        "provider_event='attempt_observation_recovered'",
+        events.AttemptObservationRecovered(provider_attempt_key="attempt-key", execution_attempt_ref="execution:one"),
+        "provider_event='attempt_observation_recovered'; provider_attempt_key='attempt-key'; execution_attempt_ref='execution:one'",
     ),
     (
         events.AnalysisUnavailable(

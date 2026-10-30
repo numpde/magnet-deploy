@@ -566,6 +566,40 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(scenario.deliveries[0]._transport.requests), 1)
             self.assertTrue(scenario.controllers[0].shutdown_ready)
 
+    async def test_recovered_observation_identifies_the_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            original_api = scenario.api
+
+            def api_with_observation_outage(*, intake=False):
+                client = original_api(intake=intake)
+                exchange = client._transport.exchange
+                failed = False
+
+                async def respond(request, **settings):
+                    nonlocal failed
+                    if request.method == "GET" and "/execution-attempts/" in request.url.path and not failed:
+                        failed = True
+                        return _live_response({"maintenance": True}, status=503)
+                    return await exchange(request, **settings)
+
+                client._transport.exchange = respond
+                return client
+
+            scenario.api = api_with_observation_outage
+            with patch("magnet_provider.provider_status._replace_status"), patch(
+                "provider_core.execution.random.uniform", return_value=0.001,
+            ), self.assertLogs("magnet_provider", level="INFO") as logs:
+                await scenario.run()
+            events = [_logged_event(record)[1] for record in logs.records]
+            failure = next(event for event in events if event["provider_event"] == "attempt_observation_read_failed")
+            recovered = next(event for event in events if event["provider_event"] == "attempt_observation_recovered")
+            self.assertLess(events.index(failure), events.index(recovered))
+            self.assertEqual(recovered["provider_attempt_key"], failure["provider_attempt_key"])
+            self.assertEqual(recovered["execution_attempt_ref"], failure["execution_attempt_ref"])
+            self.assertTrue(scenario.processor.executed)
+
 
     async def test_retained_control_error_outranks_plain_process_fault(self):
         for fault in (AnalysisOutcomeUnresolved("no verified outcome"), RuntimeError("private scientific fault")):

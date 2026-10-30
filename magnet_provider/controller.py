@@ -184,7 +184,9 @@ async def _run_selected_job(
 
     def observation_recovered(acknowledged, failure):
         status_board.set_attempt_observation_available(identity.implementation_ref, True)
-        logging.emit(events.AttemptObservationRecovered())
+        logging.emit(events.AttemptObservationRecovered(
+            provider_attempt_key=key, execution_attempt_ref=acknowledged.admission.execution_attempt_ref,
+        ))
 
     def progress_unconfirmed(acknowledged, phase, failure):
         logging.emit(events.ProgressUnconfirmed(
