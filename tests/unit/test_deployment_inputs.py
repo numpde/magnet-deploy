@@ -53,7 +53,7 @@ class DeploymentInputsTests(unittest.TestCase):
         (self.output / 'secrets').mkdir()
         self.policy, self.api = (self.root / name for name in ('provider.toml', 'api.toml'))
         policy = Path('/reviewed-root/config/provider.toml.example').read_text()
-        self.policy.write_text(policy.replace('replace-with-shared-delivery-project', 'fixture-delivery').replace('socket_group_id = 1000', 'socket_group_id = 65531'))
+        self.policy.write_text(policy.replace('replace-with-shared-delivery-project', 'fixture-delivery').replace('socket_group_id = 1', 'socket_group_id = 65531'))
         self.api_document = {'api': {
             'origin': 'https://api.example.test', 'profile': 'run', 'topology': 'dev-local',
             'provider_ref': 'provider:selected', 'credential_file': '/private/credential.json',

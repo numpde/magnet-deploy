@@ -24,9 +24,7 @@ secrets/*
 config/deployments/*
 !config/deployments/localhost/
 config/deployments/localhost/*
-!config/deployments/localhost/provider.toml
 !config/deployments/nmr-dapp32-com/
 config/deployments/nmr-dapp32-com/*
-!config/deployments/nmr-dapp32-com/provider.toml
 .requirements.lock.tmp.*
 .idea

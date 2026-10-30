@@ -13,9 +13,9 @@ description = "Proposes candidate molecular structures from a molecular formula 
 publication_interval_seconds = 3600
 
 [delivery]
-# Project and group select the existing shared proxy/outbox socket volumes.
+# Replace both values with the project and group that own the shared socket volumes.
 project = "replace-with-shared-delivery-project"
-socket_group_id = 1000
+socket_group_id = 1
 # Producer-to-outbox IPC budgets, independent of API publication deadlines.
 exchange_seconds = 30
 retirement_seconds = 5
