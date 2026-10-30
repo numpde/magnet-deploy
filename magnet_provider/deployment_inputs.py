@@ -124,7 +124,6 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
                 or type(group_id) is not int or not 0 < group_id <= 4294967294):
             raise ValueError("provider socket grants require a project name and nonzero group ID")
         grants = SharedGrants(project, group_id)
-        grants.compose()
     except ValueError as cause:
         raise ProviderInputFreezeRefused(f"Cannot freeze shared socket grants: {cause}") from cause
     except (KeyError, TypeError, tomllib.TOMLDecodeError, UnicodeError) as cause:
