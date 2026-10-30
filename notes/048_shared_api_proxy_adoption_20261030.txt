@@ -1,9 +1,13 @@
 Magnet adoption of the shared proxy and outbox
 ==============================================
 
-Status: design, 30 October 2026. Shared design and ownership are in
-nmr-provider-tools note 020. This note describes Magnet's integration; it does
-not claim an SDK release, implementation or deployment.
+Status: Magnet's integration is implemented and deployed locally with
+provider-core 0.5.3. One selected local Magnet Job succeeded; its result
+readback matched the API's length and fingerprint, and the shared outbox
+recorded publication for the same Attempt. This proves delivery and readback,
+not the scientific accuracy of the prediction. The full four-provider rollout
+is not yet complete. Shared design and ownership remain in nmr-provider-tools
+note 020; this local result does not establish a remote deployment.
 
 Outcome
 -------
@@ -13,7 +17,8 @@ and a durable result outbox. Its provider borrows each service's Unix socket;
 it does not create, restart or remove either service or socket volume. The
 provider signs its own API requests and verifies TLS through the proxy. It
 submits terminal results and publication inputs to the outbox through the
-shared SDK. There is no provider registration or provider-specific intake socket.
+shared SDK. The shared services require no separate provider registration or
+provider-specific intake socket.
 
 The outbox owns an accepted result and the material needed to publish it after
 the provider exits. Its durable acknowledgement transfers the delivery duty;
@@ -56,22 +61,18 @@ owns the wire representation, admission and durable acknowledgement. The outbox
 stores the exact result and publication material together before acknowledging,
 signs fresh requests, verifies receipts and preserves the original identity.
 
-The credential and optional CA can be read from Magnet's existing bounded,
-private frozen inputs. Today _load_signing_credential parses credential bytes
-and returns an object; _load_server_https_settings builds TLS settings. Integrate
-with the issued SDK's publication-input API so usable original material is
-available to the handoff owner, without logging it, exposing it in diagnostics,
-or inventing an independent credential serialization. Preserve the currently
-configured API origin, topology, trust and exchange/retirement budgets where
-applicable. Do not pass secrets through public notes or operator output.
+The credential and optional CA come from Magnet's bounded, private frozen
+inputs. _load_signing_credential returns both the parsed credential and its
+original bytes; _load_server_https_settings returns the TLS settings and original
+CA bytes when present. The handoff retains those inputs without logging them or
+exposing them in diagnostics. The API origin, topology, trust and exchange and
+retirement budgets remain with the provider. Do not pass secrets through public
+notes or operator output.
 
-The current SDK permits a terminal body up to 2 MiB and its delivery IPC request
-also has a 2 MiB ceiling. Publication credentials, optional CA bytes and handoff
-encoding add data. The shared handoff must establish a bounded encoded envelope
-that can carry every supported terminal body together with its publication
-inputs, and its queue/accounting and transport limits must agree. Do not silently
-reduce Magnet's supported terminal result size or truncate a selected result.
-Qualify the supported boundary with the issued SDK and actual outbox.
+The earlier delivery IPC ceiling was 2 MiB, the same as Magnet's supported
+terminal body. SDK 0.5.3 allows a 5 MiB encoded handoff so the body and bounded
+credential and CA material fit together. This preserves the terminal-body limit;
+the local Job did not exercise the maximum-size boundary.
 
 The provider-facing outbox socket is push-only: it accepts a submission and
 returns that handoff's durable acknowledgement or refusal. It offers no pending,
@@ -114,40 +115,30 @@ durable acknowledgement. No provider registry or hidden read is added.
 Concrete Magnet changes
 ------------------------
 
-magnet_provider/deployment_inputs.py currently captures a selected static
-binding, derives a provider-specific delivery endpoint and renders private
-production/validation API proxies. Replace those with the SDK's two shared
-client grants and provider-owned API/publication inputs. Remove binding-name
-selection, per-binding intake-volume derivation, copied API resolver/interface
-settings, and private production API service composition. Retain credential and
-CA capture, identity validation, scientific policy and product selection.
-Do not add a provider-specific registration record or copied SDK parser.
+magnet_provider/deployment_inputs.py freezes provider-owned API settings,
+credential and optional CA, and uses the SDK's shared socket grants. It does
+not select a static binding or render a private production or validation API
+proxy. Scientific policy and product selection remain provider-owned.
 
-magnet_provider/provider_policy.py and process_config_v1_7.py currently encode a
-DeliveryEndpoint derived from a selected binding. Adapt the provider policy and
-its owner to the issued shared-outbox endpoint and publication-input contract.
-Update maintained examples and generated configuration at the same boundary;
-remove obsolete static-binding fields rather than adding compatibility aliases.
-The operator input for shared service capacity or destinations is host-owned and
-must not be copied into provider generations.
+magnet_provider/provider_policy.py and process_config_v1_7.py carry the shared
+outbox endpoint and API settings in the frozen provider configuration. The
+host-owned service capacity and destination policy is not copied into provider
+generations.
 
-magnet_provider/provider_process.py currently creates DeliveryClient from that
-endpoint, while controller.py and analysis_lane_service.py pass a client factory
-into the shared attempt controller. Adapt those seams to the issued SDK handoff,
-with the provider's original publication inputs attached to each selected result.
-Keep exact terminal bytes, report ownership, acknowledgements and cancellation/
-settlement handling with their existing owners. No extra result store, retry
-controller, signing service or scientific recalculation is introduced.
+magnet_provider/provider_process.py supplies the SDK's SharedDeliveryClient with
+the original credential and CA bytes read at startup. The existing attempt
+controller retains the exact terminal duty until durable acknowledgement and
+then completes its own cancellation and cleanup settlement separately. No extra
+result store or scientific recalculation is introduced.
 
-scripts/provider-deployment.sh must give the actual production provider and
-real-API validate-startup/check-api paths the API grant and appropriate outbox
-grant from the same candidate. Remove production and real-API validation
-api/api-init creation and associated resolver capture. Preserve selected-product
-and immutable image/input checks and existing validator retirement. A timed-out
-Docker command alone does not prove its validator has exited.
+scripts/provider-deployment.sh gives the production provider and each real-API
+validator the same shared grants, checking the two external volumes before each
+one-off launch. It preserves selected-product and immutable image/input checks
+and existing validator retirement. A timed-out Docker command alone does not
+prove its validator has exited.
 
 Ordinary down preserves volumes; orphan reconciliation removes containers only.
-Add narrow retirement of obsolete Magnet-owned API route volumes using existing
+Retirement of obsolete Magnet-owned API route volumes uses existing
 frozen composition and ownership evidence after actual borrowers stop. Exclude
 both shared volumes and all native/lifetime/scientific storage from custom
 removal. Retire old private delivery intake resources only through their actual
@@ -205,5 +196,4 @@ Follow-up client diagnostics and small regressions belong to the affected
 consumer after the joint deployment, within the deployed proxy baseline. Multiple
 API orchestration, per-provider proxy fairness, generalized migration tooling and
 new test infrastructure are outside this refactor unless a concrete need arises.
-Exact SDK symbols, wire representation and host socket grants must be agreed
-with the shared owner before release; no particular implementation is assumed.
+The shared package owns the socket-grant projection and handoff representation.
