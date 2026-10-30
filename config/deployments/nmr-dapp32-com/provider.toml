@@ -12,6 +12,8 @@ description = "Proposes candidate molecular structures from a formula and proton
 publication_interval_seconds = 3600
 
 [delivery]
+project = 'nmr-api-delivery'
+socket_group_id = 1000
 exchange_seconds = 30
 retirement_seconds = 5
 
