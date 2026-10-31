@@ -26,6 +26,103 @@ EOF
     return 1
 }
 
+# Model only the bounded host identity probe used while freezing deployment
+# inputs. The sleeping process is real so the production /proc map reader sees
+# a live PID carrying the exact per-invocation token.
+if [ "${1:-}" = run ] && [ -n "${FAKE_DOCKER_STATE_DIR:-}" ]; then
+    probe_name= token= project= service= oneoff= checkout= deployment= operation=
+    previous_argument=
+    for argument in "$@"; do
+        if [ "$previous_argument" = --name ]; then probe_name=$argument; fi
+        case "$argument" in
+            com.docker.compose.project=*) project=${argument#*=} ;;
+            com.docker.compose.service=*) service=${argument#*=} ;;
+            com.docker.compose.oneoff=*) oneoff=${argument#*=} ;;
+            com.docker.compose.project.working_dir=*) checkout=${argument#*=} ;;
+            io.magnet.deployment=*) deployment=${argument#*=} ;;
+            io.magnet.operation=*) operation=${argument#*=} ;;
+        esac
+        token=$argument
+        previous_argument=$argument
+    done
+    case "$probe_name" in
+        *-input-identity)
+            case "$*" in *' --detach '*) ;; *) exit 98 ;; esac
+            [ -n "$project$service$oneoff$checkout$deployment$operation" ] || exit 98
+            [ "${#token}" -eq 48 ] || exit 98
+            case "$token" in *[!0-9a-f]*) exit 98 ;; esac
+            [ "${FAKE_DOCKER_IDENTITY_RUN_STATUS:-0}" -eq 0 ] ||
+                exit "$FAKE_DOCKER_IDENTITY_RUN_STATUS"
+            probe_id=$(printf '%s' "$token" | sha256sum | cut -d ' ' -f 1)
+            probe_dir="$FAKE_DOCKER_STATE_DIR/$probe_id"
+            mkdir -m 0700 "$probe_dir"
+            python3 -c 'import time; time.sleep(120)' "$token" \
+                >/dev/null 2>&1 </dev/null &
+            probe_pid=$!
+            printf '%s\n' "$probe_name" > "$probe_dir/name"
+            printf '%s\n' "$project" > "$probe_dir/project"
+            printf '%s\n' "$service" > "$probe_dir/service"
+            printf '%s\n' "$oneoff" > "$probe_dir/oneoff"
+            printf '%s\n' "$checkout" > "$probe_dir/checkout"
+            printf '%s\n' "$deployment" > "$probe_dir/deployment"
+            printf '%s\n' "$operation" > "$probe_dir/operation"
+            printf '%s\n' "$probe_pid" > "$probe_dir/pid"
+            printf '%s\n' "$probe_id"
+            exit 0
+            ;;
+    esac
+fi
+
+if [ "${1:-}" = inspect ] && [ "${3:-}" = '{{.Id}} {{.State.Status}} {{.State.Pid}}' ] && \
+   [ -n "${FAKE_DOCKER_STATE_DIR:-}" ]; then
+    probe_dir="$FAKE_DOCKER_STATE_DIR/${4:-}"
+    [ -d "$probe_dir" ] || exit 1
+    printf '%s running %s\n' "${4:-}" "$(cat "$probe_dir/pid")"
+    exit 0
+fi
+
+if [ "${1:-}" = ps ] && [ -n "${FAKE_DOCKER_STATE_DIR:-}" ]; then
+    probe_name=
+    ps_format=
+    previous_argument=
+    for argument in "$@"; do
+        if [ "$previous_argument" = --filter ]; then
+            case "$argument" in name=^/*\$) probe_name=${argument#name=^/}; probe_name=${probe_name%\$} ;; esac
+        elif [ "$previous_argument" = --format ]; then
+            ps_format=$argument
+        fi
+        previous_argument=$argument
+    done
+    if [ -n "$probe_name" ]; then
+        for probe_dir in "$FAKE_DOCKER_STATE_DIR"/*; do
+            [ -d "$probe_dir" ] || continue
+            [ "$(cat "$probe_dir/name")" = "$probe_name" ] || continue
+            if [ "$ps_format" = '{{.ID}}\t{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "io.magnet.operation"}}' ]; then
+                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+                    "${probe_dir##*/}" "$(cat "$probe_dir/name")" \
+                    "$(cat "$probe_dir/project")" "$(cat "$probe_dir/service")" \
+                    "$(cat "$probe_dir/oneoff")" "$(cat "$probe_dir/checkout")" \
+                    "$(cat "$probe_dir/deployment")" "$(cat "$probe_dir/operation")"
+            elif [ "${2:-}" = -aq ]; then
+                printf '%s\n' "${probe_dir##*/}"
+            fi
+            exit 0
+        done
+        exit 0
+    fi
+fi
+
+if [ "${1:-}" = rm ] && [ "${2:-}" = -f ] && [ -n "${FAKE_DOCKER_STATE_DIR:-}" ]; then
+    probe_dir="$FAKE_DOCKER_STATE_DIR/${3:-}"
+    if [ -d "$probe_dir" ]; then
+        probe_pid=$(cat "$probe_dir/pid")
+        kill "$probe_pid" 2>/dev/null || true
+        wait "$probe_pid" 2>/dev/null || true
+        rm -rf "$probe_dir"
+    fi
+    exit 0
+fi
+
 # The installed helper is opaque here; this fixture observes the real host
 # grants and supplies its output contract without importing product code.
 if [ "${1:-}" = run ]; then
@@ -89,8 +186,10 @@ if [ "${1:-}" = run ]; then
                     ;;
             esac
         done
-        [ -n "$api_source" ] || exit 95
-        [ "$(cat "$api_source")" = 'definition = "captured"' ] || exit 94
+        if [ "$helper_action" != finalize ]; then
+            [ -n "$api_source" ] || exit 95
+            [ "$(cat "$api_source")" = 'definition = "captured"' ] || exit 94
+        fi
         if [ "$helper_action" = capture ]; then
             [ -n "$policy_source" ] && [ -n "$capture_output" ] || exit 93
             [ -z "$credential_source$ca_source$config_output$secrets_output" ] || exit 93
@@ -112,6 +211,15 @@ if [ "${1:-}" = run ]; then
             cp "$ca_source" "$config_output/server-a-ca.crt"
             printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"fixture-proxy-socket","target":"/run/nmr-api-proxy","read_only":true,"volume":{"nocopy":true}},{"type":"volume","source":"fixture-outbox-socket","target":"/run/nmr-api-outbox","read_only":true,"volume":{"nocopy":true}},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]}},"volumes":{"fixture-proxy-socket":{"external":true,"name":"fixture-proxy-socket"},"fixture-outbox-socket":{"external":true,"name":"fixture-outbox-socket"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
             cp "$config_output/delivery.compose.json" "$config_output/validation-route.compose.json"
+        elif [ "$helper_action" = finalize ]; then
+            [ -n "$config_output$secrets_output" ] || exit 93
+            [ -f "$config_output/provider.toml" ] && [ -f "$secrets_output/provider.signing.private.json" ] || exit 93
+            chmod 0400 "$config_output/provider.toml" "$secrets_output/provider.signing.private.json"
+            [ ! -f "$config_output/server-a-ca.crt" ] || chmod 0400 "$config_output/server-a-ca.crt"
+            if [ -d "$config_output/implementations" ]; then
+                find "$config_output/implementations" -maxdepth 1 -type f -name '*.toml' -exec chmod 0400 {} +
+            fi
+            find "$secrets_output" -type f -exec chmod 0400 {} +
         else
             exit 90
         fi

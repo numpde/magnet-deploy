@@ -4,6 +4,7 @@ from base64 import b64encode
 from contextlib import redirect_stderr
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import tomllib
@@ -17,7 +18,8 @@ import tomli_w
 
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.deployment_inputs import (
-    ProviderInputFreezeRefused, capture_provider_inputs, freeze_provider_inputs, read_provider_api, runtime_policy_bytes,
+    ProviderInputFreezeRefused, capture_provider_inputs, finalize_provider_inputs,
+    freeze_provider_inputs, read_provider_api, runtime_policy_bytes,
 )
 from magnet_provider_products.default import PRODUCT
 import magnet_provider.deployment_inputs as deployment_inputs
@@ -187,3 +189,41 @@ class DeploymentInputsTests(unittest.TestCase):
             candidate['delivery'][field] = value
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
                 runtime_policy_bytes(tomli_w.dumps(candidate).encode(), api, credential, grants)
+
+    def test_finalize_changes_runtime_files_but_keeps_host_compose_snapshots_private(self):
+        self.freeze()
+        (self.output / 'config/implementations').mkdir()
+        (self.output / 'config/implementations/e01.toml').write_text('[binding]\n')
+        implementation_secret = self.output / 'secrets/implementations/e01/credential.json'
+        implementation_secret.parent.mkdir(parents=True)
+        implementation_secret.write_text('private fixture\n')
+        finalize_provider_inputs(
+            self.output / 'config', self.output / 'secrets',
+            provider_uid=os.getuid(), provider_gid=os.getgid(),
+        )
+
+        runtime_files = (
+            self.output / 'config/provider.toml',
+            self.output / 'config/server-a-ca.crt',
+            self.output / 'config/implementations/e01.toml',
+            self.output / 'secrets/provider.signing.private.json',
+            implementation_secret,
+        )
+        for path in runtime_files:
+            status = path.stat()
+            self.assertEqual((os.getuid(), os.getgid(), 0o400),
+                             (status.st_uid, status.st_gid, status.st_mode & 0o777))
+        for name in ('delivery.compose.json', 'validation-route.compose.json'):
+            status = (self.output / 'config' / name).stat()
+            self.assertEqual((os.getuid(), 0o600), (status.st_uid, status.st_mode & 0o777))
+
+    def test_finalize_rejects_symlinked_runtime_secret(self):
+        self.freeze()
+        target = self.output / 'secrets/provider.signing.private.json'
+        target.unlink()
+        target.symlink_to(self.api)
+        with self.assertRaisesRegex(ProviderInputFreezeRefused, 'symlink'):
+            finalize_provider_inputs(
+                self.output / 'config', self.output / 'secrets',
+                provider_uid=os.getuid(), provider_gid=os.getgid(),
+            )

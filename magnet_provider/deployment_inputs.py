@@ -152,6 +152,57 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
             stream.write(content)
 
 
+def finalize_provider_inputs(config_output, secret_output, *, provider_uid=65532, provider_gid=65532):
+    """Give runtime bind sources the UID and mode required inside the provider."""
+    config_output, secret_output = Path(config_output), Path(secret_output)
+    if (type(provider_uid) is not int or type(provider_gid) is not int
+            or not 0 <= provider_uid < 2**32 or not 0 <= provider_gid < 2**32):
+        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the runtime UID and GID must be valid non-negative integers.")
+    if (config_output.is_symlink() or secret_output.is_symlink()
+            or not config_output.is_dir() or not secret_output.is_dir()):
+        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: configuration and secret outputs must be regular directories.")
+
+    runtime_files = [config_output / "provider.toml"]
+    for path in (config_output / "server-a-ca.crt", config_output / "implementations"):
+        if path.exists():
+            if path.is_dir() and not path.is_symlink():
+                for child in sorted(path.iterdir()):
+                    if child.is_symlink() or not child.is_file() or child.suffix != ".toml":
+                        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: implementation configuration contains an unsupported entry.")
+                    runtime_files.append(child)
+            elif path.is_file() and not path.is_symlink():
+                runtime_files.append(path)
+            else:
+                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: a runtime configuration path is not a regular file or directory.")
+
+    if not (secret_output / "provider.signing.private.json").is_file():
+        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the frozen signing credential is missing.")
+    for directory, child_directories, filenames in os.walk(secret_output, topdown=True, followlinks=False):
+        current = Path(directory)
+        for name in child_directories:
+            if (current / name).is_symlink():
+                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the implementation secret tree contains a symlink.")
+        for name in filenames:
+            path = current / name
+            if path.is_symlink():
+                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the implementation secret tree contains a symlink.")
+            if not path.is_file():
+                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the implementation secret tree contains a non-regular file.")
+            runtime_files.append(path)
+
+    for path in runtime_files:
+        if path.is_symlink() or not path.is_file():
+            raise ProviderInputFreezeRefused("Cannot finalize provider inputs: a runtime input is not a regular file.")
+        try:
+            os.chmod(path, 0o400, follow_symlinks=False)
+            os.chown(path, provider_uid, provider_gid, follow_symlinks=False)
+            status = path.stat(follow_symlinks=False)
+        except OSError as cause:
+            raise ProviderInputFreezeRefused("Cannot finalize provider inputs: runtime file ownership or permissions could not be set.") from cause
+        if (status.st_uid, status.st_gid, status.st_mode & 0o777) != (provider_uid, provider_gid, 0o400):
+            raise ProviderInputFreezeRefused("Cannot finalize provider inputs: runtime file ownership or permissions did not match the provider identity.")
+
+
 def main(product: ProviderProduct, arguments: list[str]) -> int:
     try:
         match arguments:
@@ -165,8 +216,10 @@ def main(product: ProviderProduct, arguments: list[str]) -> int:
                 sys.stdout.buffer.write(b"".join(os.fsencode(path) + b"\0" for path in paths))
             case ["freeze", policy, api, output, runtime_bundle]:
                 freeze_provider_inputs(product, Path(policy), Path(api), Path(output), Path(runtime_bundle), input_root=Path("/grants"))
+            case ["finalize", config, secrets, uid, gid]:
+                finalize_provider_inputs(Path(config), Path(secrets), provider_uid=int(uid), provider_gid=int(gid))
             case _:
-                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API | freeze POLICY API OUTPUT RUNTIME_BUNDLE", file=sys.stderr)
+                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API | freeze POLICY API OUTPUT RUNTIME_BUNDLE | finalize CONFIG SECRETS UID GID", file=sys.stderr)
                 return 2
     except Exception as error:
         print("Cannot freeze provider inputs; no replacement was started. Unpublished output may be partial.", file=sys.stderr)

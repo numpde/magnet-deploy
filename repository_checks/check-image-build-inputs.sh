@@ -14,6 +14,12 @@ readonly source_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 bash "$source_root/repository_checks/check-runner-proof-cleanup.sh"
 work=$(mktemp -d)
 cleanup_work() {
+    if [[ -d "$work/fake-docker-state" ]]; then
+        while IFS= read -r fake_pid; do
+            [[ "$fake_pid" =~ ^[1-9][0-9]*$ ]] || continue
+            kill "$fake_pid" 2>/dev/null || true
+        done < <(find "$work/fake-docker-state" -name pid -type f -exec cat {} \;)
+    fi
     chmod -R u+w "$work" 2>/dev/null || true
     rm -rf "$work"
 }
@@ -21,7 +27,8 @@ trap cleanup_work EXIT
 readonly fixture="$work/repo"
 readonly git_template="$work/git-template"
 readonly test_tools="$work/test-tools"
-mkdir -p "$fixture/scripts" "$git_template" "$test_tools"
+mkdir -p "$fixture/scripts" "$git_template" "$test_tools" "$work/fake-docker-state"
+export FAKE_DOCKER_STATE_DIR="$work/fake-docker-state"
 mkdir -m 0700 "$work/runtime"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
@@ -35,7 +42,9 @@ for script in \
     operator-input.sh \
     provider-deployment.sh \
     provider-product-admission.sh \
+    container-identity-probe.sh \
     provider-implementation-manifest.py \
+    provider-container-id-map.py \
     provider-secret-access.sh \
     local-image-reference.sh \
     resolve-image-identity.sh; do
@@ -47,6 +56,35 @@ cp -- "$source_root/scripts/toml-to-bash.py" \
 cp -- "$source_root/repository_checks/fixtures/fake-docker.sh" \
     "$test_tools/docker"
 chmod 0755 "$test_tools/docker"
+cat > "$test_tools/python3" <<'PY'
+#!/usr/bin/python3
+import json
+import os
+import sys
+
+arguments = sys.argv[1:]
+helper_index = next((i for i, value in enumerate(arguments)
+                     if value.endswith("/provider-container-id-map.py")), None)
+if helper_index is not None:
+    helper_arguments = arguments[helper_index + 1:]
+    operation = helper_arguments[0] if helper_arguments else ""
+    if operation == "process-start-time":
+        print("12345")
+        raise SystemExit(0)
+    if operation == "require-process-retired":
+        raise SystemExit(int(os.environ.get("FAKE_IDENTITY_RETIREMENT_STATUS", "0")))
+    if len(helper_arguments) == 6 and operation.isdecimal():
+        print(json.dumps({
+            "operator_container_uid": 1000,
+            "operator_container_gid": 1000,
+            "provider_host_uid": 1000,
+            "provider_host_gid": 1000,
+        }))
+        raise SystemExit(0)
+
+os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+PY
+chmod 0755 "$test_tools/python3"
 printf '%s\n' \
     '#!/bin/sh' \
     'printf '\''%s'\'' "${FAKE_NVIDIA_SMI_OUTPUT:-}"' \
@@ -740,6 +778,8 @@ run_named_deployment_action() {
     env \
         PATH="$test_tools:$PATH" IMAGE_PLATFORM=linux/amd64 \
         DEPLOYMENT_INPUT=test DEPLOYMENT_INPUT_ORIGIN='command line' \
+        DOCKER_HOST="unix://$work/fake-docker.sock" \
+        MAGNET_DOCKER_ENDPOINT="unix://$work/fake-docker.sock" \
         XDG_RUNTIME_DIR="$work/runtime" \
         RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
@@ -787,6 +827,16 @@ mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
     fail "deployment config did not atomically project its exact committed inputs: $(<"$config_stderr")"
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
     fail 'successful preview retained its private input staging'
+run_deployment_config FAKE_DOCKER_IDENTITY_RUN_STATUS=23
+[[ "$config_status" == 2 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'creation of probe magnet-deploy-provider-test-input-identity may still be pending'* && \
+    "$(<"$config_stderr")" == *'Rerun the same provider deployment operation to reconcile it.'* ]] ||
+    fail "ambiguous identity-probe failure was not preserved (status=$config_status; stderr=$(<"$config_stderr"))"
+run_deployment_config FAKE_IDENTITY_RETIREMENT_STATUS=2
+[[ "$config_status" == 2 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'host process did not retire'* && \
+    "$(<"$config_stderr")" == *'No deployment inputs were staged'* ]] ||
+    fail 'unconfirmed identity-probe process retirement allowed input staging'
 run_deployment_config FAKE_DELIVERY_MUTATE_DEFINITION=1
 [[ "$config_status" == 0 && "$(<"$fixture/secrets/deployments/test/api.toml")" == 'definition = "changed"' ]] ||
     fail 'preview did not freeze the captured definition across source mutation'
@@ -1169,8 +1219,15 @@ assert_file_contains "$up_stderr" 'startup validation' \
     'provider validation failure lost its operation context'
 assert_file_contains "$up_stderr" 'input bundle retained' \
     'provider validation failure did not report retained inputs'
-[[ -z "$(find "$input_bundle" -perm /u+w -print -quit)" ]] ||
-    fail 'published provider inputs remain owner-writable'
+[[ -z "$(find "$input_bundle/config/provider.toml" \
+    "$input_bundle/config/implementations" "$input_bundle/config/server-a-ca.crt" \
+    "$input_bundle/secrets" -type f -perm /u+w -print -quit)" && \
+    -z "$(find "$input_bundle" -type d -perm /u+w -print -quit)" ]] ||
+    fail 'published runtime inputs or directories remain owner-writable'
+[[ "$(stat -Lc '%a' -- "$input_bundle/config/deployment.toml")" == 600 && \
+    "$(stat -Lc '%a' -- "$input_bundle/compose.yml")" == 400 && \
+    "$(stat -Lc '%a' -- "$input_bundle/validation-route.compose.yml")" == 400 ]] ||
+    fail 'published host-only deployment snapshots have unexpected permissions'
 
 readonly stale_stage="$fixture/secrets/deployments/test/bundles/.staging.stale"
 readonly external_sentinel="$work/external-input-sentinel"

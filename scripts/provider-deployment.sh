@@ -568,12 +568,11 @@ freeze_provider_input_file() {
     local source=$1 destination=$2
     [[ -f "$source" && ! -L "$source" ]] ||
         fail "expected a regular provider input file: $source"
-    install -m 0600 -- "$source" "$destination" || return
-    provider_input_apply_file_acl "$destination"
+    install -m 0600 -- "$source" "$destination"
 }
 
 freeze_provider_input_directory() (
-    local source=$1 destination=$2
+    local source=$1 destination=$2 provider_host_uid=$3
     [[ -d "$source" && ! -L "$source" ]] ||
         fail "expected a regular provider input directory: $source"
     install -d -m 0700 -- "$destination" || return
@@ -585,12 +584,12 @@ freeze_provider_input_directory() (
                 "$entry" "$destination/${entry##*/}" || return
         elif [[ -d "$entry" && ! -L "$entry" ]]; then
             freeze_provider_input_directory \
-                "$entry" "$destination/${entry##*/}" || return
+                "$entry" "$destination/${entry##*/}" "$provider_host_uid" || return
         else
             fail "provider input tree contains an unsupported entry: $entry"
         fi
     done
-    provider_input_apply_directory_acl "$destination"
+    provider_input_apply_directory_acl "$destination" "$provider_host_uid"
 )
 
 acquire_runtime_lock() {
@@ -2857,17 +2856,33 @@ render_deployment_composition() (
 )
 
 freeze_implementation_input_bundle() {
-    local key=$1 _manifest=$2 live_config=$3 secret_root=$4 stage=$5
+    local key=$1 _manifest=$2 live_config=$3 secret_root=$4 stage=$5 provider_host_uid=$6
     freeze_provider_input_file \
         "$live_config/implementations/$key.toml" \
         "$stage/config/implementations/$key.toml" || return
     freeze_provider_input_directory \
         "$secret_root/implementations/$key" \
-        "$stage/secrets/implementations/$key"
+        "$stage/secrets/implementations/$key" "$provider_host_uid"
 }
+
+provider_container_identity_map() (
+    [[ $# -eq 3 ]] || return 2
+    local deployment=$1 project=$2 image=$3
+    local probe="$project-input-identity" operation=provider-input-identity
+    source "$repo_root/scripts/container-identity-probe.sh"
+    selected_engine_container_identity_map \
+        "$image" "$probe" "$project" provider "$deployment" "$operation" \
+        "$repo_root" "$operator_uid" "$(id -g)" \
+        "$provider_secret_uid" "$provider_secret_uid" \
+        "$repo_root/scripts/provider-container-id-map.py" \
+        'provider identity probe' 'No deployment inputs were staged.' \
+        'Rerun the same provider deployment operation to reconcile it.' \
+        reconcile_owned_provider_validation_container
+)
 
 run_provider_input_helper() {
     local deployment=$1 project=$2 image=$3 stage=$4 mode=$5 runtime_bundle=$6
+    local helper_uid=${7:-0} helper_gid=${8:-0}
     local validator="$project-startup-validation" status=0 path
     local -a arguments=(provider-inputs paths /input/provider-api.toml)
     local -a mounts=(--mount "type=bind,src=$stage/.inputs/provider-api.toml,dst=/input/provider-api.toml,readonly")
@@ -2892,9 +2907,18 @@ run_provider_input_helper() {
                 'Cannot freeze the selected API inputs: a credential or CA certificate is not a regular non-symlink file.'
             mounts+=(--mount "type=bind,src=$path,dst=/grants$path,readonly")
         done
+    elif [[ "$mode" == finalize ]]; then
+        arguments=(provider-inputs finalize /output/config /output/secrets "$provider_secret_uid" "$provider_secret_uid")
+        mounts=(--mount "type=bind,src=$stage/config,dst=/output/config" \
+            --mount "type=bind,src=$stage/secrets,dst=/output/secrets")
     fi
     reconcile_owned_provider_validation_container "$deployment" "$project" "$validator"
     bundle_may_be_referenced=1
+    local -a capabilities=(--cap-drop ALL)
+    local helper_identity="$helper_uid:$helper_gid"
+    if [[ "$mode" == finalize ]]; then
+        capabilities+=(--cap-add CHOWN)
+    fi
     run_bounded 60s docker run --pull never --rm --name "$validator" \
         --label "com.docker.compose.project=$project" \
         --label com.docker.compose.service=provider \
@@ -2902,8 +2926,8 @@ run_provider_input_helper() {
         --label "com.docker.compose.project.working_dir=$repo_root" \
         --label "io.magnet.deployment=$deployment" \
         --label "io.magnet.operation=$provider_validation_operation" \
-        --network none --read-only --user "$operator_uid:$(id -g)" \
-        --cap-drop ALL --security-opt no-new-privileges:true \
+        --network none --read-only --user "$helper_identity" \
+        "${capabilities[@]}" --security-opt no-new-privileges:true \
         --pids-limit 32 --memory 128m --memory-swap 128m --cpus 0.5 \
         "${mounts[@]}" "$image" "${arguments[@]}" || status=$?
     # A timed-out Docker client does not retire the writer. Reconcile its full
@@ -2946,8 +2970,9 @@ stage_deployment_input_bundle() {
     local secret_root="$repo_root/secrets/deployments/$deployment"
     local bundle_root="$secret_root/bundles"
     local live_config="$repo_root/config/deployments/$deployment"
+    local identity_map helper_uid helper_gid provider_host_uid provider_host_gid
     command -v setfacl >/dev/null && command -v getfacl >/dev/null || fail \
-        'Cannot freeze provider inputs: host commands setfacl and getfacl are required; install the acl package.'
+        'Cannot freeze provider inputs: host commands setfacl and getfacl are required to grant the mapped provider access to private directories; install the acl package.'
     if [[ -e "$bundle_root" || -L "$bundle_root" ]]; then
         [[ -d "$bundle_root" && ! -L "$bundle_root" ]] ||
             fail "provider input bundle root is not a regular directory: $bundle_root"
@@ -2957,36 +2982,46 @@ stage_deployment_input_bundle() {
     [[ "$(stat -Lc '%u %a' -- "$bundle_root")" == "$operator_uid 700" ]] ||
         fail "provider input bundle root must be operator-owned mode 0700: $bundle_root"
 
+    identity_map="$(provider_container_identity_map \
+        "$deployment" "$deployment_project_prefix-$deployment" "$provider_image")" || return
+    IFS=$'\t' read -r helper_uid helper_gid provider_host_uid provider_host_gid <<< "$identity_map"
+    [[ "$helper_uid" =~ ^(0|[1-9][0-9]*)$ && \
+        "$helper_gid" =~ ^(0|[1-9][0-9]*)$ && \
+        "$provider_host_uid" =~ ^(0|[1-9][0-9]*)$ && \
+        "$provider_host_gid" =~ ^(0|[1-9][0-9]*)$ ]] || fail \
+            'Cannot freeze provider inputs: the selected engine returned malformed UID/GID mappings. No private input was captured.'
+
     stage_output="$(mktemp -d "$bundle_root/.staging.XXXXXXXXXX")" || return
     bundle_output="$bundle_root/generation-${stage_output##*.staging.}"
     install -d -m 0700 -- "$stage_output/config/implementations" \
         "$stage_output/secrets/implementations" "$stage_output/.inputs" || return
     run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
-        "$provider_image" "$stage_output" capture "$bundle_output" || return
+        "$provider_image" "$stage_output" capture "$bundle_output" \
+        "$helper_uid" "$helper_gid" || return
     run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
         "$provider_image" "$stage_output" paths "$bundle_output" \
+        "$helper_uid" "$helper_gid" \
         > "$stage_output/.inputs/paths" || return
     run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
-        "$provider_image" "$stage_output" freeze "$bundle_output" || return
-    local generated
-    for generated in "$stage_output/config/provider.toml" "$stage_output/config/delivery.compose.json" \
-        "$stage_output/config/validation-route.compose.json" \
-        "$stage_output/secrets/provider.signing.private.json" "$stage_output/config/server-a-ca.crt"; do
-        [[ ! -e "$generated" ]] || provider_input_apply_file_acl "$generated" || return
-    done
+        "$provider_image" "$stage_output" freeze "$bundle_output" \
+        "$helper_uid" "$helper_gid" || return
     rm -rf -- "$stage_output/.inputs" || return
     freeze_provider_input_file \
         "$live_config/deployment.toml" \
         "$stage_output/config/deployment.toml" || return
     visit_provider_implementations freeze_implementation_input_bundle \
-        "$live_config" "$secret_root" "$stage_output" || return
+        "$live_config" "$secret_root" "$stage_output" "$provider_host_uid" || return
+    run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
+        "$provider_image" "$stage_output" finalize "$bundle_output" \
+        "$helper_uid" "$helper_gid" || return
+    provider_input_apply_directory_acl "$stage_output/secrets" "$provider_host_uid" || return
+    provider_input_apply_directory_acl "$stage_output/secrets/implementations" "$provider_host_uid" || return
 }
 
 publish_deployment_input_bundle() {
     local stage=$1 bundle=$2
-    chmod 0500 -- \
-        "$stage" "$stage/config" "$stage/config/implementations" \
-        "$stage/secrets" "$stage/secrets/implementations" || return
+    chmod 0500 -- "$stage" "$stage/config" "$stage/config/implementations" || return
+    provider_input_set_directory_tree_mode "$stage/secrets" 0550 || return
     sync -f "$stage" || return
     mv -T -- "$stage" "$bundle" || return
     sync -f "${bundle%/*}"
@@ -3003,7 +3038,7 @@ remove_deployment_input_tree() {
     fi
     [[ -d "$path" ]] ||
         fail "refusing to remove a non-directory provider input path: $path"
-    chmod -R u+w -- "$path" || return
+    provider_input_set_directory_tree_mode "$path" u+rwx || return
     rm -rf -- "$path"
 }
 
@@ -3328,6 +3363,8 @@ require_deployment_resource_ownership() {
 # never become removal authority.
 reconcile_owned_provider_validation_container() {
     local deployment=$1 project=$2 container_name=$3
+    local operation=${4:-$provider_validation_operation}
+    local purpose=${5:-provider startup validation}
     local record status=0
     record="$(
         run_bounded 60s docker ps -a --no-trunc \
@@ -3338,13 +3375,13 @@ reconcile_owned_provider_validation_container() {
         exit "$status"
     fi
     (( status == 0 )) || exit_external_failure "$status" \
-        "Cannot reconcile provider startup validation: Docker could not inspect reserved container $container_name. No existing provider was stopped."
+        "Cannot reconcile $purpose: Docker could not inspect reserved container $container_name. No existing provider was stopped."
     [[ -n "$record" ]] || return 0
 
     local container_id observed_name observed_project service oneoff checkout
-    local observed_deployment operation extra
+    local observed_deployment observed_operation extra
     IFS=$'\t' read -r container_id observed_name observed_project service \
-        oneoff checkout observed_deployment operation extra <<< "$record"
+        oneoff checkout observed_deployment observed_operation extra <<< "$record"
     [[ "$record" != *$'\n'* && \
         "$container_id" =~ ^[0-9a-f]{64}$ && \
         "$observed_name" == "$container_name" && \
@@ -3352,16 +3389,16 @@ reconcile_owned_provider_validation_container() {
         "$service" == provider && "$oneoff" == True && \
         "$checkout" == "$repo_root" && \
         "$observed_deployment" == "$deployment" && \
-        "$operation" == "$provider_validation_operation" && \
+        "$observed_operation" == "$operation" && \
         -z "${extra:-}" ]] || fail \
-            "Cannot reconcile provider startup validation: reserved container name $container_name is occupied by foreign or malformed state. No container was removed and no existing provider was stopped."
+            "Cannot reconcile $purpose: reserved container name $container_name is occupied by foreign or malformed state. No container was removed and no existing provider was stopped."
 
     local removal_status=0
     run_bounded 60s docker rm -f "$container_id" >/dev/null || \
         removal_status=$?
     if (( removal_status == 130 || removal_status == 143 )); then
         exit_external_failure "$removal_status" \
-            "Provider startup-validation cleanup was interrupted; reserved container $container_name may remain. No existing provider was stopped." \
+            "$purpose cleanup was interrupted; reserved container $container_name may remain. No existing provider was stopped." \
             'Rerun the same provider deployment operation to reconcile it.'
     fi
 
@@ -3373,15 +3410,15 @@ reconcile_owned_provider_validation_container() {
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit_external_failure "$status" \
-            "Provider startup-validation cleanup confirmation was interrupted; removal of reserved container $container_name is uncertain. No existing provider was stopped." \
+            "$purpose cleanup confirmation was interrupted; removal of reserved container $container_name is uncertain. No existing provider was stopped." \
             'Rerun the same provider deployment operation to reconcile it.'
     fi
     (( status == 0 )) || exit_external_failure "$status" \
-        "Cannot reconcile provider startup validation: Docker could not confirm removal of $container_name. No existing provider was stopped."
+        "Cannot reconcile $purpose: Docker could not confirm removal of $container_name. No existing provider was stopped."
     if [[ -n "$remaining" ]]; then
         (( removal_status != 0 )) || removal_status=2
         exit_external_failure "$removal_status" \
-            "Cannot reconcile provider startup validation: reserved container $container_name remains after removal was requested. No existing provider was stopped."
+            "Cannot reconcile $purpose: reserved container $container_name remains after removal was requested. No existing provider was stopped."
     fi
 }
 

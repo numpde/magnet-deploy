@@ -1,4 +1,4 @@
-"""Populate a private download stage with pip; the host publishes after retirement."""
+"""Acquire locked wheels directly into the shared pool with pip."""
 
 import hashlib
 import json
@@ -12,8 +12,6 @@ import venv
 
 
 POOL = Path("/pool")
-STAGE = Path("/stage")
-PIP_CACHE = Path("/cache")
 
 
 @contextmanager
@@ -60,7 +58,7 @@ def download(python, lock, *options, index, catalog=None, direct=None):
     command = [
         str(python), "-m", "pip", "--isolated", "--disable-pip-version-check", "download", "--require-hashes",
         "--only-binary=:all:", "--no-deps", f"--find-links={POOL}",
-        f"--dest={STAGE}", f"--cache-dir={PIP_CACHE}", "-r", str(lock), *options,
+        f"--dest={POOL}", "--no-cache-dir", "-r", str(lock), *options,
     ]
     # Let pip decide whether the selected pool already supplies the whole lock.
     if subprocess.run([*command, "--no-index"]).returncode == 0:
@@ -73,18 +71,7 @@ def download(python, lock, *options, index, catalog=None, direct=None):
     subprocess.run(command, check=True)
 
 
-def seed_pool():
-    # Pip owns mutable destination names; cached bytes remain on the RO mount.
-    for source in POOL.iterdir():
-        if source.is_symlink() or not source.is_file():
-            continue
-        if source.name.endswith((".whl", ".tar.gz")):
-            (STAGE / source.name).symlink_to(source)
-
-
 def main():
-    (STAGE / ".tmp").mkdir(mode=0o700)
-    seed_pool()
     inputs = Path("/input")
     release = json.loads((inputs / "provider-core-release.json").read_text())
     native = sys.argv[2] == "native"
@@ -107,7 +94,7 @@ def main():
         python = Path("/tmp/backend/bin/python")
         subprocess.run([
             str(python), "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "--no-index", "--no-cache-dir",
-            f"--find-links={POOL}", f"--find-links={STAGE}", "--require-hashes",
+            f"--find-links={POOL}", "--require-hashes",
             "--only-binary=:all:", "--no-deps", "-r", str(inputs / "build-requirements.lock"),
         ], check=True)
         download(python, inputs / "requirements.lock", "--no-binary=antlr4-python3-runtime",

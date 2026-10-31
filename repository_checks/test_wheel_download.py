@@ -1,4 +1,4 @@
-"""Prove partial-pool byte reuse and bad-alias isolation with real offline pip."""
+"""Prove hash-locked pool reuse and repair behavior with real offline pip."""
 
 from functools import partial
 from hashlib import sha256
@@ -17,10 +17,10 @@ import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
-    def test_corrupt_cached_sdk_falls_back_to_its_release_without_replacing_cache(self):
+    def test_corrupt_cached_sdk_is_replaced_from_its_pinned_release(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for name in ('input', 'pool', 'stage', 'cache', 'release'):
+            for name in ('input', 'pool', 'release'):
                 (root / name).mkdir()
             wheel_name = 'provider_core-0.5.0-py3-none-any.whl'
             wheel = root / 'release' / wheel_name
@@ -34,7 +34,6 @@ class WheelDownloadTests(unittest.TestCase):
             cached = root / 'pool' / wheel_name
             cached.write_bytes(issued + b'wrong-cache-bytes')
             original = cached.read_bytes()
-            inode = cached.stat().st_ino
             lock = f'provider-core==0.5.0 \\\n    --hash=sha256:{issued_hash}\n'.encode()
             (root / 'input' / 'provider-core-install.lock').write_bytes(lock)
             (root / 'input' / 'requirements.lock').write_bytes(b'')
@@ -78,7 +77,7 @@ def local_run(command, **options):
             command[index] = 'provider-core @ ' + release_url + '/' + name + '#' + digest
     return original_run(command, **options)
 namespace.update(Path=lambda value: root/'input' if value == '/input' else Path(value),
-                 POOL=root/'pool', STAGE=root/'stage', PIP_CACHE=root/'cache')
+                 POOL=root/'pool')
 subprocess.run = local_run
 sys.argv = ['download-wheels.py', 'system', 'common']
 main()
@@ -93,11 +92,8 @@ main()
                 ], capture_output=True, text=True, env=environment, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(requests.count('/' + wheel_name), 1)
-                self.assertEqual(cached.read_bytes(), original)
-                self.assertEqual(cached.stat().st_ino, inode)
-                staged = root / 'stage' / wheel_name
-                self.assertFalse(staged.is_symlink())
-                self.assertEqual(staged.read_bytes(), issued)
+                self.assertNotEqual(cached.read_bytes(), original)
+                self.assertEqual(sha256(cached.read_bytes()).hexdigest(), issued_hash)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -110,8 +106,8 @@ main()
         for mode in ('common', 'native'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                inputs, stage, pool = (root / name for name in ('input', 'stage', 'pool'))
-                for directory in (inputs, stage, pool):
+                inputs, pool = (root / name for name in ('input', 'pool'))
+                for directory in (inputs, pool):
                     directory.mkdir()
                 lock_name = 'provider-core-install.lock' if mode == 'common' else 'provider-core-native-install.lock'
                 hash_name = 'install_lock_sha256' if mode == 'common' else 'native_install_lock_sha256'
@@ -129,7 +125,7 @@ main()
                 namespace = main.__globals__
                 with patch.dict(namespace, {
                     'Path': lambda value: inputs if value == '/input' else original_path(value),
-                    'STAGE': stage, 'POOL': pool, 'seed_pool': lambda: None,
+                    'POOL': pool,
                     'download': lambda python, selected, *args, **settings: calls.append((selected, settings)),
                 }), patch.object(sys, 'argv', ['download-wheels.py', 'system', mode]), \
                         patch.object(namespace['venv'], 'create'), patch.object(namespace['subprocess'], 'run'):
@@ -138,15 +134,14 @@ main()
                     self.assertIn('provider-core @ https://github.com/', calls[-1][1]['direct'])
                     calls.clear()
                     lock.write_bytes(b'tampered')
-                    (stage / '.tmp').rmdir()
                     with self.assertRaises(SystemExit):
                         main()
                     self.assertEqual(calls, [])
 
-    def test_partial_pool_reuses_bytes_and_bad_alias_leaves_original_unchanged(self):
+    def test_partial_pool_reuses_matching_bytes_and_repairs_a_bad_alias(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for name in ("pool", "stage", "cache", "index"):
+            for name in ("pool", "index"):
                 (root / name).mkdir()
             pins = []
             for distribution in ("cached_probe", "missing_probe"):
@@ -185,19 +180,15 @@ main()
                 self.download(root, server.server_port)
                 self.assertEqual(requests.count(f"/{cached_name}"), 0)
                 self.assertEqual(requests.count("/missing_probe-1.0-py3-none-any.whl"), 1)
-                self.assertTrue((root / "stage" / cached_name).is_symlink())
                 self.assertEqual(original.read_bytes(), cached_bytes)
                 self.assertEqual(original.stat().st_ino, original_inode)
 
-                for path in (root / "stage").iterdir():
-                    path.unlink()
+                requests.clear()
                 conflicting = cached_bytes + b"authored-hash-conflict"
                 original.write_bytes(conflicting)
                 self.download(root, server.server_port)
-                self.assertEqual(original.read_bytes(), conflicting)
-                self.assertEqual(original.stat().st_ino, original_inode)
-                self.assertFalse((root / "stage" / cached_name).is_symlink())
-                self.assertEqual((root / "stage" / cached_name).read_bytes(), cached_bytes)
+                self.assertEqual(requests.count(f"/{cached_name}"), 1)
+                self.assertEqual(original.read_bytes(), cached_bytes)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -211,8 +202,7 @@ import runpy
 import sys
 root = Path(sys.argv[1])
 helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
-helper['download'].__globals__.update(POOL=root/'pool', STAGE=root/'stage', PIP_CACHE=root/'cache')
-helper['seed_pool']()
+helper['download'].__globals__.update(POOL=root/'pool')
 helper['download'](sys.executable, root/'requirements.lock', index=sys.argv[2])
 """
         environment = {

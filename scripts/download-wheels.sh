@@ -2,7 +2,9 @@
 set -euo pipefail
 
 source scripts/operator-input.sh
+source scripts/container-identity-probe.sh
 runner_selection='' target_selection='' wheelhouse='' interface=''
+worker_identity='' worker_uid='' worker_gid=''
 inventory=$(scripts/list-runner-targets.sh)
 declare -A seen_runners=() seen_targets=()
 runner_choices=(all)
@@ -50,8 +52,68 @@ case "$wheelhouse" in
 esac
 
 docker() { timeout 30s docker --host "$DOCKER_HOST" "$@"; }
+
+reconcile_wheelhouse_identity_probe() (
+    [[ $# -eq 5 ]] || return 2
+    local deployment=$1 project=$2 name=$3 operation=$4 purpose=$5
+    local record status=0
+    record="$(docker ps -a --no-trunc --filter "name=^/$name$" \
+        --format '{{.ID}}\t{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "io.magnet.operation"}}')" || status=$?
+    (( status == 0 )) || {
+        printf 'Cannot reconcile %s: Docker could not inspect reserved container %s. No wheel download was started.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+    [[ -n "$record" ]] || return 0
+    local container_id observed_name observed_project service oneoff checkout
+    local observed_deployment observed_operation extra
+    IFS=$'\t' read -r container_id observed_name observed_project service \
+        oneoff checkout observed_deployment observed_operation extra <<< "$record"
+    [[ "$record" != *$'\n'* && "$container_id" =~ ^[0-9a-f]{64}$ && \
+        "$observed_name" == "$name" && "$observed_project" == "$project" && \
+        "$service" == wheelhouse && "$oneoff" == True && \
+        "$checkout" == "$repo_root" && "$observed_deployment" == "$deployment" && \
+        "$observed_operation" == "$operation" && -z "${extra:-}" ]] || {
+        printf 'Cannot reconcile %s: reserved container name %s is occupied by foreign or malformed state. No container was removed.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+    docker rm -f "$container_id" >/dev/null || {
+        printf 'Cannot reconcile %s: exact probe container %s could not be removed. No wheel download was started.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+    local remaining
+    remaining="$(docker ps -aq --no-trunc --filter "name=^/$name$")" || status=$?
+    [[ "$status" == 0 && -z "$remaining" ]] || {
+        printf 'Cannot reconcile %s: probe container %s remains or its removal could not be confirmed. No wheel download was started.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+)
 mkdir -p -- "$wheelhouse"
-inputs='' stage=''
+operator_uid=$(id -u)
+operator_gid=$(id -g)
+[[ "$(stat -Lc '%u:%g' -- "$wheelhouse")" == "$operator_uid:$operator_gid" ]] || {
+    printf '%s\n' 'Cannot use WHEELHOUSE: the pool directory must be owned by the selected operator UID and GID.' >&2
+    exit 2
+}
+chmod 0755 -- "$wheelhouse" || {
+    printf '%s\n' 'Cannot prepare WHEELHOUSE: package readers need directory traversal access.' >&2
+    exit 2
+}
+shopt -s nullglob
+for pooled_file in "$wheelhouse/"*.whl "$wheelhouse/"*.tar.gz; do
+    [[ ! -L "$pooled_file" && -f "$pooled_file" ]] || {
+        printf '%s\n' 'Cannot prepare WHEELHOUSE: a package entry is not a regular file.' >&2
+        exit 2
+    }
+    [[ "$(stat -Lc '%u:%g' -- "$pooled_file")" == "$operator_uid:$operator_gid" ]] || {
+        printf '%s\n' 'Cannot prepare WHEELHOUSE: each package file must be owned by the selected operator UID and GID.' >&2
+        exit 2
+    }
+    chmod 0644 -- "$pooled_file" || {
+        printf '%s\n' 'Cannot prepare WHEELHOUSE: package files must be readable by non-root test workers.' >&2
+        exit 2
+    }
+done
+inputs=''
 container=''
 client_pid=''
 token='' container_name=''
@@ -101,11 +163,11 @@ cleanup() {
         fi
     fi
     if [[ -n "$retirement_error" ]]; then
-        printf 'Cannot confirm retirement of wheel download %s: %s. Input directory %q and stage %q were retained.\n' \
-            "$container_name" "$retirement_error" "$inputs" "$stage" >&2
+        printf 'Cannot confirm retirement of wheel download %s: %s. Input directory %q was retained; WHEELHOUSE may have changed.\n' \
+            "$container_name" "$retirement_error" "$inputs" >&2
         (( status != 0 )) || status=1
     else
-        for directory in "$inputs" "$stage"; do
+        for directory in "$inputs"; do
             [[ -n "$directory" ]] || continue
             if ! rm -rf -- "$directory"; then
                 printf 'Cannot confirm removal of private wheel-download directory %q.\n' "$directory" >&2
@@ -123,7 +185,6 @@ for selection in common "${selected_pairs[@]}"; do
     token=$(cat /proc/sys/kernel/random/uuid)
     container_name="magnet-wheels-$token"
     inputs=$(mktemp -d)
-    stage=$(mktemp -d "$wheelhouse/.magnet-download.XXXXXXXX")
     if [[ "$selection" == common ]]; then
         mode=common
         label='common provider/test dependencies'
@@ -155,9 +216,24 @@ for selection in common "${selected_pairs[@]}"; do
         printf '%s\n' 'Cannot download packages: the selected Dockerfile must name one Python base image by SHA-256 digest.' >&2
         exit 2
     }
-    cache="$wheelhouse/.pip-cache"
-    [[ ! -L "$cache" ]] || { printf '%s\n' 'Cannot download wheels: the selected pool has a symlink at .pip-cache.' >&2; exit 2; }
-    mkdir -p -- "$cache"
+    if [[ -z "$worker_identity" ]]; then
+        scope=$(printf '%s' "$wheelhouse" | sha256sum | cut -c1-24)
+        project="magnet-wheelhouse-$scope"
+        worker_identity="$(selected_engine_container_identity_map \
+            "$image" "$project-input-identity" "$project" wheelhouse \
+            "wheelhouse-$scope" wheelhouse-identity "$repo_root" \
+            "$operator_uid" "$operator_gid" 0 0 \
+            scripts/provider-container-id-map.py 'wheelhouse acquisition' \
+            'No wheel download was started.' \
+            'Rerun make packages/wheelhouse with the same WHEELHOUSE selection to reconcile it.' \
+            reconcile_wheelhouse_identity_probe)" || exit $?
+        IFS=$'\t' read -r worker_uid worker_gid _provider_uid _provider_gid <<< "$worker_identity"
+        [[ "$worker_uid" =~ ^(0|[1-9][0-9]*)$ && \
+            "$worker_gid" =~ ^(0|[1-9][0-9]*)$ ]] || {
+            printf '%s\n' 'Cannot download wheels: the selected engine returned an invalid operator UID/GID mapping.' >&2
+            exit 2
+        }
+    fi
     create_attempted=1
     network_arguments=(--network bridge)
     if [[ "$interface" != system ]]; then
@@ -170,18 +246,16 @@ for selection in common "${selected_pairs[@]}"; do
         --label "io.magnet.wheel-download=$token" \
         --env HTTP_PROXY= --env HTTPS_PROXY= --env FTP_PROXY= --env ALL_PROXY= --env NO_PROXY= \
         --env http_proxy= --env https_proxy= --env ftp_proxy= --env all_proxy= --env no_proxy= \
-        --env TMPDIR=/stage/.tmp \
-        --read-only --user "$(id -u):$(id -g)" --cap-drop ALL \
+        --env TMPDIR=/tmp \
+        --read-only --user "$worker_uid:$worker_gid" --cap-drop ALL \
         --security-opt no-new-privileges:true --pids-limit 64 --cpus 2 \
         --memory 2g --memory-swap 2g --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m \
         --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
         --mount "type=bind,src=$inputs,dst=/input,readonly" \
-        --mount "type=bind,src=$wheelhouse,dst=/pool,readonly" \
-        --mount "type=bind,src=$cache,dst=/cache" \
-        --mount "type=bind,src=$stage,dst=/stage" \
+        --mount "type=bind,src=$wheelhouse,dst=/pool" \
         "$image" python -I /input/download-wheels.py "$interface" "$mode")
     [[ "$container" =~ ^[0-9a-f]{64}$ ]] || {
-        printf '%s\n' 'Cannot identify the wheel download container; no package publication was attempted.' >&2
+        printf '%s\n' 'Cannot identify the wheel download container; WHEELHOUSE may have changed and its package files must be checked against their locks.' >&2
         container=''
         exit 2
     }
@@ -190,40 +264,24 @@ for selection in common "${selected_pairs[@]}"; do
     client_pid=$!
     wait "$client_pid" || client_status=$?
     if kill -0 -- "-$client_pid" 2>/dev/null; then
-        printf 'Cannot complete %s: the attached Docker client exited while local client processes remain. Staged packages were not added; earlier pool additions remain.\n' "$label" >&2
+        printf 'Cannot complete %s: the attached Docker client exited while local client processes remain. WHEELHOUSE may contain completed or partial downloads; check package hashes before an offline build.\n' "$label" >&2
         exit 1
     fi
     client_pid=''
     if (( client_status != 0 )); then
-        printf 'Cannot complete %s: the attached Docker client exited with status %s. Its staged packages were not added; earlier pool additions remain.\n' "$label" "$client_status" >&2
+        printf 'Cannot complete %s: the attached Docker client exited with status %s. WHEELHOUSE may contain completed or partial downloads; check package hashes before an offline build.\n' "$label" "$client_status" >&2
         exit "$client_status"
     fi
     status=$(docker wait "$container")
     docker rm --force "$container" >/dev/null
     container=''
     create_attempted=0
-    [[ "$status" == 0 ]] || { printf '%s\n' 'Wheel download failed; existing pool files and the pip cache are preserved.' >&2; exit 1; }
-
-    # Same-filesystem hard links publish additively without replacing a cache entry.
-    shopt -s nullglob
-    for file in "$stage/"*.whl "$stage/"*.tar.gz; do
-        [[ ! -L "$file" ]] || continue
-        [[ -f "$file" ]] || { printf '%s\n' 'Cannot publish downloaded wheels: the private stage contains a non-regular package file.' >&2; exit 1; }
-        destination="$wheelhouse/${file##*/}"
-        if ! publication_error=$(ln -T -- "$file" "$destination" 2>&1); then
-            [[ -f "$destination" && ! -L "$destination" ]] && cmp -s -- "$file" "$destination" || {
-                if [[ -e "$destination" || -L "$destination" ]]; then
-                    printf 'Cannot publish package %q: the existing pool entry could not be confirmed to contain identical bytes.\n' "${file##*/}" >&2
-                else
-                    printf 'Cannot publish package %q: hard-link creation failed.\n' "${file##*/}" >&2
-                fi
-                printf '%s\n' "$publication_error" 'Existing pool entries and any earlier additions were preserved.' >&2
-                exit 1
-            }
-        fi
-    done
-    rm -rf -- "$inputs" "$stage"
-    inputs='' stage=''
+    [[ "$status" == 0 ]] || {
+        printf '%s\n' 'Wheel download failed. WHEELHOUSE may contain completed or partial downloads; its package files must pass the lock hashes before an offline build. Rerun acquisition to repair missing or mismatched files.' >&2
+        exit 1
+    }
+    rm -rf -- "$inputs"
+    inputs=''
     printf 'Packages for %s are available in WHEELHOUSE.\n' "$label"
 done
 printf '%s\n' 'Common dependencies and all selected runner/target pairs are prepared. Image builds select and verify their inputs offline.'
