@@ -49,7 +49,7 @@ case "$wheelhouse" in
     *','*|*$'\n'*|*$'\r'*) printf '%s\n' 'Cannot mount WHEELHOUSE: this download lane requires a path without commas or line breaks.' >&2; exit 2 ;;
 esac
 
-docker() { timeout 30s docker --context default "$@"; }
+docker() { timeout 30s docker --host "$DOCKER_HOST" "$@"; }
 mkdir -p -- "$wheelhouse"
 inputs='' stage=''
 container=''
@@ -186,7 +186,7 @@ for selection in common "${selected_pairs[@]}"; do
         exit 2
     }
     client_status=0
-    setsid timeout --signal=TERM --kill-after=5s 6h docker --context default start --attach "$container" &
+    setsid timeout --signal=TERM --kill-after=5s 6h docker --host "$DOCKER_HOST" start --attach "$container" &
     client_pid=$!
     wait "$client_pid" || client_status=$?
     if kill -0 -- "-$client_pid" 2>/dev/null; then

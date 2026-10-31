@@ -19,7 +19,8 @@ run_make() {
         interpreter/model-behavior \
         "PATH=$temporary_root/bin:$PATH" \
         "FAKE_DOCKER_LOG=$docker_log" \
-        "FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$fake_image" "$@"
+        "FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$fake_image" \
+        DOCKER_CONTEXT=interpreter-test "$@"
 }
 
 run_lane() {
@@ -114,7 +115,8 @@ for variable in REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS; do
     : > "$docker_log"
     if env "$variable=90" make --no-print-directory -C "$repo_root" \
         interpreter/model-behavior "PATH=$temporary_root/bin:$PATH" \
-        "FAKE_DOCKER_LOG=$docker_log" > /dev/null 2> "$diagnostic"; then
+        "FAKE_DOCKER_LOG=$docker_log" DOCKER_CONTEXT=interpreter-test \
+        > /dev/null 2> "$diagnostic"; then
         printf '%s\n' "ambient $variable unexpectedly accepted" >&2
         exit 2
     fi

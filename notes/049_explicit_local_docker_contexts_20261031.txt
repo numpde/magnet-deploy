@@ -1,0 +1,41 @@
+Explicit local Docker contexts for Make operations
+==================================================
+31 October 2026
+
+Docker-backed Make operations use one operator-selected local Engine for their
+entire run. The operator may pass DOCKER_CONTEXT=<name>. With an interactive
+terminal, omission presents Docker's configured contexts whose endpoint is an
+absolute local Unix socket. No context is selected automatically; an operator
+may choose the configured `default` context by name. Without a terminal, an
+omitted or invalid choice fails before the operation reaches an Engine.
+
+The resolver reads Docker's context list once, then pins the selected socket
+endpoint for the operation. Docker commands use that endpoint directly, and
+repository scripts inherit the same DOCKER_HOST value. Recursive Make calls
+receive the endpoint as an explicit internal command-line handoff. They do not
+trust MAKELEVEL or an ambient endpoint by itself, and they do not look up a
+context again. This prevents a context change during a build or cleanup from
+moving later commands to another daemon.
+
+Remote endpoints are rejected because these operations rely on local checkout
+paths, host interfaces, mounted files and local Engine state. Ambient
+DOCKER_CONTEXT, DOCKER_HOST, DOCKER_TLS_VERIFY and DOCKER_CERT_PATH do not
+select or alter the operation. Non-Docker commands, including help, runner
+listing and deployment initialization, do not prompt for a context.
+
+In this operator environment the configured `science` context is the intended
+local Engine. For example:
+
+    make provider/deployment/status DEPLOYMENT=<name> DOCKER_CONTEXT=science
+
+The focused `make check/docker-context` check starts Make with a fake Docker
+CLI. It verifies the explicit selection, interactive menu, refusal paths,
+endpoint propagation through nested cleanup and protection against inherited
+environment values. It contacts no daemon. It runs on the host because the
+reviewed test container intentionally does not include GNU Make. The broader
+repository posture suite remains containerized.
+
+Qualification on 31 October 2026 passed the 11 focused endpoint tests, the Make
+selector and interpreter-lane checks, and all 168 repository and container
+posture tests using DOCKER_CONTEXT=science. Only test images were built; no
+provider or shared service was restarted or changed.

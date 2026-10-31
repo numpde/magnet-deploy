@@ -11,7 +11,7 @@ cp "$source_root/Makefile" "$source_root/requirements.lock" \
     "$source_root/provider-core-release.json" "$fixture/"
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
-for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py wheelhouse-proxy.py test-base-image.sh; do
+for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py wheelhouse-proxy.py test-base-image.sh select-docker-endpoint.py; do
     cp "$source_root/scripts/$name" "$fixture/scripts/"
 done
 
@@ -20,7 +20,11 @@ done
 cat > "$work/bin/docker" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1 $2" == '--context default' ]]
+if [[ "$1 ${2:-}" == 'context ls' ]]; then
+    printf '%s\t%s\n' selection-test unix:///tmp/magnet-wheelhouse-selection.sock
+    exit 0
+fi
+[[ "$1" == '--host' && "$2" == "$DOCKER_HOST" ]]
 shift 2
 action=$1
 shift
@@ -80,6 +84,7 @@ SH
 chmod 0755 "$work/bin/docker"
 export PATH="$work/bin:$PATH" SELECTION_LOG="$work/selection.log"
 export SHELL=/bin/bash
+export DOCKER_HOST=unix:///tmp/magnet-wheelhouse-selection.sock
 : > "$SELECTION_LOG"
 
 declare_pair() {
@@ -101,7 +106,7 @@ declare_pair newly_declared added-target
 
 # Exercise the existing real TTY prompts: all runners, then all eligible targets.
 printf -v command '%q ' make --no-print-directory -C "$fixture" packages/wheelhouse \
-    WHEELHOUSE=cache NETWORK_INTERFACE=system
+    WHEELHOUSE=cache NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test
 printf '1\n1\n' | timeout 20s script --quiet --return --command "$command" /dev/null > "$work/menu.log"
 grep -Fq 'Select RUNNER:' "$work/menu.log"
 grep -Fq 'newly_declared' "$work/menu.log"
@@ -115,7 +120,7 @@ grep -Fxq 'native # selection: newly_declared/added-target' "$SELECTION_LOG"
 
 : > "$SELECTION_LOG"
 if make --no-print-directory -C "$fixture" packages/wheelhouse \
-    RUNNER=first_runner TARGET=added-target WHEELHOUSE=unsupported NETWORK_INTERFACE=system \
+    RUNNER=first_runner TARGET=added-target WHEELHOUSE=unsupported NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test \
     > "$work/unsupported.log" 2>&1; then
     printf '%s\n' 'An undeclared runner/target combination reached wheelhouse population.' >&2
     exit 2
@@ -123,7 +128,7 @@ fi
 grep -Fq 'Cannot populate WHEELHOUSE' "$work/unsupported.log"
 [[ ! -s "$SELECTION_LOG" && ! -e "$fixture/unsupported" ]]
 if make --no-print-directory -C "$fixture" packages/wheelhouse \
-    RUNNER=all TARGET=all WHEELHOUSE=/ NETWORK_INTERFACE=system > "$work/root.log" 2>&1; then
+    RUNNER=all TARGET=all WHEELHOUSE=/ NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test > "$work/root.log" 2>&1; then
     printf '%s\n' 'Filesystem-root WHEELHOUSE reached wheel download preparation.' >&2
     exit 2
 fi
@@ -139,7 +144,7 @@ for kind in directory directory-symlink; do
         ln -s "$outside" "$pool/probe-1.0-py3-none-any.whl"
     fi
     if make --no-print-directory -C "$fixture" packages/wheelhouse \
-        RUNNER=all TARGET=all WHEELHOUSE="$pool" NETWORK_INTERFACE=system > "$work/$kind.log" 2>&1; then
+        RUNNER=all TARGET=all WHEELHOUSE="$pool" NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test > "$work/$kind.log" 2>&1; then
         printf '%s\n' 'A non-regular pool destination was accepted for publication.' >&2
         exit 2
     fi

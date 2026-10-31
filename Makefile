@@ -6,13 +6,10 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
-override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
 # Default checks are unattended even when Make itself has a controlling
 # terminal; code under test must not turn fixture inputs into operator prompts.
-override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --no-TTY
 override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_IMAGE := $(shell scripts/test-base-image.sh)
 override NMR_API_V1_REVISION := 27c8b94075961ffb057f1ad28e5d52e9f991acd6
@@ -125,6 +122,51 @@ export API_ORIGIN_INPUT API_ORIGIN_INPUT_ORIGIN PROJECT_REF_INPUT PROJECT_REF_IN
 export PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
 export CLIENT_CREDENTIAL_INPUT CLIENT_CREDENTIAL_INPUT_ORIGIN OUTPUT_INPUT OUTPUT_INPUT_ORIGIN
 export API_CLIENT_IMAGE_INPUT API_CLIENT_IMAGE_INPUT_ORIGIN G01_RUNNER_IMAGE_INPUT G01_RUNNER_IMAGE_INPUT_ORIGIN
+
+# Docker-backed operations require an explicit local context or an interactive
+# choice. Resolve its Unix socket once, then pass that endpoint to every Docker
+# client and recursive Make in this operation. Recursive Make receives an
+# explicit internal command-line handoff; MAKELEVEL alone is not proof that an
+# inherited endpoint was selected by this operation.
+override DOCKER_CONTEXT_INPUT := $(value DOCKER_CONTEXT)
+override DOCKER_CONTEXT_INPUT_ORIGIN := $(origin DOCKER_CONTEXT)
+unexport DOCKER_CONTEXT MAGNET_DOCKER_ENDPOINT DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+export DOCKER_CONTEXT_INPUT DOCKER_CONTEXT_INPUT_ORIGIN
+# `$(shell ...)` does not inherit Make's exported variables. Pass these values
+# as shell-quoted arguments so the selector sees literal Make inputs safely.
+shell_quote = '$(subst ','"'"',$(1))'
+override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/test-image \
+	provider/lock/write provider/lock/check runner/lock/write runner/lock/check runner/lock/upgrade \
+	provider/image/build runner/image/build provider/logs runner/logs \
+	runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience \
+	provider/test/g01-recovery provider/test/g01-start-replay provider/test/g01/api \
+	provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down \
+	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
+	provider-contract-migration/accept check/container-posture check/wheelhouse check/g01-provider-peer \
+	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
+ifneq ($(filter $(DOCKER_MAKE_GOALS),$(MAKECMDGOALS)),)
+override DOCKER_ENDPOINT_OVERRIDES := $(foreach variable,DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH,$(if $(filter command line,$(origin $(variable))),$(variable)))
+ifneq ($(strip $(DOCKER_ENDPOINT_OVERRIDES)),)
+$(error Docker endpoint override $(DOCKER_ENDPOINT_OVERRIDES) is not a Make input; select DOCKER_CONTEXT=<local-context-name>)
+endif
+override MAGNET_DOCKER_ENDPOINT := $(shell python3 -B -P scripts/select-docker-endpoint.py \
+	$(call shell_quote,$(value DOCKER_CONTEXT_INPUT_ORIGIN)) \
+	$(call shell_quote,$(value DOCKER_CONTEXT_INPUT)) \
+	$(call shell_quote,$(value MAGNET_DOCKER_ENDPOINT)) \
+	$(call shell_quote,$(origin MAGNET_DOCKER_ENDPOINT)) \
+	$(call shell_quote,$(MAKELEVEL)) \
+	$(call shell_quote,$(value PATH)))
+ifeq ($(strip $(MAGNET_DOCKER_ENDPOINT)),)
+$(error Cannot select a Docker endpoint for this operation; see the context-selection diagnostic above)
+endif
+override DOCKER_HOST := $(MAGNET_DOCKER_ENDPOINT)
+export MAGNET_DOCKER_ENDPOINT DOCKER_HOST
+endif
+override DOCKER_COMMAND = docker --host "$${MAGNET_DOCKER_ENDPOINT:?Make did not select a Docker context for this goal}"
+override DOCKER_CONTEXT_FORWARD = MAGNET_DOCKER_ENDPOINT=$(call shell_quote,$(MAGNET_DOCKER_ENDPOINT))
+override DOCKER_COMPOSE = $(DOCKER_COMMAND) compose
+override TEST_COMPOSE_CMD = $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
+override TEST_COMPOSE_RUN_CMD = $(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --no-TTY
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
 unexport DEPLOYMENT IMPLEMENTATION PROVIDER_REF RUNNER TARGET PRODUCT NETWORK_INTERFACE GPU_DEVICE CONFIG_DIR REPEATS CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
@@ -181,6 +223,10 @@ help:
 		'  provider/deployment/up and both runtime proof lanes require a clean committed checkout throughout selection.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
 		'  Selectors prompt on a terminal when safe; automation passes inputs explicitly.' \
+		'  Pass DOCKER_CONTEXT=<name>; an interactive Docker command without it offers local Unix-socket contexts.' \
+		'  Unattended Docker commands fail when context is omitted; the selected socket stays fixed through cleanup.' \
+		'  Help and commands without Docker access do not ask for a context.' \
+		'  Example: make provider/deployment/status DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context-name>' \
 		'' \
 		'Runner dependency locks (networked):' \
 		'  make runner/list              List current filesystem declarations; no Docker or network.' \
@@ -345,6 +391,7 @@ help:
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
+		'  make check/docker-context    Verify explicit local Docker endpoint selection and propagation.' \
 		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
 		'  make check/interpreter-model-behavior' \
 		'                                Verify E01/E02 live-lane selection without credentials, network, or billable calls.' \
@@ -379,7 +426,7 @@ test-image/base/build:
 	cp pyproject.toml requirements.lock provider-core-install.lock provider-core-release.json "$$context/"; \
 	cp containers/test/Dockerfile.base "$$context/Dockerfile"; \
 	python3 -B -P scripts/stage-wheels.py "$$context" "$$wheelhouse" "$${core_artifact_args[@]}"; \
-	docker build --pull=false --network none --file "$$context/Dockerfile" \
+	$(DOCKER_COMMAND) build --pull=false --network none --file "$$context/Dockerfile" \
 		--tag "$(TEST_BASE_IMAGE)" "$$context"
 
 # One shared prerequisite rebuilds current checkout content exactly once per
@@ -390,7 +437,7 @@ check/test-image:
 	@$(NON_ROOT_GUARD); \
 	source scripts/image-operation-lock.sh; hold_image_operation_lock "$(CURDIR)"; \
 	inspection_status=0; \
-	inspection="$$(docker image inspect --format '{{.Id}}' "$(TEST_BASE_IMAGE)" 2>&1)" || inspection_status=$$?; \
+	inspection="$$($(DOCKER_COMMAND) image inspect --format '{{.Id}}' "$(TEST_BASE_IMAGE)" 2>&1)" || inspection_status=$$?; \
 	if (( inspection_status == 130 || inspection_status == 143 )); then exit "$$inspection_status"; fi; \
 	if (( inspection_status != 0 )); then \
 		inspection="$${inspection#$$'\n'}"; \
@@ -468,7 +515,7 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 		require_pinned_git_revision nmr-api-v1 "$$NMR_API_V1_DIR" "$$revision" origin main; \
 		;; \
 	esac; \
-	$(MAKE) --no-print-directory check/test-image; \
+	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
 	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
 	source_paths=(nmr_api/provider/schemas nmr_api/provider/openapi/openapi.v1.json); \
@@ -524,7 +571,7 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 	esac
 
 provider-contract-migration/accept: upstream-contracts/check
-	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) test
 
 # This external-sibling projection is intentionally outside `make test`: a
 # deploy checkout does not imply that the research checkout is present.
@@ -556,6 +603,10 @@ g01-release/write:
 	@models/g_01_nmr_forward/render_release.sh --write
 
 check/container-posture: override TEST_SUITE := repository
+.PHONY: check/docker-context
+check/docker-context:
+	@python3 -B -P repository_checks/check_docker_context.py
+
 .PHONY: check/wheelhouse
 check/wheelhouse: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheel_download.py
@@ -571,9 +622,7 @@ $(INSTALLED_TEST_TARGETS): check/test-image
 .PHONY: test/generation-oom
 test/generation-oom:
 	@$(NON_ROOT_GUARD); \
-	unset DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH; \
-	export DOCKER_CONTEXT=default; \
-	$(MAKE) --no-print-directory check/test-image; \
+	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
 	bash scripts/test-generation-oom.sh
 
 check/image-build-inputs:
@@ -586,7 +635,10 @@ check/operator-git:
 # so a shell-only selector test cannot prove that capture is non-evaluating.
 check/runner-selector:
 	@tmp="$$(mktemp -d)"; diagnostic="$$tmp/diagnostic"; trap 'rm -rf "$$tmp"' EXIT; \
-	if $(MAKE) --no-print-directory runner/lock/check \
+	make_after_test_context_selection() { \
+		$(MAKE) --no-print-directory MAGNET_DOCKER_ENDPOINT='unix:///tmp/magnet-selector-check.sock' "$$@"; \
+	}; \
+	if make_after_test_context_selection runner/lock/check \
 		'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe > /dev/null 2> "$$diagnostic"; then \
 		printf '%s\n' 'malicious RUNNER unexpectedly passed validation' >&2; exit 2; \
 	fi; \
@@ -604,6 +656,7 @@ check/runner-selector:
 		printf '%s\n' 'GNU Make evaluated RUNNER while rendering help' >&2; exit 2; \
 	fi; \
 	if [[ -s "$$tmp/help.stderr" ]]; then \
+		cat "$$tmp/help.stderr" >&2; \
 		printf '%s\n' 'make help wrote unexpected stderr' >&2; exit 2; \
 	fi; \
 	rm -f "$$tmp/expanded"; \
@@ -618,13 +671,13 @@ check/runner-selector:
 		goal=provider/image/build; \
 		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot stage wheels'; fi; \
 		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
-		if $(MAKE) --no-print-directory "$$goal" "$$literal" > /dev/null 2> "$$diagnostic"; then \
+		if make_after_test_context_selection "$$goal" "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid operation input unexpectedly reached provider image preparation.' >&2; exit 2; \
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "$$expected" "$$diagnostic"; then \
 			printf '%s\n' 'A build input was evaluated or missed its owning validation.' >&2; exit 2; \
 		fi; \
-		if $(MAKE) --no-print-directory runner/lock/check RUNNER=not_a_runner TARGET=probe "$$literal" > /dev/null 2> "$$diagnostic"; then \
+		if make_after_test_context_selection runner/lock/check RUNNER=not_a_runner TARGET=probe "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'A restricted operation input unexpectedly reached dependency resolution.' >&2; exit 2; \
 		fi; \
 		if [[ -e "$$tmp/expanded" ]] || ! grep -Fq "Cannot use $$input" "$$diagnostic"; then \
@@ -635,11 +688,11 @@ check/runner-selector:
 			printf '%s\n' 'An operation input changed help rendering or evaluated Make syntax.' >&2; exit 2; \
 		fi; \
 	done; \
-	if $(MAKE) --no-print-directory packages/wheelhouse RUNNER=not_a_declared_runner > /dev/null 2> "$$diagnostic"; then \
+	if make_after_test_context_selection packages/wheelhouse RUNNER=not_a_declared_runner > /dev/null 2> "$$diagnostic"; then \
 		printf '%s\n' 'Wheelhouse population unexpectedly accepted an undeclared RUNNER.' >&2; exit 2; \
 	fi; \
 	grep -Fq 'Cannot select package runners' "$$diagnostic"; \
-	if $(MAKE) --no-print-directory packages/wheelhouse \
+	if make_after_test_context_selection packages/wheelhouse \
 		RUNNER=all 'TARGET=$$(shell touch '"$$tmp"'/expanded)' > /dev/null 2> "$$diagnostic"; then \
 		printf '%s\n' 'Wheelhouse population unexpectedly accepted an undeclared TARGET.' >&2; exit 2; \
 	fi; \
@@ -754,7 +807,7 @@ interpreter/model-behavior:
 	if [[ "$$list" != 0 && "$$list" != 1 ]]; then \
 		printf '%s\n' 'LIST must be 0 or 1.' >&2; exit 2; \
 	fi; \
-	$(MAKE) --no-print-directory check/test-image; \
+	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
 	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
 	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
 	model_behavior_args=(--implementation "$$implementation" --mode "$$mode" --repeats "$$repeats"); \
@@ -768,7 +821,7 @@ interpreter/model-behavior:
 		model_behavior_args+=(--hide-model-output); \
 	fi; \
 	if [[ "$$list" == 1 ]]; then \
-		docker run --rm --init --network none --read-only \
+		$(DOCKER_COMMAND) run --rm --init --network none --read-only \
 			--user "$$(id -u):$$(id -g)" --cap-drop ALL \
 			--security-opt no-new-privileges:true --pids-limit 64 \
 			--cpus 1 --memory 256m --memory-swap 256m \
@@ -787,7 +840,7 @@ interpreter/model-behavior:
 	if [[ "$$config_dir" == *:* || "$$config_dir" == *,* || "$$config_dir" == *$$'\n'* ]]; then \
 		printf '%s\n' "Cannot mount interpreter CONFIG_DIR: its path contains ':', ',' or a newline." 'Select an existing absolute directory without those characters and retry.' >&2; exit 2; \
 	fi; \
-	docker run --rm --init --network host --read-only \
+	$(DOCKER_COMMAND) run --rm --init --network host --read-only \
 		--user "$$(id -u):$$(id -g)" --cap-drop ALL \
 		--security-opt no-new-privileges:true --pids-limit 64 \
 		--cpus 1 --memory 256m --memory-swap 256m \
@@ -798,7 +851,7 @@ interpreter/model-behavior:
 		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
-test: check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:

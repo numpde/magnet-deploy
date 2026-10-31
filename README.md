@@ -34,6 +34,20 @@ selectors and examples, networked maintenance lanes, local runtime operations,
 and the checkout artifacts each command may replace. Do not infer commands from
 older design notes.
 
+Docker-backed Make commands accept `DOCKER_CONTEXT=<name>`. If it is omitted
+from an interactive command, Make offers the contexts Docker lists with local
+Unix-socket endpoints; unattended commands must pass the name explicitly. The
+selected socket stays fixed through nested builds, deployment checks and cleanup.
+Remote Docker contexts and ambient `DOCKER_HOST` settings are not used. This
+operator environment's selected local context is `science`. For example:
+
+```sh
+make provider/deployment/status DEPLOYMENT=example DOCKER_CONTEXT=science
+```
+
+Commands that do not contact Docker, such as `make help`, `make runner/list` and
+deployment initialization, do not ask for a context.
+
 ### Shared API and delivery binding
 
 The API issues provider credentials. The [shared provider tools](https://github.com/numpde/nmr-provider-tools)

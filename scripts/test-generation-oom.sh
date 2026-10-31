@@ -3,8 +3,8 @@ set -euo pipefail
 source scripts/image-operation-lock.sh
 hold_image_operation_lock "$(pwd -P)"
 
-# Make selects the default local engine for both image preparation and this proof.
-docker() { timeout 30s docker --context default "$@"; }
+# Make pins one local engine for image preparation and this proof.
+docker() { timeout 30s docker --host "$DOCKER_HOST" "$@"; }
 
 image=$(docker image inspect --format '{{.Id}}' magnet-deploy/python-unit-test:local)
 [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '%s\n' 'Cannot run OOM proof: Docker did not identify the installed test image.' >&2; exit 2; }
@@ -53,7 +53,7 @@ for stage in e01 e02; do
         --cidfile "$scratch/client.cid" "$image" -B -P /test-suites/unit/oom_recovery.py client "$stage" >/dev/null
     client=$(cat "$scratch/client.cid")
     docker start "$runner" "$client" >/dev/null
-    status=$(timeout 75s docker --context default wait "$client")
+    status=$(timeout 75s docker --host "$DOCKER_HOST" wait "$client")
     docker logs --tail 40 "$client"
     [[ "$status" == 0 ]] || { docker logs --tail 40 "$runner"; printf '%s\n' "$stage OOM recovery client failed (exit $status)." >&2; exit 1; }
     supervisor_state=$(docker inspect --format '{{.State.Running}} {{.RestartCount}}' "$runner")

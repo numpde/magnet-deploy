@@ -4,8 +4,7 @@ set -euo pipefail
 umask 077
 repository_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$repository_root/scripts/operator-input.sh"
-unset DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_CONTEXT
-engine=(docker --context default)
+engine=(docker --host "$DOCKER_HOST")
 docker_call() { timeout --signal=TERM --kill-after=5s 30s "${engine[@]}" "$@"; }
 for name in API_ORIGIN PROJECT_REF PROVIDER_REF CLIENT_CREDENTIAL OUTPUT API_CLIENT_IMAGE G01_RUNNER_IMAGE; do
     origin_name=${name}_INPUT_ORIGIN
