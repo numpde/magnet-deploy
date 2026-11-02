@@ -30,8 +30,8 @@ override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
 unexport WHEELHOUSE
 export WHEELHOUSE_INPUT WHEELHOUSE_INPUT_ORIGIN
 ifneq ($(WHEELHOUSE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help packages/wheelhouse provider/image/build runner/image/build test-image/base/build,$(MAKECMDGOALS)),)
-$(error Cannot use WHEELHOUSE: select packages/wheelhouse, provider/image/build, runner/image/build, test-image/base/build or help)
+ifneq ($(filter-out help packages/wheelhouse provider/image/build provider/deployment/update runner/image/build test-image/base/build,$(MAKECMDGOALS)),)
+$(error Cannot use WHEELHOUSE: select packages/wheelhouse, provider/image/build, provider/deployment/update, runner/image/build, test-image/base/build or help)
 endif
 endif
 override PROVIDER_CORE_ARTIFACTS_INPUT := $(value PROVIDER_CORE_ARTIFACTS)
@@ -140,7 +140,7 @@ override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/te
 	provider/image/build runner/image/build provider/logs runner/logs \
 	runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience \
 	provider/test/g01-recovery provider/test/g01-start-replay provider/test/g01/api \
-	provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down \
+	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
 	provider-contract-migration/accept check/container-posture check/wheelhouse check/g01-provider-peer \
 	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
@@ -196,7 +196,7 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
 .PHONY: g01-release/write g01-release/check check/g01-release-inputs packages/images/retire
 
 help:
@@ -278,6 +278,10 @@ help:
 		'  make provider/deployment/config DEPLOYMENT=<name>' \
 		'                                Read provider policy from config and API settings/credentials from private deployment files.' \
 		'                                Render only; running services are unchanged.' \
+		'  make provider/deployment/update DEPLOYMENT=<name> [WHEELHOUSE=<directory>] DOCKER_CONTEXT=<local-context>' \
+		'                                Build the saved product from this host’s wheelhouse, then apply its validated plan.' \
+		'                                Build and activation use the same selected local Docker context; no image ID copy is needed.' \
+		'                                The existing up path drains and verifies the provider; plain up remains non-building.' \
 		'  make provider/deployment/up DEPLOYMENT=<name>' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
@@ -392,6 +396,7 @@ help:
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
 		'  make check/docker-context    Verify explicit local Docker endpoint selection and propagation.' \
+		'  make check/provider-deployment-update Verify same-engine build and activation ordering.' \
 		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
 		'  make check/interpreter-model-behavior' \
 		'                                Verify E01/E02 live-lane selection without credentials, network, or billable calls.' \
@@ -472,6 +477,9 @@ provider/test/g01-start-replay: override PROVIDER_DEPLOYMENT_ACTION := provider-
 provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
 provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
 	@scripts/provider-deployment.sh "$(@F)"
+
+provider/deployment/update:
+	@scripts/provider-deployment-update.sh
 
 packages/images/retire:
 	@scripts/provider-deployment.sh image-retire
@@ -606,6 +614,10 @@ check/container-posture: override TEST_SUITE := repository
 .PHONY: check/docker-context
 check/docker-context:
 	@python3 -B -P repository_checks/check_docker_context.py
+
+.PHONY: check/provider-deployment-update
+check/provider-deployment-update:
+	@python3 -B -P repository_checks/check_provider_deployment_update.py
 
 .PHONY: check/wheelhouse
 check/wheelhouse: check/test-image
@@ -851,7 +863,7 @@ interpreter/model-behavior:
 		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
-test: check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:

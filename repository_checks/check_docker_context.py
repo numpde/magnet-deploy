@@ -116,6 +116,17 @@ class DockerContextTests(unittest.TestCase):
             check=False,
         )
 
+    def _make_dry_run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["make", "--no-print-directory", "--trace", "-n", *arguments],
+            cwd=REPOSITORY,
+            env=self._environment(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
     def test_explicit_context_pins_make_and_nested_cleanup_commands(self) -> None:
         environment = self._environment()
         # `$(shell ...)` can see variables from Make's original environment
@@ -183,6 +194,40 @@ class DockerContextTests(unittest.TestCase):
         for record in operations:
             self.assertEqual(record["host"], self.default)
             self.assertEqual(record["args"][:2], ["--host", self.default])
+
+    def test_provider_update_admits_wheelhouse_and_selects_context_once(self) -> None:
+        result = self._make_dry_run(
+            "provider/deployment/update",
+            "DEPLOYMENT=demo",
+            "WHEELHOUSE=/cache/shared wheelhouse",
+            "DOCKER_CONTEXT=alpha",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("scripts/provider-deployment-update.sh", result.stdout)
+        context_lists = [
+            record for record in self._records()
+            if record["args"][:3] == ["context", "ls", "--format"]
+        ]
+        operations = [
+            record for record in self._records()
+            if record["args"][:2] != ["context", "ls"]
+        ]
+        self.assertEqual(len(context_lists), 1)
+        self.assertEqual(operations, [])
+
+    def test_plain_provider_up_remains_non_building(self) -> None:
+        result = self._make_dry_run(
+            "provider/deployment/up", "DEPLOYMENT=demo", "DOCKER_CONTEXT=alpha"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('scripts/provider-deployment.sh "up"', result.stdout)
+        self.assertNotIn("provider/image/build", result.stdout)
+        self.assertNotIn("provider-deployment-update.sh", result.stdout)
+        context_lists = [
+            record for record in self._records()
+            if record["args"][:3] == ["context", "ls", "--format"]
+        ]
+        self.assertEqual(len(context_lists), 1)
 
     def test_poisoned_selector_environment_cannot_replace_missing_make_input(self) -> None:
         environment = self._environment()
@@ -289,8 +334,13 @@ class DockerContextTests(unittest.TestCase):
         forbidden_patterns = (
             r"--context\s+[^\s'\"]+",
             r"(?m)^\s*(?:override\s+)?DOCKER_CONTEXT\s*[:?+]?=",
-            r"unix:///",
+            # A literal socket value pins the runtime to one host path. A
+            # shell glob after the scheme only validates that an endpoint is
+            # local, so it must not count as a pinned default.
+            r"unix:///(?!\*)",
         )
+        self.assertIsNotNone(re.search(forbidden_patterns[-1], "unix:///var/run/docker.sock"))
+        self.assertIsNone(re.search(forbidden_patterns[-1], '[[ "$DOCKER_HOST" == unix:///* ]]'))
         for source in sources:
             text = source.read_text(encoding="utf-8")
             if source.name == "Makefile":

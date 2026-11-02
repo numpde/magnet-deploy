@@ -39,3 +39,24 @@ Qualification on 31 October 2026 passed the 11 focused endpoint tests, the Make
 selector and interpreter-lane checks, and all 168 repository and container
 posture tests using DOCKER_CONTEXT=science. Only test images were built; no
 provider or shared service was restarted or changed.
+
+Combined provider image update
+------------------------------
+2 November 2026
+
+`make provider/deployment/update DEPLOYMENT=<name> DOCKER_CONTEXT=<name>` is
+the single operator command for rebuilding and applying one saved provider
+deployment. It resolves the configured local Engine once, builds the product
+recorded by the deployment's saved target selection, then invokes the existing
+validated `provider/deployment/up` path with that same Engine endpoint. An
+explicit `WHEELHOUSE=<directory>` is forwarded to the build on the host where
+Make is running. The deployment path still resolves input-matched image IDs
+locally, drains the old provider, and verifies the replacement; the wrapper
+does not copy or select an image ID itself.
+
+Build and activation are one target so a context change or manually mismatched
+product selection cannot split the operation across engines or products. A
+failed build stops before activation. Plain `provider/deployment/up` remains
+non-building for operators who already have a qualified image. The helper uses
+the existing image-build and activation authorities instead of duplicating
+their validation, drain, or readiness logic.
