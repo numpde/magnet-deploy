@@ -17,6 +17,11 @@ selected_engine_container_identity_map() (
             "Cannot determine $purpose identities: this operation requires the local Unix socket selected by Make. $no_effect" >&2
         exit 2
     }
+    if ! python3 -B -P "$map_reader" require-initial-namespaces; then
+        printf 'Cannot determine %s identities: the host namespace check failed before the identity probe was created. %s\n' \
+            "$purpose" "$no_effect" >&2
+        exit 2
+    fi
     token="$(python3 -B -P -c 'import secrets; print(secrets.token_hex(24))')" || return
     [[ "$token" =~ ^[0-9a-f]{48}$ ]] || {
         printf 'Cannot determine %s identities: the host could not create a valid probe token.\n' "$purpose" >&2

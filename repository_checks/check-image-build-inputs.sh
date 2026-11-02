@@ -68,6 +68,11 @@ helper_index = next((i for i, value in enumerate(arguments)
 if helper_index is not None:
     helper_arguments = arguments[helper_index + 1:]
     operation = helper_arguments[0] if helper_arguments else ""
+    if operation == "require-initial-namespaces":
+        status = int(os.environ.get("FAKE_INITIAL_NAMESPACE_STATUS", "0"))
+        if status:
+            print("Cannot verify the selected-engine map reader's host namespaces: test refusal.", file=sys.stderr)
+        raise SystemExit(status)
     if operation == "process-start-time":
         print("12345")
         raise SystemExit(0)
@@ -1101,6 +1106,15 @@ run_deployment_up() {
         FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" "$@"
     up_status=$deployment_action_status
 }
+
+run_deployment_up FAKE_INITIAL_NAMESPACE_STATUS=1
+[[ "$up_status" == 2 && \
+    "$(<"$up_stderr")" == *'Cannot determine provider identity probe identities'* && \
+    "$(<"$up_stderr")" == *'before the identity probe was created'* && \
+    "$(<"$up_stderr")" == *'No deployment inputs were staged.'* ]] ||
+    fail 'an unqualified map-reader namespace created or admitted a provider identity probe'
+assert_file_excludes "$docker_log" 'run --detach' \
+    'an unqualified map-reader namespace created an identity probe'
 
 run_deployment_up FAKE_DELIVERY_FREEZE_STATUS=7
 [[ "$up_status" == 7 && ! -s "$up_stdout" && \

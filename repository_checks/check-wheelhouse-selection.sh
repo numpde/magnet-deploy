@@ -187,6 +187,11 @@ helper_index = next((i for i, value in enumerate(arguments)
 if helper_index is not None:
     helper_arguments = arguments[helper_index + 1:]
     operation = helper_arguments[0] if helper_arguments else ""
+    if operation == "require-initial-namespaces":
+        status = int(os.environ.get("FAKE_INITIAL_NAMESPACE_STATUS", "0"))
+        if status:
+            print("Cannot verify the selected-engine map reader's host namespaces: test refusal.", file=sys.stderr)
+        raise SystemExit(status)
     if operation == "process-start-time":
         print("12345")
         raise SystemExit(0)

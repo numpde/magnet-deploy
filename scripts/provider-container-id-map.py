@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -14,10 +16,37 @@ _MAX_ID = (1 << 32) - 1
 _MAX_MAP_BYTES = 4096
 _MAX_PROC_STAT_BYTES = 4096
 _PROCESS_RETIREMENT_SECONDS = 5
+_NS_GET_NSTYPE = 0xB703
+# Linux UAPI USER_NS_INIT_INO and PID_NS_INIT_INO from linux/nsfs.h.
+_INITIAL_USER_NAMESPACE_INODE = 0xEFFFFFFD
+_INITIAL_PID_NAMESPACE_INODE = 0xEFFFFFFC
 
 
 class IdentityMapRejected(ValueError):
-    """The selected container does not provide one verifiable identity map."""
+    """The host caller or selected process does not provide a verifiable ID map."""
+
+
+def require_initial_user_and_pid_namespaces() -> None:
+    """Require host coordinates before interpreting Engine PIDs and ID maps."""
+    for path, expected_type, expected_inode, description in (
+        ("/proc/self/ns/user", os.CLONE_NEWUSER, _INITIAL_USER_NAMESPACE_INODE, "user"),
+        ("/proc/self/ns/pid", os.CLONE_NEWPID, _INITIAL_PID_NAMESPACE_INODE, "PID"),
+    ):
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            try:
+                namespace_type = fcntl.ioctl(descriptor, _NS_GET_NSTYPE)
+                namespace_inode = os.fstat(descriptor).st_ino
+            finally:
+                os.close(descriptor)
+        except OSError as cause:
+            raise IdentityMapRejected(
+                f"the map reader's initial {description} namespace could not be verified"
+            ) from cause
+        if namespace_type != expected_type or namespace_inode != expected_inode:
+            raise IdentityMapRejected(
+                f"the map reader is not in the initial {description} namespace"
+            )
 
 
 def process_start_time(proc_root: Path, pid: int) -> tuple[int, bytes]:
@@ -131,6 +160,7 @@ def resolve_process_identity_map(
             or any(type(value) is not int or value < 0 or value > _MAX_ID
                    for value in (provider_uid, provider_gid, operator_uid, operator_gid))):
         raise IdentityMapRejected("the selected probe identity is malformed")
+    require_initial_user_and_pid_namespaces()
     proc_directory = proc_root / str(pid)
     before = _read_process_argument(proc_directory, token)
     try:
@@ -159,23 +189,37 @@ def resolve_process_identity_map(
 
 
 def main(arguments: list[str]) -> int:
+    if arguments == ["require-initial-namespaces"]:
+        try:
+            require_initial_user_and_pid_namespaces()
+            return 0
+        except IdentityMapRejected as cause:
+            print(f"Cannot verify the selected-engine map reader's host namespaces: {cause}.", file=sys.stderr)
+            return 2
     if len(arguments) == 2 and arguments[0] == "process-start-time":
         try:
+            require_initial_user_and_pid_namespaces()
             start_time, state = process_start_time(Path("/proc"), int(arguments[1]))
             sys.stdout.write(f"{start_time}\n")
             return 0
         except (IdentityMapRejected, ValueError) as cause:
-            print(f"Cannot verify provider probe process identity: {cause}.", file=sys.stderr)
+            print(f"Cannot inspect the selected Engine probe process identity: {cause}.", file=sys.stderr)
             return 2
     if len(arguments) == 3 and arguments[0] == "require-process-retired":
         try:
+            require_initial_user_and_pid_namespaces()
             require_process_retired(Path("/proc"), int(arguments[1]), int(arguments[2]))
             return 0
         except (IdentityMapRejected, ValueError) as cause:
-            print(f"Cannot confirm provider probe process retirement: {cause}.", file=sys.stderr)
+            print(f"Cannot confirm selected Engine probe process retirement: {cause}.", file=sys.stderr)
             return 2
     if len(arguments) != 6:
-        print("Usage: provider-container-id-map.py PID TOKEN PROVIDER_UID PROVIDER_GID OPERATOR_UID OPERATOR_GID", file=sys.stderr)
+        print(
+            "Usage: provider-container-id-map.py require-initial-namespaces | "
+            "process-start-time PID | require-process-retired PID START_TIME | "
+            "PID TOKEN PROVIDER_UID PROVIDER_GID OPERATOR_UID OPERATOR_GID",
+            file=sys.stderr,
+        )
         return 2
     try:
         pid = int(arguments[0])
