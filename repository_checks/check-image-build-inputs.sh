@@ -29,6 +29,13 @@ readonly git_template="$work/git-template"
 readonly test_tools="$work/test-tools"
 mkdir -p "$fixture/scripts" "$git_template" "$test_tools" "$work/fake-docker-state"
 export FAKE_DOCKER_STATE_DIR="$work/fake-docker-state"
+export FAKE_ACL_STATE="$work/fake-acl-state.json"
+# This lane models host calls and Engine responses. Real ACL enforcement is
+# exercised by host runtime proofs and deployment input staging.
+for tool in setfacl getfacl; do
+    cp -- "$source_root/repository_checks/fixtures/fake-acl.py" "$test_tools/$tool"
+    chmod 0755 "$test_tools/$tool"
+done
 mkdir -m 0700 "$work/runtime"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
@@ -1805,6 +1812,13 @@ run_provider_bootstrap() {
         FAKE_RUNNER_CHECK_LOG="$runner_check_log" "$@"
     proof_status=$deployment_action_status
 }
+
+run_provider_bootstrap FAKE_ACL_SET_STATUS=23
+[[ "$proof_status" != 0 ]] || fail 'provider proof accepted an ACL setup failure'
+assert_file_contains "$work/proof.stderr" 'default ACLs could not be removed' \
+    'provider proof lost the ACL setup failure'
+assert_file_excludes "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture' \
+    'provider proof started the fixture after ACL setup failed'
 
 for fault in network helper identity volume volume-inspect changed-volume foreign-container duplicate-container; do
     case "$fault" in

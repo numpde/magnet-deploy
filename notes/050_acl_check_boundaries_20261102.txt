@@ -1,0 +1,20 @@
+ACL boundaries in orchestration checks
+=======================================
+2 November 2026
+
+The image-input check uses a fake Docker engine and now models setfacl/getfacl
+in its private test-tool directory. The model records requested ACLs and returns
+them on readback. Unknown operations fail. An injected ACL command failure must
+prevent fixture-service startup. This check proves command handling and ordering;
+it does not prove filesystem permission enforcement or need host ACL support.
+
+Production private-input staging still applies real ACLs and verifies them with
+getfacl. Startup validation runs with the actual mapped provider identity and
+checks readability of the staged inputs. Existing provider runtime proofs also
+use real filesystem permissions. No production access rules or test permissions
+were loosened for the fake-engine check.
+
+There is no dedicated physical regression proving denial to an unrelated UID.
+The fake ACL model does not fill that gap. Such a regression belongs alongside
+real private-input staging coverage when that boundary is changed; it does not
+require another deployment action or a replacement ACL mechanism for this fix.
