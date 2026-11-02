@@ -342,7 +342,7 @@ if [ "${1:-}" = build ]; then
     previous=
     for argument in "$@"; do
         if [ "$previous" = --iidfile ]; then
-            printf '%s\n' "${FAKE_DOCKER_IMAGE_ID:-sha256:0000000000000000000000000000000000000000000000000000000000000001}" > "$argument"
+            printf '%s' "${FAKE_DOCKER_IMAGE_ID:-sha256:0000000000000000000000000000000000000000000000000000000000000001}" > "$argument"
             cat >/dev/null
         fi
         previous=$argument

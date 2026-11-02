@@ -1070,7 +1070,10 @@ PY
             status=${pipe_status[1]}
             (( status != 0 )) || status=${pipe_status[0]}
         else
-            IFS= read -r built_reference < "$image_build_context/image.id" || status=$?
+            built_reference="$(cat -- "$image_build_context/image.id")" || fail \
+                'Cannot confirm the provider image: Docker completed but its image ID could not be read. No image tag was published.'
+            [[ "$built_reference" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
+                'Cannot confirm the provider image: Docker returned an invalid image ID. No image tag was published.'
         fi
     else
         run_bounded "$deadline" docker build "${captured_build_arguments[@]}" \
