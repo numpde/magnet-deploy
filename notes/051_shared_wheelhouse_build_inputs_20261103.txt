@@ -8,6 +8,8 @@ wheel files it selected. The shared tool streams exactly those files alongside
 the captured source. Its wheel-selection digest is recorded on the image.
 The wheel archives are mounted from a temporary build stage for installation,
 so they are not retained in the final provider image layers.
+Docker may fetch the pinned Python base if it is absent locally; the selection
+worker itself has no network access and does not download dependencies.
 
 The existing reusable image tag is derived from committed source inputs. A
 deployment resolves that tag and checks the source-input identity; it does not

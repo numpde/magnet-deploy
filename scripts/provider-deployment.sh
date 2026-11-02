@@ -997,7 +997,7 @@ PY
         status=0
         retain_image_build_context=selection
         run_bounded 10m docker run --rm --cidfile "$image_build_context/worker.cid" \
-            --pull=never --network=none --read-only \
+            --pull=missing --network=none --read-only \
             --user 65532:65532 --cap-drop=ALL --security-opt=no-new-privileges \
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             --platform "$image_platform" \

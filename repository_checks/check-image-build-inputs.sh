@@ -608,7 +608,7 @@ run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
 mapfile -t build_commands < "$docker_log"
 [[ ${#build_commands[@]} -eq 7 && \
     "${build_commands[0]}" == *'run --rm --cidfile '* && \
-    "${build_commands[0]}" == *'--pull=never --network=none'* && \
+    "${build_commands[0]}" == *'--pull=missing --network=none'* && \
     "${build_commands[1]}" == *"build --pull=false --network none --platform linux/amd64"* && \
     "${build_commands[1]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
     "${build_commands[1]}" == *"--build-arg IMAGE_INPUT_ID=$provider_id"* && \
