@@ -16,7 +16,8 @@ pool lock. If packages are missing, the shared tool projects the existing
 requirements locks using package metadata and acquires the selected files. The
 projection is checked against the original lock when used. The SDK wheel also
 has to match its separately issued release pin. A conflicting cached file is
-preserved rather than replaced by the shared publisher. Native runner
+preserved rather than replaced by the shared publisher; compatible verified
+cached wheels are preferred during a partial-pool lookup. Native runner
 acquisition still uses the older pip path and remains part of the migration.
 
 The existing reusable image tag is derived from committed source inputs. A

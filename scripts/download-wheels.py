@@ -78,7 +78,8 @@ def shared_acquire(tool, lock, index, *sources):
     """Project the issuer lock and let the shared publisher own the pool."""
     with tempfile.TemporaryDirectory(prefix='magnet-wheel-selection-') as temporary:
         projection = Path(temporary) / 'pylock.selection.toml'
-        command = [sys.executable, '-I', '-S', str(tool), 'locate', '--lock', str(lock), '--index-url', index]
+        command = [sys.executable, '-I', '-S', str(tool), 'locate', '--lock', str(lock),
+                   '--index-url', index, '--pool', str(POOL)]
         for source in sources:
             command.extend(('--source', source))
         try:

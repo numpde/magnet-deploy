@@ -32,6 +32,7 @@ class WheelDownloadTests(unittest.TestCase):
                 helper['shared_acquire'](tool, lock, 'https://pypi.org/simple', 'https://example.invalid/core.whl#sha256=' + 'a' * 64)
         self.assertEqual(calls[0][4], 'locate')
         self.assertIn('--source', calls[0])
+        self.assertEqual(calls[0][calls[0].index('--pool') + 1], '/pool')
         self.assertEqual(calls[1][4], 'acquire')
         self.assertEqual(calls[1][calls[1].index('--source-lock') + 1], str(lock))
         self.assertEqual(calls[1][calls[1].index('--pool') + 1], '/pool')
