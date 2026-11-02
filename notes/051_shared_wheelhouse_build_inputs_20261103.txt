@@ -11,6 +11,14 @@ so they are not retained in the final provider image layers.
 Docker may fetch the pinned Python base if it is absent locally; the selection
 worker itself has no network access and does not download dependencies.
 
+Provider acquisition first checks the complete pool offline under the shared
+pool lock. If packages are missing, the shared tool projects the existing
+requirements locks using package metadata and acquires the selected files. The
+projection is checked against the original lock when used. The SDK wheel also
+has to match its separately issued release pin. A conflicting cached file is
+preserved rather than replaced by the shared publisher. Native runner
+acquisition still uses the older pip path and remains part of the migration.
+
 The existing reusable image tag is derived from committed source inputs. A
 deployment resolves that tag and checks the source-input identity; it does not
 independently recompute the wheel-selection digest. The lock can admit more
@@ -23,6 +31,8 @@ A failed or interrupted Docker client alone does not prove that the worker retir
 This conservative path may leave inputs after an ordinary selection error;
 automatic reconciliation is not implemented.
 
-This note describes the current implementation work. The streamed provider
-build and the remaining runner/acquisition migration still require their
-maintained build and deployment qualification.
+A maintained local provider build completed with the streamed inputs and
+verified its resulting image identity. A maintained warm-pool acquisition also
+verified the provider closure offline. Neither proves a live deployment or
+scientific execution. The partial-pool acquisition path and the remaining
+runner migration still need their maintained qualification.

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import json
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,25 @@ import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
-    def test_corrupt_cached_sdk_is_replaced_from_its_pinned_release(self):
+    def test_shared_acquisition_reuses_the_source_lock(self):
+        helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+        calls = []
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / 'requirements.lock'
+            lock.write_text('locked input')
+            tool = Path(temporary) / 'wheelhouse-tool.pyz'
+            def run(command, **options):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            with patch.object(helper['shared_acquire'].__globals__['subprocess'], 'run', side_effect=run):
+                helper['shared_acquire'](tool, lock, 'https://pypi.org/simple', 'https://example.invalid/core.whl#sha256=' + 'a' * 64)
+        self.assertEqual(calls[0][4], 'locate')
+        self.assertIn('--source', calls[0])
+        self.assertEqual(calls[1][4], 'acquire')
+        self.assertEqual(calls[1][calls[1].index('--source-lock') + 1], str(lock))
+        self.assertEqual(calls[1][calls[1].index('--pool') + 1], '/pool')
+
+    def test_legacy_native_download_repairs_a_corrupt_cached_sdk(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             for name in ('input', 'pool', 'release'):
@@ -63,13 +82,11 @@ import runpy, subprocess, sys
 root = Path(sys.argv[1])
 release_url = sys.argv[2]
 helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
-main = helper['main']
-namespace = main.__globals__
+download = helper['download']
+namespace = download.__globals__
 original_run = subprocess.run
 def local_run(command, **options):
     command = list(command)
-    if len(command) > 2 and command[2].endswith('/acquire-wheelhouse-tool.py'):
-        return subprocess.CompletedProcess(command, 0)
     if '--index-url' in command:
         command[command.index('--index-url') + 1] = release_url + '/simple/'
     for index, argument in enumerate(command):
@@ -78,11 +95,10 @@ def local_run(command, **options):
             digest = argument.split('#', 1)[1]
             command[index] = 'provider-core @ ' + release_url + '/' + name + '#' + digest
     return original_run(command, **options)
-namespace.update(Path=lambda value: root/'input' if value == '/input' else Path(value),
-                 POOL=root/'pool')
+namespace.update(POOL=root/'pool')
 subprocess.run = local_run
-sys.argv = ['download-wheels.py', 'system', 'common']
-main()
+download(sys.executable, root/'input/provider-core-install.lock', index=release_url + '/simple/',
+         direct='provider-core @ ' + release_url + '/provider_core-0.5.0-py3-none-any.whl#sha256=' + sys.argv[3])
 '''
                 environment = {
                     key: value for key, value in os.environ.items()
@@ -90,7 +106,7 @@ main()
                 }
                 result = subprocess.run([
                     sys.executable, '-I', '-c', code, str(root),
-                    f'http://127.0.0.1:{server.server_port}',
+                    f'http://127.0.0.1:{server.server_port}', issued_hash,
                 ], capture_output=True, text=True, env=environment, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(requests.count('/' + wheel_name), 1)
@@ -114,7 +130,8 @@ main()
                 lock_name = 'provider-core-install.lock' if mode == 'common' else 'provider-core-native-install.lock'
                 hash_name = 'install_lock_sha256' if mode == 'common' else 'native_install_lock_sha256'
                 lock = inputs / lock_name
-                lock.write_bytes(b'authored-selected-lock')
+                lock.write_bytes(b'provider-core==0.5.0 \\\n    --hash=sha256:' + b'1' * 64 + b'\n')
+                shutil.copy('/reviewed-root/scripts/stage-wheels.py', inputs / 'stage-wheels.py')
                 (inputs / 'provider-core-release.json').write_text(json.dumps({
                     'version': '0.5.0', 'wheel_sha256': '1' * 64,
                     hash_name: sha256(lock.read_bytes()).hexdigest(),
@@ -124,21 +141,60 @@ main()
                     '"--index-url", "https://example.invalid/simple"]\n'
                 )
                 calls = []
+                shared = []
                 namespace = main.__globals__
                 with patch.dict(namespace, {
                     'Path': lambda value: inputs if value == '/input' else original_path(value),
                     'POOL': pool,
                     'download': lambda python, selected, *args, **settings: calls.append((selected, settings)),
+                    'shared_acquire': lambda tool, selected, index, *sources: shared.append((selected, index, sources)),
                 }), patch.object(sys, 'argv', ['download-wheels.py', 'system', mode]), \
-                        patch.object(namespace['venv'], 'create'), patch.object(namespace['subprocess'], 'run'):
+                        patch.object(namespace['venv'], 'create'), \
+                        patch.object(namespace['subprocess'], 'run', return_value=subprocess.CompletedProcess([], 1)) as worker:
                     main()
-                    self.assertEqual(calls[-1][0], lock)
-                    self.assertIn('provider-core @ https://github.com/', calls[-1][1]['direct'])
+                    if mode == 'common':
+                        self.assertEqual(shared[-1][0], lock)
+                        self.assertIn('https://github.com/', shared[-1][2][0])
+                    else:
+                        self.assertEqual(calls[-1][0], lock)
+                        self.assertIn('provider-core @ https://github.com/', calls[-1][1]['direct'])
                     calls.clear()
+                    shared.clear()
+                    release_path = inputs / 'provider-core-release.json'
+                    release = json.loads(release_path.read_text())
+                    if mode == 'common':
+                        worker.side_effect = [subprocess.CompletedProcess([], 0),
+                                              subprocess.CompletedProcess([], 0),
+                                              subprocess.CompletedProcess([], -2)]
+                        with self.assertRaises(SystemExit) as stopped:
+                            main()
+                        self.assertEqual(stopped.exception.code, 130)
+                        self.assertEqual(shared, [])
+                        worker.side_effect = None
+                    original_lock = lock.read_bytes()
+                    lock.write_bytes(original_lock + b'provider-core==0.4.0 \\\n    --hash=sha256:' + b'3' * 64 + b'\n')
+                    release[hash_name] = sha256(lock.read_bytes()).hexdigest()
+                    release_path.write_text(json.dumps(release))
+                    worker.reset_mock()
+                    with self.assertRaises(SystemExit):
+                        main()
+                    worker.assert_not_called()
+                    self.assertEqual(shared, [])
+                    lock.write_bytes(original_lock)
+                    release[hash_name] = sha256(original_lock).hexdigest()
+                    release['wheel_sha256'] = '2' * 64
+                    release_path.write_text(json.dumps(release))
+                    with self.assertRaises(SystemExit):
+                        main()
+                    self.assertEqual(calls, [])
+                    self.assertEqual(shared, [])
+                    release['wheel_sha256'] = '1' * 64
+                    release_path.write_text(json.dumps(release))
                     lock.write_bytes(b'tampered')
                     with self.assertRaises(SystemExit):
                         main()
                     self.assertEqual(calls, [])
+                    self.assertEqual(shared, [])
 
     def test_partial_pool_reuses_matching_bytes_and_repairs_a_bad_alias(self):
         with tempfile.TemporaryDirectory() as temporary:
