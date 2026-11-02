@@ -100,6 +100,24 @@ from provider_core.signing import SigningIdentity
 from provider_core.transport import HttpResponse
 
 
+def _live_service_unavailable_response():
+    request_id = "request:recovery-outage"
+    return HttpResponse(503, (
+        (b"nmr-api-topology", b"dev-local"),
+        (b"cache-control", b"no-store"),
+        (b"content-type", b"application/problem+json"),
+        (b"x-request-id", request_id.encode("ascii")),
+    ), canonical_json_bytes({
+        "type": "urn:nmr-api:problem:service-unavailable",
+        "title": "Service unavailable",
+        "status": 503,
+        "instance": "urn:nmr-api:request:recovery-outage",
+        "request_id": request_id,
+        "code": "service_unavailable",
+        "detail": "The service is temporarily unavailable.",
+    }))
+
+
 from provider_core.job_input import FeedInputFacts
 
 
@@ -570,10 +588,25 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             scenario = _LiveScenario(directory)
             _ready_live_scenario(scenario)
+            lane = scenario.lane
+            policy = replace(
+                lane.configured.policy,
+                operational_poll_interval_seconds=0.05,
+                maximum_cancellation_observation_gap_seconds=0.5,
+            )
+            scenario.lane = replace(lane, configured=replace(lane.configured, policy=policy))
             original_api = scenario.api
+            observed_reads = []
 
             def api_with_observation_outage(*, intake=False):
                 client = original_api(intake=intake)
+                read_attempt = client.read_attempt
+
+                async def record_read_attempt(execution_attempt_ref, *args, **kwargs):
+                    observed_reads.append(execution_attempt_ref)
+                    return await read_attempt(execution_attempt_ref, *args, **kwargs)
+
+                client.read_attempt = record_read_attempt
                 exchange = client._transport.exchange
                 failed = False
 
@@ -581,7 +614,10 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     nonlocal failed
                     if request.method == "GET" and "/execution-attempts/" in request.url.path and not failed:
                         failed = True
-                        return _live_response({"maintenance": True}, status=503)
+                        await asyncio.sleep(0.25)
+                        return _live_service_unavailable_response()
+                    if request.method == "GET" and "/execution-attempts/" in request.url.path:
+                        await asyncio.sleep(0.1)
                     return await exchange(request, **settings)
 
                 client._transport.exchange = respond
@@ -590,15 +626,86 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             scenario.api = api_with_observation_outage
             with patch("magnet_provider.provider_status._replace_status"), patch(
                 "provider_core.execution.random.uniform", return_value=0.001,
-            ), self.assertLogs("magnet_provider", level="INFO") as logs:
+            ):
                 await scenario.run()
-            events = [_logged_event(record)[1] for record in logs.records]
-            failure = next(event for event in events if event["provider_event"] == "attempt_observation_read_failed")
-            recovered = next(event for event in events if event["provider_event"] == "attempt_observation_recovered")
-            self.assertLess(events.index(failure), events.index(recovered))
-            self.assertEqual(recovered["provider_attempt_key"], failure["provider_attempt_key"])
-            self.assertEqual(recovered["execution_attempt_ref"], failure["execution_attempt_ref"])
+            self.assertGreaterEqual(len(observed_reads), 2)
+            self.assertEqual(len(set(observed_reads)), 1)
             self.assertTrue(scenario.processor.executed)
+            requests = scenario.apis[0]._transport.requests
+            self.assertEqual(sum(request.url.path.endswith("/start") for request in requests), 1)
+            self.assertEqual(len(scenario.processor.sessions), 1)
+            scenario.processor.sessions[0].execute.assert_awaited_once()
+
+    async def test_recovered_condition_reuses_attempt_and_executes_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            lane = scenario.lane
+            policy = replace(
+                lane.configured.policy,
+                operational_poll_interval_seconds=0.05,
+                maximum_cancellation_observation_gap_seconds=0.5,
+            )
+            scenario.lane = replace(lane, configured=replace(lane.configured, policy=policy))
+
+            create_session = scenario.processor.create_session
+
+            def create_session_with_condition(**settings):
+                session = create_session(**settings)
+                execute = session.execute
+
+                async def report_then_execute(prepared, *, report_condition):
+                    await report_condition("analysis_started")
+                    return await execute(prepared, report_condition=report_condition)
+
+                session.execute = AsyncMock(side_effect=report_then_execute)
+                return session
+
+            scenario.processor.create_session = create_session_with_condition
+            original_api = scenario.api
+            condition_requests = []
+
+            def api_with_condition_outage(*, intake=False):
+                client = original_api(intake=intake)
+                if not intake:
+                    exchange = client._transport.exchange
+                    failed = False
+
+                    async def respond(request, **settings):
+                        nonlocal failed
+                        if (
+                            request.method == "PUT"
+                            and request.url.path.endswith("/progress")
+                            and json.loads(request.content).get("condition_code") == "analysis_started"
+                        ):
+                            condition_requests.append(request)
+                            if not failed:
+                                failed = True
+                                return _live_service_unavailable_response()
+                        if request.method == "PUT" and request.url.path.endswith("/progress"):
+                            await asyncio.sleep(0.1)
+                        return await exchange(request, **settings)
+
+                    client._transport.exchange = respond
+                return client
+
+            scenario.api = api_with_condition_outage
+            with patch("magnet_provider.provider_status._replace_status"), patch(
+                "provider_core.execution.random.uniform", return_value=0.01,
+            ):
+                await scenario.run()
+
+            requests = scenario.apis[0]._transport.requests
+            starts = [request for request in requests if request.url.path.endswith("/start")]
+            self.assertEqual(len(starts), 1)
+            self.assertEqual(len(condition_requests), 2)
+            self.assertEqual(condition_requests[0].url.path, condition_requests[1].url.path)
+            self.assertEqual(condition_requests[0].content, condition_requests[1].content)
+            self.assertEqual(len(scenario.processor.sessions), 1)
+            scenario.processor.sessions[0].execute.assert_awaited_once()
+            self.assertTrue(scenario.processor.executed)
+            self.assertEqual(len(scenario.deliveries[0]._transport.requests), 1)
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
 
 
     async def test_retained_control_error_outranks_plain_process_fault(self):
@@ -2191,9 +2298,31 @@ def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, object]]:
 
 
 def _event_message_facts(message: str) -> dict[str, object]:
+    fields = []
+    field_start = 0
+    quote = None
+    escaped = False
+    index = 0
+    while index < len(message):
+        character = message[index]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == quote:
+                quote = None
+        elif character in "'\"":
+            quote = character
+        elif message.startswith("; ", index):
+            fields.append(message[field_start:index])
+            field_start = index + 2
+            index += 1
+        index += 1
+    fields.append(message[field_start:])
     return {
         name: ast.literal_eval(value)
-        for field in message.split("; ")
+        for field in fields
         for name, value in (field.split("=", 1),)
     }
 
@@ -2407,7 +2536,7 @@ def _lane_policy() -> AnalysisLanePolicy:
         feed_page_size=50,
         feed_maximum_pages=2,
         operational_poll_interval_seconds=5,
-        maximum_cancellation_observation_gap_seconds=45,
+        maximum_cancellation_observation_gap_seconds=90,
         analysis_unavailable_initial_retry_interval_seconds=5,
         analysis_unavailable_maximum_retry_interval_seconds=60,
     )
@@ -2464,7 +2593,7 @@ page_size = 50
 maximum_pages = 2
 
 [implementations.e01.attempt_observation]
-maximum_gap_seconds = 45
+maximum_gap_seconds = 90
 
 [implementations.e01.analysis_unavailable]
 initial_retry_interval_seconds = 5

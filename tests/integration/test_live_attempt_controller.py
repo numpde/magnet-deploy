@@ -230,7 +230,7 @@ class _Scenario:
             configured=ConfiguredAnalysisLane(implementation, AnalysisLanePolicy(
                 generation_id="live-test", generation_scope=scope, feed_page_size=10,
                 feed_maximum_pages=2, operational_poll_interval_seconds=1,
-                maximum_cancellation_observation_gap_seconds=45,
+                maximum_cancellation_observation_gap_seconds=90,
                 analysis_unavailable_initial_retry_interval_seconds=1,
                 analysis_unavailable_maximum_retry_interval_seconds=2,
             )),

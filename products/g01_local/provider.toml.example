@@ -30,6 +30,8 @@ exchange_seconds = 30
 retirement_seconds = 5
 
 [implementations.g01]
+# This cadence also caps the SDK's jittered observation and condition retries.
+# Their recovery window is configured separately below.
 operational_poll_interval_seconds = 5
 
 [implementations.g01.run_generation]
@@ -44,7 +46,9 @@ page_size = 50
 maximum_pages = 20
 
 [implementations.g01.attempt_observation]
-maximum_gap_seconds = 45
+# This is the fresh-read/retry window, not a retry delay. Leave room for a
+# failed API exchange and retirement, the retry wait, and a full follow-up read.
+maximum_gap_seconds = 90
 
 [implementations.g01.analysis_unavailable]
 # Retry only when the processor authorizes the same immutable request again.

@@ -22,7 +22,7 @@ page_size = 50
 maximum_pages = 2
 
 [implementations.{implementation_ref}.attempt_observation]
-maximum_gap_seconds = 45
+maximum_gap_seconds = 90
 
 [implementations.{implementation_ref}.analysis_unavailable]
 initial_retry_interval_seconds = 5

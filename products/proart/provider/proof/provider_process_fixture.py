@@ -211,7 +211,7 @@ def _implementation_policy(implementation: AnalysisImplementation) -> str:
         "page_size = 10\n"
         "maximum_pages = 2\n\n"
         f"[implementations.{implementation_ref}.attempt_observation]\n"
-        "maximum_gap_seconds = 45\n\n"
+        "maximum_gap_seconds = 90\n\n"
         f"[implementations.{implementation_ref}.analysis_unavailable]\n"
         "initial_retry_interval_seconds = 1\n"
         "maximum_retry_interval_seconds = 4\n\n"

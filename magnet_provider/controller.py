@@ -229,13 +229,17 @@ async def _run_selected_job(
         allowed_job_states=frozenset({"open", "closed"}),
         poll_seconds=policy.operational_poll_interval_seconds, task_settle_seconds=10,
         observation_recovery=ObservationRecovery(
-            policy.maximum_cancellation_observation_gap_seconds,
-            policy.operational_poll_interval_seconds, observation_retry, observation_recovered,
+            gap_seconds=policy.maximum_cancellation_observation_gap_seconds,
+            backoff_max_seconds=policy.operational_poll_interval_seconds,
+            on_retry=observation_retry,
+            on_recovered=observation_recovered,
         ),
         on_unconfirmed_phase_progress=progress_unconfirmed,
         condition_recovery=ConditionRecovery(
-            policy.maximum_cancellation_observation_gap_seconds,
-            policy.operational_poll_interval_seconds, condition_retry, condition_recovered,
+            window_seconds=policy.maximum_cancellation_observation_gap_seconds,
+            backoff_max_seconds=policy.operational_poll_interval_seconds,
+            on_retry=condition_retry,
+            on_recovered=condition_recovered,
         ),
     )
     retain_controller(controller)

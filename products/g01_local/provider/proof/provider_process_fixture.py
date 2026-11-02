@@ -168,7 +168,7 @@ def _initialize(output: Path) -> None:
         '[implementations.g01.run_generation]\nid = "g01-local-proof"\n'
         'not_before = 2026-07-17T00:00:00Z\nnot_after = 2026-07-18T00:00:00Z\n\n'
         '[implementations.g01.feed]\npage_size = 10\nmaximum_pages = 2\n\n'
-        '[implementations.g01.attempt_observation]\nmaximum_gap_seconds = 45\n\n'
+        '[implementations.g01.attempt_observation]\nmaximum_gap_seconds = 90\n\n'
         '[implementations.g01.analysis_unavailable]\ninitial_retry_interval_seconds = 1\n'
         'maximum_retry_interval_seconds = 4\n'
     ).encode("utf-8"))

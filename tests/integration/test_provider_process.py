@@ -1069,7 +1069,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
     def test_config_shape_errors_remain_bounded(self) -> None:
         without_observation_policy = _CONFIG.replace(
             "[implementations.e01.attempt_observation]\n"
-            "maximum_gap_seconds = 45\n\n",
+            "maximum_gap_seconds = 90\n\n",
             "",
         )
         with_unknown_top_level = _CONFIG.replace(
@@ -2604,7 +2604,7 @@ def _lane_policy() -> AnalysisLanePolicy:
         feed_page_size=50,
         feed_maximum_pages=2,
         operational_poll_interval_seconds=5,
-        maximum_cancellation_observation_gap_seconds=45,
+        maximum_cancellation_observation_gap_seconds=90,
         analysis_unavailable_initial_retry_interval_seconds=5,
         analysis_unavailable_maximum_retry_interval_seconds=60,
     )
@@ -2690,7 +2690,7 @@ page_size = 50
 maximum_pages = 2
 
 [implementations.e01.attempt_observation]
-maximum_gap_seconds = 45
+maximum_gap_seconds = 90
 
 [implementations.e01.analysis_unavailable]
 initial_retry_interval_seconds = 5
@@ -2708,7 +2708,7 @@ page_size = 50
 maximum_pages = 2
 
 [implementations.e02.attempt_observation]
-maximum_gap_seconds = 45
+maximum_gap_seconds = 90
 
 [implementations.e02.analysis_unavailable]
 initial_retry_interval_seconds = 5

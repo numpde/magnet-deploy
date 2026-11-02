@@ -21,8 +21,8 @@ exchange_seconds = 30
 retirement_seconds = 5
 
 [implementations.e01]
-# This cadence intentionally governs ordinary operational retries throughout
-# this lane; it is not merely a feed polling interval.
+# This cadence also caps the SDK's jittered observation and condition retries.
+# Their recovery window is configured separately below.
 operational_poll_interval_seconds = 5
 
 [implementations.e01.run_generation]
@@ -37,9 +37,9 @@ page_size = 50
 maximum_pages = 20
 
 [implementations.e01.attempt_observation]
-# Prolonged loss of cancellation visibility stops local analysis instead of
-# spending model resources against an unknowable Job state.
-maximum_gap_seconds = 45
+# This is the fresh-read/retry window, not a retry delay. Leave room for a
+# failed API exchange and retirement, the retry wait, and a full follow-up read.
+maximum_gap_seconds = 90
 
 [implementations.e01.analysis_unavailable]
 # Retry only when a processor explicitly authorizes re-invoking the same
@@ -48,8 +48,8 @@ initial_retry_interval_seconds = 5
 maximum_retry_interval_seconds = 60
 
 [implementations.e02]
-# This cadence intentionally governs ordinary operational retries throughout
-# this lane; it is not merely a feed polling interval.
+# This cadence also caps the SDK's jittered observation and condition retries.
+# Their recovery window is configured separately below.
 operational_poll_interval_seconds = 5
 
 [implementations.e02.run_generation]
@@ -64,9 +64,9 @@ page_size = 50
 maximum_pages = 20
 
 [implementations.e02.attempt_observation]
-# Prolonged loss of cancellation visibility stops local analysis instead of
-# spending model resources against an unknowable Job state.
-maximum_gap_seconds = 45
+# This is the fresh-read/retry window, not a retry delay. Leave room for a
+# failed API exchange and retirement, the retry wait, and a full follow-up read.
+maximum_gap_seconds = 90
 
 [implementations.e02.analysis_unavailable]
 # Retry only when a processor explicitly authorizes re-invoking the same

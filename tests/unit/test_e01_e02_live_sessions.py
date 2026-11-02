@@ -102,10 +102,17 @@ class _SessionContract:
         prepared = await self.prepare()
         self.assertIs(type(prepared), PreparedAnalysis)
         self.backend.generate.assert_not_awaited()
+
+        async def generate(*, report_condition, **_arguments):
+            await report_condition("analysis_started")
+            return self.success(b'{"candidates":[]}')
+
+        self.backend.generate.side_effect = generate
         permission = AsyncMock()
         result = await self.session.execute(prepared, report_condition=permission)
         self.assertIs(type(result), AnalysisSuccess)
         self.assertEqual(result.content, b'{"candidates":[]}')
+        permission.assert_awaited_once_with("analysis_started")
         arguments = self.backend.generate.await_args.kwargs
         self.assertIs(arguments['report_condition'], permission)
         self.assertIs(arguments['client_input'], self.value)

@@ -112,7 +112,7 @@ _LANE_POLICY = AnalysisLanePolicy(
     feed_page_size=50,
     feed_maximum_pages=2,
     operational_poll_interval_seconds=5,
-    maximum_cancellation_observation_gap_seconds=45,
+    maximum_cancellation_observation_gap_seconds=90,
     analysis_unavailable_initial_retry_interval_seconds=5,
     analysis_unavailable_maximum_retry_interval_seconds=60,
 )
