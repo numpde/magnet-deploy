@@ -8,8 +8,8 @@ fail() {
     exit 2
 }
 
-[[ "$action" == check || "$action" == write || "$action" == upgrade ]] ||
-    fail 'runner lock action must be check, write, or upgrade'
+[[ "$action" == check || "$action" == write || "$action" == upgrade || "$action" == candidate ]] ||
+    fail 'runner lock action must be check, write, upgrade, or candidate'
 [[ "$(id -u)" =~ ^[1-9][0-9]*$ && "$(id -g)" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing runner lock resolution as root'
 
@@ -39,6 +39,10 @@ readonly compose_file="$repo_root/compose/runner-lock.yml"
 readonly sdk_constraints="$repo_root/provider-core-native-install.lock"
 readonly max_lock_bytes=$((16 * 1024 * 1024))
 readonly public_command="make runner/lock/write RUNNER=$runner TARGET=$target"
+render_command=$public_command
+if [[ "$action" == candidate ]]; then
+    render_command="make runner/lock/candidate RUNNER=$runner TARGET=$target"
+fi
 
 require_owned_directory() {
     local path="$1"
@@ -98,7 +102,7 @@ if [[ -e "$lock" || -L "$lock" ]]; then
         fail "existing runner target lock exceeded ${max_lock_bytes} bytes: $lock"
     [[ "$(sed -n '2p' "$lock")" == "#    $public_command" ]] ||
         fail "existing runner target lock does not belong to RUNNER=$runner TARGET=$target: $lock"
-elif [[ "$action" == check || "$action" == upgrade ]]; then
+elif [[ "$action" == check || "$action" == upgrade || "$action" == candidate ]]; then
     fail "runner target lock does not exist: $lock"
 fi
 
@@ -168,10 +172,17 @@ if [[ "$lock_existed" == 1 ]]; then
         cp -- "$lock" "$seed"
     fi
 fi
+# Docker bind-mounts these public inputs individually, regardless of host umask.
+chmod 0644 -- "$intent_snapshot" "$seed" "$sdk_constraints_snapshot" ||
+    fail 'Cannot make the temporary runner lock inputs readable by the resolver. The current lock was not changed.'
 readonly renderer_relative="${renderer#"$repo_root/"}"
 # The directory flock coordinates one checkout. Qualifying the daemon-global
 # Compose identity prevents another worktree's cleanup from owning our project.
 readonly project="magnet-deploy-${checkout_key}-runner-lock-${runner}-${target}"
+lock_format=requirements
+if [[ "$action" == candidate ]]; then
+    lock_format=pylock
+fi
 
 runner_compose() {
     local deadline="$1"
@@ -184,7 +195,8 @@ runner_compose() {
         RUNNER_LOCK_SEED="$seed" \
         RUNNER_LOCK_SDK_CONSTRAINTS="$sdk_constraints_snapshot" \
         RUNNER_LOCK_TARGET="$target" \
-        RUNNER_LOCK_COMMAND="$public_command" \
+        RUNNER_LOCK_COMMAND="$render_command" \
+        RUNNER_LOCK_FORMAT="$lock_format" \
         timeout --foreground --kill-after=30s "$deadline" \
         docker compose -p "$project" -f "$compose_file" "$@"
 }
@@ -216,7 +228,7 @@ require_owned_output() {
     rendered_bytes="$(stat -c %s -- "$rendered")"
     [[ "$rendered_bytes" -le "$max_lock_bytes" ]] ||
         fail "lock renderer exceeded ${max_lock_bytes} bytes"
-    [[ "$(sed -n '2p' "$rendered")" == "#    $public_command" ]] ||
+    [[ "$(sed -n '2p' "$rendered")" == "#    $render_command" ]] ||
         fail 'lock renderer did not emit the canonical command header'
 }
 [[ "$(stat -c %s -- "$rendered")" -le "$max_lock_bytes" ]] ||
@@ -263,6 +275,16 @@ if ! stop_compose; then
     exit 1
 fi
 revalidate_checkout
+
+if [[ "$action" == candidate ]]; then
+    if ! python3 -I -B -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); sys.exit(not (d.get("lock-version") == "1.0" and isinstance(d.get("packages"), list) and d["packages"]))' "$rendered" 2>/dev/null; then
+        fail 'Cannot produce the candidate runner lock: the resolver did not return a nonempty pylock 1.0 document. The current lock was not changed.'
+    fi
+    exec {candidate_fd}<"$rendered"
+    discard_tmp || fail 'Cannot output the candidate runner lock: temporary resolver files could not be removed. The current lock was not changed.'
+    cat <&"$candidate_fd"
+    exit 0
+fi
 
 if [[ "$action" == check ]]; then
     cmp -- "$lock" "$rendered"

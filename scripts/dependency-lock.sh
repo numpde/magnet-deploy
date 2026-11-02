@@ -22,6 +22,7 @@ readonly core_lock="$repo_root/provider-core-install.lock"
 readonly compose_file="$repo_root/compose/lock.yml"
 readonly dockerfile="$repo_root/containers/lock/Dockerfile"
 readonly dockerignore="$repo_root/containers/lock/Dockerfile.dockerignore"
+readonly compiler="$repo_root/containers/lock/seed-and-compile.sh"
 readonly max_lock_bytes=$((16 * 1024 * 1024))
 readonly lock_wait_seconds=600
 readonly config_timeout=60s
@@ -65,7 +66,7 @@ validate_checkout_inputs() {
     for path in "${implementation_manifests[@]}" "${package_intents[@]}"; do
         require_repo_file "$repo_root/$path"
     done
-    for path in "$lock" "$core_release" "$core_lock" "$compose_file" "$dockerfile" "$dockerignore"; do
+    for path in "$lock" "$core_release" "$core_lock" "$compose_file" "$dockerfile" "$dockerignore" "$compiler"; do
         require_repo_file "$path"
     done
     [[ -s "$lock" ]] || fail "dependency lock is empty: $lock"
@@ -88,15 +89,15 @@ trap 'rm -rf -- "$tmp"' EXIT
 stage=''
 compose_started=0
 readonly snapshot_root="$tmp/snapshots"
-readonly output_root="$tmp/output"
-mkdir -m 0700 -- "$snapshot_root" "$output_root"
+mkdir -m 0700 -- "$snapshot_root"
 readonly repository_snapshot="$snapshot_root/repository"
 readonly lock_snapshot="$snapshot_root/requirements.lock"
 readonly requirements_snapshot="$snapshot_root/requirements.in"
-readonly rendered="$output_root/requirements.lock"
+readonly rendered="$tmp/requirements.rendered"
 readonly compose_snapshot="$snapshot_root/lock.yml"
 readonly dockerfile_snapshot="$snapshot_root/Dockerfile"
 readonly dockerignore_snapshot="$snapshot_root/Dockerfile.dockerignore"
+readonly compiler_snapshot="$snapshot_root/seed-and-compile.sh"
 mkdir -m 0700 -- "$repository_snapshot"
 transaction_inputs=(scripts/toml-to-bash.py scripts/stage-wheels.py products/default/provider-deployment.toml)
 for path in "${transaction_inputs[@]}"; do
@@ -117,10 +118,10 @@ snapshot_transaction_inputs() {
         cp -- "$repo_root/$path" "$repository_snapshot/$path"
     done
     cp -- "$lock" "$lock_snapshot"
-    cp -- "$lock" "$rendered"
     cp -- "$compose_file" "$compose_snapshot"
     cp -- "$dockerfile" "$dockerfile_snapshot"
     cp -- "$dockerignore" "$dockerignore_snapshot"
+    cp -- "$compiler" "$compiler_snapshot"
 }
 
 snapshot_transaction_inputs
@@ -140,6 +141,8 @@ revalidate_checkout() {
         fail "dependency lock input changed during resolution: $dockerfile"
     cmp -s -- "$dockerignore_snapshot" "$dockerignore" ||
         fail "dependency lock input changed during resolution: $dockerignore"
+    cmp -s -- "$compiler_snapshot" "$compiler" ||
+        fail "dependency lock input changed during resolution: $compiler"
 }
 
 revalidate_checkout
@@ -219,6 +222,9 @@ core_version="$(python3 -B -P "$repository_snapshot/scripts/stage-wheels.py" ver
 require_exact_pin "provider-core==$core_version" provider-core-release.json
 local_requirements+=("provider-core==$core_version")
 render_requirements_intent
+# These public lock inputs are mounted as individual files into the resolver.
+chmod 0644 -- "$requirements_snapshot" "$lock_snapshot" "$repository_snapshot/provider-core-install.lock" ||
+    fail 'Cannot make the temporary provider lock inputs readable by the resolver. The current lock was not changed.'
 
 read -r repo_digest _ < <(printf '%s' "$repo_root" | sha256sum)
 readonly project="magnet-deploy-${repo_digest:0:12}-dependency-lock"
@@ -231,6 +237,7 @@ dependency_compose() {
         LOCK_GID="$(id -g)" \
         DEPENDENCY_LOCK_REQUIREMENTS="$requirements_snapshot" \
         DEPENDENCY_LOCK_CONSTRAINTS="$repository_snapshot/provider-core-install.lock" \
+        DEPENDENCY_LOCK_SEED="$lock_snapshot" \
         timeout --foreground --kill-after=30s "$deadline" \
         docker compose -p "$project" -f "$compose_file" "$@"
 }
@@ -276,8 +283,17 @@ trap 'exit 143' TERM
 dependency_compose "$config_timeout" config --quiet
 compose_started=1
 dependency_compose "$build_timeout" build dependency-lock-renderer
-dependency_compose "$resolve_timeout" run --rm --no-deps --no-TTY \
-    --volume "$output_root:/out" dependency-lock-renderer
+set +e
+dependency_compose "$resolve_timeout" run --rm --no-deps --no-TTY dependency-lock-renderer |
+    head -c "$((max_lock_bytes + 1))" > "$rendered"
+pipeline_status=("${PIPESTATUS[@]}")
+set -e
+readonly compose_status="${pipeline_status[0]}"
+readonly capture_status="${pipeline_status[1]}"
+[[ "$(stat -c %s -- "$rendered")" -le "$max_lock_bytes" ]] ||
+    fail "dependency lock renderer exceeded ${max_lock_bytes} bytes"
+if [[ "$compose_status" != 0 ]]; then exit "$compose_status"; fi
+[[ "$capture_status" == 0 ]] || fail 'failed to capture dependency lock renderer output'
 
 [[ -f "$rendered" && ! -L "$rendered" && -s "$rendered" ]] ||
     fail 'dependency lock renderer did not produce one non-empty regular requirements.lock'

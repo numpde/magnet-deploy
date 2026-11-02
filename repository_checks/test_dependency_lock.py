@@ -37,6 +37,17 @@ class DependencyLockTests(unittest.TestCase):
             self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
             self.assertFalse(requirements.exists())
 
+    def test_restrictive_umask_and_oversized_output_preserve_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, lock = _fixture_repo(Path(tmp))
+            result = _run_lock(
+                root, "write", FAKE_REQUIRE_PUBLIC_LOCK_INPUTS="1", TEST_RESTRICT_UMASK="1",
+                FAKE_LOCK_BYTES="16785409",
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("lock renderer exceeded", result.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
+
 
 def _fixture_repo(root: Path) -> tuple[Path, Path]:
     shutil.copytree(
@@ -56,6 +67,7 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
     for filename in ("provider-core-release.json", "provider-core-install.lock"):
         shutil.copy2(REVIEWED_ROOT / filename, root / filename)
     shutil.copy2(REVIEWED_ROOT / "scripts/stage-wheels.py", root / "scripts/stage-wheels.py")
+    shutil.copy2(REVIEWED_ROOT / "containers/lock/seed-and-compile.sh", root / "containers/lock/seed-and-compile.sh")
     release_file = root / "provider-core-release.json"
     release = json.loads(release_file.read_bytes())
     version = release["version"]
@@ -85,6 +97,7 @@ def _assert_successful_write(
         root,
         "write",
         FAKE_LOCK="new\n",
+        FAKE_EXPECT_PROVIDER_LOCK="old",
         FAKE_REQUIREMENTS_CAPTURE=str(requirements),
     )
     case.assertEqual(written.returncode, 0, written.stderr)
@@ -153,6 +166,7 @@ def _run_lock(
         check=False,
         capture_output=True,
         text=True,
+        preexec_fn=(lambda: os.umask(0o077)) if additions.get("TEST_RESTRICT_UMASK") else None,
     )
 
 

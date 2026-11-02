@@ -6,3 +6,4 @@ containers/*
 !containers/lock/
 containers/lock/*
 !containers/lock/Dockerfile
+!containers/lock/seed-and-compile.sh

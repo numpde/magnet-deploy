@@ -131,6 +131,7 @@ COPY --chown=65532:65532 scripts/image-operation-lock.sh scripts/retire-images.p
 COPY --chown=65532:65532 scripts/test-base-image.sh /reviewed-root/scripts/
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
+COPY --chown=65532:65532 containers/lock/seed-and-compile.sh /reviewed-root/containers/lock/seed-and-compile.sh
 COPY --chown=65532:65532 containers/runner-lock/seed-and-compile.sh /reviewed-root/containers/runner-lock/seed-and-compile.sh
 COPY --chown=65532:65532 containers/provider/Dockerfile /reviewed-root/containers/provider/Dockerfile
 COPY --chown=65532:65532 config/provider.toml.example /reviewed-root/config/provider.toml.example

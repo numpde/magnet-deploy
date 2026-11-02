@@ -143,6 +143,57 @@ class RunnerDeclarationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(expected, result.stderr)
 
+    def test_candidate_preserves_current_lock_and_requires_valid_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, lock = _fixture_repo(Path(tmp), initial_lock=b"old\n")
+            environment = _selector_env("runner_one", "cpu_test") | {
+                "FAKE_EXPECT_LOCK": "old",
+                "FAKE_EXPECT_LOCK_FORMAT": "pylock",
+            }
+            valid = (
+                'lock-version = "1.0"\ncreated-by = "fixture"\n'
+                '[[packages]]\nname = "example"\nversion = "1.0"\n'
+                '[[packages.wheels]]\nurl = "https://example.invalid/example-1.0-py3-none-any.whl"\n'
+                f'hashes = {{ sha256 = "{"a" * 64}" }}\n'
+            )
+            result = _run_script(root, "candidate", environment | {"FAKE_LOCK": valid})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("make runner/lock/candidate", result.stdout)
+            self.assertEqual(tomllib.loads(result.stdout)["packages"][0]["name"], "example")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
+
+            invalid = _run_script(root, "candidate", environment | {"FAKE_LOCK": "not toml\n"})
+            self.assertEqual(invalid.returncode, 2)
+            self.assertEqual(invalid.stdout, "")
+            self.assertIn("current lock was not changed", invalid.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
+
+            cleanup = _run_script(root, "candidate", environment | {
+                "FAKE_LOCK": valid, "FAKE_DOCKER_DOWN_STATUS": "9",
+            })
+            self.assertNotEqual(cleanup.returncode, 0)
+            self.assertEqual(cleanup.stdout, "")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
+
+            marker = root / "cleanup-failed-once"
+            scratch = root / "scratch"
+            scratch.mkdir()
+            cleanup_failure = _run_script(root, "candidate", environment | {
+                "FAKE_LOCK": valid,
+                "BASH_FUNC_rm%%": '() { if [ ! -e "$CLEANUP_FAILURE_MARKER" ]; then '
+                                  ': > "$CLEANUP_FAILURE_MARKER"; return 1; fi; command rm "$@"; }',
+                "TMPDIR": str(scratch), "CLEANUP_FAILURE_MARKER": str(marker),
+            })
+            self.assertNotEqual(
+                cleanup_failure.returncode, 0,
+                f"cleanup marker exists: {marker.exists()}; stderr: {cleanup_failure.stderr}",
+            )
+            self.assertEqual(cleanup_failure.stdout, "")
+            self.assertIn("temporary resolver files could not be removed", cleanup_failure.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
+            self.assertTrue(marker.exists())
+            self.assertEqual(list(scratch.iterdir()), [])
+
     def test_write_is_atomic_and_check_is_non_mutating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root, lock = _fixture_repo(Path(tmp), initial_lock=b"old\n")

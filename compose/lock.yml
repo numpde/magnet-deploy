@@ -1,5 +1,5 @@
 # Dependency resolution is the one deliberately networked maintenance lane.
-# It sees dependency intent and a temporary output directory, never source,
+# It sees dependency intent and an in-container output directory, never source,
 # credentials, the Docker socket, or the repository lock as a writable mount.
 services:
   dependency-lock-renderer:
@@ -19,9 +19,11 @@ services:
     memswap_limit: 256m
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+      - /out:size=40m,mode=1777,noexec,nosuid,nodev
     volumes:
       - "${DEPENDENCY_LOCK_REQUIREMENTS:?set DEPENDENCY_LOCK_REQUIREMENTS}:/work/requirements.in:ro"
       - "${DEPENDENCY_LOCK_CONSTRAINTS:?set DEPENDENCY_LOCK_CONSTRAINTS}:/work/provider-core-install.lock:ro"
+      - "${DEPENDENCY_LOCK_SEED:?set DEPENDENCY_LOCK_SEED}:/seed/requirements.lock:ro"
     command:
       - pip
       - compile

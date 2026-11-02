@@ -136,13 +136,13 @@ export DOCKER_CONTEXT_INPUT DOCKER_CONTEXT_INPUT_ORIGIN
 # as shell-quoted arguments so the selector sees literal Make inputs safely.
 shell_quote = '$(subst ','"'"',$(1))'
 override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/test-image \
-	provider/lock/write provider/lock/check runner/lock/write runner/lock/check runner/lock/upgrade \
+	provider/lock/write provider/lock/check runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate \
 	provider/image/build runner/image/build provider/logs runner/logs \
 	runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience \
 	provider/test/g01-recovery provider/test/g01-start-replay provider/test/g01/api \
 	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
-	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/g01-provider-peer \
+	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/provider-lock check/g01-provider-peer \
 	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
 ifneq ($(filter $(DOCKER_MAKE_GOALS),$(MAKECMDGOALS)),)
 override DOCKER_ENDPOINT_OVERRIDES := $(foreach variable,DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH,$(if $(filter command line,$(origin $(variable))),$(variable)))
@@ -244,6 +244,10 @@ help:
 		'                                Resolve with existing version preferences; atomically replace the target lock.' \
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
+		'  make runner/lock/candidate RUNNER=<runner> TARGET=<target>' \
+		'                                Print an unverified pylock candidate using current versions as constraints; no lock is published.' \
+		'                                Resolution uses the network and may download artifacts already in the wheelhouse.' \
+		'                                Compare artifact hashes and sources before adopting it.' \
 		'' \
 		'Provider deployment (offline provider builds; local runtime):' \
 		'  A deployment name owns one config, credential set, Compose project, lock, and retained state.' \
@@ -396,6 +400,7 @@ help:
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
 		'  make check/runner-lock        Check runner declarations and lock publication fixtures.' \
+		'  make check/provider-lock      Check provider lock publication fixtures.' \
 		'  make check/docker-context    Verify explicit local Docker endpoint selection and propagation.' \
 		'  make check/provider-deployment-update Verify same-engine build and activation ordering.' \
 		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
@@ -463,7 +468,8 @@ provider/lock/write provider/lock/check:
 
 # The script owns literal-selector validation and the no-partial-write boundary.
 # Keeping it behind Make preserves one reviewed operator entrypoint.
-runner/lock/write runner/lock/check runner/lock/upgrade:
+.PHONY: runner/lock/candidate
+runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate:
 	@scripts/runner-lock.sh "$(@F)"
 
 provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
@@ -626,6 +632,9 @@ check/wheelhouse: check/test-image
 .PHONY: check/runner-lock
 check/runner-lock: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_runner_lock.py
+.PHONY: check/provider-lock
+check/provider-lock: check/test-image
+	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_dependency_lock.py
 .PHONY: check/g01-provider-peer
 check/g01-provider-peer: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/unit --pattern test_g01_provider_process_fixture.py
