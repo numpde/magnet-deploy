@@ -32,8 +32,11 @@ A failed or interrupted Docker client alone does not prove that the worker retir
 This conservative path may leave inputs after an ordinary selection error;
 automatic reconciliation is not implemented.
 
-A maintained local provider build completed with the streamed inputs and
-verified its resulting image identity. A maintained warm-pool acquisition also
-verified the provider closure offline. Neither proves a live deployment or
-scientific execution. The partial-pool acquisition path and the remaining
-runner migration still need their maintained qualification.
+The provider image built and was deployed on both hosts with tool v0.5.8; each
+deployment reported ready, with its existing runners running and no container
+restarts or OOM kills at the post-rollout check. This is not a scientific
+execution proof. Tool v0.5.9 is pinned for the next build, and a maintained
+local warm-pool acquisition passed with it. The v0.5.9 partial-pool acquisition
+path and the remaining native runner migration still need their maintained
+qualification. The running provider images have not been replaced solely for
+the acquisition-tool update.
