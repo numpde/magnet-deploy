@@ -142,7 +142,7 @@ override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/te
 	provider/test/g01-recovery provider/test/g01-start-replay provider/test/g01/api \
 	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
-	provider-contract-migration/accept check/container-posture check/wheelhouse check/g01-provider-peer \
+	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/g01-provider-peer \
 	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
 ifneq ($(filter $(DOCKER_MAKE_GOALS),$(MAKECMDGOALS)),)
 override DOCKER_ENDPOINT_OVERRIDES := $(foreach variable,DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH,$(if $(filter command line,$(origin $(variable))),$(variable)))
@@ -395,6 +395,7 @@ help:
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
+		'  make check/runner-lock        Check runner declarations and lock publication fixtures.' \
 		'  make check/docker-context    Verify explicit local Docker endpoint selection and propagation.' \
 		'  make check/provider-deployment-update Verify same-engine build and activation ordering.' \
 		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
@@ -622,6 +623,9 @@ check/provider-deployment-update:
 .PHONY: check/wheelhouse
 check/wheelhouse: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheel_download.py
+.PHONY: check/runner-lock
+check/runner-lock: check/test-image
+	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_runner_lock.py
 .PHONY: check/g01-provider-peer
 check/g01-provider-peer: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/unit --pattern test_g01_provider_process_fixture.py
