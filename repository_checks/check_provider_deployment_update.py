@@ -46,6 +46,10 @@ class ProviderDeploymentUpdateTests(unittest.TestCase):
         fake_make.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, sys\n"
+            "if os.environ.get('MAKEFLAGS'):\n"
+            "    raise SystemExit(91)\n"
+            "if os.environ.get('MAKEOVERRIDES'):\n"
+            "    raise SystemExit(92)\n"
             "if 'FAKE_MAKE_LOG' in os.environ:\n"
             "    with open(os.environ['FAKE_MAKE_LOG'], 'a', encoding='utf-8') as stream:\n"
             "        stream.write(json.dumps(sys.argv[1:]) + '\\n')\n"
@@ -65,6 +69,8 @@ class ProviderDeploymentUpdateTests(unittest.TestCase):
         environment.update(
             PATH=f"{self.bin}{os.pathsep}{environment['PATH']}",
             FAKE_MAKE_LOG=str(self.log),
+            MAKEFLAGS="--no-print-directory -j --jobserver-auth=3,4 -- DEPLOYMENT=demo DOCKER_CONTEXT=old WHEELHOUSE=stale",
+            MAKEOVERRIDES="${-*-command-variables-*-}",
             DEPLOYMENT_INPUT_ORIGIN="command line",
             DEPLOYMENT_INPUT="demo",
             WHEELHOUSE_INPUT_ORIGIN="command line",

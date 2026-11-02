@@ -50,8 +50,14 @@ if [[ "${WHEELHOUSE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then
     make_arguments+=("WHEELHOUSE=$WHEELHOUSE_INPUT")
 fi
 
+# This shell wrapper is not a recursive Make recipe, so the parent may close
+# its jobserver descriptors before this process starts. Do not pass stale
+# command-line variables or jobserver flags to child Make processes; each
+# child runs one existing target serially with only the declared inputs below.
+
 status=0
-command make "${make_arguments[@]}" "PRODUCT=$product" provider/image/build || status=$?
+command env MAKEFLAGS= MAKEOVERRIDES= make \
+    "${make_arguments[@]}" "PRODUCT=$product" provider/image/build || status=$?
 case "$status" in
     0) ;;
     130|143)
@@ -65,5 +71,6 @@ case "$status" in
         ;;
 esac
 
-command make --no-print-directory "MAGNET_DOCKER_ENDPOINT=$docker_endpoint" \
+command env MAKEFLAGS= MAKEOVERRIDES= make --no-print-directory \
+    "MAGNET_DOCKER_ENDPOINT=$docker_endpoint" \
     "DEPLOYMENT=$deployment" provider/deployment/up
