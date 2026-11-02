@@ -11,6 +11,8 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
   real consumer.
 - Preserve unrelated dirty-worktree changes. Stage explicit paths and use
   `git commit -- FILE...` so parallel staged work stays out of the commit.
+- Give every commit a body explaining the change and its rationale, including
+  meaningful verification when applicable.
 - Reviewed product prompt templates are code and may be committed. Never commit
   credentials, private keys, captured user prompts or model responses, raw
   proprietary scientific data, or unreviewed model artifacts.
