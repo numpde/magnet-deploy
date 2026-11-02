@@ -629,6 +629,8 @@ check/provider-deployment-update:
 .PHONY: check/wheelhouse
 check/wheelhouse: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheel_download.py
+	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheelhouse_tool_asset.py
+	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_provider_wheel_report.py
 .PHONY: check/runner-lock
 check/runner-lock: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_runner_lock.py

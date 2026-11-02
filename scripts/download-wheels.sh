@@ -190,6 +190,7 @@ for selection in common "${selected_pairs[@]}"; do
         label='common provider/test dependencies'
         cp requirements.lock "$inputs/requirements.lock"
         cp containers/provider/Dockerfile "$inputs/Dockerfile"
+        cp scripts/acquire-wheelhouse-tool.py wheelhouse-tool-release.json "$inputs/"
         python_declaration="$inputs/Dockerfile"
     else
         mode=native

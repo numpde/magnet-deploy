@@ -68,6 +68,8 @@ namespace = main.__globals__
 original_run = subprocess.run
 def local_run(command, **options):
     command = list(command)
+    if len(command) > 2 and command[2].endswith('/acquire-wheelhouse-tool.py'):
+        return subprocess.CompletedProcess(command, 0)
     if '--index-url' in command:
         command[command.index('--index-url') + 1] = release_url + '/simple/'
     for index, argument in enumerate(command):

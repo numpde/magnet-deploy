@@ -127,6 +127,10 @@ fi
 # grants and supplies its output contract without importing product code.
 if [ "${1:-}" = run ]; then
     case " $* " in
+        *' /input/report.py '*)
+            printf '{}\n'
+            exit "${FAKE_PROVIDER_REPORT_STATUS:-0}"
+            ;;
         *'/provider_process_fixture.py init /out '*)
             proof_output=
             for argument in "$@"; do
@@ -236,6 +240,10 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
         inspected_reference=$argument
     done
     case " $* " in
+        *'io.magnet.image.wheel-selection-id'*)
+            printf 'sha256:%064d\n' 0
+            exit 0
+            ;;
         *'io.magnet.provider.contract-inventory.v2'*)
             printf '%s__end__\n' \
                 "${FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY:-}"
@@ -331,10 +339,22 @@ if [ "${1:-}" = inspect ] && [ "${FAKE_DOCKER_CONTAINER_IMAGES+set}" = set ]; th
 fi
 
 if [ "${1:-}" = build ]; then
+    previous=
+    for argument in "$@"; do
+        if [ "$previous" = --iidfile ]; then
+            printf '%s\n' "${FAKE_DOCKER_IMAGE_ID:-sha256:0000000000000000000000000000000000000000000000000000000000000001}" > "$argument"
+            cat >/dev/null
+        fi
+        previous=$argument
+    done
     if [ -n "${FAKE_MUTATE_PATH:-}" ]; then
         printf '\n# concurrent drift\n' >> "$FAKE_MUTATE_PATH"
     fi
     exit "${FAKE_DOCKER_BUILD_STATUS:-0}"
+fi
+
+if [ "${1:-}" = tag ]; then
+    exit "${FAKE_DOCKER_TAG_STATUS:-0}"
 fi
 
 if [ "${1:-}" = ps ]; then

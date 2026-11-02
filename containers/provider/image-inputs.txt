@@ -4,3 +4,6 @@ provider-core-install.lock
 provider-core-release.json
 pyproject.toml
 requirements.lock
+scripts/provider-wheel-report.py
+scripts/stage-wheels.py
+wheelhouse-tool-release.json

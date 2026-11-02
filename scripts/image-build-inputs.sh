@@ -17,8 +17,8 @@ readonly action=$1
 readonly role=$2
 readonly revision=$3
 readonly platform=$4
-[[ "$action" == id || "$action" == materialize ]] ||
-    fail 'image input action must be id or materialize'
+[[ "$action" == id || "$action" == materialize || "$action" == materialize-stream ]] ||
+    fail 'image input action must be id, materialize or materialize-stream'
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] ||
     fail 'image input revision must be one full lowercase Git commit id'
 [[ "$platform" =~ ^[a-z0-9][a-z0-9_./-]*$ ]] ||
@@ -27,6 +27,7 @@ readonly platform=$4
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 component=''
 destination=''
+allowlist=''
 product_selection=default
 declare -a manifests=()
 declare -a direct_input_paths=()
@@ -35,6 +36,11 @@ case "$role" in
         if [[ "$action" == id ]]; then
             [[ $# -eq 4 || $# -eq 5 ]] || fail 'Cannot identify provider image inputs: supply revision, platform and at most one product key.'
             [[ $# -eq 4 ]] || product_selection=$5
+        elif [[ "$action" == materialize-stream ]]; then
+            [[ $# -eq 7 ]] || fail 'streamed provider capture requires product, destination and source allowlist.'
+            product_selection=$5
+            destination=$6
+            allowlist=$7
         else
             [[ $# -eq 5 || $# -eq 6 ]] || fail 'Cannot capture provider image inputs: supply revision, platform, an optional product key and one destination.'
             destination=${!#}
@@ -45,6 +51,7 @@ case "$role" in
         component=provider
         ;;
     runner)
+        [[ "$action" != materialize-stream ]] || fail 'streamed capture currently supports provider inputs only'
         if [[ "$action" == id ]]; then
             [[ $# -eq 6 ]] || fail 'runner image input id requires RUNNER and TARGET'
         else
@@ -64,7 +71,7 @@ case "$role" in
         fail 'image input role must be provider or runner'
         ;;
 esac
-readonly component destination product_selection
+readonly component destination product_selection allowlist
 
 GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$repo_root" cat-file -e "$revision^{commit}" 2>/dev/null ||
@@ -279,7 +286,7 @@ digest="$({
 } | sha256sum)"
 readonly input_id="sha256:${digest%% *}"
 
-if [[ "$action" == materialize ]]; then
+if [[ "$action" == materialize || "$action" == materialize-stream ]]; then
     [[ -d "$destination" && ! -L "$destination" ]] ||
         fail "image build context destination must be a non-symlink directory: $destination"
     [[ -z "$(find "$destination" -mindepth 1 -print -quit)" ]] ||
@@ -293,6 +300,25 @@ if [[ "$action" == materialize ]]; then
             "${materialized_oids[$index]}" > "$output"
         chmod "${materialized_modes[$index]#100}" "$output"
     done
+    if [[ "$action" == materialize-stream ]]; then
+        : > "$work/source-records"
+        for index in "${!materialized_paths[@]}"; do
+            printf '%s\t%s\t%s\n' "${materialized_paths[$index]}" \
+                "${materialized_modes[$index]}" "${materialized_oids[$index]}" >> "$work/source-records"
+        done
+        GIT_NO_REPLACE_OBJECTS=1 python3 -I - "$repo_root" "$destination" "$work/source-records" "$allowlist" <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+repo, destination, records, output = sys.argv[1:]
+entries = []
+for record in pathlib.Path(records).read_text().splitlines():
+    path, mode, oid = record.split('\t')
+    data = subprocess.check_output(['git', '-C', repo, 'cat-file', 'blob', oid])
+    entries.append({'path': str(pathlib.Path(destination) / path), 'destination': 'source/' + path,
+                    'sha256': hashlib.sha256(data).hexdigest(), 'executable': mode == '100755'})
+with open(output, 'x') as stream:
+    json.dump(entries, stream, sort_keys=True)
+PY
+    fi
 fi
 
 completed_work=$work

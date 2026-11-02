@@ -81,6 +81,13 @@ def main():
         raise SystemExit("Cannot download SDK dependencies: the captured install lock does not match the release pin.")
     if sys.argv[2] == "common":
         index = "https://pypi.org/simple"
+        try:
+            subprocess.run([
+                sys.executable, "-I", str(inputs / "acquire-wheelhouse-tool.py"),
+                str(POOL), str(inputs / "wheelhouse-tool-release.json"),
+            ], check=True)
+        except subprocess.CalledProcessError as error:
+            raise SystemExit(f"Cannot prepare the shared wheelhouse tool: acquisition exited with status {error.returncode}.") from None
         download(sys.executable, inputs / "requirements.lock", index=index)
     else:
         declaration = (inputs / "Dockerfile.lock").read_text().splitlines()

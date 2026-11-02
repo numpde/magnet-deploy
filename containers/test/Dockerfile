@@ -141,8 +141,11 @@ RUN python -P /test-suites/repository/verify_test_image_build_context.py
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
 COPY --chown=65532:65532 scripts/stage-wheels.py /reviewed-root/scripts/stage-wheels.py
 COPY --chown=65532:65532 scripts/download-wheels.py /reviewed-root/scripts/download-wheels.py
+COPY --chown=65532:65532 scripts/acquire-wheelhouse-tool.py /reviewed-root/scripts/acquire-wheelhouse-tool.py
+COPY --chown=65532:65532 scripts/provider-wheel-report.py /reviewed-root/scripts/provider-wheel-report.py
 COPY --chown=65532:65532 scripts/install-native-sdk.py /reviewed-root/scripts/install-native-sdk.py
 COPY --chown=65532:65532 provider-core-release.json provider-core-install.lock provider-core-native-install.lock /reviewed-root/
+COPY --chown=65532:65532 wheelhouse-tool-release.json /reviewed-root/
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
 COPY --chown=65532:65532 scripts/operator-input.sh /reviewed-root/scripts/operator-input.sh
 COPY --chown=65532:65532 scripts/operator-git.sh /reviewed-root/scripts/operator-git.sh

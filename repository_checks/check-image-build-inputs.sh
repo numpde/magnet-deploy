@@ -45,6 +45,7 @@ for script in \
     image-build-inputs.sh \
     image-operation-lock.sh \
     stage-wheels.py \
+    provider-wheel-report.py \
     check-product-runner-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
@@ -140,18 +141,31 @@ assert_context_paths() {
     diff -u "$work/expected-paths" "$work/actual-paths" || fail "$message"
 }
 
-write_fixture containers/provider/Dockerfile $'FROM scratch\n'
+write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and
 # deployment locks. The retirement algorithm has separate Engine-port tests.
 write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\nfor path in (root, root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"):\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nwith open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
-    $'containers/provider/Dockerfile\nprovider-core-install.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nshared/protocol.py\n'
+    $'containers/provider/Dockerfile\nprovider-core-install.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 
 mkdir "$work/wheelhouse"
 printf '%s\n' 'synthetic core wheel' > "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl"
 write_fixture pyproject.toml $'[project]\nname="fixture-core"\ndependencies=["provider-core[api]==0.2.0"]\n'
 core_digest="$(sha256sum < "$work/wheelhouse/provider_core-0.2.0-py3-none-any.whl")"
+export FAKE_CORE_DIGEST=${core_digest%% *}
+cat > "$work/wheelhouse/wheelhouse-tool-0.0.1.pyz" <<'PY'
+import json, os, sys
+if sys.argv[1] == 'report':
+    print(json.dumps([{'directory': '.wheelhouse', 'filename': 'provider_core-0.2.0-py3-none-any.whl', 'sha256': os.environ['FAKE_CORE_DIGEST']}]))
+elif sys.argv[1] == 'identity':
+    print('0' * 64)
+elif sys.argv[1] == 'stream':
+    print('fixture streamed context')
+    raise SystemExit(int(os.environ.get('FAKE_PROVIDER_STREAM_STATUS', '0')))
+PY
+tool_digest=$(sha256sum < "$work/wheelhouse/wheelhouse-tool-0.0.1.pyz")
+write_fixture wheelhouse-tool-release.json "{\"version\":\"0.0.1\",\"sha256\":\"${tool_digest%% *}\"}"
 write_fixture requirements.lock $'fixture-dependency==1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture provider-core-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture provider-core-native-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
@@ -290,8 +304,23 @@ assert_context_paths "$work/provider-initial" \
     provider/process.py \
     pyproject.toml \
     requirements.lock \
-    shared/protocol.py
+    scripts/provider-wheel-report.py \
+    scripts/stage-wheels.py \
+    shared/protocol.py \
+    wheelhouse-tool-release.json
 cp "$work/actual-paths" "$work/provider-singleton-paths"
+mkdir "$work/provider-stream"
+"$fixture/scripts/image-build-inputs.sh" materialize-stream provider "$revision" \
+    linux/amd64 default "$work/provider-stream" "$work/provider-sources.json" >/dev/null
+printf 'changed after Git capture\n' > "$work/provider-stream/provider/process.py"
+python3 -I - "$work/provider-sources.json" "$work/provider-stream/provider/process.py" <<'PY'
+import hashlib, json, pathlib, sys
+entries = json.loads(pathlib.Path(sys.argv[1]).read_text())
+entry = next(item for item in entries if item['destination'] == 'source/provider/process.py')
+assert entry['sha256'] == hashlib.sha256(b'PROVIDER=1\n').hexdigest()
+assert entry['sha256'] != hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
+assert entry['executable'] is False
+PY
 
 # The second real product must change only its selected closure, not the
 # default identity. Capture actual lightweight G01 declarations/packages;
@@ -357,7 +386,10 @@ assert_context_paths "$work/provider-g01" 'G01 provider context differs from its
     provider/process.py \
     pyproject.toml \
     requirements.lock \
-    shared/protocol.py
+    scripts/provider-wheel-report.py \
+    scripts/stage-wheels.py \
+    shared/protocol.py \
+    wheelhouse-tool-release.json
 # Combined selection reuses the existing fixture E01 authority and adds only
 # the real lightweight E02/G01 packages. It must not broaden sibling captures.
 mkdir -p "$fixture/products/proart" "$fixture/models/e_02_ch_nmrexp/provider" \
@@ -535,20 +567,20 @@ run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
     FAKE_DOCKER_IMAGE_INPUT_ID="$g01_provider_id" \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$g01_inventory"
 [[ "$build_status" == 0 && ! -s "$build_stderr" && \
-    "$(head -n1 "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$g01_inventory"* && \
+    "$(cat "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$g01_inventory"* && \
     "$(<"$build_stdout")" == *"inputs=$g01_provider_id" ]] ||
-    fail 'G01 product image build did not use its captured identity and declared inventory build argument'
-assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
+    fail "G01 product image build did not use its captured identity and declared inventory build argument: $(cat "$build_stderr")"
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'G01 stream capture was not removed'
 
 proart_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"e02","runner_contract_id":"magnet.e02.runner.v3","runner_ref":"e_02_ch_nmrexp"},{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"proart"}'
 run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=proart \
     FAKE_DOCKER_IMAGE_INPUT_ID="$proart_provider_id" \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$proart_inventory"
 [[ "$build_status" == 0 && ! -s "$build_stderr" && \
-    "$(head -n1 "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$proart_inventory"* && \
+    "$(cat "$docker_log")" == *"PROVIDER_CONTRACT_INVENTORY=$proart_inventory"* && \
     "$(<"$build_stdout")" == *"inputs=$proart_provider_id" ]] ||
     fail 'ProArt build did not use its selected identity and three-contract inventory'
-assert_captured_context_removed "$(head -n1 "$docker_log")" containers/provider/Dockerfile
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'ProArt stream capture was not removed'
 
 # Cache selection is explicit; missing or relative paths must fail before Docker.
 for invalid_choice in \
@@ -574,47 +606,54 @@ run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
 [[ "$build_status" == 0 && ! -s "$build_stderr" ]] ||
     fail 'provider build did not accept its verified captured context'
 mapfile -t build_commands < "$docker_log"
-[[ ${#build_commands[@]} -eq 3 && \
-    "${build_commands[0]}" == *"build --pull=false --network none --platform linux/amd64"* && \
-    "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
-    "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$provider_id"* && \
-    "${build_commands[0]}" == *"--build-arg PROVIDER_CONTRACT_INVENTORY=$provider_contract_inventory"* && \
-    "${build_commands[0]}" == *"--tag $provider_reference"* && \
-    "${build_commands[1]}" == "image inspect "*" $provider_reference" && \
-    "${build_commands[2]}" == "image inspect "*" sha256:0000000000000000000000000000000000000000000000000000000000000001" && \
+[[ ${#build_commands[@]} -eq 7 && \
+    "${build_commands[0]}" == *'run --rm --cidfile '* && \
+    "${build_commands[0]}" == *'--pull=never --network=none'* && \
+    "${build_commands[1]}" == *"build --pull=false --network none --platform linux/amd64"* && \
+    "${build_commands[1]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
+    "${build_commands[1]}" == *"--build-arg IMAGE_INPUT_ID=$provider_id"* && \
+    "${build_commands[1]}" == *"--build-arg PROVIDER_CONTRACT_INVENTORY=$provider_contract_inventory"* && \
+    "${build_commands[1]}" == *'--file source/containers/provider/Dockerfile -'* && \
+    "${build_commands[5]}" == "tag sha256:0000000000000000000000000000000000000000000000000000000000000001 $provider_reference" && \
     "$(<"$build_stdout")" == \
         "built and verified $provider_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$provider_id" ]] ||
     fail 'provider build did not publish and verify its exact captured identity'
-assert_captured_context_removed \
-    "${build_commands[0]}" containers/provider/Dockerfile
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'provider stream capture was not removed'
 git -C "$fixture" restore -- unrelated.txt
+
+run_provider_build FAKE_PROVIDER_REPORT_STATUS=7
+[[ "$build_status" == 7 && "$(cat "$build_stderr")" == *'retirement is unconfirmed'* && \
+    -n "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
+    fail 'failed selection did not retain its possibly borrowed inputs'
+rm -rf -- "$build_tmp"/*
+
+run_provider_build FAKE_PROVIDER_STREAM_STATUS=7
+[[ "$build_status" == 7 && "$(cat "$docker_log")" != *'tag sha256:'* ]] ||
+    fail 'failed stream was admitted as a provider image'
 
 run_provider_build FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY='{}'
 mapfile -t build_commands < "$docker_log"
 [[ "$build_status" == 2 && ! -s "$build_stdout" && \
-    ${#build_commands[@]} -eq 3 && \
+    ${#build_commands[@]} -eq 4 && \
     "$(<"$build_stderr")" == *'product contract inventory does not match'* ]] ||
     fail 'provider build accepted an image with the wrong product contracts'
-assert_captured_context_removed \
-    "${build_commands[0]}" containers/provider/Dockerfile
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'failed provider capture was not removed'
 
 run_provider_build FAKE_DOCKER_BUILD_STATUS=7
 mapfile -t build_commands < "$docker_log"
 [[ "$build_status" == 7 && ! -s "$build_stdout" && \
-    ${#build_commands[@]} -eq 1 && \
+    ${#build_commands[@]} -eq 2 && \
     "$(<"$build_stderr")" == *'identity was not verified'* ]] ||
     fail 'provider build failure did not preserve its unverified effect state'
-assert_captured_context_removed \
-    "${build_commands[0]}" containers/provider/Dockerfile
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'failed provider build capture was not removed'
 
 run_provider_build FAKE_DOCKER_IMAGE_INPUT_ID="sha256:$(printf 'f%.0s' {1..64})"
 mapfile -t build_commands < "$docker_log"
 [[ "$build_status" == 2 && ! -s "$build_stdout" && \
-    ${#build_commands[@]} -eq 2 && \
+    ${#build_commands[@]} -eq 3 && \
     "$(<"$build_stderr")" == *'Docker reported success'* ]] ||
     fail 'provider build accepted an unverified content-selected tag'
-assert_captured_context_removed \
-    "${build_commands[0]}" containers/provider/Dockerfile
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'unverified provider capture was not removed'
 
 write_fixture unrelated.txt $'dirty\n'
 run_provider_build

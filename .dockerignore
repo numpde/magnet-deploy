@@ -9,6 +9,7 @@
 !provider-core-install.lock
 !provider-core-native-install.lock
 !provider-core-release.json
+!wheelhouse-tool-release.json
 !.wheelhouse/
 !.wheelhouse/*.whl
 !config/
@@ -66,6 +67,8 @@ scripts/*
 !scripts/retire-images.py
 !scripts/test-base-image.sh
 !scripts/download-wheels.py
+!scripts/acquire-wheelhouse-tool.py
+!scripts/provider-wheel-report.py
 !scripts/install-native-sdk.py
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh

@@ -1,0 +1,26 @@
+Shared wheelhouse build inputs — 3 November 2026
+
+The provider image build is being moved to the shared wheelhouse tool. The
+existing provider and SDK requirements locks remain the dependency authority;
+the SDK release pin separately identifies the issued provider-core wheel.
+Offline pip runs in the provider's target Python environment and reports the
+wheel files it selected. The shared tool streams exactly those files alongside
+the captured source. Its wheel-selection digest is recorded on the image.
+The wheel archives are mounted from a temporary build stage for installation,
+so they are not retained in the final provider image layers.
+
+The existing reusable image tag is derived from committed source inputs. A
+deployment resolves that tag and checks the source-input identity; it does not
+independently recompute the wheel-selection digest. The lock can admit more
+than one artifact for a version. The selection label therefore records what the
+build used, but is not yet an independent deployment-time selection check.
+
+If the offline selection invocation fails or is interrupted, its captured input
+directory is retained and the worker container ID is reported when available.
+A failed or interrupted Docker client alone does not prove that the worker retired.
+This conservative path may leave inputs after an ordinary selection error;
+automatic reconciliation is not implemented.
+
+This note describes the current implementation work. The streamed provider
+build and the remaining runner/acquisition migration still require their
+maintained build and deployment qualification.

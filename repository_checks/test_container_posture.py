@@ -2083,6 +2083,7 @@ exit 7
             "provider-core-release.json",
             "provider-core-install.lock",
             "provider-core-native-install.lock",
+            "wheelhouse-tool-release.json",
             "Makefile",
             "compose",
             "config",
@@ -2236,8 +2237,12 @@ exit 7
         from_lines = [
             line for line in dockerfile.splitlines() if line.startswith("FROM ")
         ]
-        self.assertEqual(len(from_lines), 1)
-        self.assertIn("@sha256:", from_lines[0])
+        self.assertEqual(len(from_lines), 2)
+        self.assertEqual(from_lines[0], "FROM scratch AS wheelhouse")
+        self.assertIn("@sha256:", from_lines[1])
+        self.assertIn("--mount=type=bind,from=wheelhouse,source=/wheels", dockerfile)
+        self.assertIn("COPY source/ /build/", dockerfile)
+        self.assertNotIn("COPY . /build", dockerfile)
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
         self.assertIn(f"USER {provider_uid}:{provider_uid}", dockerfile)
         self.assertNotIn("requirements.lock /tmp", dockerfile)
