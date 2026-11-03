@@ -57,7 +57,7 @@ class RuntimePostureTests(unittest.TestCase):
     def test_cgroup_v2_enforces_resource_bounds(self) -> None:
         cgroup = Path("/sys/fs/cgroup")
         self.assertEqual((cgroup / "pids.max").read_text().strip(), "64")
-        self.assertEqual((cgroup / "memory.max").read_text().strip(), "134217728")
+        self.assertEqual((cgroup / "memory.max").read_text().strip(), "536870912")
         self.assertEqual((cgroup / "memory.swap.max").read_text().strip(), "0")
         self.assertEqual((cgroup / "cpu.max").read_text().strip(), "50000 100000")
 
@@ -2089,6 +2089,8 @@ exit 7
             "config",
             "containers",
             "contracts",
+            "bootstrap",
+            "dependencies",
             "magnet_provider",
             "models",
             "products",
@@ -2107,6 +2109,7 @@ exit 7
         self.assertEqual(
             {line for line in admissions if "**" in line},
             {
+                "!bootstrap/acquisition/**",
                 "!contracts/upstream/nmr_api_v1/**/*.json",
                 "!magnet_provider/**",
                 "!repository_checks/**",
@@ -2145,12 +2148,13 @@ exit 7
         ).read_text(encoding="utf-8")
         first_line = base_dockerfile.splitlines()[0]
         self.assertIn("docker/dockerfile:1.7@sha256:", first_line)
-        from_line = next(
+        external_bases = [
             line
             for line in base_dockerfile.splitlines()
-            if line.startswith("FROM ")
-        )
-        self.assertIn("@sha256:", from_line)
+            if line.startswith("FROM ") and not line.startswith("FROM scratch ")
+        ]
+        self.assertEqual(len(external_bases), 1)
+        self.assertIn("@sha256:", external_bases[0])
         for option in ("--network=none", "--no-index", "--find-links", "--require-hashes", "provider-core-install.lock", "requirements.lock"):
             with self.subTest(option=option):
                 self.assertIn(option, base_dockerfile)

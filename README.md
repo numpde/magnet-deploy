@@ -102,6 +102,9 @@ the existing inventory. Supply both selectors in unattended commands. Each
 selected environment keeps its own locks, Python image and package catalogs;
 common provider/test dependencies are prepared independently. Matching locked
 files are reused; missing files are acquired into the selected shared pool.
+When acquisition is needed, its worker has no direct network route. A shared
+proxy sends its HTTP traffic through the selected interface; `system` uses the
+host's normal route. Cached-input checks do not start the proxy.
 
 The shared SDK uses the exact GitHub wheel identified by the checked-in release
 pin and install lock, or its verified cached copy. Scientific packages use their
@@ -110,13 +113,12 @@ build-frontend images separately. Provider, test-base and native dependency
 installation then runs offline from WHEELHOUSE; missing or mismatched files
 fail locally. SDK installation refuses conflicting scientific package versions.
 
-Acquisition asks pip to write directly into the shared pool, so there is no
-second wheel cache or wheel staging directory. Pip reuses matching files and
-checks every selected file against its lock. A same-name file with a different
-locked hash can be replaced in place, and an interrupted write can leave an
-incomplete file. Offline builds reject those bytes by hash; rerun acquisition
-for the affected selection before building. Do not run an image build against
-the same pool while acquisition is active.
+The shared wheelhouse tool reuses matching files and verifies downloads against
+their locks before publishing them in the pool. It preserves a conflicting
+same-name file and reports the conflict instead of replacing it. An interrupted
+download may leave a temporary file; offline builds still check the selected
+package hashes. Do not run an image build against the same pool while
+acquisition is active.
 
 ```sh
 make packages/wheelhouse WHEELHOUSE=cache/wheels NETWORK_INTERFACE=system RUNNER=all TARGET=cpu-x86_64

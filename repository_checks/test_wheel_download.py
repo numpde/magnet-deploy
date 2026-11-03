@@ -183,11 +183,13 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
             with patch.object(helper['shared_acquire'].__globals__['subprocess'], 'run', side_effect=run):
                 helper['shared_acquire'](tool, lock, 'https://pypi.org/simple', 'https://example.invalid/core.whl#sha256=' + 'a' * 64,
                                          required_sources=('antlr4-python3-runtime',))
-        self.assertEqual(calls[0][4], 'locate')
+        self.assertEqual(calls[0][1:4], ['-I', '-B', '-S'])
+        self.assertEqual(calls[0][5], 'locate')
         self.assertIn('--source', calls[0])
         self.assertEqual(calls[0][calls[0].index('--require-source') + 1], 'antlr4-python3-runtime')
         self.assertEqual(calls[0][calls[0].index('--pool') + 1], '/pool')
-        self.assertEqual(calls[1][4], 'acquire')
+        self.assertEqual(calls[1][1:4], ['-I', '-B', '-S'])
+        self.assertEqual(calls[1][5], 'acquire')
         self.assertEqual(calls[1][calls[1].index('--source-lock') + 1], str(lock))
         self.assertEqual(calls[1][calls[1].index('--pool') + 1], '/pool')
         self.assertEqual(calls[1][calls[1].index('--require-sdist') + 1], 'antlr4-python3-runtime')

@@ -1,5 +1,19 @@
 Shared wheelhouse build inputs — 3 November 2026
 
+Acquisition network boundary — 3 November 2026
+
+The shared acquisition owner runs the offline pool check without a network.
+When files are missing, a gateway from its verified bootstrap owns the selected
+interface and listens on a private Unix socket. A networkless relay exposes it as a
+loopback HTTP proxy to the acquisition worker, which shares the relay's network
+namespace. The worker cannot directly route to the external network. The
+gateway chooses the interface; `system` retains the host's normal route. This
+boundary controls routing, not the destinations available through the proxy.
+The same path serves the shared tool's initial download and subsequent package
+requests. The shared owner retires worker, relay and gateway in that order; an
+unconfirmed worker or relay removal retains its supporting containers and
+private inputs. Magnet keeps its own runner selections, locks and pool policy.
+
 The provider image build is being moved to the shared wheelhouse tool. The
 existing provider and SDK requirements locks remain the dependency authority;
 the SDK release pin separately identifies the issued provider-core wheel.

@@ -309,7 +309,7 @@ if [[ "$action" == materialize || "$action" == materialize-stream ]]; then
             printf '%s\t%s\t%s\n' "${materialized_paths[$index]}" \
                 "${materialized_modes[$index]}" "${materialized_oids[$index]}" >> "$work/source-records"
         done
-        GIT_NO_REPLACE_OBJECTS=1 python3 -I - "$repo_root" "$destination" "$work/source-records" "$allowlist" "$role" <<'PY'
+        GIT_NO_REPLACE_OBJECTS=1 python3 -I -B - "$repo_root" "$destination" "$work/source-records" "$allowlist" "$role" <<'PY'
 import hashlib, json, pathlib, subprocess, sys
 repo, destination, records, output, role = sys.argv[1:]
 entries = []

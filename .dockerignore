@@ -14,8 +14,8 @@ dependencies/*
 !dependencies/provider-core-release.json
 !bootstrap/
 bootstrap/*
-!bootstrap/provider_core/
-!bootstrap/provider_core/*.py
+!bootstrap/acquisition/
+!bootstrap/acquisition/**
 !wheelhouse-tool-release.json
 !.wheelhouse/
 !.wheelhouse/*.whl
@@ -75,6 +75,7 @@ scripts/*
 !scripts/retire-images.py
 !scripts/test-base-image.sh
 !scripts/download-wheels.py
+!scripts/download-wheels.sh
 !scripts/acquire-wheelhouse-tool.py
 !scripts/provider-wheel-report.py
 !scripts/runner-wheel-report.py
@@ -92,8 +93,7 @@ scripts/*
 !scripts/container-identity-probe.sh
 !scripts/provider-container-id-map.py
 !scripts/provider-product-admission.sh
-!scripts/wheelhouse-proxy.py
-!scripts/proxy-bootstrap.py
+!scripts/acquisition-bootstrap.py
 !scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py
 !products/

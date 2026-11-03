@@ -20,8 +20,9 @@ services:
       - no-new-privileges:true
     pids_limit: 64
     cpus: "0.5"
-    mem_limit: 128m
-    memswap_limit: 128m
+    # The real offline pip check exited 137 at 128 MiB and passed at 512 MiB.
+    mem_limit: 512m
+    memswap_limit: 512m
     tmpfs:
       - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
     command:

@@ -15,223 +15,74 @@ cleanup_work() {
 trap cleanup_work EXIT
 fixture="$work/repo"
 mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/containers/provider" "$fixture/containers/runner-lock" "$work/bin"
+mkdir -p "$fixture/bootstrap/acquisition/acquisition_tool"
 cp "$source_root/Makefile" "$source_root/requirements.lock" \
     "$source_root/provider-core-install.lock" "$source_root/provider-core-native-install.lock" \
     "$source_root/provider-core-release.json" "$source_root/wheelhouse-tool-release.json" "$fixture/"
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
 cp "$source_root/containers/runner-lock/torch-sources.json" "$fixture/containers/runner-lock/"
-for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py acquire-wheelhouse-tool.py provider-wheel-report.py stage-wheels.py wheelhouse-proxy.py container-identity-probe.sh provider-container-id-map.py test-base-image.sh select-docker-endpoint.py; do
+for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py acquire-wheelhouse-tool.py provider-wheel-report.py stage-wheels.py test-base-image.sh select-docker-endpoint.py; do
     cp "$source_root/scripts/$name" "$fixture/scripts/"
 done
 
-# The fake records declarations and models direct writes to the shared pool.
-# It never runs Python, resolves packages or starts an Engine container.
-cat > "$work/bin/docker" <<'SH'
+# This stand-in exercises only Magnet's selection and pool contract. Container
+# ownership, cancellation and retirement are tested by the shared owner.
+cat > "$fixture/scripts/acquisition-bootstrap.py" <<'PYOWNER'
+# Archive verification has its own test suite.
+PYOWNER
+cat > "$fixture/bootstrap/acquisition/acquisition_tool/owner.sh" <<'SHOWNER'
+acquisition_scope() (
+    local receipt='' status
+    while [[ $# -gt 0 && $1 != -- ]]; do
+        [[ $1 != --retired-receipt ]] || receipt=$2
+        shift 2
+    done
+    shift
+    if "$@"; then status=0; else status=$?; fi
+    printf 'retired\n' > "$receipt"
+    return "$status"
+)
+acquisition_set_route() { :; }
+acquisition_worker() {
+    [[ "$1 $2" == '--timeout 21600' ]] || return 91
+    local phase=$3 result_name=$4 create_name=$6 app_name=$7 input='' pool='' item
+    local -n create_ref=$create_name app_ref=$app_name
+    for item in "${create_ref[@]}"; do
+        if [[ "$item" == type=bind,src=*,dst=/input,readonly ]]; then
+            input=${item#type=bind,src=}; input=${input%,dst=/input,readonly}
+        elif [[ "$item" == type=bind,src=*,dst=/pool* ]]; then
+            pool=${item#type=bind,src=}; pool=${pool%%,dst=/pool*}
+        fi
+    done
+    [[ -d "$input" && -d "$pool" ]] || return 92
+    if [[ "$phase" == offline ]]; then
+        [[ " ${create_ref[*]} " == *'dst=/pool,readonly '* ]] || return 93
+        printf '%s %s\n' "${app_ref[4]}" "$(head -1 "$input/requirements.lock")" >> "$SELECTION_LOG"
+        if [[ ${FAKE_CHECK_MISSING:-0} == 1 && ( ! -e "$FAKE_IDENTITY_STATE/acquired" || ${FAKE_CHECK_STILL_MISSING:-0} == 1 ) ]]; then
+            printf -v "$result_name" '%s' 3
+        else
+            printf -v "$result_name" '%s' 0
+        fi
+    else
+        [[ " ${create_ref[*]} " == *'dst=/pool '* ]] || return 94
+        printf 'acquire\n' >> "$FAKE_IDENTITY_STATE/network-used"
+        printf 'complete-wheel-bytes\n' > "$pool/probe-1.0-py3-none-any.whl"
+        touch "$FAKE_IDENTITY_STATE/acquired"
+        printf -v "$result_name" '%s' 0
+    fi
+}
+SHOWNER
+cat > "$work/bin/docker" <<'SHDOCKER'
 #!/usr/bin/env bash
-set -euo pipefail
 if [[ "$1 ${2:-}" == 'context ls' ]]; then
     printf '%s\t%s\n' selection-test unix:///tmp/magnet-wheelhouse-selection.sock
     exit 0
 fi
-if [[ "$1" == '--host' ]]; then
-    [[ "$2" == "$DOCKER_HOST" ]]
-    shift 2
-else
-    [[ "$DOCKER_HOST" == "$MAGNET_DOCKER_ENDPOINT" ]]
-fi
-action=$1
-shift
-case "$action" in
-    run)
-        probe_name= token= project= service= oneoff= checkout= deployment= operation=
-        previous=
-        for argument in "$@"; do
-            [[ "$previous" != --name ]] || probe_name=$argument
-            case "$argument" in
-                com.docker.compose.project=*) project=${argument#*=} ;;
-                com.docker.compose.service=*) service=${argument#*=} ;;
-                com.docker.compose.oneoff=*) oneoff=${argument#*=} ;;
-                com.docker.compose.project.working_dir=*) checkout=${argument#*=} ;;
-                io.magnet.deployment=*) deployment=${argument#*=} ;;
-                io.magnet.operation=*) operation=${argument#*=} ;;
-            esac
-            token=$argument
-            previous=$argument
-        done
-        [[ "$probe_name" == *-input-identity && ${#token} == 48 ]] || exit 90
-        probe_id=$(printf '%s' "$token" | sha256sum | cut -d ' ' -f 1)
-        probe_dir="$FAKE_IDENTITY_STATE/$probe_id"
-        mkdir -m 0700 "$probe_dir"
-        python3 -c 'import time; time.sleep(120)' "$token" >/dev/null 2>&1 </dev/null &
-        printf '%s\n' "$!" > "$probe_dir/pid"
-        name=$probe_name
-        for field in name project service oneoff checkout deployment operation; do
-            printf '%s\n' "${!field}" > "$probe_dir/$field"
-        done
-        printf '%s\n' "$probe_id"
-        ;;
-    inspect)
-        if [[ "${1:-}" == --format && "${2:-}" == '{{.Id}} {{.State.Status}} {{.State.Pid}}' ]]; then
-            probe_dir="$FAKE_IDENTITY_STATE/${3:-}"
-            [[ -d "$probe_dir" ]] || exit 1
-            printf '%s running %s\n' "${3:-}" "$(cat "$probe_dir/pid")"
-        else
-            printf '%s\n' 'Unexpected identity-probe inspection.' >&2
-            exit 2
-        fi
-        ;;
-    ps)
-        name= format= previous=
-        for argument in "$@"; do
-            if [[ "$previous" == --filter && "$argument" == name=^/*\$ ]]; then
-                name=${argument#name=^/}; name=${name%\$}
-            elif [[ "$previous" == --format ]]; then
-                format=$argument
-            fi
-            previous=$argument
-        done
-        if [[ -n "$name" ]]; then
-            for probe_dir in "$FAKE_IDENTITY_STATE"/*; do
-                [[ -d "$probe_dir" && "$(cat "$probe_dir/name")" == "$name" ]] || continue
-                if [[ "$*" == *'{{.Names}}'* ]]; then
-                    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-                        "${probe_dir##*/}" "$(cat "$probe_dir/name")" \
-                        "$(cat "$probe_dir/project")" "$(cat "$probe_dir/service")" \
-                        "$(cat "$probe_dir/oneoff")" "$(cat "$probe_dir/checkout")" \
-                        "$(cat "$probe_dir/deployment")" "$(cat "$probe_dir/operation")"
-                elif [[ "${1:-}" == -aq ]]; then
-                    printf '%s\n' "${probe_dir##*/}"
-                fi
-                exit 0
-            done
-        fi
-        ;;
-    create)
-        worker_user= pool= previous=
-        for argument in "$@"; do
-            if [[ "$previous" == --user ]]; then worker_user=$argument; fi
-            previous=$argument
-            if [[ "$argument" == type=bind,src=*,dst=/input,readonly ]]; then
-                inputs=${argument#type=bind,src=}
-                inputs=${inputs%,dst=/input,readonly}
-            fi
-            if [[ "$argument" == type=bind,src=*,dst=/pool* ]]; then
-                pool=${argument#type=bind,src=}
-                pool=${pool%%,dst=/pool*}
-            fi
-        done
-        [[ "$worker_user" == 0:0 ]] || { printf 'unexpected mapped wheel worker UID/GID: %s\n' "$worker_user" >&2; exit 89; }
-        [[ -d "$pool" ]] || { printf '%s\n' 'shared wheelhouse was not mounted writable.' >&2; exit 88; }
-        mode=${@: -2:1}
-        phase=${!#}
-        if [[ "$mode" == native ]]; then
-            [[ -f "$inputs/provider-core-native-install.lock" && ! -e "$inputs/provider-core-install.lock" ]]
-        else
-            [[ -f "$inputs/provider-core-install.lock" && ! -e "$inputs/provider-core-native-install.lock" ]]
-        fi
-        printf '%s\n' "$pool" > "$FAKE_IDENTITY_STATE/wheel-pool"
-        printf '%s\n' "$phase" > "$FAKE_IDENTITY_STATE/wheel-phase"
-        if [[ ${CANCELLATION_WITNESS:-0} == 1 && "$phase" == acquire ]]; then
-            printf '%s\n' "$inputs" > "$CANCELLATION_PATHS"
-        fi
-        if [[ "$phase" == check ]]; then
-            [[ " $* " == *' --network none '* && " $* " == *'dst=/pool,readonly '* ]] || exit 87
-            printf '%s %s\n' "$mode" "$(head -1 "$inputs/requirements.lock")" >> "$SELECTION_LOG"
-        elif [[ ${FAKE_CHECK_MISSING:-0} == 1 ]]; then
-            [[ " $* " == *' --network bridge '* ]] || exit 86
-            printf 'acquire\n' >> "$FAKE_IDENTITY_STATE/network-used"
-        fi
-        printf '%064d\n' "$(wc -l < "$SELECTION_LOG")"
-        ;;
-    start)
-        pool=$(<"$FAKE_IDENTITY_STATE/wheel-pool")
-        if [[ "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == check ]]; then
-            [[ ${CANCELLATION_WITNESS:-0} != 1 ]] || exit 3
-            if [[ ${FAKE_CHECK_MISSING:-0} == 1 && ( ! -e "$FAKE_IDENTITY_STATE/acquired" || ${FAKE_CHECK_STILL_MISSING:-0} == 1 ) ]]; then exit 3; fi
-            exit 0
-        fi
-        printf '%s\n' incomplete-wheel > "$pool/probe-1.0-py3-none-any.whl"
-        if [[ ${CANCELLATION_WITNESS:-0} == 1 && "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == acquire ]]; then
-            touch "$CANCELLATION_STARTED"
-            if [[ ${CANCELLATION_ORPHAN:-0} == 1 ]]; then
-                sleep 20 >/dev/null 2>&1 &
-                exit 0
-            fi
-            if [[ ${CANCELLATION_RESIST:-0} == 1 ]]; then
-                trap '' TERM
-                sleep 20
-                exit
-            fi
-            sleep 20 &
-            child=$!
-            trap 'kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; exit 143' TERM
-            wait "$child"
-        fi
-        printf '%s\n' complete-wheel-bytes > "$pool/probe-1.0-py3-none-any.whl"
-        [[ ${FAKE_CHECK_MISSING:-0} != 1 ]] || touch "$FAKE_IDENTITY_STATE/acquired"
-        ;;
-    rm)
-        probe_id=${1:-}
-        [[ "$probe_id" != -f ]] || probe_id=${2:-}
-        probe_dir="$FAKE_IDENTITY_STATE/$probe_id"
-        if [[ -d "$probe_dir" ]]; then
-            kill "$(cat "$probe_dir/pid")" 2>/dev/null || :
-            rm -rf "$probe_dir"
-            exit 0
-        fi
-        if [[ ${CANCELLATION_WITNESS:-0} == 1 && "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == acquire ]]; then
-            touch "$CANCELLATION_REMOVED"
-            [[ ${CANCELLATION_FAIL_REMOVE:-0} != 1 ]] || exit 1
-        fi
-        ;;
-    logs) ;;
-    wait)
-        if [[ "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == check ]] && \
-            { [[ ${CANCELLATION_WITNESS:-0} == 1 ]] || [[ ${FAKE_CHECK_MISSING:-0} == 1 && ( ! -e "$FAKE_IDENTITY_STATE/acquired" || ${FAKE_CHECK_STILL_MISSING:-0} == 1 ) ]]; }; then
-            printf '3\n'
-        else
-            printf '0\n'
-        fi
-        ;;
-    *) printf 'Unexpected Docker action in selection witness: %s\n' "$action" >&2; exit 2 ;;
-esac
-SH
+printf 'Unexpected Docker operation in selection fixture: %s\n' "$1" >&2
+exit 2
+SHDOCKER
 chmod 0755 "$work/bin/docker"
-cat > "$work/bin/python3" <<'PY'
-#!/usr/bin/python3
-import json
-import os
-import sys
-
-arguments = sys.argv[1:]
-helper_index = next((i for i, value in enumerate(arguments)
-                     if value.endswith("/provider-container-id-map.py")), None)
-if helper_index is not None:
-    helper_arguments = arguments[helper_index + 1:]
-    operation = helper_arguments[0] if helper_arguments else ""
-    if operation == "require-initial-namespaces":
-        status = int(os.environ.get("FAKE_INITIAL_NAMESPACE_STATUS", "0"))
-        if status:
-            print("Cannot verify the selected-engine map reader's host namespaces: test refusal.", file=sys.stderr)
-        raise SystemExit(status)
-    if operation == "process-start-time":
-        print("12345")
-        raise SystemExit(0)
-    if operation == "require-process-retired":
-        raise SystemExit(0)
-    if len(helper_arguments) == 6 and operation.isdecimal():
-        print(json.dumps({
-            "operator_container_uid": 0,
-            "operator_container_gid": 0,
-            "provider_host_uid": 1000,
-            "provider_host_gid": 1000,
-        }))
-        raise SystemExit(0)
-
-os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
-PY
-chmod 0755 "$work/bin/python3"
 export PATH="$work/bin:$PATH" SELECTION_LOG="$work/selection.log"
 export SHELL=/bin/bash
 export DOCKER_HOST=unix:///tmp/magnet-wheelhouse-selection.sock
@@ -335,65 +186,6 @@ for kind in directory directory-symlink; do
     [[ ! -e "$pool/probe-1.0-py3-none-any.whl/probe-1.0-py3-none-any.whl" ]]
     [[ ! -e "$outside/probe-1.0-py3-none-any.whl" ]]
 done
-export CANCELLATION_WITNESS=1 CANCELLATION_STARTED="$work/started" CANCELLATION_REMOVED="$work/removed" CANCELLATION_PATHS="$work/paths"
-export RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT=first_runner
-export TARGET_INPUT_ORIGIN='command line' TARGET_INPUT=cpu-x86_64
-export WHEELHOUSE_INPUT_ORIGIN='command line' WHEELHOUSE_INPUT="$work/cancel-pool"
-export NETWORK_INTERFACE_INPUT_ORIGIN='command line' NETWORK_INTERFACE_INPUT=system
-python3 - "$fixture" <<'PY'
-import os
-import pathlib
-import shutil
-import signal
-import subprocess
-import sys
-import time
-
-started = pathlib.Path(os.environ['CANCELLATION_STARTED'])
-removed = pathlib.Path(os.environ['CANCELLATION_REMOVED'])
-for fail_remove, resist in ((False, False), (True, False), (True, True)):
-    started.unlink(missing_ok=True)
-    removed.unlink(missing_ok=True)
-    environment = os.environ.copy()
-    environment['CANCELLATION_FAIL_REMOVE'] = str(int(fail_remove))
-    environment['CANCELLATION_RESIST'] = str(int(resist))
-    process = subprocess.Popen(['bash', 'scripts/download-wheels.sh'], cwd=sys.argv[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=environment, start_new_session=True)
-    try:
-        deadline = time.monotonic() + 10
-        while not started.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert started.exists(), 'download did not reach the attached Docker client'
-        process.send_signal(signal.SIGTERM)
-        if resist:
-            time.sleep(0.2)
-            process.send_signal(signal.SIGTERM)
-        try:
-            status = process.wait(timeout=10 if resist else 3)
-        except subprocess.TimeoutExpired:
-            raise AssertionError('download wrapper did not retire promptly after TERM')
-        assert status == 143, status
-        assert removed.exists(), 'owned container removal was not attempted'
-        diagnostics = process.stderr.read().decode()
-        paths = pathlib.Path(os.environ['CANCELLATION_PATHS']).read_text().splitlines()
-        if fail_remove:
-            assert 'exact container removal failed' in diagnostics
-            assert pathlib.Path(paths[0]).is_dir()
-            assert pathlib.Path(os.environ['WHEELHOUSE_INPUT']).is_dir()
-            shutil.rmtree(paths[0])
-        else:
-            assert not pathlib.Path(paths[0]).exists()
-            assert pathlib.Path(os.environ['WHEELHOUSE_INPUT']).is_dir()
-            assert (pathlib.Path(os.environ['WHEELHOUSE_INPUT']) / 'probe-1.0-py3-none-any.whl').read_text().strip() == 'incomplete-wheel'
-    finally:
-        os.killpg(process.pid, signal.SIGKILL) if process.poll() is None else None
-        process.wait()
-started.unlink(missing_ok=True)
-removed.unlink(missing_ok=True)
-environment = os.environ.copy()
-environment['CANCELLATION_ORPHAN'] = '1'
-process = subprocess.run(['bash', 'scripts/download-wheels.sh'], cwd=sys.argv[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=environment, timeout=10)
-assert process.returncode != 0, 'download accepted an attached client with a surviving descendant'
-assert removed.exists(), 'owned container removal was not attempted after client leader exited'
-assert (pathlib.Path(os.environ['WHEELHOUSE_INPUT']) / 'probe-1.0-py3-none-any.whl').read_text().strip() == 'incomplete-wheel'
-PY
+# Shared-owner cancellation and Engine retirement are exercised by the SDK's
+# acquisition scope tests; the local adapter covers missing retirement receipts.
 printf '%s\n' 'Wheelhouse choices discover new declarations and reject unsupported pairs before effects.'

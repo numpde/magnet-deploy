@@ -4,7 +4,7 @@ FROM ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d
 # uv needs a real target interpreter/libc to resolve platform-specific wheels.
 # Reuse the verification image's exact Python base instead of downloading a
 # managed interpreter or deriving platform facts from the host.
-FROM docker.io/library/python:3.12.15-slim-bookworm@sha256:57d96f71de145a98e7ceca18ee4ade77bba4103a33a72dfaea026b23625c6bf0 AS lock_renderer
+FROM docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487 AS lock_renderer
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --chmod=0555 containers/lock/seed-and-compile.sh /usr/local/bin/provider-lock-compile
 ENTRYPOINT ["provider-lock-compile"]

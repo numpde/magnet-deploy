@@ -2,10 +2,8 @@
 set -euo pipefail
 
 source scripts/operator-input.sh
-source scripts/container-identity-probe.sh
 runner_selection='' target_selection='' wheelhouse='' interface=''
-worker_identity='' worker_uid='' worker_gid=''
-inventory=$(scripts/list-runner-targets.sh)
+inventory=$(bash scripts/list-runner-targets.sh)
 declare -A seen_runners=() seen_targets=()
 runner_choices=(all)
 while read -r runner_entry target_entry; do
@@ -50,7 +48,19 @@ case "$wheelhouse" in
     *','*|*$'\n'*|*$'\r'*) printf '%s\n' 'Cannot mount WHEELHOUSE: this download lane requires a path without commas or line breaks.' >&2; exit 2 ;;
 esac
 
-docker() { timeout 30s docker --host "$DOCKER_HOST" "$@"; }
+python3 -B scripts/acquisition-bootstrap.py
+owner="$repo_root/bootstrap/acquisition/acquisition_tool/owner.sh"
+[[ -f "$owner" && ! -L "$owner" ]] || {
+    printf '%s\n' 'Cannot prepare WHEELHOUSE: the verified shared acquisition owner is missing; refresh the SDK bootstrap.' >&2
+    exit 2
+}
+source "$owner"
+
+bootstrap_image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' containers/provider/Dockerfile)
+[[ "$bootstrap_image" =~ ^docker.io/library/python:[a-zA-Z0-9.-]+@sha256:[0-9a-f]{64}$ ]] || {
+    printf '%s\n' 'Cannot prepare WHEELHOUSE: the provider Dockerfile must name one Python base image by SHA-256 digest.' >&2
+    exit 2
+}
 
 mkdir -p -- "$wheelhouse"
 operator_uid=$(id -u)
@@ -74,213 +84,117 @@ for pooled_file in "$wheelhouse/"*.whl "$wheelhouse/"*.tar.gz; do
         exit 2
     }
 done
-inputs=''
-container=''
-client_pid=''
-token='' container_name=''
-create_attempted=0
-cleanup() {
-    local status=$? retirement_error='' directory
+work=$(mktemp -d)
+receipt="$work/retired"
+cleanup_inputs() {
+    local status=$?
     trap - EXIT
-    trap '' HUP INT TERM
-    if [[ -n "$client_pid" ]]; then
-        kill -TERM -- "-$client_pid" 2>/dev/null || :
-        kill -TERM "$client_pid" 2>/dev/null || :
-    fi
-    if (( create_attempted )) && [[ -z "$container" ]]; then
-        if ! container=$(docker ps -aq --no-trunc --filter "label=io.magnet.wheel-download=$token"); then
-            retirement_error='Engine ownership inspection failed'
-        elif [[ -n "$container" && ! "$container" =~ ^[0-9a-f]{64}$ ]]; then
-            retirement_error='Engine did not identify one owned container'
-        elif [[ -z "$container" ]]; then
-            retirement_error='the creation reply was not confirmed'
+    if [[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n'); then
+        if ! rm -rf -- "$work"; then
+            printf 'Cannot remove private acquisition inputs at %q.\n' "$work" >&2
+            (( status != 0 )) || status=1
         fi
-    fi
-    if [[ -n "$container" && -z "$retirement_error" ]]; then
-        if (( status != 0 )); then
-            docker logs --tail 100 "$container" >&2 || \
-                printf '%s\n' 'Final wheel download logs could not be read; attempting owned container removal.' >&2
-        fi
-        docker rm --force "$container" >/dev/null || retirement_error='exact container removal failed'
-    fi
-    if [[ -n "$client_pid" ]]; then
-        # Bound the local attachment separately from the Engine container.
-        local attempts
-        for ((attempts=0; attempts<50; attempts++)); do
-            kill -0 -- "-$client_pid" 2>/dev/null || break
-            sleep 0.1
-        done
-        if kill -0 -- "-$client_pid" 2>/dev/null; then
-            kill -KILL -- "-$client_pid" 2>/dev/null || :
-            for ((attempts=0; attempts<20; attempts++)); do
-                kill -0 -- "-$client_pid" 2>/dev/null || break
-                sleep 0.1
-            done
-        fi
-        if kill -0 -- "-$client_pid" 2>/dev/null || kill -0 "$client_pid" 2>/dev/null; then
-            retirement_error="${retirement_error:+$retirement_error; }local Docker client processes have not retired"
-        else
-            wait "$client_pid" 2>/dev/null || :
-        fi
-    fi
-    if [[ -n "$retirement_error" ]]; then
-        printf 'Cannot confirm retirement of wheel download %s: %s. Input directory %q was retained; WHEELHOUSE may have changed.\n' \
-            "$container_name" "$retirement_error" "$inputs" >&2
-        (( status != 0 )) || status=1
     else
-        for directory in "$inputs"; do
-            [[ -n "$directory" ]] || continue
-            if ! rm -rf -- "$directory"; then
-                printf 'Cannot confirm removal of private wheel-download directory %q.\n' "$directory" >&2
-                (( status != 0 )) || status=1
-            fi
-        done
+        printf 'Cannot confirm acquisition retirement; private inputs remain at %q.\n' "$work" >&2
+        (( status != 0 )) || status=1
     fi
     exit "$status"
 }
-trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-for selection in common "${selected_pairs[@]}"; do
-    token=$(cat /proc/sys/kernel/random/uuid)
-    container_name="magnet-wheels-$token"
-    inputs=$(mktemp -d)
-    if [[ "$selection" == common ]]; then
-        mode=common
-        label='common provider/test dependencies'
-        cp requirements.lock "$inputs/requirements.lock"
-        cp containers/provider/Dockerfile "$inputs/Dockerfile"
-        python_declaration="$inputs/Dockerfile"
-    else
-        mode=native
-        read -r runner_entry target_entry <<< "$selection"
-        runner=${runner_entry#RUNNER=}
-        target=${target_entry#TARGET=}
-        label="$runner on $target"
-        cp "models/$runner/runner/targets/$target/requirements.lock" "$inputs/requirements.lock"
-        cp "models/$runner/runner/targets/$target/Dockerfile.lock" "$inputs/Dockerfile.lock"
-        cp "models/$runner/runner/build-requirements.lock" "$inputs/"
-        cp containers/runner-lock/torch-sources.json "$inputs/"
-        python_declaration="$inputs/Dockerfile.lock"
-    fi
-    printf 'Preparing %s.\n' "$label"
-    if [[ "$mode" == native ]]; then
-        cp provider-core-native-install.lock "$inputs/"
-    else
-        cp provider-core-install.lock "$inputs/"
-    fi
-    cp provider-core-release.json "$inputs/"
-    cp scripts/acquire-wheelhouse-tool.py scripts/provider-wheel-report.py wheelhouse-tool-release.json "$inputs/"
-    cp scripts/stage-wheels.py "$inputs/"
-    cp scripts/download-wheels.py "$inputs/"
-    cp scripts/wheelhouse-proxy.py "$inputs/"
-    image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$python_declaration")
-    [[ "$image" =~ ^docker.io/library/python:[a-zA-Z0-9.-]+@sha256:[0-9a-f]{64}$ ]] || {
-        printf '%s\n' 'Cannot download packages: the selected Dockerfile must name one Python base image by SHA-256 digest.' >&2
-        exit 2
-    }
-    if [[ -z "$worker_identity" ]]; then
-        scope=$(printf '%s' "$wheelhouse" | sha256sum | cut -c1-24)
-        project="magnet-wheelhouse-$scope"
-        worker_identity="$(selected_engine_container_identity_map \
-            "$image" "$project-input-identity" "$project" wheelhouse \
-            "wheelhouse-$scope" wheelhouse-identity "$repo_root" \
-            "$operator_uid" "$operator_gid" 0 0 \
-            scripts/provider-container-id-map.py 'wheelhouse acquisition' \
-            'No wheel download was started.' \
-            'Rerun make packages/wheelhouse with the same WHEELHOUSE selection to reconcile it.' \
-            reconcile_wheelhouse_identity_probe)" || exit $?
-        IFS=$'\t' read -r worker_uid worker_gid _provider_uid _provider_gid <<< "$worker_identity"
-        [[ "$worker_uid" =~ ^(0|[1-9][0-9]*)$ && \
-            "$worker_gid" =~ ^(0|[1-9][0-9]*)$ ]] || {
-            printf '%s\n' 'Cannot download wheels: the selected engine returned an invalid operator UID/GID mapping.' >&2
-            exit 2
+trap cleanup_inputs EXIT
+
+acquire_selections() {
+    local selection inputs mode label python_declaration image runner_entry target_entry runner target
+    local phase acquired worker_exit route_selected=0 ordinal=0 pool_mount
+    local -a create_args app_args
+    for selection in common "${selected_pairs[@]}"; do
+        ordinal=$((ordinal + 1))
+        inputs="$work/input-$ordinal"
+        mkdir -m 700 -- "$inputs" || return $?
+        if [[ "$selection" == common ]]; then
+            mode=common
+            label='common provider/test dependencies'
+            cp requirements.lock "$inputs/requirements.lock" || return $?
+            cp containers/provider/Dockerfile "$inputs/Dockerfile" || return $?
+            python_declaration="$inputs/Dockerfile"
+        else
+            mode=native
+            read -r runner_entry target_entry <<< "$selection"
+            runner=${runner_entry#RUNNER=}
+            target=${target_entry#TARGET=}
+            label="$runner on $target"
+            cp "models/$runner/runner/targets/$target/requirements.lock" "$inputs/requirements.lock" || return $?
+            cp "models/$runner/runner/targets/$target/Dockerfile.lock" "$inputs/Dockerfile.lock" || return $?
+            cp "models/$runner/runner/build-requirements.lock" "$inputs/" || return $?
+            cp containers/runner-lock/torch-sources.json "$inputs/" || return $?
+            python_declaration="$inputs/Dockerfile.lock"
+        fi
+        printf 'Preparing %s.\n' "$label"
+        if [[ "$mode" == native ]]; then
+            cp provider-core-native-install.lock "$inputs/" || return $?
+        else
+            cp provider-core-install.lock "$inputs/" || return $?
+        fi
+        cp provider-core-release.json "$inputs/" || return $?
+        cp scripts/acquire-wheelhouse-tool.py scripts/provider-wheel-report.py wheelhouse-tool-release.json "$inputs/" || return $?
+        cp scripts/stage-wheels.py scripts/download-wheels.py "$inputs/" || return $?
+        image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$python_declaration") || return $?
+        [[ "$image" =~ ^docker.io/library/python:[a-zA-Z0-9.-]+@sha256:[0-9a-f]{64}$ ]] || {
+            printf '%s\n' 'Cannot download packages: the selected Dockerfile must name one Python base image by SHA-256 digest.' >&2
+            return 2
         }
-    fi
-    phase=check
-    acquired=0
-    while :; do
-    network_arguments=(--network none)
-    pool_mount="type=bind,src=$wheelhouse,dst=/pool,readonly"
-    if [[ "$phase" == acquire ]]; then
-        if [[ -z "$interface" ]]; then
-            resolve_network_interface interface
-        fi
-        network_arguments=(--network bridge)
-        pool_mount="type=bind,src=$wheelhouse,dst=/pool"
-        if [[ "$interface" != system ]]; then
-            resolver=/run/systemd/resolve/resolv.conf
-            [[ -r "$resolver" ]] || resolver=/etc/resolv.conf
-            network_arguments=(--network host --mount "type=bind,src=$resolver,dst=/run/systemd/resolve/resolv.conf,readonly")
-        fi
-    fi
-    create_attempted=1
-    container=$(docker create --pull never --platform linux/amd64 "${network_arguments[@]}" \
-        --name "$container_name" --init \
-        --label "io.magnet.wheel-download=$token" \
-        --env HTTP_PROXY= --env HTTPS_PROXY= --env FTP_PROXY= --env ALL_PROXY= --env NO_PROXY= \
-        --env http_proxy= --env https_proxy= --env ftp_proxy= --env all_proxy= --env no_proxy= \
-        --env TMPDIR=/tmp \
-        --read-only --user "$worker_uid:$worker_gid" --cap-drop ALL \
-        --security-opt no-new-privileges:true --pids-limit 64 --cpus 2 \
-        --memory 2g --memory-swap 2g --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m \
-        --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
-        --mount "type=bind,src=$inputs,dst=/input,readonly" \
-        --mount "$pool_mount" \
-        "$image" python -I /input/download-wheels.py "$interface" "$mode" "$phase")
-    [[ "$container" =~ ^[0-9a-f]{64}$ ]] || {
-        printf '%s\n' 'Cannot identify the wheel download container; WHEELHOUSE may have changed and its package files must be checked against their locks.' >&2
-        container=''
-        exit 2
-    }
-    client_status=0
-    setsid timeout --signal=TERM --kill-after=5s 6h docker --host "$DOCKER_HOST" start --attach "$container" &
-    client_pid=$!
-    wait "$client_pid" || client_status=$?
-    if kill -0 -- "-$client_pid" 2>/dev/null; then
-        printf 'Cannot complete %s: the attached Docker client exited while local client processes remain. Worker retirement is unconfirmed.\n' "$label" >&2
-        exit 1
-    fi
-    client_pid=''
-    if (( client_status != 0 )) && ! [[ "$phase" == check && "$client_status" == 3 ]]; then
-        printf 'Cannot complete %s: the attached Docker client exited with status %s.\n' "$label" "$client_status" >&2
-        if [[ "$phase" == acquire ]]; then
-            printf '%s\n' 'WHEELHOUSE may contain completed or partial downloads; check package hashes before an offline build.' >&2
-        fi
-        exit "$client_status"
-    fi
-    status=$(docker wait "$container")
-    [[ "$status" == "$client_status" ]] || {
-        printf 'Cannot complete %s: the worker and client returned different statuses; its result is unconfirmed.\n' "$label" >&2
-        exit 1
-    }
-    docker rm --force "$container" >/dev/null
-    container=''
-    create_attempted=0
-    if [[ "$phase" == check && "$status" == 3 ]]; then
-        (( acquired == 0 )) || {
-            printf 'Cannot complete %s: locked packages are still missing after acquisition; no further download was started.\n' "$label" >&2
-            exit 1
-        }
-        phase=acquire
-        continue
-    fi
-    [[ "$status" == 0 ]] || {
-        printf '%s\n' 'Wheel download failed. WHEELHOUSE may contain completed or partial downloads; its package files must pass the lock hashes before an offline build. Rerun acquisition to repair missing or mismatched files.' >&2
-        exit 1
-    }
-    if [[ "$phase" == acquire ]]; then
-        acquired=1
         phase=check
-        continue
-    fi
-    break
+        acquired=0
+        while :; do
+            pool_mount="type=bind,src=$wheelhouse,dst=/pool,readonly"
+            if [[ "$phase" == acquire ]]; then
+                if (( ! route_selected )); then
+                    resolve_network_interface interface || return $?
+                    acquisition_set_route "$interface" || return $?
+                    route_selected=1
+                fi
+                pool_mount="type=bind,src=$wheelhouse,dst=/pool"
+            fi
+            create_args=(--platform linux/amd64 --init --read-only --cap-drop ALL
+                --security-opt no-new-privileges:true --pids-limit 64 --cpus 2
+                --memory 2g --memory-swap 2g --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m
+                --log-driver json-file --log-opt max-size=10m --log-opt max-file=3
+                --env TMPDIR=/tmp --env FTP_PROXY= --env ftp_proxy=
+                --mount "type=bind,src=$inputs,dst=/input,readonly" --mount "$pool_mount")
+            app_args=(python -I -B /input/download-wheels.py "$interface" "$mode" "$phase")
+            worker_exit=''
+            if [[ "$phase" == check ]]; then
+                acquisition_worker --timeout 21600 offline worker_exit "$image" create_args app_args || return $?
+            else
+                acquisition_worker --timeout 21600 online worker_exit "$image" create_args app_args || return $?
+            fi
+            if [[ "$phase" == check && "$worker_exit" == 3 ]]; then
+                (( acquired == 0 )) || {
+                    printf 'Cannot complete %s: locked packages are still missing after acquisition; no further download was started.\n' "$label" >&2
+                    return 1
+                }
+                phase=acquire
+                continue
+            fi
+            [[ "$worker_exit" == 0 ]] || {
+                printf 'Cannot complete %s: the wheel worker exited with status %s; check the preceding diagnostic.\n' "$label" "$worker_exit" >&2
+                return "$worker_exit"
+            }
+            if [[ "$phase" == acquire ]]; then
+                acquired=1
+                phase=check
+                continue
+            fi
+            break
+        done
+        printf 'Packages for %s are available in WHEELHOUSE.\n' "$label"
     done
-    rm -rf -- "$inputs"
-    inputs=''
-    printf 'Packages for %s are available in WHEELHOUSE.\n' "$label"
-done
+}
+
+acquisition_scope --endpoint "$DOCKER_HOST" --bootstrap-image "$bootstrap_image" --retired-receipt "$receipt" -- acquire_selections
+[[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n') || {
+    printf '%s\n' 'Cannot confirm acquisition retirement: the shared owner did not provide its completed receipt.' >&2
+    exit 2
+}
 printf '%s\n' 'Common dependencies and all selected runner/target pairs are prepared. Image builds select and verify their inputs offline.'
 printf '%s\n' 'Next commands:'
 printf '  make test-image/base/build WHEELHOUSE=%q\n' "$wheelhouse"
@@ -288,5 +202,5 @@ printf '  make provider/image/build WHEELHOUSE=%q\n' "$wheelhouse"
 for pair in "${selected_pairs[@]}"; do
     read -r runner_entry target_entry <<< "$pair"
     printf '  make runner/image/build RUNNER=%q TARGET=%q WHEELHOUSE=%q\n' \
-        "${runner_entry#RUNNER=}" "${target_entry#TARGET=}" "$wheelhouse"
+        "${runner_entry#RUNNER=}" "${pair##*TARGET=}" "$wheelhouse"
 done

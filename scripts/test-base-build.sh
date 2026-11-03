@@ -70,8 +70,8 @@ cp containers/test/Dockerfile.base "$work/source/Dockerfile"
         printf '%s\n' 'Cannot build the test base: its inputs changed during capture; retry from a stable checkout.' >&2
         exit 2
     }
-python3 -I "$work/source/scripts/stage-wheels.py" verify "$work/source" >/dev/null
-pin=$(python3 -I - "$work/source/provider-core-release.json" 2>/dev/null <<'PY'
+python3 -I -B "$work/source/scripts/stage-wheels.py" verify "$work/source" >/dev/null
+pin=$(python3 -I -B - "$work/source/provider-core-release.json" 2>/dev/null <<'PY'
 import json, sys
 pin = json.load(open(sys.argv[1]))
 print(pin['version'], pin['wheel_sha256'])
@@ -89,7 +89,7 @@ if [[ -n "$bundle" ]]; then
         printf '%s\n' 'Cannot build the test base: the selected SDK bundle does not contain its pinned regular wheel.' >&2
         exit 2
     }
-    python3 -I - "$work/source/scripts/stage-wheels.py" "$bundle/$wheel" "$digest" 2>/dev/null <<'PY' || {
+    python3 -I -B - "$work/source/scripts/stage-wheels.py" "$bundle/$wheel" "$digest" 2>/dev/null <<'PY' || {
 import hashlib, pathlib, runpy, sys
 regular_file = runpy.run_path(sys.argv[1])['regular_file']
 with regular_file(pathlib.Path(sys.argv[2])) as wheel:
@@ -103,7 +103,7 @@ PY
     report_args=(bundle "$wheel" "$digest")
 fi
 tool="$work/wheelhouse-tool.pyz"
-python3 -I "$work/source/scripts/provider-wheel-report.py" tool "$wheelhouse" "$work/source/wheelhouse-tool-release.json" "$tool"
+python3 -I -B "$work/source/scripts/provider-wheel-report.py" tool "$wheelhouse" "$work/source/wheelhouse-tool-release.json" "$tool"
 image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$work/source/Dockerfile")
 [[ "$image" =~ ^docker\.io/library/python:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}$ ]] || {
     printf '%s\n' 'Cannot build the test base: its Python base is not pinned by digest.' >&2
@@ -136,14 +136,14 @@ timeout --foreground --kill-after=30s 10m docker --host "$MAGNET_DOCKER_ENDPOINT
     --mount "type=bind,src=$work/source/requirements.lock,dst=/input/requirements.lock,readonly" \
     --mount "type=bind,src=$work/source/provider-core-install.lock,dst=/input/provider-core-install.lock,readonly" \
     --mount "type=bind,src=$work/source/scripts/provider-wheel-report.py,dst=/input/report.py,readonly" \
-    "${bundle_args[@]}" "$image" python -I /input/report.py "${report_args[@]}" > "$work/report.json" || status=$?
+    "${bundle_args[@]}" "$image" python -I -B /input/report.py "${report_args[@]}" > "$work/report.json" || status=$?
 if (( status != 0 )); then
     printf 'Cannot select test-base wheels: the offline worker failed (status %s); its retirement is unconfirmed. No image was tagged.\n' "$status" >&2
     exit "$status"
 fi
 retain=0
 status=0
-python3 -I - "$work" "$bundle" "$wheel" "$digest" 2>/dev/null <<'PY' || status=$?
+python3 -I -B - "$work" "$bundle" "$wheel" "$digest" 2>/dev/null <<'PY' || status=$?
 import hashlib, json, pathlib, sys
 root, bundle, wheel, digest = sys.argv[1:]
 root = pathlib.Path(root)
@@ -170,13 +170,13 @@ PY
     printf '%s\n' 'Cannot select test-base wheels: the offline report does not match the selected SDK source.' >&2
     exit 2
 }
-python3 -I -S "$tool" report --report "$work/pool-report.json" --pool /pool --directory .wheelhouse > "$work/selection.json"
+python3 -I -B -S "$tool" report --report "$work/pool-report.json" --pool /pool --directory .wheelhouse > "$work/selection.json"
 if [[ -z "$bundle" ]]; then
-    python3 -I "$work/source/scripts/provider-wheel-report.py" verify "$work/source" "$work/selection.json"
+    python3 -I -B "$work/source/scripts/provider-wheel-report.py" verify "$work/source" "$work/selection.json"
 fi
 retain=build
 set +e
-python3 -I -S "$tool" stream --pool "$wheelhouse" --source-allowlist "$work/sources.json" --manifest "$work/selection.json" | \
+python3 -I -B -S "$tool" stream --pool "$wheelhouse" --source-allowlist "$work/sources.json" --manifest "$work/selection.json" | \
     timeout --foreground --kill-after=30s 10m docker --host "$MAGNET_DOCKER_ENDPOINT" build \
         --pull=false --network none --iidfile "$work/image.id" --file Dockerfile -
 statuses=("${PIPESTATUS[@]}")

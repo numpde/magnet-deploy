@@ -6,12 +6,10 @@ import json
 import os
 import re
 import runpy
-from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 import venv
 
 from pip._vendor.packaging.tags import sys_tags
@@ -22,51 +20,11 @@ from pip._vendor.packaging.specifiers import SpecifierSet
 POOL = Path("/pool")
 
 
-@contextmanager
-def routing(interface):
-    if interface == "system":
-        yield
-        return
-    ready = Path("/tmp/proxy-port")
-    proxy = subprocess.Popen([
-        sys.executable, "-I", "/input/wheelhouse-proxy.py", "--interface", interface,
-        "--ready-file", str(ready),
-    ])
-    try:
-        deadline = time.monotonic() + 10
-        while not ready.exists():
-            if proxy.poll() is not None or time.monotonic() >= deadline:
-                raise SystemExit("Cannot download wheels: the selected interface proxy did not become ready.")
-            time.sleep(0.05)
-        port = ready.read_text().strip()
-        if not port.isdecimal() or not 0 < int(port) < 65536:
-            raise SystemExit("Cannot download wheels: the interface proxy returned an invalid listener port.")
-        url = f"http://127.0.0.1:{port}"
-        os.environ.update(HTTP_PROXY=url, HTTPS_PROXY=url, http_proxy=url, https_proxy=url,
-                          NO_PROXY="", no_proxy="", ALL_PROXY="", all_proxy="")
-        yield
-    finally:
-        primary_failure = sys.exc_info()[0] is not None
-        if proxy.poll() is None:
-            proxy.terminate()
-            try:
-                proxy.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proxy.kill()
-                try:
-                    proxy.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    message = "Cannot confirm interface proxy retirement; acquisition container cleanup is still required."
-                    if not primary_failure:
-                        raise SystemExit(message) from None
-                    print(message, file=sys.stderr)
-
-
 def shared_acquire(tool, lock, index, *sources, required_sources=()):
     """Project the issuer lock and let the shared publisher own the pool."""
     with tempfile.TemporaryDirectory(prefix='magnet-wheel-selection-') as temporary:
         projection = Path(temporary) / 'pylock.selection.toml'
-        command = [sys.executable, '-I', '-S', str(tool), 'locate', '--lock', str(lock),
+        command = [sys.executable, '-I', '-B', '-S', str(tool), 'locate', '--lock', str(lock),
                    '--index-url', index, '--pool', str(POOL)]
         for source in sources:
             command.extend(('--source', source))
@@ -75,7 +33,7 @@ def shared_acquire(tool, lock, index, *sources, required_sources=()):
         try:
             with projection.open('xb') as output:
                 subprocess.run(command, stdout=output, check=True)
-            acquisition = [sys.executable, '-I', '-S', str(tool), 'acquire',
+            acquisition = [sys.executable, '-I', '-B', '-S', str(tool), 'acquire',
                            '--lock', str(projection), '--source-lock', str(lock), '--pool', str(POOL)]
             for source in required_sources:
                 acquisition.extend(('--require-sdist', source))
@@ -180,7 +138,7 @@ def refuse_conflicting_wheels(inputs, locks):
 def ensure_tool(inputs):
     try:
         subprocess.run([
-            sys.executable, '-I', str(inputs / 'acquire-wheelhouse-tool.py'),
+            sys.executable, '-I', '-B', str(inputs / 'acquire-wheelhouse-tool.py'),
             str(POOL), str(inputs / 'wheelhouse-tool-release.json'),
         ], check=True)
     except subprocess.CalledProcessError as error:
@@ -274,7 +232,7 @@ def main(check_only=False):
     with tempfile.TemporaryDirectory(prefix='magnet-wheel-tool-') as temporary:
         tool = Path(temporary) / 'wheelhouse-tool.pyz'
         try:
-            subprocess.run([sys.executable, '-I', str(inputs / 'provider-wheel-report.py'),
+            subprocess.run([sys.executable, '-I', '-B', str(inputs / 'provider-wheel-report.py'),
                             'tool', str(POOL), str(inputs / 'wheelhouse-tool-release.json'), str(tool)], check=True)
         except subprocess.CalledProcessError as error:
             raise SystemExit(f'Cannot prepare the shared wheelhouse tool: capture exited with status {error.returncode}; its diagnostic is shown above.') from None
@@ -305,8 +263,7 @@ if __name__ == "__main__":
         if len(sys.argv) > 3 and sys.argv[3] == 'check':
             main(check_only=True)
         else:
-            with routing(sys.argv[1]):
-                main()
+            main()
     except OSError as error:
         detail = os.strerror(error.errno) if error.errno else 'local I/O failed'
         raise SystemExit(f'Cannot prepare locked wheels: {detail}.') from None

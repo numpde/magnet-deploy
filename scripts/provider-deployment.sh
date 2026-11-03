@@ -962,7 +962,7 @@ build_captured_image() {
     [[ "$input_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
         "Cannot begin $component image build: input capture returned a malformed identity. No Docker image build was started."
     if [[ "$component" == provider ]]; then
-        python3 -I - "$image_build_context/sources.json" 2>/dev/null <<'PY' || fail \
+        python3 -I -B - "$image_build_context/sources.json" 2>/dev/null <<'PY' || fail \
             'Cannot build the provider image: its captured selection inputs differ from the committed inputs. No image build was started.'
 import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
@@ -983,7 +983,7 @@ PY
         provider_python_image="$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$source_context/$dockerfile")"
         [[ "$provider_python_image" =~ ^docker\.io/library/python:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}$ ]] ||
             fail 'Cannot select provider wheels: the captured Dockerfile must identify one pinned Python base. No image build was started.'
-        python3 -I "$source_context/scripts/provider-wheel-report.py" tool "$wheelhouse" \
+        python3 -I -B "$source_context/scripts/provider-wheel-report.py" tool "$wheelhouse" \
             "$source_context/wheelhouse-tool-release.json" "$tool" || return
         [[ "$wheelhouse" != *','* && "$wheelhouse" != *$'\n'* && "$wheelhouse" != *$'\r'* ]] ||
             fail 'Cannot select provider wheels: WHEELHOUSE cannot contain commas or line breaks for the container mount. No image build was started.'
@@ -999,17 +999,17 @@ PY
             --mount "type=bind,src=$source_context/provider-core-install.lock,dst=/input/provider-core-install.lock,readonly" \
             --mount "type=bind,src=$source_context/scripts/provider-wheel-report.py,dst=/input/report.py,readonly" \
             "$provider_python_image" \
-            python -I /input/report.py > "$image_build_context/report.json" || status=$?
+            python -I -B /input/report.py > "$image_build_context/report.json" || status=$?
         if (( status != 0 )); then
             exit_external_failure "$status" \
                 'Cannot select provider wheels: the offline selection worker did not complete and its retirement is unconfirmed. No image build was started.' "$rerun"
         fi
         retain_image_build_context=0
-        python3 -I -S "$tool" report --report "$image_build_context/report.json" \
+        python3 -I -B -S "$tool" report --report "$image_build_context/report.json" \
             --pool /pool --directory .wheelhouse > "$image_build_context/selection.json" || return
-        python3 -I "$source_context/scripts/provider-wheel-report.py" verify \
+        python3 -I -B "$source_context/scripts/provider-wheel-report.py" verify \
             "$source_context" "$image_build_context/selection.json" || return
-        selection_id="$(python3 -I -S "$tool" identity --manifest "$image_build_context/selection.json")" || return
+        selection_id="$(python3 -I -B -S "$tool" identity --manifest "$image_build_context/selection.json")" || return
         [[ "$selection_id" =~ ^[0-9a-f]{64}$ ]] || fail \
             'Cannot identify provider wheels: the shared tool returned an invalid selection identity. No image build was started.'
         component_build_arguments+=(--build-arg "WHEEL_SELECTION_ID=sha256:$selection_id")
@@ -1024,7 +1024,7 @@ PY
             --build-arg "RUNNER_CONTRACT_ID=$runner_contract"
             --build-arg "RUNNER_TARGET=$target"
         )
-        python3 -I - "$image_build_context/sources.json" "$runner" "$target" 2>/dev/null <<'PY' || fail \
+        python3 -I -B - "$image_build_context/sources.json" "$runner" "$target" 2>/dev/null <<'PY' || fail \
             'Cannot build the runner image: its captured selection inputs differ from the committed inputs. No image build was started.'
 import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
@@ -1046,7 +1046,7 @@ PY
         runner_python_image="$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$source_context/$dockerfile")"
         [[ "$runner_python_image" =~ ^docker\.io/library/python:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}$ ]] ||
             fail 'Cannot select runner wheels: the captured Dockerfile must identify one pinned Python base. No image build was started.'
-        python3 -I "$source_context/scripts/provider-wheel-report.py" tool "$wheelhouse" \
+        python3 -I -B "$source_context/scripts/provider-wheel-report.py" tool "$wheelhouse" \
             "$source_context/wheelhouse-tool-release.json" "$tool" || return
         [[ "$wheelhouse" != *','* && "$wheelhouse" != *$'\n'* && "$wheelhouse" != *$'\r'* ]] ||
             fail 'Cannot select runner wheels: WHEELHOUSE cannot contain commas or line breaks for the container mount. No image build was started.'
@@ -1062,13 +1062,13 @@ PY
             --mount "type=bind,src=$source_context/models/$runner/runner/targets/$target/requirements.lock,dst=/input/requirements.lock,readonly" \
             --mount "type=bind,src=$source_context/provider-core-native-install.lock,dst=/input/provider-core-native-install.lock,readonly" \
             --mount "type=bind,src=$source_context/scripts/runner-wheel-report.py,dst=/input/report.py,readonly" \
-            "$runner_python_image" python -I /input/report.py > "$image_build_context/reports.json" || status=$?
+            "$runner_python_image" python -I -B /input/report.py > "$image_build_context/reports.json" || status=$?
         if (( status != 0 )); then
             exit_external_failure "$status" \
                 'Cannot select runner wheels: the offline selection worker did not complete and its retirement is unconfirmed. No image build was started.' "$rerun"
         fi
         retain_image_build_context=0
-        python3 -I - "$image_build_context/reports.json" "$image_build_context" 2>/dev/null <<'PY' || fail \
+        python3 -I -B - "$image_build_context/reports.json" "$image_build_context" 2>/dev/null <<'PY' || fail \
             'Cannot select runner wheels: the offline worker returned invalid reports. No image build was started.'
 import json, pathlib, sys
 reports = json.load(open(sys.argv[1]))
@@ -1079,7 +1079,7 @@ for name, report in reports.items():
         json.dump(report, out)
 PY
         local antlr_archive
-        antlr_archive="$(python3 -I - "$source_context" "$runner" "$target" 2>/dev/null <<'PY'
+        antlr_archive="$(python3 -I -B - "$source_context" "$runner" "$target" 2>/dev/null <<'PY'
 import pathlib, runpy, sys
 root = pathlib.Path(sys.argv[1]); runner, target = sys.argv[2:]
 requirements = runpy.run_path(str(root / 'scripts/stage-wheels.py'))['requirements']
@@ -1094,10 +1094,10 @@ PY
         for profile in build science sdk; do
             local -a source_arguments=()
             [[ "$profile" != science ]] || source_arguments=(--allow-source "$antlr_archive")
-            python3 -I -S "$tool" report --report "$image_build_context/$profile.report.json" \
+            python3 -I -B -S "$tool" report --report "$image_build_context/$profile.report.json" \
                 --pool /pool --directory .wheelhouse "${source_arguments[@]}" > "$image_build_context/$profile.selection.json" || return
         done
-        python3 -I - "$image_build_context" 2>/dev/null <<'PY' || fail \
+        python3 -I -B - "$image_build_context" 2>/dev/null <<'PY' || fail \
             'Cannot select runner wheels: the offline reports contain conflicting artifacts. No image build was started.'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]); entries = {}
@@ -1110,9 +1110,9 @@ for profile in ('build', 'science', 'sdk'):
 with open(root / 'selection.json', 'x') as out:
     json.dump(list(entries.values()), out, sort_keys=True)
 PY
-        python3 -I "$source_context/scripts/provider-wheel-report.py" verify-native \
+        python3 -I -B "$source_context/scripts/provider-wheel-report.py" verify-native \
             "$source_context" "$image_build_context/selection.json" || return
-        selection_id="$(python3 -I -S "$tool" identity --manifest "$image_build_context/selection.json")" || return
+        selection_id="$(python3 -I -B -S "$tool" identity --manifest "$image_build_context/selection.json")" || return
         [[ "$selection_id" =~ ^[0-9a-f]{64}$ ]] || fail \
             'Cannot identify runner wheels: the shared tool returned an invalid selection identity. No image build was started.'
         component_build_arguments+=(--label "io.magnet.image.wheel-selection-id=sha256:$selection_id")
@@ -1142,7 +1142,7 @@ PY
     [[ "$component" != provider ]] || context_dockerfile="source/$dockerfile"
     retain_image_build_context=stream
     set +e
-    python3 -I -S "$tool" stream --pool "$wheelhouse" \
+    python3 -I -B -S "$tool" stream --pool "$wheelhouse" \
         --source-allowlist "$image_build_context/sources.json" \
         --manifest "$image_build_context/selection.json" | \
         run_bounded "$deadline" docker build "${captured_build_arguments[@]}" \
