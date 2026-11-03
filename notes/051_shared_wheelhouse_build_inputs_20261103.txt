@@ -52,6 +52,9 @@ at the post-rollout check. The local provider and two runners also reached
 ready with no restarts or OOM kills. Tool v0.5.12 is pinned for future
 acquisition, and the maintained E01 CPU warm-pool check passed on both hosts
 without selecting a network interface.
+The provider image was also built offline with v0.5.12 on each host and its
+input and wheel-selection identities were verified. Those builds were not
+deployed; the existing healthy providers were left running.
 The running images retain their qualified v0.5.9 build inputs. The E01 CPU native warm pool also
 passed using its target Python. A synthetic real-pip check verified source-only
 selection and that a corrupt pool file was not changed. The shared tool's own
