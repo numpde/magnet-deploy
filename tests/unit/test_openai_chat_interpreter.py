@@ -557,7 +557,7 @@ class _Transport:
         self.requests, self.maximum_bytes = [], []
         self.owner, self.retire_calls = None, 0
 
-    async def exchange(self, request, *, maximum_bytes, owner):
+    async def exchange_decoded(self, request, *, maximum_bytes, error_maximum_bytes, owner, not_after=None):
         if self.owner is not None and owner is not self.owner:
             raise AssertionError("Exchange owner changed")
         self.owner = owner

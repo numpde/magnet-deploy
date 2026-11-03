@@ -108,7 +108,7 @@ class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
                 retirement_confirmed = True
                 last_failure = None
 
-                async def exchange(self, request, *, owner, **_limits):
+                async def exchange_decoded(self, request, *, owner, **_limits):
                     self.owner = owner
                     if request.url.host == 'fallback.example.test' and requests:
                         self_test.assertIn('primary', retired)
