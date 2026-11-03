@@ -18,7 +18,11 @@ projection is checked against the original lock when used. The SDK wheel also
 has to match its separately issued release pin. A conflicting cached file is
 preserved rather than replaced by the shared publisher; compatible verified
 cached wheels are preferred during a partial-pool lookup. Native runner
-acquisition still uses the older pip path and remains part of the migration.
+acquisition uses the same shared publisher after an offline target-interpreter
+check. The existing locks identify the Torch version and allowed hashes but do
+not carry a wheel URL, so a small version-keyed declaration records the
+catalog-verified CPU and CUDA URLs; the shared tool checks each URL's hash
+against the target lock. ANTLR remains a required source distribution.
 
 The existing reusable image tag is derived from committed source inputs. A
 deployment resolves that tag and checks the source-input identity; it does not
@@ -36,7 +40,11 @@ The provider image built and was deployed on both hosts with tool v0.5.8; each
 deployment reported ready, with its existing runners running and no container
 restarts or OOM kills at the post-rollout check. This is not a scientific
 execution proof. Tool v0.5.9 is pinned for the next build, and a maintained
-local warm-pool acquisition passed with it. The v0.5.9 partial-pool acquisition
-path and the remaining native runner migration still need their maintained
-qualification. The running provider images have not been replaced solely for
-the acquisition-tool update.
+local warm-pool acquisition passed with it. The E01 CPU native warm pool also
+passed using its target Python. A synthetic real-pip check verified source-only
+selection and that a corrupt pool file was not changed. The shared tool's own
+tests cover partial-pool reuse and no-clobber publication; Magnet's complete
+partial-pool and CUDA acquisition paths have not yet been qualified. Native
+runner image builds still stage candidate wheels and remain to be migrated.
+The running provider images have not been replaced solely for the
+acquisition-tool update.

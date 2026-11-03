@@ -1,8 +1,7 @@
-"""Prove hash-locked pool reuse and repair behavior with real offline pip."""
+"""Check target lock selection and shared wheelhouse handoff."""
 
-from functools import partial
 from hashlib import sha256
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import io
 import os
 from pathlib import Path
 import json
@@ -11,13 +10,109 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
+import tarfile
 import unittest
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
+    def test_native_warm_pool_uses_real_offline_pip_and_requires_source(self):
+        helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pool, inputs = root / 'pool', root / 'inputs'
+            pool.mkdir()
+            inputs.mkdir()
+
+            def wheel(name, version, module=None):
+                path = pool / f'{name}-{version}-py3-none-any.whl'
+                with zipfile.ZipFile(path, 'w') as archive:
+                    info = f'{name}-{version}.dist-info'
+                    archive.writestr(f'{info}/METADATA', f'Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n')
+                    archive.writestr(f'{info}/WHEEL', 'Wheel-Version: 1.0\nGenerator: fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+                    archive.writestr(f'{info}/RECORD', '')
+                    if module is not None:
+                        archive.writestr(f'{name}.py', module)
+                return path
+
+            backend = wheel('fixture_backend', '1.0', '''
+from pathlib import Path
+def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
+    directory = Path(metadata_directory) / "antlr4_python3_runtime-4.9.3.dist-info"
+    directory.mkdir()
+    (directory / "METADATA").write_text("Metadata-Version: 2.1\\nName: antlr4-python3-runtime\\nVersion: 4.9.3\\n")
+    (directory / "WHEEL").write_text("Wheel-Version: 1.0\\nGenerator: fixture\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n")
+    return directory.name
+''')
+            sdk = wheel('provider_core', '0.5.4')
+            source = pool / 'antlr4-python3-runtime-4.9.3.tar.gz'
+            data = b'[build-system]\nrequires=["fixture-backend==1.0"]\nbuild-backend="fixture_backend"\n'
+            with tarfile.open(source, 'w:gz') as archive:
+                info = tarfile.TarInfo('antlr4-python3-runtime-4.9.3/pyproject.toml')
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+
+            def lock(name, version, artifact, destination):
+                digest = sha256(artifact.read_bytes()).hexdigest()
+                (inputs / destination).write_text(f'{name}=={version} \\\n    --hash=sha256:{digest}\n')
+
+            lock('fixture-backend', '1.0', backend, 'build-requirements.lock')
+            lock('antlr4-python3-runtime', '4.9.3', source, 'requirements.lock')
+            lock('provider-core', '0.5.4', sdk, 'provider-core-native-install.lock')
+            before = {path.name: (path.stat().st_ino, sha256(path.read_bytes()).hexdigest()) for path in pool.iterdir()}
+            directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.dict(helper['offline_native'].__globals__, {'POOL': pool}):
+                    self.assertEqual(helper['offline_native'](inputs, directory), 0)
+            finally:
+                os.close(directory)
+            self.assertEqual(before, {path.name: (path.stat().st_ino, sha256(path.read_bytes()).hexdigest()) for path in pool.iterdir()})
+            issued_source = source.read_bytes()
+            source.write_bytes(issued_source + b'corrupt')
+            conflicting = source.read_bytes()
+            directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.dict(helper['offline_native'].__globals__, {'POOL': pool}):
+                    self.assertNotEqual(helper['offline_native'](inputs, directory), 0)
+            finally:
+                os.close(directory)
+            self.assertEqual(source.read_bytes(), conflicting)
+            source.write_bytes(issued_source)
+            alternative = wheel('antlr4_python3_runtime', '4.9.3')
+            (inputs / 'requirements.lock').write_text(
+                'antlr4-python3-runtime==4.9.3 \\\n'
+                f'    --hash=sha256:{sha256(source.read_bytes()).hexdigest()} \\\n'
+                f'    --hash=sha256:{sha256(alternative.read_bytes()).hexdigest()}\n'
+            )
+            source.unlink()
+            directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch.dict(helper['offline_native'].__globals__, {'POOL': pool}):
+                    self.assertNotEqual(helper['offline_native'](inputs, directory), 0)
+            finally:
+                os.close(directory)
+            self.assertTrue(alternative.is_file())
+
+    def test_declared_torch_sources_match_each_target_lock(self):
+        root = Path('/reviewed-root')
+        sources = json.loads((root / 'containers/runner-lock/torch-sources.json').read_text())
+        requirements = runpy.run_path(str(root / 'scripts/stage-wheels.py'))['requirements']
+        locks = sorted((root / 'models').glob('*/runner/targets/*/requirements.lock'))
+        self.assertTrue(locks)
+        versions = set()
+        for lock in locks:
+            pins = requirements(lock.read_bytes())
+            torch = [(version, hashes) for (name, version), hashes in pins.items() if name == 'torch']
+            self.assertEqual(len(torch), 1, str(lock))
+            version, hashes = torch[0]
+            versions.add(version)
+            parsed = urlsplit(sources[version])
+            self.assertEqual(parsed.scheme, 'https')
+            self.assertIn(parse_qs(parsed.fragment)['sha256'][0], hashes, str(lock))
+        self.assertEqual(set(sources), versions)
+
     def test_shared_acquisition_reuses_the_source_lock(self):
         helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
         calls = []
@@ -29,94 +124,16 @@ class WheelDownloadTests(unittest.TestCase):
                 calls.append(command)
                 return subprocess.CompletedProcess(command, 0)
             with patch.object(helper['shared_acquire'].__globals__['subprocess'], 'run', side_effect=run):
-                helper['shared_acquire'](tool, lock, 'https://pypi.org/simple', 'https://example.invalid/core.whl#sha256=' + 'a' * 64)
+                helper['shared_acquire'](tool, lock, 'https://pypi.org/simple', 'https://example.invalid/core.whl#sha256=' + 'a' * 64,
+                                         required_sources=('antlr4-python3-runtime',))
         self.assertEqual(calls[0][4], 'locate')
         self.assertIn('--source', calls[0])
+        self.assertEqual(calls[0][calls[0].index('--require-source') + 1], 'antlr4-python3-runtime')
         self.assertEqual(calls[0][calls[0].index('--pool') + 1], '/pool')
         self.assertEqual(calls[1][4], 'acquire')
         self.assertEqual(calls[1][calls[1].index('--source-lock') + 1], str(lock))
         self.assertEqual(calls[1][calls[1].index('--pool') + 1], '/pool')
-
-    def test_legacy_native_download_repairs_a_corrupt_cached_sdk(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for name in ('input', 'pool', 'release'):
-                (root / name).mkdir()
-            wheel_name = 'provider_core-0.5.0-py3-none-any.whl'
-            wheel = root / 'release' / wheel_name
-            with zipfile.ZipFile(wheel, 'w') as archive:
-                metadata = 'provider_core-0.5.0.dist-info'
-                archive.writestr(f'{metadata}/METADATA', 'Metadata-Version: 2.1\nName: provider-core\nVersion: 0.5.0\n')
-                archive.writestr(f'{metadata}/WHEEL', 'Wheel-Version: 1.0\nGenerator: authored-fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
-                archive.writestr(f'{metadata}/RECORD', '')
-            issued = wheel.read_bytes()
-            issued_hash = sha256(issued).hexdigest()
-            cached = root / 'pool' / wheel_name
-            cached.write_bytes(issued + b'wrong-cache-bytes')
-            original = cached.read_bytes()
-            lock = f'provider-core==0.5.0 \\\n    --hash=sha256:{issued_hash}\n'.encode()
-            (root / 'input' / 'provider-core-install.lock').write_bytes(lock)
-            (root / 'input' / 'requirements.lock').write_bytes(b'')
-            (root / 'input' / 'provider-core-release.json').write_text(json.dumps({
-                'version': '0.5.0', 'wheel_sha256': issued_hash,
-                'install_lock_sha256': sha256(lock).hexdigest(),
-            }))
-            requests = []
-
-            class Handler(SimpleHTTPRequestHandler):
-                def do_GET(self):
-                    requests.append(self.path)
-                    super().do_GET()
-
-                def log_message(self, *args):
-                    pass
-
-            server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(root / 'release')))
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                # Only the release host is redirected to this local fixture;
-                # the real helper and pip still select the source and check hashes.
-                code = '''
-from pathlib import Path
-import runpy, subprocess, sys
-root = Path(sys.argv[1])
-release_url = sys.argv[2]
-helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
-download = helper['download']
-namespace = download.__globals__
-original_run = subprocess.run
-def local_run(command, **options):
-    command = list(command)
-    if '--index-url' in command:
-        command[command.index('--index-url') + 1] = release_url + '/simple/'
-    for index, argument in enumerate(command):
-        if argument.startswith('provider-core @ https://github.com/'):
-            name = argument.split('/')[-1].split('#')[0]
-            digest = argument.split('#', 1)[1]
-            command[index] = 'provider-core @ ' + release_url + '/' + name + '#' + digest
-    return original_run(command, **options)
-namespace.update(POOL=root/'pool')
-subprocess.run = local_run
-download(sys.executable, root/'input/provider-core-install.lock', index=release_url + '/simple/',
-         direct='provider-core @ ' + release_url + '/provider_core-0.5.0-py3-none-any.whl#sha256=' + sys.argv[3])
-'''
-                environment = {
-                    key: value for key, value in os.environ.items()
-                    if key.lower() not in ('http_proxy', 'https_proxy', 'ftp_proxy', 'all_proxy', 'no_proxy')
-                }
-                result = subprocess.run([
-                    sys.executable, '-I', '-c', code, str(root),
-                    f'http://127.0.0.1:{server.server_port}', issued_hash,
-                ], capture_output=True, text=True, env=environment, timeout=30)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(requests.count('/' + wheel_name), 1)
-                self.assertNotEqual(cached.read_bytes(), original)
-                self.assertEqual(sha256(cached.read_bytes()).hexdigest(), issued_hash)
-            finally:
-                server.shutdown()
-                server.server_close()
-                thread.join(timeout=2)
+        self.assertEqual(calls[1][calls[1].index('--require-sdist') + 1], 'antlr4-python3-runtime')
 
     def test_acquisition_selects_and_verifies_the_lock_for_its_mode(self):
         helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
@@ -141,37 +158,66 @@ download(sys.executable, root/'input/provider-core-install.lock', index=release_
                     'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
                     '"--index-url", "https://example.invalid/simple"]\n'
                 )
-                calls = []
+                (inputs / 'requirements.lock').write_bytes(b'torch==2.12.0+cpu \\\n    --hash=sha256:' + b'a' * 64 + b'\n')
+                (inputs / 'torch-sources.json').write_text(json.dumps({'2.12.0+cpu': 'https://example.invalid/torch.whl#sha256=' + 'a' * 64}))
                 shared = []
                 namespace = main.__globals__
                 with patch.dict(namespace, {
                     'Path': lambda value: inputs if value == '/input' else original_path(value),
                     'POOL': pool,
-                    'download': lambda python, selected, *args, **settings: calls.append((selected, settings)),
-                    'shared_acquire': lambda tool, selected, index, *sources: shared.append((selected, index, sources)),
+                    'shared_acquire': lambda tool, selected, index, *sources, **settings: shared.append((selected, index, sources, settings)),
                 }), patch.object(sys, 'argv', ['download-wheels.py', 'system', mode]), \
-                        patch.object(namespace['venv'], 'create'), \
+                        patch.dict(namespace, {'offline_native': lambda *args: 1}), \
                         patch.object(namespace['subprocess'], 'run', return_value=subprocess.CompletedProcess([], 1)) as worker:
                     main()
-                    if mode == 'common':
-                        self.assertEqual(shared[-1][0], lock)
-                        self.assertIn('https://github.com/', shared[-1][2][0])
-                    else:
-                        self.assertEqual(calls[-1][0], lock)
-                        self.assertIn('provider-core @ https://github.com/', calls[-1][1]['direct'])
-                    calls.clear()
+                    self.assertEqual(shared[-1][0], lock)
+                    self.assertIn('https://github.com/', shared[-1][2][0])
+                    if mode == 'native':
+                        self.assertEqual(shared[1][0], inputs / 'requirements.lock')
+                        self.assertEqual(shared[1][3]['required_sources'], ('antlr4-python3-runtime',))
                     shared.clear()
+                    if mode == 'native':
+                        source_path = inputs / 'torch-sources.json'
+                        declared_sources = source_path.read_text()
+                        source_path.write_text('{}')
+                        with self.assertRaises(SystemExit):
+                            main()
+                        self.assertEqual(shared, [])
+                        source_path.write_text(declared_sources)
                     release_path = inputs / 'provider-core-release.json'
                     release = json.loads(release_path.read_text())
                     if mode == 'common':
-                        worker.side_effect = [subprocess.CompletedProcess([], 0),
-                                              subprocess.CompletedProcess([], 0),
-                                              subprocess.CompletedProcess([], -2)]
+                        worker.reset_mock()
+                        worker.side_effect = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0)]
+                        main()
+                        self.assertEqual(worker.call_count, 2)
+                        self.assertEqual(shared, [])
+                        worker.side_effect = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], -2)]
                         with self.assertRaises(SystemExit) as stopped:
                             main()
                         self.assertEqual(stopped.exception.code, 130)
                         self.assertEqual(shared, [])
                         worker.side_effect = None
+                    else:
+                        worker.reset_mock()
+                        with patch.dict(namespace, {'offline_native': lambda *args: 0}):
+                            main()
+                        worker.assert_not_called()
+                        with patch.dict(namespace, {'offline_native': lambda *args: -2}):
+                            with self.assertRaises(SystemExit) as stopped:
+                                main()
+                        self.assertEqual(stopped.exception.code, 130)
+                        self.assertEqual(shared, [])
+                        with patch.dict(namespace, {'offline_native': lambda *args: 137}):
+                            with self.assertRaises(SystemExit) as stopped:
+                                main()
+                        self.assertEqual(stopped.exception.code, 137)
+                        self.assertEqual(shared, [])
+                        with patch.dict(namespace, {'offline_native': lambda *args: 2}):
+                            with self.assertRaises(SystemExit) as stopped:
+                                main()
+                        self.assertEqual(stopped.exception.code, 2)
+                        self.assertEqual(shared, [])
                     original_lock = lock.read_bytes()
                     lock.write_bytes(original_lock + b'provider-core==0.4.0 \\\n    --hash=sha256:' + b'3' * 64 + b'\n')
                     release[hash_name] = sha256(lock.read_bytes()).hexdigest()
@@ -187,88 +233,10 @@ download(sys.executable, root/'input/provider-core-install.lock', index=release_
                     release_path.write_text(json.dumps(release))
                     with self.assertRaises(SystemExit):
                         main()
-                    self.assertEqual(calls, [])
                     self.assertEqual(shared, [])
                     release['wheel_sha256'] = '1' * 64
                     release_path.write_text(json.dumps(release))
                     lock.write_bytes(b'tampered')
                     with self.assertRaises(SystemExit):
                         main()
-                    self.assertEqual(calls, [])
                     self.assertEqual(shared, [])
-
-    def test_partial_pool_reuses_matching_bytes_and_repairs_a_bad_alias(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for name in ("pool", "index"):
-                (root / name).mkdir()
-            pins = []
-            for distribution in ("cached_probe", "missing_probe"):
-                wheel = root / "index" / f"{distribution}-1.0-py3-none-any.whl"
-                with zipfile.ZipFile(wheel, "w") as archive:
-                    metadata = f"{distribution}-1.0.dist-info"
-                    archive.writestr(f"{metadata}/METADATA", f"Metadata-Version: 2.1\nName: {distribution}\nVersion: 1.0\n")
-                    archive.writestr(f"{metadata}/WHEEL", "Wheel-Version: 1.0\nGenerator: authored-fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
-                    archive.writestr(f"{metadata}/RECORD", "")
-                pins.append(f"{distribution}==1.0 \\\n    --hash=sha256:{sha256(wheel.read_bytes()).hexdigest()}\n")
-                page = root / "index" / "simple" / distribution.replace("_", "-")
-                page.mkdir(parents=True)
-                (page / "index.html").write_text(
-                    f'<a href="../../{wheel.name}#sha256={sha256(wheel.read_bytes()).hexdigest()}">{wheel.name}</a>'
-                )
-            (root / "requirements.lock").write_text("".join(pins))
-            cached_name = "cached_probe-1.0-py3-none-any.whl"
-            cached_bytes = (root / "index" / cached_name).read_bytes()
-            original = root / "pool" / cached_name
-            original.write_bytes(cached_bytes)
-            original_inode = original.stat().st_ino
-            requests = []
-
-            class Handler(SimpleHTTPRequestHandler):
-                def do_GET(self):
-                    requests.append(self.path)
-                    super().do_GET()
-
-                def log_message(self, *args):
-                    pass
-
-            server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(root / "index")))
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                self.download(root, server.server_port)
-                self.assertEqual(requests.count(f"/{cached_name}"), 0)
-                self.assertEqual(requests.count("/missing_probe-1.0-py3-none-any.whl"), 1)
-                self.assertEqual(original.read_bytes(), cached_bytes)
-                self.assertEqual(original.stat().st_ino, original_inode)
-
-                requests.clear()
-                conflicting = cached_bytes + b"authored-hash-conflict"
-                original.write_bytes(conflicting)
-                self.download(root, server.server_port)
-                self.assertEqual(requests.count(f"/{cached_name}"), 1)
-                self.assertEqual(original.read_bytes(), cached_bytes)
-            finally:
-                server.shutdown()
-                server.server_close()
-                thread.join(timeout=2)
-
-    def download(self, root, port):
-        # Only the container namespace paths change; pip and the source helper run.
-        code = """
-from pathlib import Path
-import runpy
-import sys
-root = Path(sys.argv[1])
-helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
-helper['download'].__globals__.update(POOL=root/'pool')
-helper['download'](sys.executable, root/'requirements.lock', index=sys.argv[2])
-"""
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key.lower() not in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy")
-        }
-        result = subprocess.run([
-            sys.executable, "-I", "-c", code, str(root), f"http://127.0.0.1:{port}/simple/",
-        ], capture_output=True, text=True, env=environment, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -190,7 +190,6 @@ for selection in common "${selected_pairs[@]}"; do
         label='common provider/test dependencies'
         cp requirements.lock "$inputs/requirements.lock"
         cp containers/provider/Dockerfile "$inputs/Dockerfile"
-        cp scripts/acquire-wheelhouse-tool.py scripts/provider-wheel-report.py wheelhouse-tool-release.json "$inputs/"
         python_declaration="$inputs/Dockerfile"
     else
         mode=native
@@ -201,6 +200,7 @@ for selection in common "${selected_pairs[@]}"; do
         cp "models/$runner/runner/targets/$target/requirements.lock" "$inputs/requirements.lock"
         cp "models/$runner/runner/targets/$target/Dockerfile.lock" "$inputs/Dockerfile.lock"
         cp "models/$runner/runner/build-requirements.lock" "$inputs/"
+        cp containers/runner-lock/torch-sources.json "$inputs/"
         python_declaration="$inputs/Dockerfile.lock"
     fi
     printf 'Preparing %s.\n' "$label"
@@ -210,6 +210,7 @@ for selection in common "${selected_pairs[@]}"; do
         cp provider-core-install.lock "$inputs/"
     fi
     cp provider-core-release.json "$inputs/"
+    cp scripts/acquire-wheelhouse-tool.py scripts/provider-wheel-report.py wheelhouse-tool-release.json "$inputs/"
     cp scripts/stage-wheels.py "$inputs/"
     cp scripts/download-wheels.py "$inputs/"
     cp scripts/wheelhouse-proxy.py "$inputs/"

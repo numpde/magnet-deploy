@@ -1,0 +1,4 @@
+{
+  "2.12.0+cpu": "https://download-r2.pytorch.org/whl/cpu/torch-2.12.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=5e3dc83725581fa38b7b2e45c58692e30b2a3cde19191af54b675ffcac3840a6",
+  "2.12.0+cu130": "https://download-r2.pytorch.org/whl/cu130/torch-2.12.0%2Bcu130-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=9f512ea51c170a7cc1a0487c08f0154b78defba4eb8619cad0130c8615ed8526"
+}

@@ -54,6 +54,7 @@ containers/lock/*
 !containers/runner-lock/
 containers/runner-lock/*
 !containers/runner-lock/seed-and-compile.sh
+!containers/runner-lock/torch-sources.json
 !containers/provider/
 containers/provider/*
 !containers/provider/Dockerfile
