@@ -19,6 +19,29 @@ import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
+    def test_conflicting_compatible_wheel_is_preserved_unless_valid_alternative_exists(self):
+        helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pool, inputs = root / 'pool', root / 'inputs'
+            pool.mkdir()
+            inputs.mkdir()
+            shutil.copy('/reviewed-root/scripts/stage-wheels.py', inputs / 'stage-wheels.py')
+            lock = inputs / 'requirements.lock'
+            lock.write_text('example==1.0 \\\n    --hash=sha256:' + sha256(b'valid').hexdigest() + '\n')
+            bad = pool / 'example-1.0-py3-none-any.whl'
+            bad.write_bytes(b'conflict')
+            check = helper['refuse_conflicting_wheels']
+            with patch.dict(check.__globals__, {'POOL': pool}):
+                with self.assertRaisesRegex(SystemExit, 'preserved'):
+                    check(inputs, [(lock, set())])
+                self.assertEqual(bad.read_bytes(), b'conflict')
+                alternative = pool / 'example-1.0-py2.py3-none-any.whl'
+                alternative.write_bytes(b'valid')
+                check(inputs, [(lock, set())])
+                alternative.unlink()
+                check(inputs, [(lock, {'example'})])
+
     def test_native_warm_pool_uses_real_offline_pip_and_requires_source(self):
         helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
         with tempfile.TemporaryDirectory() as temporary:
@@ -174,6 +197,9 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                     'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
                     '"--index-url", "https://example.invalid/simple"]\n'
                 )
+                (inputs / 'build-requirements.lock').write_bytes(
+                    b'setuptools==78.1.0 \\\n    --hash=sha256:' + b'c' * 64 + b'\n'
+                )
                 (inputs / 'requirements.lock').write_bytes(
                     b'torch==2.12.0+cpu \\\n    --hash=sha256:' + b'a' * 64 + b'\n'
                     b'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:' + b'b' * 64 + b'\n'
@@ -196,6 +222,13 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                         worker.assert_not_called()
                         self.assertEqual(source.read_bytes(), b'conflicting source')
                         source.unlink()
+                        wheel = pool / 'torch-2.12.0+cpu-py3-none-any.whl'
+                        wheel.write_bytes(b'conflicting wheel')
+                        with self.assertRaisesRegex(SystemExit, 'preserved'):
+                            main()
+                        worker.assert_not_called()
+                        self.assertEqual(wheel.read_bytes(), b'conflicting wheel')
+                        wheel.unlink()
                     main()
                     self.assertEqual(shared[-1][0], lock)
                     self.assertIn('https://github.com/', shared[-1][2][0])

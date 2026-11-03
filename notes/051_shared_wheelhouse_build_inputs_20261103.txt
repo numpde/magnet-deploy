@@ -57,11 +57,12 @@ partial-pool and CUDA acquisition paths have not yet been qualified.
 Before the runner's source lookup, the acquisition checks any existing
 required ANTLR archive against its lock and preserves and refuses a mismatch.
 The preceding common-dependency pass may already have used the network.
-For wheels, an offline pip failure does not distinguish a missing file from a
-hash mismatch, so the wrapper can still attempt a lookup after a corrupt wheel
-is found. No-clobber publication preserves the conflicting file. A structured
-distinction remains open; parsing pip's diagnostic text would depend on
-incidental prose.
+After an ordinary offline pip failure, compatible cached wheels are checked
+against each lock. A conflicting wheel is preserved and refused when no valid
+locked alternative exists; runner selection excludes ANTLR wheels because it
+requires the source. The pool lock is released before lookup, so a conflict
+introduced after this check can still lead to a network request. The shared
+publisher's no-clobber rule preserves that file.
 The image retirement target also retains images with repository digest
 aliases, including two unused older runner images whose aliases match their
 own IDs. Their alias origin has not been established; the cleanup policy was

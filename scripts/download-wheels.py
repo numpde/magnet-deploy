@@ -13,6 +13,10 @@ import tempfile
 import time
 import venv
 
+from pip._vendor.packaging.tags import sys_tags
+from pip._vendor.packaging.utils import InvalidWheelFilename, parse_wheel_filename
+from pip._vendor.packaging.version import Version
+
 
 POOL = Path("/pool")
 
@@ -127,6 +131,38 @@ def verify_cached_antlr(inputs):
         raise SystemExit('Cannot check runner wheels: the cached ANTLR source does not match the target lock; it was preserved.')
 
 
+def refuse_conflicting_wheels(inputs, locks):
+    """Refuse corrupt compatible wheels only when no valid locked alternative exists."""
+    staging = runpy.run_path(str(inputs / 'stage-wheels.py'))
+    tags = set(sys_tags())
+    for lock, source_only in locks:
+        expected = {(name, Version(version)): hashes for (name, version), hashes in
+                    staging['requirements'](lock.read_bytes()).items() if name not in source_only}
+        valid = set()
+        conflicts = {}
+        for candidate in POOL.glob('*.whl'):
+            try:
+                name, version, _, wheel_tags = parse_wheel_filename(candidate.name)
+            except InvalidWheelFilename:
+                continue
+            identity = (name, version)
+            if identity not in expected or not tags.intersection(wheel_tags):
+                continue
+            try:
+                with staging['regular_file'](candidate) as wheel:
+                    checksum = hashlib.file_digest(wheel, 'sha256').hexdigest()
+            except (OSError, ValueError):
+                conflicts[identity] = (candidate.name, 'cannot be read as a regular file')
+                continue
+            if checksum in expected[identity]:
+                valid.add(identity)
+            else:
+                conflicts[identity] = (candidate.name, 'does not match its lock')
+        for identity, (name, reason) in conflicts.items():
+            if identity not in valid:
+                raise SystemExit(f'Cannot acquire wheels: cached wheel {name!r} {reason}; it was preserved.')
+
+
 def ensure_tool(inputs):
     try:
         subprocess.run([
@@ -175,6 +211,15 @@ def main():
             verify_cached_antlr(inputs)
         offline_result = (offline_native(inputs, directory) if native else
                           subprocess.run(offline, pass_fds=(directory,)).returncode)
+        if offline_result not in (0, 2, 130, 137, 143) and offline_result > 0:
+            locks = [(inputs / 'requirements.lock', {'antlr4-python3-runtime'} if native else set()),
+                     (inputs / lock_name, set())]
+            if native:
+                locks.append((inputs / 'build-requirements.lock', set()))
+            try:
+                refuse_conflicting_wheels(inputs, locks)
+            except (OSError, ValueError, KeyError):
+                raise SystemExit('Cannot check cached wheels: the dependency locks or wheelhouse could not be read.') from None
     finally:
         os.close(directory)
     if offline_result == 0:
