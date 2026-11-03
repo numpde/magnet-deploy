@@ -54,12 +54,14 @@ passed using its target Python. A synthetic real-pip check verified source-only
 selection and that a corrupt pool file was not changed. The shared tool's own
 tests cover partial-pool reuse and no-clobber publication; Magnet's complete
 partial-pool and CUDA acquisition paths have not yet been qualified.
-An offline pip failure does not distinguish a missing file from a hash
-mismatch: the acquisition wrapper can therefore attempt a source lookup after
-a corrupt cached artifact is found. Hash checks and no-clobber publication
-still prevent that lookup from replacing the conflicting cached file. A
-structured distinction between an incomplete pool and a corrupt one remains
-open; parsing pip's diagnostic text would make it depend on incidental prose.
+Before the runner's source lookup, the acquisition checks any existing
+required ANTLR archive against its lock and preserves and refuses a mismatch.
+The preceding common-dependency pass may already have used the network.
+For wheels, an offline pip failure does not distinguish a missing file from a
+hash mismatch, so the wrapper can still attempt a lookup after a corrupt wheel
+is found. No-clobber publication preserves the conflicting file. A structured
+distinction remains open; parsing pip's diagnostic text would depend on
+incidental prose.
 The image retirement target also retains images with repository digest
 aliases, including two unused older runner images whose aliases match their
 own IDs. Their alias origin has not been established; the cleanup policy was

@@ -26,6 +26,7 @@ class WheelDownloadTests(unittest.TestCase):
             pool, inputs = root / 'pool', root / 'inputs'
             pool.mkdir()
             inputs.mkdir()
+            shutil.copy('/reviewed-root/scripts/stage-wheels.py', inputs / 'stage-wheels.py')
 
             def wheel(name, version, module=None):
                 path = pool / f'{name}-{version}-py3-none-any.whl'
@@ -83,6 +84,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
             issued_source = source.read_bytes()
             source.write_bytes(issued_source + b'corrupt')
             conflicting = source.read_bytes()
+            with patch.dict(helper['verify_cached_antlr'].__globals__, {'POOL': pool}):
+                with self.assertRaisesRegex(SystemExit, 'does not match'):
+                    helper['verify_cached_antlr'](inputs)
+            self.assertEqual(source.read_bytes(), conflicting)
             directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 with patch.dict(helper['offline_native'].__globals__, {'POOL': pool}):
@@ -169,7 +174,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                     'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
                     '"--index-url", "https://example.invalid/simple"]\n'
                 )
-                (inputs / 'requirements.lock').write_bytes(b'torch==2.12.0+cpu \\\n    --hash=sha256:' + b'a' * 64 + b'\n')
+                (inputs / 'requirements.lock').write_bytes(
+                    b'torch==2.12.0+cpu \\\n    --hash=sha256:' + b'a' * 64 + b'\n'
+                    b'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:' + b'b' * 64 + b'\n'
+                )
                 (inputs / 'torch-sources.json').write_text(json.dumps({'2.12.0+cpu': 'https://example.invalid/torch.whl#sha256=' + 'a' * 64}))
                 shared = []
                 namespace = main.__globals__
@@ -180,6 +188,14 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 }), patch.object(sys, 'argv', ['download-wheels.py', 'system', mode]), \
                         patch.dict(namespace, {'offline_native': lambda *args: 1}), \
                         patch.object(namespace['subprocess'], 'run', return_value=subprocess.CompletedProcess([], 1)) as worker:
+                    if mode == 'native':
+                        source = pool / 'antlr4-python3-runtime-4.9.3.tar.gz'
+                        source.write_bytes(b'conflicting source')
+                        with self.assertRaisesRegex(SystemExit, 'does not match'):
+                            main()
+                        worker.assert_not_called()
+                        self.assertEqual(source.read_bytes(), b'conflicting source')
+                        source.unlink()
                     main()
                     self.assertEqual(shared[-1][0], lock)
                     self.assertIn('https://github.com/', shared[-1][2][0])

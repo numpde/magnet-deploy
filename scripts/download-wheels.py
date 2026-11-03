@@ -103,6 +103,30 @@ def offline_native(inputs, directory):
     return 0
 
 
+def verify_cached_antlr(inputs):
+    """Refuse a conflicting required source before looking up packages."""
+    try:
+        staging = runpy.run_path(str(inputs / 'stage-wheels.py'))
+        pins = staging['requirements']((inputs / 'requirements.lock').read_bytes())
+    except (OSError, ValueError, KeyError):
+        raise SystemExit('Cannot check runner wheels: the target lock could not be read or is invalid; no runner source lookup was started.') from None
+    matches = [(version, hashes) for (name, version), hashes in pins.items()
+               if name == 'antlr4-python3-runtime']
+    if len(matches) != 1:
+        raise SystemExit('Cannot check runner wheels: the target lock must pin one ANTLR source.')
+    version, hashes = matches[0]
+    source = POOL / f'antlr4-python3-runtime-{version}.tar.gz'
+    try:
+        with staging['regular_file'](source) as archive:
+            digest = hashlib.file_digest(archive, 'sha256').hexdigest()
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError):
+        raise SystemExit('Cannot check runner wheels: the cached ANTLR source is not a readable regular file; it was preserved.') from None
+    if digest not in hashes:
+        raise SystemExit('Cannot check runner wheels: the cached ANTLR source does not match the target lock; it was preserved.')
+
+
 def ensure_tool(inputs):
     try:
         subprocess.run([
@@ -147,6 +171,8 @@ def main():
     directory = os.open(POOL, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(directory, fcntl.LOCK_SH)
+        if native:
+            verify_cached_antlr(inputs)
         offline_result = (offline_native(inputs, directory) if native else
                           subprocess.run(offline, pass_fds=(directory,)).returncode)
     finally:
