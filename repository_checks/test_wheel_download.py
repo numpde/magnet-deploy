@@ -19,6 +19,17 @@ import zipfile
 
 
 class WheelDownloadTests(unittest.TestCase):
+    def test_native_backend_install_failure_is_not_a_missing_pool(self):
+        helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
+        check = helper['offline_native']
+        namespace = check.__globals__
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(namespace['venv'], 'create'), \
+                patch.object(namespace['subprocess'], 'run', side_effect=[
+                    subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1),
+                ]):
+            self.assertEqual(check(Path(temporary), 0), 2)
+
     def test_conflicting_compatible_wheel_is_preserved_unless_valid_alternative_exists(self):
         helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
         with tempfile.TemporaryDirectory() as temporary:
@@ -41,6 +52,13 @@ class WheelDownloadTests(unittest.TestCase):
                 check(inputs, [(lock, set())])
                 alternative.unlink()
                 check(inputs, [(lock, {'example'})])
+                bad.unlink()
+                local_version = pool / 'example-1.0+local-py3-none-any.whl'
+                local_version.write_bytes(b'valid')
+                self.assertFalse(check(inputs, [(lock, set())]))
+                lock.write_text('example==not_a_version \\\n    --hash=sha256:' + sha256(b'valid').hexdigest() + '\n')
+                with self.assertRaises(ValueError):
+                    check(inputs, [(lock, set())])
 
     def test_native_warm_pool_uses_real_offline_pip_and_requires_source(self):
         helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
@@ -205,6 +223,12 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                     b'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:' + b'b' * 64 + b'\n'
                 )
                 (inputs / 'torch-sources.json').write_text(json.dumps({'2.12.0+cpu': 'https://example.invalid/torch.whl#sha256=' + 'a' * 64}))
+                tool_bytes = b'cached tool'
+                (inputs / 'wheelhouse-tool-release.json').write_text(json.dumps({
+                    'version': '0.5.11', 'sha256': sha256(tool_bytes).hexdigest(),
+                }))
+                shutil.copy('/reviewed-root/scripts/acquire-wheelhouse-tool.py', inputs / 'acquire-wheelhouse-tool.py')
+                (pool / 'wheelhouse-tool-0.5.11.pyz').write_bytes(tool_bytes)
                 shared = []
                 namespace = main.__globals__
                 with patch.dict(namespace, {
@@ -214,6 +238,26 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 }), patch.object(sys, 'argv', ['download-wheels.py', 'system', mode]), \
                         patch.dict(namespace, {'offline_native': lambda *args: 1}), \
                         patch.object(namespace['subprocess'], 'run', return_value=subprocess.CompletedProcess([], 1)) as worker:
+                    if mode == 'common':
+                        cached_tool = pool / 'wheelhouse-tool-0.5.11.pyz'
+                        worker.return_value = subprocess.CompletedProcess([], 0)
+                        main(check_only=True)
+                        self.assertEqual(worker.call_count, 1)
+                        worker.reset_mock()
+                        cached_tool.unlink()
+                        with self.assertRaises(SystemExit) as missing:
+                            main(check_only=True)
+                        self.assertEqual(missing.exception.code, 3)
+                        worker.return_value = subprocess.CompletedProcess([], 1)
+                        with patch.dict(namespace, {'refuse_conflicting_wheels': lambda *_args: False}):
+                            with self.assertRaisesRegex(SystemExit, 'offline pip failed'):
+                                main(check_only=True)
+                        cached_tool.write_bytes(b'conflicting tool')
+                        with self.assertRaisesRegex(SystemExit, 'does not match'):
+                            main(check_only=True)
+                        self.assertEqual(cached_tool.read_bytes(), b'conflicting tool')
+                        cached_tool.write_bytes(tool_bytes)
+                        worker.reset_mock()
                     if mode == 'native':
                         source = pool / 'antlr4-python3-runtime-4.9.3.tar.gz'
                         source.write_bytes(b'conflicting source')
@@ -229,6 +273,11 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                         worker.assert_not_called()
                         self.assertEqual(wheel.read_bytes(), b'conflicting wheel')
                         wheel.unlink()
+                        with patch.dict(namespace, {'verify_cached_antlr': lambda _inputs: True,
+                                                    'refuse_conflicting_wheels': lambda *_args: False}):
+                            with self.assertRaisesRegex(SystemExit, 'offline pip failed'):
+                                main(check_only=True)
+                        worker.assert_not_called()
                     main()
                     self.assertEqual(shared[-1][0], lock)
                     self.assertIn('https://github.com/', shared[-1][2][0])

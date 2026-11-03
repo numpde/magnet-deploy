@@ -116,29 +116,43 @@ case "$action" in
                 inputs=${argument#type=bind,src=}
                 inputs=${inputs%,dst=/input,readonly}
             fi
-            if [[ "$argument" == type=bind,src=*,dst=/pool ]]; then
+            if [[ "$argument" == type=bind,src=*,dst=/pool* ]]; then
                 pool=${argument#type=bind,src=}
-                pool=${pool%,dst=/pool}
+                pool=${pool%%,dst=/pool*}
             fi
         done
         [[ "$worker_user" == 0:0 ]] || { printf 'unexpected mapped wheel worker UID/GID: %s\n' "$worker_user" >&2; exit 89; }
         [[ -d "$pool" ]] || { printf '%s\n' 'shared wheelhouse was not mounted writable.' >&2; exit 88; }
-        if [[ "${!#}" == native ]]; then
+        mode=${@: -2:1}
+        phase=${!#}
+        if [[ "$mode" == native ]]; then
             [[ -f "$inputs/provider-core-native-install.lock" && ! -e "$inputs/provider-core-install.lock" ]]
         else
             [[ -f "$inputs/provider-core-install.lock" && ! -e "$inputs/provider-core-native-install.lock" ]]
         fi
         printf '%s\n' "$pool" > "$FAKE_IDENTITY_STATE/wheel-pool"
-        if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
+        printf '%s\n' "$phase" > "$FAKE_IDENTITY_STATE/wheel-phase"
+        if [[ ${CANCELLATION_WITNESS:-0} == 1 && "$phase" == acquire ]]; then
             printf '%s\n' "$inputs" > "$CANCELLATION_PATHS"
         fi
-        printf '%s %s\n' "${!#}" "$(head -1 "$inputs/requirements.lock")" >> "$SELECTION_LOG"
+        if [[ "$phase" == check ]]; then
+            [[ " $* " == *' --network none '* && " $* " == *'dst=/pool,readonly '* ]] || exit 87
+            printf '%s %s\n' "$mode" "$(head -1 "$inputs/requirements.lock")" >> "$SELECTION_LOG"
+        elif [[ ${FAKE_CHECK_MISSING:-0} == 1 ]]; then
+            [[ " $* " == *' --network bridge '* ]] || exit 86
+            printf 'acquire\n' >> "$FAKE_IDENTITY_STATE/network-used"
+        fi
         printf '%064d\n' "$(wc -l < "$SELECTION_LOG")"
         ;;
     start)
         pool=$(<"$FAKE_IDENTITY_STATE/wheel-pool")
+        if [[ "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == check ]]; then
+            [[ ${CANCELLATION_WITNESS:-0} != 1 ]] || exit 3
+            if [[ ${FAKE_CHECK_MISSING:-0} == 1 && ( ! -e "$FAKE_IDENTITY_STATE/acquired" || ${FAKE_CHECK_STILL_MISSING:-0} == 1 ) ]]; then exit 3; fi
+            exit 0
+        fi
         printf '%s\n' incomplete-wheel > "$pool/probe-1.0-py3-none-any.whl"
-        if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
+        if [[ ${CANCELLATION_WITNESS:-0} == 1 && "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == acquire ]]; then
             touch "$CANCELLATION_STARTED"
             if [[ ${CANCELLATION_ORPHAN:-0} == 1 ]]; then
                 sleep 20 >/dev/null 2>&1 &
@@ -155,6 +169,7 @@ case "$action" in
             wait "$child"
         fi
         printf '%s\n' complete-wheel-bytes > "$pool/probe-1.0-py3-none-any.whl"
+        [[ ${FAKE_CHECK_MISSING:-0} != 1 ]] || touch "$FAKE_IDENTITY_STATE/acquired"
         ;;
     rm)
         probe_id=${1:-}
@@ -165,13 +180,20 @@ case "$action" in
             rm -rf "$probe_dir"
             exit 0
         fi
-        if [[ ${CANCELLATION_WITNESS:-0} == 1 ]]; then
+        if [[ ${CANCELLATION_WITNESS:-0} == 1 && "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == acquire ]]; then
             touch "$CANCELLATION_REMOVED"
             [[ ${CANCELLATION_FAIL_REMOVE:-0} != 1 ]] || exit 1
         fi
         ;;
     logs) ;;
-    wait) printf '0\n' ;;
+    wait)
+        if [[ "$(<"$FAKE_IDENTITY_STATE/wheel-phase")" == check ]] && \
+            { [[ ${CANCELLATION_WITNESS:-0} == 1 ]] || [[ ${FAKE_CHECK_MISSING:-0} == 1 && ( ! -e "$FAKE_IDENTITY_STATE/acquired" || ${FAKE_CHECK_STILL_MISSING:-0} == 1 ) ]]; }; then
+            printf '3\n'
+        else
+            printf '0\n'
+        fi
+        ;;
     *) printf 'Unexpected Docker action in selection witness: %s\n' "$action" >&2; exit 2 ;;
 esac
 SH
@@ -235,17 +257,38 @@ declare_pair newly_declared added-target
 
 # Exercise the existing real TTY prompts: all runners, then all eligible targets.
 printf -v command '%q ' make --no-print-directory -C "$fixture" packages/wheelhouse \
-    WHEELHOUSE=cache NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test
+    WHEELHOUSE=cache DOCKER_CONTEXT=selection-test
 printf '1\n1\n' | timeout 20s script --quiet --return --command "$command" /dev/null > "$work/menu.log"
 grep -Fq 'Select RUNNER:' "$work/menu.log"
 grep -Fq 'newly_declared' "$work/menu.log"
 grep -Fq 'Select TARGET:' "$work/menu.log"
 grep -Fq 'added-target' "$work/menu.log"
+! grep -Fq 'Select NETWORK_INTERFACE:' "$work/menu.log"
 [[ $(wc -l < "$SELECTION_LOG") == 3 ]]
 grep -q '^common ' "$SELECTION_LOG"
 grep -Fxq 'native # selection: first_runner/cpu-x86_64' "$SELECTION_LOG"
 grep -Fxq 'native # selection: newly_declared/added-target' "$SELECTION_LOG"
-[[ "$(<"$fixture/cache/probe-1.0-py3-none-any.whl")" == complete-wheel-bytes ]]
+[[ ! -e "$fixture/cache/probe-1.0-py3-none-any.whl" ]]
+
+: > "$SELECTION_LOG"
+FAKE_CHECK_MISSING=1 make --no-print-directory -C "$fixture" packages/wheelhouse \
+    RUNNER=first_runner TARGET=cpu-x86_64 WHEELHOUSE=cache NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test > "$work/missing.log" 2>&1
+[[ -e "$FAKE_IDENTITY_STATE/network-used" && -e "$FAKE_IDENTITY_STATE/acquired" && \
+   "$(grep -c '^common ' "$SELECTION_LOG")" == 2 ]] || {
+    printf '%s\n' 'A missing input did not trigger one acquisition and an offline recheck.' >&2
+    exit 2
+}
+rm -f "$fixture/cache/probe-1.0-py3-none-any.whl"
+rm -f "$FAKE_IDENTITY_STATE/acquired" "$FAKE_IDENTITY_STATE/network-used"
+: > "$SELECTION_LOG"
+if FAKE_CHECK_MISSING=1 FAKE_CHECK_STILL_MISSING=1 make --no-print-directory -C "$fixture" packages/wheelhouse \
+    RUNNER=first_runner TARGET=cpu-x86_64 WHEELHOUSE=cache NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test > "$work/still-missing.log" 2>&1; then
+    printf '%s\n' 'An incomplete pool was accepted after acquisition.' >&2
+    exit 2
+fi
+[[ "$(wc -l < "$FAKE_IDENTITY_STATE/network-used")" == 1 ]] && \
+    grep -Fq 'still missing after acquisition' "$work/still-missing.log"
+rm -f "$fixture/cache/probe-1.0-py3-none-any.whl"
 
 : > "$SELECTION_LOG"
 printf '%s\n' 'preserved existing bytes' > "$fixture/cache/existing-1.0-py3-none-any.whl"

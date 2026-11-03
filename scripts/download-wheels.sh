@@ -37,7 +37,6 @@ for pair in "${eligible_pairs[@]}"; do
 done
 ((${#selected_pairs[@]} > 0)) || { printf '%s\n' 'Cannot populate WHEELHOUSE: no declared runner/target pair matches the selection.' >&2; exit 2; }
 resolve_wheelhouse_input wheelhouse
-resolve_network_interface interface
 [[ $(id -u) != 0 && $(id -g) != 0 ]] || {
     printf '%s\n' 'Cannot download wheels as host UID or GID 0; use the ordinary operator account.' >&2
     exit 2
@@ -233,13 +232,24 @@ for selection in common "${selected_pairs[@]}"; do
             exit 2
         }
     fi
-    create_attempted=1
-    network_arguments=(--network bridge)
-    if [[ "$interface" != system ]]; then
-        resolver=/run/systemd/resolve/resolv.conf
-        [[ -r "$resolver" ]] || resolver=/etc/resolv.conf
-        network_arguments=(--network host --mount "type=bind,src=$resolver,dst=/run/systemd/resolve/resolv.conf,readonly")
+    phase=check
+    acquired=0
+    while :; do
+    network_arguments=(--network none)
+    pool_mount="type=bind,src=$wheelhouse,dst=/pool,readonly"
+    if [[ "$phase" == acquire ]]; then
+        if [[ -z "$interface" ]]; then
+            resolve_network_interface interface
+        fi
+        network_arguments=(--network bridge)
+        pool_mount="type=bind,src=$wheelhouse,dst=/pool"
+        if [[ "$interface" != system ]]; then
+            resolver=/run/systemd/resolve/resolv.conf
+            [[ -r "$resolver" ]] || resolver=/etc/resolv.conf
+            network_arguments=(--network host --mount "type=bind,src=$resolver,dst=/run/systemd/resolve/resolv.conf,readonly")
+        fi
     fi
+    create_attempted=1
     container=$(docker create --pull never --platform linux/amd64 "${network_arguments[@]}" \
         --name "$container_name" --init \
         --label "io.magnet.wheel-download=$token" \
@@ -251,8 +261,8 @@ for selection in common "${selected_pairs[@]}"; do
         --memory 2g --memory-swap 2g --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m \
         --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
         --mount "type=bind,src=$inputs,dst=/input,readonly" \
-        --mount "type=bind,src=$wheelhouse,dst=/pool" \
-        "$image" python -I /input/download-wheels.py "$interface" "$mode")
+        --mount "$pool_mount" \
+        "$image" python -I /input/download-wheels.py "$interface" "$mode" "$phase")
     [[ "$container" =~ ^[0-9a-f]{64}$ ]] || {
         printf '%s\n' 'Cannot identify the wheel download container; WHEELHOUSE may have changed and its package files must be checked against their locks.' >&2
         container=''
@@ -263,22 +273,44 @@ for selection in common "${selected_pairs[@]}"; do
     client_pid=$!
     wait "$client_pid" || client_status=$?
     if kill -0 -- "-$client_pid" 2>/dev/null; then
-        printf 'Cannot complete %s: the attached Docker client exited while local client processes remain. WHEELHOUSE may contain completed or partial downloads; check package hashes before an offline build.\n' "$label" >&2
+        printf 'Cannot complete %s: the attached Docker client exited while local client processes remain. Worker retirement is unconfirmed.\n' "$label" >&2
         exit 1
     fi
     client_pid=''
-    if (( client_status != 0 )); then
-        printf 'Cannot complete %s: the attached Docker client exited with status %s. WHEELHOUSE may contain completed or partial downloads; check package hashes before an offline build.\n' "$label" "$client_status" >&2
+    if (( client_status != 0 )) && ! [[ "$phase" == check && "$client_status" == 3 ]]; then
+        printf 'Cannot complete %s: the attached Docker client exited with status %s.\n' "$label" "$client_status" >&2
+        if [[ "$phase" == acquire ]]; then
+            printf '%s\n' 'WHEELHOUSE may contain completed or partial downloads; check package hashes before an offline build.' >&2
+        fi
         exit "$client_status"
     fi
     status=$(docker wait "$container")
+    [[ "$status" == "$client_status" ]] || {
+        printf 'Cannot complete %s: the worker and client returned different statuses; its result is unconfirmed.\n' "$label" >&2
+        exit 1
+    }
     docker rm --force "$container" >/dev/null
     container=''
     create_attempted=0
+    if [[ "$phase" == check && "$status" == 3 ]]; then
+        (( acquired == 0 )) || {
+            printf 'Cannot complete %s: locked packages are still missing after acquisition; no further download was started.\n' "$label" >&2
+            exit 1
+        }
+        phase=acquire
+        continue
+    fi
     [[ "$status" == 0 ]] || {
         printf '%s\n' 'Wheel download failed. WHEELHOUSE may contain completed or partial downloads; its package files must pass the lock hashes before an offline build. Rerun acquisition to repair missing or mismatched files.' >&2
         exit 1
     }
+    if [[ "$phase" == acquire ]]; then
+        acquired=1
+        phase=check
+        continue
+    fi
+    break
+    done
     rm -rf -- "$inputs"
     inputs=''
     printf 'Packages for %s are available in WHEELHOUSE.\n' "$label"

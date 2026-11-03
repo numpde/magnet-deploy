@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import runpy
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,7 +16,7 @@ import venv
 
 from pip._vendor.packaging.tags import sys_tags
 from pip._vendor.packaging.utils import InvalidWheelFilename, parse_wheel_filename
-from pip._vendor.packaging.version import Version
+from pip._vendor.packaging.specifiers import SpecifierSet
 
 
 POOL = Path("/pool")
@@ -95,14 +96,17 @@ def offline_native(inputs, directory):
                 '--no-index', '--no-deps', '--no-cache-dir', '--require-hashes',
                 '--only-binary=:all:', f'--find-links={POOL}']
         commands = [
+            base + ['--dry-run', '-r', str(inputs / 'build-requirements.lock')],
             base + ['-r', str(inputs / 'build-requirements.lock')],
             base + ['--dry-run', '--no-binary=antlr4-python3-runtime', '--no-build-isolation',
                     '-r', str(inputs / 'requirements.lock')],
             base + ['--dry-run', '-r', str(inputs / 'provider-core-native-install.lock')],
         ]
-        for command in commands:
+        for index, command in enumerate(commands):
             status = subprocess.run(command, pass_fds=(directory,)).returncode
             if status:
+                if index == 1 and status > 0 and status not in (2, 130, 137, 143):
+                    return 2
                 return status
     return 0
 
@@ -113,7 +117,7 @@ def verify_cached_antlr(inputs):
         staging = runpy.run_path(str(inputs / 'stage-wheels.py'))
         pins = staging['requirements']((inputs / 'requirements.lock').read_bytes())
     except (OSError, ValueError, KeyError):
-        raise SystemExit('Cannot check runner wheels: the target lock could not be read or is invalid; no runner source lookup was started.') from None
+        raise SystemExit('Cannot check runner wheels: the target lock could not be read or is invalid.') from None
     matches = [(version, hashes) for (name, version), hashes in pins.items()
                if name == 'antlr4-python3-runtime']
     if len(matches) != 1:
@@ -124,20 +128,23 @@ def verify_cached_antlr(inputs):
         with staging['regular_file'](source) as archive:
             digest = hashlib.file_digest(archive, 'sha256').hexdigest()
     except FileNotFoundError:
-        return
+        return False
     except (OSError, ValueError):
         raise SystemExit('Cannot check runner wheels: the cached ANTLR source is not a readable regular file; it was preserved.') from None
     if digest not in hashes:
         raise SystemExit('Cannot check runner wheels: the cached ANTLR source does not match the target lock; it was preserved.')
+    return True
 
 
 def refuse_conflicting_wheels(inputs, locks):
     """Refuse corrupt compatible wheels only when no valid locked alternative exists."""
     staging = runpy.run_path(str(inputs / 'stage-wheels.py'))
     tags = set(sys_tags())
+    missing = False
     for lock, source_only in locks:
-        expected = {(name, Version(version)): hashes for (name, version), hashes in
-                    staging['requirements'](lock.read_bytes()).items() if name not in source_only}
+        pins = staging['requirements'](lock.read_bytes())
+        specifiers = {identity: SpecifierSet('==' + identity[1]) for identity in pins}
+        expected = {identity: hashes for identity, hashes in pins.items() if identity[0] not in source_only}
         valid = set()
         conflicts = {}
         for candidate in POOL.glob('*.whl'):
@@ -145,22 +152,29 @@ def refuse_conflicting_wheels(inputs, locks):
                 name, version, _, wheel_tags = parse_wheel_filename(candidate.name)
             except InvalidWheelFilename:
                 continue
-            identity = (name, version)
-            if identity not in expected or not tags.intersection(wheel_tags):
+            if not tags.intersection(wheel_tags):
+                continue
+            matching = [identity for identity in expected if identity[0] == name
+                        and specifiers[identity].contains(version, prereleases=True)]
+            if not matching:
                 continue
             try:
                 with staging['regular_file'](candidate) as wheel:
                     checksum = hashlib.file_digest(wheel, 'sha256').hexdigest()
             except (OSError, ValueError):
-                conflicts[identity] = (candidate.name, 'cannot be read as a regular file')
+                for identity in matching:
+                    conflicts[identity] = (candidate.name, 'cannot be read as a regular file')
                 continue
-            if checksum in expected[identity]:
-                valid.add(identity)
-            else:
-                conflicts[identity] = (candidate.name, 'does not match its lock')
+            for identity in matching:
+                if checksum in expected[identity]:
+                    valid.add(identity)
+                else:
+                    conflicts[identity] = (candidate.name, 'does not match its lock')
         for identity, (name, reason) in conflicts.items():
             if identity not in valid:
                 raise SystemExit(f'Cannot acquire wheels: cached wheel {name!r} {reason}; it was preserved.')
+        missing |= bool(expected.keys() - valid)
+    return missing
 
 
 def ensure_tool(inputs):
@@ -173,7 +187,7 @@ def ensure_tool(inputs):
         raise SystemExit(f'Cannot prepare the shared wheelhouse tool: acquisition exited with status {error.returncode}.') from None
 
 
-def main():
+def main(check_only=False):
     inputs = Path("/input")
     release = json.loads((inputs / "provider-core-release.json").read_text())
     native = sys.argv[2] == "native"
@@ -199,7 +213,8 @@ def main():
     else:
         index = 'https://pypi.org/simple'
         # The common pool must include the tool used by the provider image build.
-        ensure_tool(inputs)
+        if not check_only:
+            ensure_tool(inputs)
     offline = [sys.executable, '-I', '-m', 'pip', '--isolated', 'install', '--dry-run',
                '--ignore-installed', '--no-index', '--no-deps', '--no-cache-dir',
                '--require-hashes', '--only-binary=:all:', f'--find-links={POOL}',
@@ -207,8 +222,23 @@ def main():
     directory = os.open(POOL, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(directory, fcntl.LOCK_SH)
-        if native:
-            verify_cached_antlr(inputs)
+        tool_missing = False
+        if check_only and not native:
+            try:
+                pin = json.loads((inputs / 'wheelhouse-tool-release.json').read_text())
+                version, digest = pin['version'], pin['sha256']
+            except (OSError, ValueError, KeyError, TypeError):
+                raise SystemExit('Cannot check the shared wheelhouse tool: its release pin could not be read or is invalid.') from None
+            if not isinstance(version, str) or not isinstance(digest, str):
+                raise SystemExit('Cannot check the shared wheelhouse tool: its release pin is invalid.')
+            if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+                raise SystemExit('Cannot check the shared wheelhouse tool: its release pin is invalid.')
+            cached = runpy.run_path(str(inputs / 'acquire-wheelhouse-tool.py'))['cached']
+            try:
+                tool_missing = not cached(directory, f'wheelhouse-tool-{version}.pyz', digest)
+            except (OSError, ValueError):
+                raise SystemExit('Cannot check the shared wheelhouse tool: the cached file is unreadable or does not match the release pin; it was preserved.') from None
+        source_missing = native and not verify_cached_antlr(inputs)
         offline_result = (offline_native(inputs, directory) if native else
                           subprocess.run(offline, pass_fds=(directory,)).returncode)
         if offline_result not in (0, 2, 130, 137, 143) and offline_result > 0:
@@ -217,19 +247,27 @@ def main():
             if native:
                 locks.append((inputs / 'build-requirements.lock', set()))
             try:
-                refuse_conflicting_wheels(inputs, locks)
+                wheels_missing = refuse_conflicting_wheels(inputs, locks)
             except (OSError, ValueError, KeyError):
                 raise SystemExit('Cannot check cached wheels: the dependency locks or wheelhouse could not be read.') from None
+            if check_only and not (wheels_missing or source_missing):
+                raise SystemExit('Cannot check cached wheels: offline pip failed although compatible locked files are present.')
     finally:
         os.close(directory)
-    if offline_result == 0:
+    if offline_result == 0 and not (tool_missing or source_missing):
+        return
+    if offline_result == 0 and (tool_missing or source_missing):
+        if check_only:
+            raise SystemExit(3)
         return
     if offline_result == 2:
-        print('Offline wheel selection failed or was interrupted; no source lookup was started.', file=sys.stderr)
+        print('Offline wheel selection failed or was interrupted.', file=sys.stderr)
         raise SystemExit(2)
     if offline_result < 0 or offline_result in (130, 137, 143):
-        print('Offline wheel selection was interrupted; no source lookup was started.', file=sys.stderr)
+        print('Offline wheel selection was interrupted.', file=sys.stderr)
         raise SystemExit(128 - offline_result if offline_result < 0 else offline_result)
+    if check_only:
+        raise SystemExit(3)
     print('Offline selection did not complete; looking up the locked package sources.', file=sys.stderr)
     if native:
         ensure_tool(inputs)
@@ -264,8 +302,11 @@ def main():
 
 if __name__ == "__main__":
     try:
-        with routing(sys.argv[1]):
-            main()
+        if len(sys.argv) > 3 and sys.argv[3] == 'check':
+            main(check_only=True)
+        else:
+            with routing(sys.argv[1]):
+                main()
     except OSError as error:
         detail = os.strerror(error.errno) if error.errno else 'local I/O failed'
         raise SystemExit(f'Cannot prepare locked wheels: {detail}.') from None

@@ -19,7 +19,9 @@ for E01 and on ProArt for E02 and G01. Their maintained runner composition
 checks passed. These checks do not qualify the CUDA acquisition or build path.
 
 Provider acquisition first checks the complete pool offline under the shared
-pool lock. If packages are missing, the shared tool projects the existing
+pool lock in a network-disabled worker. A fully warm selection does not ask
+for a network interface. If locked files or the pinned tool are missing, the
+operator selects the route and the shared tool projects the existing
 requirements locks using package metadata and acquires the selected files. The
 projection is checked against the original lock when used. The SDK wheel also
 has to match its separately issued release pin. A conflicting cached file is
@@ -63,6 +65,9 @@ locked alternative exists; runner selection excludes ANTLR wheels because it
 requires the source. The pool lock is released before lookup, so a conflict
 introduced after this check can still lead to a network request. The shared
 publisher's no-clobber rule preserves that file.
+An independently missing file can justify acquisition even if pip also has a
+different failure. After acquisition the command checks offline once more and
+fails if the pool is still incomplete or pip still fails; it does not loop.
 The image retirement target also retains images with repository digest
 aliases, including two unused older runner images whose aliases match their
 own IDs. Their alias origin has not been established; the cleanup policy was
