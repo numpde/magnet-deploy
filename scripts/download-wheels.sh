@@ -104,12 +104,8 @@ for pooled_file in "$wheelhouse/"*.whl "$wheelhouse/"*.tar.gz; do
         printf '%s\n' 'Cannot prepare WHEELHOUSE: a package entry is not a regular file.' >&2
         exit 2
     }
-    [[ "$(stat -Lc '%u:%g' -- "$pooled_file")" == "$operator_uid:$operator_gid" ]] || {
-        printf '%s\n' 'Cannot prepare WHEELHOUSE: each package file must be owned by the selected operator UID and GID.' >&2
-        exit 2
-    }
-    chmod 0644 -- "$pooled_file" || {
-        printf '%s\n' 'Cannot prepare WHEELHOUSE: package files must be readable by non-root test workers.' >&2
+    [[ "$(stat -Lc '%u' -- "$pooled_file")" == "$operator_uid" && -r "$pooled_file" ]] || {
+        printf '%s\n' 'Cannot prepare WHEELHOUSE: each existing package file must be owned and readable by the selected operator.' >&2
         exit 2
     }
 done

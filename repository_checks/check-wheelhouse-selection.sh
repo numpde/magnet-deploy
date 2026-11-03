@@ -14,13 +14,14 @@ cleanup_work() {
 }
 trap cleanup_work EXIT
 fixture="$work/repo"
-mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/containers/provider" "$work/bin"
+mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/containers/provider" "$fixture/containers/runner-lock" "$work/bin"
 cp "$source_root/Makefile" "$source_root/requirements.lock" \
     "$source_root/provider-core-install.lock" "$source_root/provider-core-native-install.lock" \
-    "$source_root/provider-core-release.json" "$fixture/"
+    "$source_root/provider-core-release.json" "$source_root/wheelhouse-tool-release.json" "$fixture/"
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
-for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py wheelhouse-proxy.py container-identity-probe.sh provider-container-id-map.py test-base-image.sh select-docker-endpoint.py; do
+cp "$source_root/containers/runner-lock/torch-sources.json" "$fixture/containers/runner-lock/"
+for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py acquire-wheelhouse-tool.py provider-wheel-report.py stage-wheels.py wheelhouse-proxy.py container-identity-probe.sh provider-container-id-map.py test-base-image.sh select-docker-endpoint.py; do
     cp "$source_root/scripts/$name" "$fixture/scripts/"
 done
 
@@ -246,6 +247,16 @@ grep -Fxq 'native # selection: first_runner/cpu-x86_64' "$SELECTION_LOG"
 grep -Fxq 'native # selection: newly_declared/added-target' "$SELECTION_LOG"
 [[ "$(<"$fixture/cache/probe-1.0-py3-none-any.whl")" == complete-wheel-bytes ]]
 
+: > "$SELECTION_LOG"
+printf '%s\n' 'preserved existing bytes' > "$fixture/cache/existing-1.0-py3-none-any.whl"
+chmod 0444 "$fixture/cache/existing-1.0-py3-none-any.whl"
+make --no-print-directory -C "$fixture" packages/wheelhouse \
+    RUNNER=first_runner TARGET=cpu-x86_64 WHEELHOUSE=cache NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test > "$work/existing.log" 2>&1
+[[ "$(stat -c '%a' "$fixture/cache/existing-1.0-py3-none-any.whl")" == 444 && \
+   "$(<"$fixture/cache/existing-1.0-py3-none-any.whl")" == 'preserved existing bytes' ]] || {
+    printf '%s\n' 'Existing readable wheel bytes or permissions were changed.' >&2
+    exit 2
+}
 : > "$SELECTION_LOG"
 if make --no-print-directory -C "$fixture" packages/wheelhouse \
     RUNNER=first_runner TARGET=added-target WHEELHOUSE=unsupported NETWORK_INTERFACE=system DOCKER_CONTEXT=selection-test \
