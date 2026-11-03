@@ -46,9 +46,10 @@ automatic reconciliation is not implemented.
 The provider image built and was deployed on both hosts with tool v0.5.8. The
 later streamed CPU runner and provider images were deployed on ProArt; its
 provider and three runners were ready with no container restarts or OOM kills
-at the post-rollout check. The local deployment still awaits its E02 and
-provider builds. Tool v0.5.9 is pinned, and a maintained local warm-pool
-acquisition passed with it. The E01 CPU native warm pool also
+at the post-rollout check. The local provider and two runners also reached
+ready with no restarts or OOM kills. Tool v0.5.11 is pinned for future
+acquisition; the running images retain their qualified v0.5.9 build inputs.
+A maintained local warm-pool acquisition passed with v0.5.9. The E01 CPU native warm pool also
 passed using its target Python. A synthetic real-pip check verified source-only
 selection and that a corrupt pool file was not changed. The shared tool's own
 tests cover partial-pool reuse and no-clobber publication; Magnet's complete
@@ -59,6 +60,10 @@ a corrupt cached artifact is found. Hash checks and no-clobber publication
 still prevent that lookup from replacing the conflicting cached file. A
 structured distinction between an incomplete pool and a corrupt one remains
 open; parsing pip's diagnostic text would make it depend on incidental prose.
+The image retirement target also retains images with repository digest
+aliases, including two unused older runner images whose aliases match their
+own IDs. Their alias origin has not been established; the cleanup policy was
+not bypassed.
 The first ProArt update attempt failed before stopping the old provider because
 the identity probe's expected process token was not observed; a retry passed.
 Probe startup timing is a possible cause, but the original process command line
