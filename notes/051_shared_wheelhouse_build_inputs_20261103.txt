@@ -18,6 +18,13 @@ locked source archive. Real CPU builds using this path passed on both hosts
 for E01 and on ProArt for E02 and G01. Their maintained runner composition
 checks passed. These checks do not qualify the CUDA acquisition or build path.
 
+The test-image dependency base also uses the shared stream, with no copied
+wheel staging directory. When PROVIDER_CORE_ARTIFACTS is selected, offline pip
+must select that bundle's exact SDK wheel; the stream verifies its captured
+release hash directly from the bundle. Other selected wheels come from the
+shared pool. A missing or mismatched explicit bundle does not fall back to the
+pool.
+
 Provider acquisition first checks the complete pool offline under the shared
 pool lock in a network-disabled worker. A fully warm selection does not ask
 for a network interface. If locked files or the pinned tool are missing, the

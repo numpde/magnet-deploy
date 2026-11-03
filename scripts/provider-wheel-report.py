@@ -23,7 +23,7 @@ class ToolPinInvalid(ValueError):
     pass
 
 
-def report():
+def report(bundle_name=None, bundle_sha256=None):
     pool = Path('/pool')
     directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -37,6 +37,11 @@ def report():
                 '--report', str(report), '-r', '/input/requirements.lock',
                 '-r', '/input/provider-core-install.lock',
             ]
+            if bundle_name is not None:
+                if (not re.fullmatch(r'provider_core-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any\.whl', bundle_name)
+                        or not re.fullmatch(r'[0-9a-f]{64}', bundle_sha256 or '')):
+                    raise ValueError('invalid explicit SDK wheel identity')
+                command.append(f'file:///bundle/{bundle_name}#sha256={bundle_sha256}')
             subprocess.run(command, check=True, stdout=sys.stderr, pass_fds=(directory,))
             sys.stdout.buffer.write(report.read_bytes())
     finally:
@@ -80,15 +85,18 @@ def capture_tool(pool, pin, destination):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 1:
+    if len(sys.argv) == 1 or (len(sys.argv) == 4 and sys.argv[1] == 'bundle'):
         try:
-            report()
+            report(*(sys.argv[2:] if len(sys.argv) == 4 else ()))
         except subprocess.CalledProcessError as error:
             print(f'Cannot select provider wheels: offline pip exited with status {error.returncode}; its diagnostic is shown above.', file=sys.stderr)
             sys.exit(error.returncode if 0 < error.returncode < 256 else 1)
         except OSError as error:
             detail = os.strerror(error.errno) if error.errno else 'local I/O failed'
             print(f'Cannot select provider wheels: {detail}.', file=sys.stderr)
+            sys.exit(2)
+        except ValueError:
+            print('Cannot select provider wheels: the explicit SDK wheel identity is invalid.', file=sys.stderr)
             sys.exit(2)
     elif len(sys.argv) == 4 and sys.argv[1] in ('verify', 'verify-native'):
         try:

@@ -9,12 +9,52 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 helper = runpy.run_path('/reviewed-root/scripts/provider-wheel-report.py')
 
 
 class ProviderWheelReportTests(unittest.TestCase):
+    def test_explicit_bundle_wins_over_pool_and_cannot_fall_back(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pool, bundle = root / 'pool', root / 'bundle'
+            pool.mkdir()
+            bundle.mkdir()
+
+            def wheel(path, name):
+                with zipfile.ZipFile(path, 'w') as archive:
+                    info = f'{name}-1.0.dist-info'
+                    archive.writestr(f'{info}/METADATA', f'Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n')
+                    archive.writestr(f'{info}/WHEEL', 'Wheel-Version: 1.0\nGenerator: fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+                    archive.writestr(f'{info}/RECORD', '')
+
+            core = bundle / 'testcore-1.0-py3-none-any.whl'
+            dependency = pool / 'testdep-1.0-py3-none-any.whl'
+            wheel(core, 'testcore')
+            core.chmod(0o600)
+            wheel(dependency, 'testdep')
+            digest = sha256(core.read_bytes()).hexdigest()
+            decoy = pool / core.name
+            decoy.write_bytes(b'invalid pool decoy')
+            (root / 'core.lock').write_text(f'testcore==1.0 \\\n    --hash=sha256:{digest}\n')
+            (root / 'dependencies.lock').write_text(f'testdep==1.0 \\\n    --hash=sha256:{sha256(dependency.read_bytes()).hexdigest()}\n')
+            report = root / 'report.json'
+            command = [sys.executable, '-I', '-m', 'pip', '--isolated', 'install', '--dry-run',
+                       '--ignore-installed', '--no-index', '--no-deps', '--no-cache-dir', '--require-hashes',
+                       '--find-links', str(pool), '--report', str(report), '-r', str(root / 'core.lock'),
+                       '-r', str(root / 'dependencies.lock'), core.as_uri() + '#sha256=' + digest]
+            self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            origins = [item['download_info']['url'] for item in json.loads(report.read_text())['install']]
+            self.assertIn(core.as_uri(), origins)
+            self.assertEqual(decoy.read_bytes(), b'invalid pool decoy')
+            decoy.write_bytes(core.read_bytes())
+            core.write_bytes(b'wrong bundle')
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            core.unlink()
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

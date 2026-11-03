@@ -423,22 +423,7 @@ packages/wheelhouse:
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
 test-image/base/build:
-	@$(NON_ROOT_GUARD); \
-	source scripts/image-operation-lock.sh; hold_image_operation_lock "$(CURDIR)"; \
-	source scripts/operator-input.sh; \
-	resolve_wheelhouse_input wheelhouse; \
-	core_artifact_args=(); \
-	if [[ "$${PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN}" != undefined ]]; then \
-		resolve_operator_input core_artifacts PROVIDER_CORE_ARTIFACTS \
-			"$${PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN}" "$${PROVIDER_CORE_ARTIFACTS_INPUT}"; \
-		core_artifact_args=(--provider-core-artifacts "$$core_artifacts"); \
-	fi; \
-	context="$$(mktemp -d)"; trap 'rm -rf -- "$$context"' EXIT; \
-	cp pyproject.toml requirements.lock provider-core-install.lock provider-core-release.json "$$context/"; \
-	cp containers/test/Dockerfile.base "$$context/Dockerfile"; \
-	python3 -B -P scripts/stage-wheels.py "$$context" "$$wheelhouse" "$${core_artifact_args[@]}"; \
-	$(DOCKER_COMMAND) build --pull=false --network none --file "$$context/Dockerfile" \
-		--tag "$(TEST_BASE_IMAGE)" "$$context"
+	@$(NON_ROOT_GUARD); bash scripts/test-base-build.sh
 
 # One shared prerequisite rebuilds current checkout content exactly once per
 # Make invocation. Focused targets remain safe alone; one aggregate no longer
@@ -696,7 +681,7 @@ check/runner-selector:
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
 		goal=provider/image/build; \
-		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot stage wheels'; fi; \
+		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot build the test base'; fi; \
 		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
 		if make_after_test_context_selection "$$goal" "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid operation input unexpectedly reached provider image preparation.' >&2; exit 2; \

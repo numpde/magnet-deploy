@@ -150,3 +150,38 @@ print("\t".join(str(value[key]) for key in keys))
 ' <<< "$identity_json")" || return
     printf '%s\n' "$identity_values"
 )
+
+reconcile_wheelhouse_identity_probe() (
+    [[ $# -eq 5 ]] || return 2
+    local deployment=$1 project=$2 name=$3 operation=$4 purpose=$5
+    local record status=0
+    record="$(docker ps -a --no-trunc --filter "name=^/$name$" \
+        --format '{{.ID}}\t{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "io.magnet.operation"}}')" || status=$?
+    (( status == 0 )) || {
+        printf 'Cannot reconcile %s: Docker could not inspect reserved container %s. The requested operation was not started.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+    [[ -n "$record" ]] || return 0
+    local container_id observed_name observed_project service oneoff checkout
+    local observed_deployment observed_operation extra
+    IFS=$'\t' read -r container_id observed_name observed_project service \
+        oneoff checkout observed_deployment observed_operation extra <<< "$record"
+    [[ "$record" != *$'\n'* && "$container_id" =~ ^[0-9a-f]{64}$ && \
+        "$observed_name" == "$name" && "$observed_project" == "$project" && \
+        "$service" == wheelhouse && "$oneoff" == True && \
+        "$checkout" == "$repo_root" && "$observed_deployment" == "$deployment" && \
+        "$observed_operation" == "$operation" && -z "${extra:-}" ]] || {
+        printf 'Cannot reconcile %s: reserved container name %s is occupied by foreign or malformed state. No container was removed.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+    docker rm -f "$container_id" >/dev/null || {
+        printf 'Cannot reconcile %s: exact probe container %s could not be removed. The requested operation was not started.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+    local remaining
+    remaining="$(docker ps -aq --no-trunc --filter "name=^/$name$")" || status=$?
+    [[ "$status" == 0 && -z "$remaining" ]] || {
+        printf 'Cannot reconcile %s: probe container %s remains or its removal could not be confirmed. The requested operation was not started.\n' "$purpose" "$name" >&2
+        exit 2
+    }
+)
