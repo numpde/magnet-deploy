@@ -53,6 +53,12 @@ passed using its target Python. A synthetic real-pip check verified source-only
 selection and that a corrupt pool file was not changed. The shared tool's own
 tests cover partial-pool reuse and no-clobber publication; Magnet's complete
 partial-pool and CUDA acquisition paths have not yet been qualified.
+An offline pip failure does not distinguish a missing file from a hash
+mismatch: the acquisition wrapper can therefore attempt a source lookup after
+a corrupt cached artifact is found. Hash checks and no-clobber publication
+still prevent that lookup from replacing the conflicting cached file. A
+structured distinction between an incomplete pool and a corrupt one remains
+open; parsing pip's diagnostic text would make it depend on incidental prose.
 The first ProArt update attempt failed before stopping the old provider because
 the identity probe's expected process token was not observed; a retry passed.
 Probe startup timing is a possible cause, but the original process command line
