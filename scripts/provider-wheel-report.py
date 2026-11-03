@@ -43,10 +43,10 @@ def report():
         os.close(directory)
 
 
-def verify_selection(context, selection):
+def verify_selection(context, selection, *, native=False):
     """Bind the selected SDK wheel to its captured release pin."""
     context = Path(context)
-    release = runpy.run_path(str(context / 'scripts/stage-wheels.py'))['verify_release'](context)[0]
+    release = runpy.run_path(str(context / 'scripts/stage-wheels.py'))['verify_release'](context, native=native)[0]
     entries = json.loads(Path(selection).read_text())
     name = f"provider_core-{release['version']}-py3-none-any.whl"
     matching = [entry for entry in entries if entry['filename'] == name]
@@ -90,11 +90,12 @@ if __name__ == '__main__':
             detail = os.strerror(error.errno) if error.errno else 'local I/O failed'
             print(f'Cannot select provider wheels: {detail}.', file=sys.stderr)
             sys.exit(2)
-    elif len(sys.argv) == 4 and sys.argv[1] == 'verify':
+    elif len(sys.argv) == 4 and sys.argv[1] in ('verify', 'verify-native'):
         try:
-            verify_selection(sys.argv[2], sys.argv[3])
+            verify_selection(sys.argv[2], sys.argv[3], native=sys.argv[1] == 'verify-native')
         except (OSError, ValueError, KeyError, TypeError):
-            print('Cannot capture provider image inputs: the source or selected SDK release could not be verified. No image build was started.', file=sys.stderr)
+            component = 'runner' if sys.argv[1] == 'verify-native' else 'provider'
+            print(f'Cannot capture {component} image inputs: the source or selected SDK release could not be verified. No image build was started.', file=sys.stderr)
             sys.exit(2)
     elif len(sys.argv) == 5 and sys.argv[1] == 'tool':
         try:

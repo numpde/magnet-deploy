@@ -1,6 +1,7 @@
 """Check target lock selection and shared wheelhouse handoff."""
 
 from hashlib import sha256
+from contextlib import redirect_stdout
 import io
 import os
 from pathlib import Path
@@ -69,6 +70,16 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
             finally:
                 os.close(directory)
             self.assertEqual(before, {path.name: (path.stat().st_ino, sha256(path.read_bytes()).hexdigest()) for path in pool.iterdir()})
+            runner_report = runpy.run_path('/reviewed-root/scripts/runner-wheel-report.py')['report']
+            original_path = Path
+            output = io.StringIO()
+            with patch.dict(runner_report.__globals__, {'Path': lambda value: pool if value == '/pool' else inputs if value == '/input' else original_path(value)}), redirect_stdout(output):
+                runner_report()
+            reports = json.loads(output.getvalue())
+            self.assertEqual(set(reports), {'build', 'science', 'sdk'})
+            for name in reports:
+                self.assertEqual(len(reports[name]['install']), 1)
+            self.assertTrue(reports['science']['install'][0]['download_info']['url'].endswith('antlr4-python3-runtime-4.9.3.tar.gz'))
             issued_source = source.read_bytes()
             source.write_bytes(issued_source + b'corrupt')
             conflicting = source.read_bytes()

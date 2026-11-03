@@ -22,3 +22,7 @@ models/e_01_jvae_nmrexp/runner/test_serving_worker.py
 provider-core-native-install.lock
 provider-core-release.json
 scripts/install-native-sdk.py
+scripts/provider-wheel-report.py
+scripts/runner-wheel-report.py
+scripts/stage-wheels.py
+wheelhouse-tool-release.json

@@ -51,9 +51,12 @@ case "$role" in
         component=provider
         ;;
     runner)
-        [[ "$action" != materialize-stream ]] || fail 'streamed capture currently supports provider inputs only'
         if [[ "$action" == id ]]; then
             [[ $# -eq 6 ]] || fail 'runner image input id requires RUNNER and TARGET'
+        elif [[ "$action" == materialize-stream ]]; then
+            [[ $# -eq 8 ]] || fail 'streamed runner capture requires RUNNER, TARGET, destination and source allowlist.'
+            destination=$7
+            allowlist=$8
         else
             [[ $# -eq 7 ]] || fail 'runner image input materialization requires RUNNER, TARGET, and destination'
             destination=$7
@@ -306,14 +309,14 @@ if [[ "$action" == materialize || "$action" == materialize-stream ]]; then
             printf '%s\t%s\t%s\n' "${materialized_paths[$index]}" \
                 "${materialized_modes[$index]}" "${materialized_oids[$index]}" >> "$work/source-records"
         done
-        GIT_NO_REPLACE_OBJECTS=1 python3 -I - "$repo_root" "$destination" "$work/source-records" "$allowlist" <<'PY'
+        GIT_NO_REPLACE_OBJECTS=1 python3 -I - "$repo_root" "$destination" "$work/source-records" "$allowlist" "$role" <<'PY'
 import hashlib, json, pathlib, subprocess, sys
-repo, destination, records, output = sys.argv[1:]
+repo, destination, records, output, role = sys.argv[1:]
 entries = []
 for record in pathlib.Path(records).read_text().splitlines():
     path, mode, oid = record.split('\t')
     data = subprocess.check_output(['git', '-C', repo, 'cat-file', 'blob', oid])
-    entries.append({'path': str(pathlib.Path(destination) / path), 'destination': 'source/' + path,
+    entries.append({'path': str(pathlib.Path(destination) / path), 'destination': ('source/' if role == 'provider' else '') + path,
                     'sha256': hashlib.sha256(data).hexdigest(), 'executable': mode == '100755'})
 with open(output, 'x') as stream:
     json.dump(entries, stream, sort_keys=True)

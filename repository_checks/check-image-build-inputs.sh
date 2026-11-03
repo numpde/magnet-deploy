@@ -46,6 +46,7 @@ for script in \
     image-operation-lock.sh \
     stage-wheels.py \
     provider-wheel-report.py \
+    runner-wheel-report.py \
     check-product-runner-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
@@ -179,7 +180,7 @@ write_fixture products/default/provider/image-inputs.txt \
     $'products/default/provider/product.py\nproducts/default/provider/pyproject.toml\n'
 write_fixture products/default/provider/product.py $'PRODUCT=1\n'
 write_fixture products/default/provider/pyproject.toml $'[project]\nname="fixture-product"\n'
-write_fixture models/test_runner/runner/Dockerfile.runner $'FROM scratch\n'
+write_fixture models/test_runner/runner/Dockerfile.runner $'FROM docker.io/library/python:fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
 write_fixture models/test_runner/runner/check-inputs.sh \
     $'#!/usr/bin/env bash\nset -euo pipefail\nprintf \'%s\\n\' "$*" >> "${FAKE_RUNNER_CHECK_LOG:?}"\nif [[ -n ${FAKE_RUNNER_CHECK_MUTATE_PATH:-} ]]; then\n    printf \'\\n# runner-check drift\\n\' >> "$FAKE_RUNNER_CHECK_MUTATE_PATH"\nfi\nif [[ -n ${FAKE_RUNNER_CHECK_COMMIT_REPO:-} ]]; then\n    git -C "$FAKE_RUNNER_CHECK_COMMIT_REPO" commit --quiet --allow-empty -m \'concurrent clean revision\'\nfi\nexit "${FAKE_RUNNER_CHECK_STATUS:-0}"\n'
 chmod 0755 "$fixture/models/test_runner/runner/check-inputs.sh"
@@ -190,9 +191,9 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-native-install.lock\nprovider-core-release.json\nshared/protocol.py\n'
+    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-native-install.lock\nprovider-core-release.json\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
-write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
+write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
     $'services:\n  runner: {}\n'
 write_fixture models/test_runner/runner/targets/cuda/requirements.lock $'cuda==1 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
@@ -530,16 +531,6 @@ run_provider_build() {
     set -e
 }
 
-assert_captured_context_removed() {
-    local build_command=$1 expected_dockerfile=$2
-    read -ra arguments <<< "$build_command"
-    local context=${arguments[-1]}
-    [[ "$context" == "$build_tmp/"* && ! -e "$context" && \
-        "$build_command" == *"--file $context/$expected_dockerfile"* && \
-        -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
-        fail "image build context was not removed: $context"
-}
-
 for product_input in \
     'PRODUCT_INPUT_ORIGIN=environment' \
     'PRODUCT_INPUT_ORIGIN=file' \
@@ -643,7 +634,7 @@ run_provider_build FAKE_DOCKER_BUILD_STATUS=7
 mapfile -t build_commands < "$docker_log"
 [[ "$build_status" == 7 && ! -s "$build_stdout" && \
     ${#build_commands[@]} -eq 2 && \
-    "$(<"$build_stderr")" == *'identity was not verified'* ]] ||
+    "$(<"$build_stderr")" == *'no new input tag was published'* ]] ||
     fail 'provider build failure did not preserve its unverified effect state'
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'failed provider build capture was not removed'
 
@@ -651,7 +642,7 @@ run_provider_build FAKE_DOCKER_IMAGE_INPUT_ID="sha256:$(printf 'f%.0s' {1..64})"
 mapfile -t build_commands < "$docker_log"
 [[ "$build_status" == 2 && ! -s "$build_stdout" && \
     ${#build_commands[@]} -eq 3 && \
-    "$(<"$build_stderr")" == *'Docker reported success'* ]] ||
+    "$(<"$build_stderr")" == *'built image did not yield its expected identity'* ]] ||
     fail 'provider build accepted an unverified content-selected tag'
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'unverified provider capture was not removed'
 
@@ -717,20 +708,20 @@ run_runner_build
 mapfile -t build_commands < "$docker_log"
 [[ "$runner_build_status" == 0 && ! -s "$runner_stderr" && \
     "$(<"$runner_check_log")" == '--target cpu' && \
-    ${#build_commands[@]} -eq 2 && \
-    "${build_commands[0]}" == *"build --pull=false --network none --platform linux/amd64"* && \
-    "${build_commands[0]}" == *"--build-arg RUNNER_TARGET=cpu"* && \
-    "${build_commands[0]}" == *"--build-arg RUNNER_REF=test_runner"* && \
-    "${build_commands[0]}" == *"--build-arg RUNNER_CONTRACT_ID=fixture.test-runner.v1"* && \
-    "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
-    "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$cpu_id"* && \
-    "${build_commands[0]}" == *"--tag $runner_reference"* && \
-    "${build_commands[1]}" == "image inspect "*" $runner_reference" && \
+    ${#build_commands[@]} -eq 6 && \
+    "${build_commands[0]}" == *'run --rm --cidfile '* && \
+    "${build_commands[1]}" == *"build --pull=false --network none --platform linux/amd64"* && \
+    "${build_commands[1]}" == *"--build-arg RUNNER_TARGET=cpu"* && \
+    "${build_commands[1]}" == *"--build-arg RUNNER_REF=test_runner"* && \
+    "${build_commands[1]}" == *"--build-arg RUNNER_CONTRACT_ID=fixture.test-runner.v1"* && \
+    "${build_commands[1]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
+    "${build_commands[1]}" == *"--build-arg IMAGE_INPUT_ID=$cpu_id"* && \
+    "${build_commands[1]}" == *'--file models/test_runner/runner/Dockerfile.runner -'* && \
+    "${build_commands[4]}" == "tag sha256:0000000000000000000000000000000000000000000000000000000000000001 $runner_reference" && \
     "$(<"$runner_stdout")" == \
         "built and verified $runner_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$cpu_id" ]] ||
-    fail 'runner build did not publish and verify its exact selected target'
-assert_captured_context_removed \
-    "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+    { printf 'runner status: %s\n' "$runner_build_status" >&2; cat "$runner_stderr" "$docker_log" >&2; fail 'runner build did not publish and verify its exact selected target'; }
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'runner stream capture was not removed'
 
 run_runner_build FAKE_RUNNER_CHECK_STATUS=7
 [[ "$runner_build_status" == 7 && ! -s "$runner_stdout" && \
@@ -757,21 +748,19 @@ git -C "$fixture" restore -- unrelated.txt
 run_runner_build FAKE_DOCKER_BUILD_STATUS=124
 mapfile -t build_commands < "$docker_log"
 [[ "$runner_build_status" == 124 && ! -s "$runner_stdout" && \
-    ${#build_commands[@]} -eq 1 && \
-    "$(<"$runner_stderr")" == *'identity was not verified'* && \
+    ${#build_commands[@]} -eq 2 && \
+    "$(<"$runner_stderr")" == *'no new input tag was published'* && \
     "$(<"$runner_stderr")" == *'outer deadline 6h'* ]] ||
     fail 'runner build did not preserve its six-hour deadline failure'
-assert_captured_context_removed \
-    "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'runner stream capture was not removed'
 
 run_runner_build FAKE_DOCKER_RUNNER_TARGET=cuda
 mapfile -t build_commands < "$docker_log"
 [[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
-    ${#build_commands[@]} -eq 2 && \
+    ${#build_commands[@]} -eq 3 && \
     "$(<"$runner_stderr")" == *'requires target cpu'* ]] ||
     fail 'runner build accepted an image with the wrong target label'
-assert_captured_context_removed \
-    "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+[[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'runner stream capture was not removed'
 
 run_runner_build FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.other-contract.v1
 [[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
@@ -1943,7 +1932,11 @@ printf '%s\n' \
     models/test_runner/runner/targets/cpu/requirements.lock \
     provider-core-native-install.lock \
     provider-core-release.json \
-    shared/protocol.py > "$work/expected-paths"
+    scripts/provider-wheel-report.py \
+    scripts/runner-wheel-report.py \
+    scripts/stage-wheels.py \
+    shared/protocol.py \
+    wheelhouse-tool-release.json > "$work/expected-paths"
 find "$work/context" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort \
     > "$work/actual-paths"
 diff -u "$work/expected-paths" "$work/actual-paths" ||

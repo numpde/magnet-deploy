@@ -70,6 +70,7 @@ scripts/*
 !scripts/download-wheels.py
 !scripts/acquire-wheelhouse-tool.py
 !scripts/provider-wheel-report.py
+!scripts/runner-wheel-report.py
 !scripts/install-native-sdk.py
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh

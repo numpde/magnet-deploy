@@ -128,7 +128,10 @@ fi
 if [ "${1:-}" = run ]; then
     case " $* " in
         *' /input/report.py '*)
-            printf '{}\n'
+            case " $* " in
+                *runner-wheel-report.py*) printf '{"build":{},"science":{},"sdk":{}}\n' ;;
+                *) printf '{}\n' ;;
+            esac
             exit "${FAKE_PROVIDER_REPORT_STATUS:-0}"
             ;;
         *'/provider_process_fixture.py init /out '*)

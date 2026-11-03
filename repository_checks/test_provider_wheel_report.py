@@ -43,6 +43,22 @@ class ProviderWheelReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection)
 
+    def test_native_selection_requires_native_release_lock_and_exact_wheel(self):
+        native_lock = self.context / 'provider-core-native-install.lock'
+        native_lock.write_bytes(self.lock)
+        release_path = self.context / 'provider-core-release.json'
+        release = json.loads(release_path.read_text())
+        release['native_install_lock_sha256'] = sha256(self.lock).hexdigest()
+        release_path.write_text(json.dumps(release))
+        helper['verify_selection'](self.context, self.selection, native=True)
+        native_lock.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            helper['verify_selection'](self.context, self.selection, native=True)
+        native_lock.write_bytes(self.lock)
+        self.selection.write_text(json.dumps([self.entry | {'sha256': 'b' * 64}]))
+        with self.assertRaises(ValueError):
+            helper['verify_selection'](self.context, self.selection, native=True)
+
     def test_tool_copy_is_the_verified_pinned_bytes(self):
         pool = self.root / 'pool'
         pool.mkdir()

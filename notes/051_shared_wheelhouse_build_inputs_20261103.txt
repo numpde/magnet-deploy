@@ -11,6 +11,13 @@ so they are not retained in the final provider image layers.
 Docker may fetch the pinned Python base if it is absent locally; the selection
 worker itself has no network access and does not download dependencies.
 
+The runner build uses its pinned target Python to select its build backend,
+scientific requirements and native SDK separately. The shared tool combines
+those selections into the streamed build input; ANTLR is selected as the
+locked source archive. The source implementation and synthetic offline
+selection checks exist, but a real streamed runner image build remains to be
+qualified.
+
 Provider acquisition first checks the complete pool offline under the shared
 pool lock. If packages are missing, the shared tool projects the existing
 requirements locks using package metadata and acquires the selected files. The
@@ -44,7 +51,6 @@ local warm-pool acquisition passed with it. The E01 CPU native warm pool also
 passed using its target Python. A synthetic real-pip check verified source-only
 selection and that a corrupt pool file was not changed. The shared tool's own
 tests cover partial-pool reuse and no-clobber publication; Magnet's complete
-partial-pool and CUDA acquisition paths have not yet been qualified. Native
-runner image builds still stage candidate wheels and remain to be migrated.
+partial-pool and CUDA acquisition paths have not yet been qualified.
 The running provider images have not been replaced solely for the
 acquisition-tool update.
