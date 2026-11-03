@@ -2,6 +2,7 @@
 
 import copy
 import fcntl
+from datetime import datetime, timedelta, timezone
 from contextlib import redirect_stdout
 import io
 import json
@@ -52,6 +53,7 @@ def _image(number, *, role="provider", input_id=_OLD_INPUT, tags=None):
         canonical = "magnet-deploy/python-unit-test:local" if role == "test" else _TEST_BASE
     return {
         "Id": "sha256:" + f"{number:064x}",
+        "Created": "2020-01-01T00:00:00Z",
         "RepoTags": [canonical] if tags is None else tags,
         "RepoDigests": [],
         "Config": {"Labels": labels},
@@ -61,6 +63,19 @@ def _image(number, *, role="provider", input_id=_OLD_INPUT, tags=None):
 class ImageRetirementSelectionTests(unittest.TestCase):
     def choose(self, *images, protected=()):
         return _SELECT(list(images), set(protected), {_CURRENT_INPUT}, _TEST_BASE)
+
+    def test_recent_and_future_images_are_retained(self):
+        recent, future = _image(1), _image(2, role="test", tags=[])
+        recent["Created"] = (datetime.now(timezone.utc) - timedelta(hours=23)).isoformat()
+        future["Created"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        self.assertEqual(self.choose(recent, future), [])
+
+    def test_recent_image_with_invalid_identity_blocks_retirement(self):
+        recent = _image(2)
+        recent["Created"] = datetime.now(timezone.utc).isoformat()
+        recent["Config"]["Labels"]["io.magnet.image.input-id"] = _PRIVATE
+        with self.assertRaises(_REFUSED):
+            self.choose(_image(1), recent)
 
     def test_old_canonical_runtime_images_are_eligible_but_current_inputs_are_retained(self):
         old_provider = _image(1)
@@ -130,6 +145,8 @@ class ImageRetirementSelectionTests(unittest.TestCase):
     def test_malformed_owned_metadata_refuses_the_entire_selection_without_private_values(self):
         valid = _image(1)
         alterations = (
+            lambda image: image.pop("Created"),
+            lambda image: image.update(Created="2020-01-01T00:00:00"),
             lambda image: image.update(Id=_PRIVATE),
             lambda image: image.update(RepoTags=_PRIVATE),
             lambda image: image.update(RepoTags=[42]),
@@ -267,6 +284,8 @@ class RecordingImagePorts:
 
     def __call__(self, arguments, **options):
         arguments = list(arguments)
+        if arguments[:3] == ["docker", "--host", "unix:///fixture.sock"]:
+            arguments = ["docker", *arguments[3:]]
         self.calls.append(arguments)
         output, status = self.reply(arguments)
         options["stdout"].write(output.encode())
@@ -338,8 +357,16 @@ class ImageRetirementOrchestrationTests(unittest.TestCase):
         self.ports = RecordingImagePorts(self.root, [self.old, self.other])
 
     def run_retirement(self):
-        with patch.object(_RETIRE["subprocess"], "run", self.ports), redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ, {"MAGNET_DOCKER_ENDPOINT": "unix:///fixture.sock"}), \
+                patch.object(_RETIRE["subprocess"], "run", self.ports), redirect_stdout(io.StringIO()):
             _RETIRE["retire"](self.root)
+
+    def test_missing_selected_endpoint_refuses_before_inspection(self):
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(_RETIRE["subprocess"], "run", self.ports):
+            with self.assertRaises(_REFUSED):
+                _RETIRE["retire"](self.root)
+        self.assertEqual(self.ports.calls, [])
 
     def saved_recipe(self):
         recipe = self.root / "secrets/deployments/stopped/bundles/generation-retained/compose.yml"

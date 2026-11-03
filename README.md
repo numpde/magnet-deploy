@@ -181,16 +181,21 @@ images, or operator-owned secrets is a separate administrative decision. Use
 resources to be reviewed and removed explicitly.
 
 Retire obsolete provider, runner and labelled test images with
-`make packages/images/retire`. Successful `provider/deployment/up` also invokes
-that same operation after releasing its deployment locks. If retirement cannot
-finish, the deployment remains successful and the command tells you to retry
-the retirement target separately.
+`make packages/images/retire`. Successful image builds, test-image preparation,
+and `provider/deployment/up` also invoke that operation after releasing their
+image locks. If retirement cannot finish, the completed build or deployment
+remains successful and the command tells you how to retry retirement.
 
 Retirement preserves images referenced by any container, every retained frozen
 deployment recipe in this checkout (including stopped deployments), and the current committed
 product/runner inputs and test-image references. It removes only positively
 owned obsolete images, without force or parent-image pruning. Volumes,
 wheelhouses, build caches and unrelated images are outside this operation.
+Images less than 24 hours old are also retained. Docker's creation time is not
+the time a cached image was last tagged, so this is an age buffer, not a
+24-hour reservation after each build. Retain a staged image through a saved
+deployment recipe or a separate intentional alias when its inputs may stop
+being current before deployment.
 Unlabelled historical test images and images with unfamiliar aliases are kept.
 
 Use one canonical checkout for this image family on the selected Docker engine.

@@ -6,6 +6,7 @@ import pty
 import re
 import select
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -48,7 +49,7 @@ class DockerContextTests(unittest.TestCase):
             "elif command[:2] == ['image', 'inspect']:\n"
             "    print('" + IMAGE_ID + "')\n"
             "elif command[:1] == ['compose']:\n"
-            "    raise SystemExit(0)\n"
+            "    raise SystemExit(int(os.environ.get('FAKE_BUILD_STATUS', '0')) if 'build' in command else 0)\n"
             "elif command[:2] == ['volume', 'create']:\n"
             "    print('fake-volume')\n"
             "elif command[:1] == ['create']:\n"
@@ -67,6 +68,30 @@ class DockerContextTests(unittest.TestCase):
             "    raise SystemExit(91)\n"
         )
         docker.chmod(0o755)
+        python = self.bin / "python3"
+        python.write_text(
+            f"#!{sys.executable}\n"
+            "import fcntl, os, sys\n"
+            "if sys.argv[-1].endswith('/scripts/retire-images.py'):\n"
+            "    fd = os.open(os.getcwd(), os.O_RDONLY | os.O_DIRECTORY)\n"
+            "    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "    with open(os.environ['FAKE_RETIRE_LOG'], 'a') as log: log.write('retire\\n')\n"
+            "    sys.exit(int(os.environ.get('FAKE_RETIRE_STATUS', '0')))\n"
+            f"os.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n"
+        )
+        python.chmod(0o755)
+        bash = self.bin / "bash"
+        bash.write_text(
+            "#!/bin/bash\n"
+            "if [[ ${1:-} == scripts/test-base-build.sh ]]; then\n"
+            "    exec 9<.\n"
+            "    flock --shared 9\n"
+            "    printf 'build\\n' >> \"$FAKE_BASE_LOG\"\n"
+            "    exit \"${FAKE_BASE_STATUS:-0}\"\n"
+            "fi\n"
+            "exec /bin/bash \"$@\"\n"
+        )
+        bash.chmod(0o755)
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
@@ -80,6 +105,8 @@ class DockerContextTests(unittest.TestCase):
         environment.update(
             PATH=f"{self.bin}{os.pathsep}{environment['PATH']}",
             FAKE_DOCKER_LOG=str(self.log),
+            FAKE_RETIRE_LOG=str(self.root / "retire.log"),
+            FAKE_BASE_LOG=str(self.root / "base.log"),
             FAKE_DOCKER_CONTEXTS=json.dumps(
                 {
                     "default": self.default,
@@ -252,6 +279,47 @@ class DockerContextTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DOCKER_HOST", result.stderr)
         self.assertEqual(self._records(), [])
+
+    def test_test_image_retirement_follows_success_and_releases_the_lock(self) -> None:
+        environment = self._environment()
+        retire_log = Path(environment["FAKE_RETIRE_LOG"])
+        result = self._make("check/test-image", "DOCKER_CONTEXT=alpha", environment=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(retire_log.read_text(), "retire\n")
+
+        retire_log.unlink()
+        environment["FAKE_BUILD_STATUS"] = "7"
+        result = self._make("check/test-image", "DOCKER_CONTEXT=alpha", environment=environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(retire_log.exists())
+
+        del environment["FAKE_BUILD_STATUS"]
+        environment["FAKE_RETIRE_STATUS"] = "7"
+        result = self._make("check/test-image", "DOCKER_CONTEXT=alpha", environment=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(retire_log.read_text(), "retire\n")
+        self.assertIn("retirement did not complete", result.stderr)
+
+    def test_test_base_retirement_follows_success_and_releases_the_lock(self) -> None:
+        environment = self._environment()
+        retire_log = Path(environment["FAKE_RETIRE_LOG"])
+        arguments = ("test-image/base/build", "DOCKER_CONTEXT=alpha", "WHEELHOUSE=/fixture")
+        result = self._make(*arguments, environment=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(retire_log.read_text(), "retire\n")
+
+        retire_log.unlink()
+        environment["FAKE_BASE_STATUS"] = "7"
+        result = self._make(*arguments, environment=environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(retire_log.exists())
+
+        del environment["FAKE_BASE_STATUS"]
+        environment["FAKE_RETIRE_STATUS"] = "7"
+        result = self._make(*arguments, environment=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(retire_log.read_text(), "retire\n")
+        self.assertIn("retirement did not complete", result.stderr)
 
     def test_unclassified_target_cannot_use_docker_command_without_selection(self) -> None:
         makefile = self.root / "unclassified.mk"

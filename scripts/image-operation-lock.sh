@@ -11,3 +11,16 @@ hold_image_operation_lock() {
         return "$status"
     fi
 }
+
+image_operation_handoff_active() {
+    local root=$1 fd=${IMAGE_OPERATION_HANDOFF_FD:-}
+    [[ "$fd" =~ ^[0-9]+$ && "/proc/self/fd/$fd" -ef "$root" ]]
+}
+
+retire_images_after_build() {
+    local root=$1 outcome=${2:-The image was prepared}
+    if image_operation_handoff_active "$root"; then return 0; fi
+    if python3 -B -P "$root/scripts/retire-images.py"; then :; else
+        printf '%s, but obsolete-image retirement did not complete. Retry make packages/images/retire.\n' "$outcome" >&2
+    fi
+}

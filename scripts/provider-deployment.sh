@@ -5023,14 +5023,14 @@ case "$action" in
     down) run_deployment_down ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
-    provider-build) build_provider_image ;;
+    provider-build) (build_provider_image); retire_images_after_build "$repo_root" ;;
     provider-check) (hold_image_operation_lock "$repo_root"; run_provider_check nominal) ;;
     provider-g01-recovery-check) (hold_image_operation_lock "$repo_root"; run_provider_check g01-recovery) ;;
     provider-g01-start-replay-check) (hold_image_operation_lock "$repo_root"; run_provider_check g01-start-replay) ;;
     provider-interpreter-outage-check) \
         (hold_image_operation_lock "$repo_root"; run_provider_check interpreter-outage) ;;
     provider-logs) follow_deployment_logs provider provider ;;
-    runner-build) build_runner_image ;;
+    runner-build) (build_runner_image); retire_images_after_build "$repo_root" ;;
     runner-check|runner-memory-check) hold_image_operation_lock "$repo_root"; run_runner_check ;;
     runner-logs) follow_runner_logs ;;
     status) run_deployment_status ;;
@@ -5041,7 +5041,8 @@ case "$action" in
     up)
         run_deployment_up
         # Its subshell has released shared image and deployment/secret locks.
-        if python3 -B -P "$repo_root/scripts/retire-images.py"; then :; else
+        if image_operation_handoff_active "$repo_root"; then :
+        elif python3 -B -P "$repo_root/scripts/retire-images.py"; then :; else
             printf '%s\n' 'Provider deployment is ready; obsolete-image retirement is incomplete. Retry make packages/images/retire without redeploying.' >&2
         fi
         ;;

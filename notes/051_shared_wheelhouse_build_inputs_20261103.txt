@@ -93,3 +93,10 @@ identity probe's expected process token was not observed. Neither stopped the
 running provider or started a wheel download, and each retry passed. Probe
 startup timing is a possible cause, but the original process command lines
 were not captured, so the cause is unconfirmed.
+
+Completed stream processes release their private source captures even if the
+Docker build fails. If an offline selection worker cannot be confirmed
+retired, its captured directory remains and the diagnostic identifies it and
+the worker ID when available. That retained directory includes mounted inputs
+and other captured files; there is currently no automatic later reconciliation
+or deletion of it. Confirm the original worker has stopped before removing it.

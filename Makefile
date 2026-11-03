@@ -423,7 +423,8 @@ packages/wheelhouse:
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
 test-image/base/build:
-	@$(NON_ROOT_GUARD); bash scripts/test-base-build.sh
+	@$(NON_ROOT_GUARD); bash scripts/test-base-build.sh; \
+	source scripts/image-operation-lock.sh; retire_images_after_build "$(CURDIR)"
 
 # One shared prerequisite rebuilds current checkout content exactly once per
 # Make invocation. Focused targets remain safe alone; one aggregate no longer
@@ -431,6 +432,7 @@ test-image/base/build:
 # base guard prevents Compose from replacing preparation with a pull.
 check/test-image:
 	@$(NON_ROOT_GUARD); \
+	( \
 	source scripts/image-operation-lock.sh; hold_image_operation_lock "$(CURDIR)"; \
 	inspection_status=0; \
 	inspection="$$($(DOCKER_COMMAND) image inspect --format '{{.Id}}' "$(TEST_BASE_IMAGE)" 2>&1)" || inspection_status=$$?; \
@@ -446,7 +448,9 @@ check/test-image:
 		exit 2; \
 	fi; \
 	$(TEST_COMPOSE_CMD) config --quiet; \
-	$(TEST_COMPOSE_CMD) build python-unit-test-runner
+	$(TEST_COMPOSE_CMD) build python-unit-test-runner \
+	); \
+	source scripts/image-operation-lock.sh; retire_images_after_build "$(CURDIR)"
 
 provider/lock/write provider/lock/check:
 	@scripts/dependency-lock.sh "$(@F)"
@@ -639,6 +643,7 @@ test/generation-oom:
 
 check/image-build-inputs:
 	@repository_checks/check-image-build-inputs.sh
+	@bash repository_checks/check-test-base-scratch.sh
 
 check/operator-git:
 	@repository_checks/check-operator-git.sh

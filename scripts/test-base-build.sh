@@ -38,7 +38,7 @@ fi
 work=$(mktemp -d)
 retain=0
 cleanup() {
-    local status=$?
+    local status=$? cleanup_status=0
     if [[ "$retain" != 0 ]]; then
         printf 'Test-base inputs were retained because %s retirement is uncertain: %s\n' "$retain" "$work" >&2
         if [[ "$retain" == worker && -r "$work/worker.cid" ]]; then
@@ -48,7 +48,11 @@ cleanup() {
             fi
         fi
     else
-        rm -rf -- "$work" || status=$?
+        rm -rf -- "$work" || cleanup_status=$?
+        if (( cleanup_status != 0 )); then
+            printf 'Could not remove test-base temporary inputs; they may remain: %s\n' "$work" >&2
+            (( status != 0 )) || status=$cleanup_status
+        fi
     fi
     exit "$status"
 }
@@ -177,7 +181,9 @@ python3 -I -S "$tool" stream --pool "$wheelhouse" --source-allowlist "$work/sour
         --pull=false --network none --iidfile "$work/image.id" --file Dockerfile -
 statuses=("${PIPESTATUS[@]}")
 set -e
-if (( statuses[1] == 0 )); then retain=0; fi
+# The completed stream process no longer reads the private inputs, regardless
+# of whether Docker accepted the build; BuildKit receives them only over stdin.
+retain=0
 if (( statuses[0] != 0 || statuses[1] != 0 )); then
     printf 'Cannot build the test base: stream status %s, Docker status %s; no image was tagged.\n' "${statuses[0]}" "${statuses[1]}" >&2
     exit 1

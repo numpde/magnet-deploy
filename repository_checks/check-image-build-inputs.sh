@@ -145,7 +145,7 @@ assert_context_paths() {
 write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and
 # deployment locks. The retirement algorithm has separate Engine-port tests.
-write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\nfor path in (root, root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"):\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nwith open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
+write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\npaths=[root]\nif not os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n paths.extend((root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"))\nfor path in paths:\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nif os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n pathlib.Path(os.environ["FAKE_BUILD_RETIRE_LOG"]).write_text("retired\\n")\nelse:\n with open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
     $'containers/provider/Dockerfile\nprovider-core-install.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
@@ -501,6 +501,7 @@ readonly docker_log="$work/provider-build.docker.log"
 readonly build_stdout="$work/provider-build.stdout"
 readonly build_stderr="$work/provider-build.stderr"
 readonly build_tmp="$work/provider-build-tmp"
+readonly build_retire_log="$work/image-retirement-after-build"
 interactive_build_choice=0
 mkdir "$build_tmp"
 
@@ -508,6 +509,7 @@ run_provider_build() {
     : > "$docker_log"
     : > "$build_stdout"
     : > "$build_stderr"
+    rm -f -- "$build_retire_log"
     local -a invocation=(setsid --wait "$fixture/scripts/provider-deployment.sh" provider-build)
     if (( interactive_build_choice == 1 )); then
         local interactive_command
@@ -521,6 +523,7 @@ run_provider_build() {
         IMAGE_PLATFORM=linux/amd64 \
         NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT='' \
         FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_BUILD_RETIRE_LOG="$build_retire_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$provider_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
         FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
@@ -609,8 +612,16 @@ mapfile -t build_commands < "$docker_log"
     "$(<"$build_stdout")" == \
         "built and verified $provider_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$provider_id" ]] ||
     fail 'provider build did not publish and verify its exact captured identity'
+[[ -f "$build_retire_log" ]] || fail 'provider build did not retire images after releasing its lock'
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'provider stream capture was not removed'
 git -C "$fixture" restore -- unrelated.txt
+
+run_provider_build FAKE_IMAGE_RETIRE_STATUS=7
+[[ "$build_status" == 0 && -f "$build_retire_log" && \
+    "$(<"$build_stdout")" == *'built and verified'* && \
+    "$(<"$build_stderr")" == *'image was prepared'* && \
+    "$(<"$build_stderr")" == *'retirement did not complete'* ]] ||
+    fail 'retirement failure changed the completed provider build outcome'
 
 run_provider_build FAKE_PROVIDER_REPORT_STATUS=7
 [[ "$build_status" == 7 && "$(cat "$build_stderr")" == *'retirement is unconfirmed'* && \
@@ -632,7 +643,7 @@ mapfile -t build_commands < "$docker_log"
 
 run_provider_build FAKE_DOCKER_BUILD_STATUS=7
 mapfile -t build_commands < "$docker_log"
-[[ "$build_status" == 7 && ! -s "$build_stdout" && \
+[[ "$build_status" == 7 && ! -f "$build_retire_log" && ! -s "$build_stdout" && \
     ${#build_commands[@]} -eq 2 && \
     "$(<"$build_stderr")" == *'no new input tag was published'* ]] ||
     fail 'provider build failure did not preserve its unverified effect state'
@@ -680,6 +691,7 @@ run_runner_build() {
     : > "$runner_check_log"
     : > "$runner_stdout"
     : > "$runner_stderr"
+    rm -f -- "$build_retire_log"
     set +e
     env \
         PATH="$test_tools:$PATH" \
@@ -691,6 +703,7 @@ run_runner_build() {
         TARGET_INPUT=cpu \
         TARGET_INPUT_ORIGIN='command line' \
         FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_BUILD_RETIRE_LOG="$build_retire_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
         FAKE_DOCKER_RUNNER_REF=test_runner \
@@ -721,7 +734,14 @@ mapfile -t build_commands < "$docker_log"
     "$(<"$runner_stdout")" == \
         "built and verified $runner_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$cpu_id" ]] ||
     { printf 'runner status: %s\n' "$runner_build_status" >&2; cat "$runner_stderr" "$docker_log" >&2; fail 'runner build did not publish and verify its exact selected target'; }
+[[ -f "$build_retire_log" ]] || fail 'runner build did not retire images after releasing its lock'
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'runner stream capture was not removed'
+
+run_runner_build FAKE_IMAGE_RETIRE_STATUS=7
+[[ "$runner_build_status" == 0 && -f "$build_retire_log" && \
+    "$(<"$runner_stdout")" == *'built and verified'* && \
+    "$(<"$runner_stderr")" == *'retirement did not complete'* ]] ||
+    fail 'retirement failure changed the completed runner build outcome'
 
 run_runner_build FAKE_RUNNER_CHECK_STATUS=7
 [[ "$runner_build_status" == 7 && ! -s "$runner_stdout" && \
@@ -747,7 +767,7 @@ git -C "$fixture" restore -- unrelated.txt
 
 run_runner_build FAKE_DOCKER_BUILD_STATUS=124
 mapfile -t build_commands < "$docker_log"
-[[ "$runner_build_status" == 124 && ! -s "$runner_stdout" && \
+[[ "$runner_build_status" == 124 && ! -f "$build_retire_log" && ! -s "$runner_stdout" && \
     ${#build_commands[@]} -eq 2 && \
     "$(<"$runner_stderr")" == *'no new input tag was published'* && \
     "$(<"$runner_stderr")" == *'outer deadline 6h'* ]] ||
@@ -1699,6 +1719,7 @@ run_runner_runtime() {
         GPU_DEVICE_INPUT_ORIGIN=undefined \
         DEPLOYMENT_INPUT_ORIGIN=undefined \
         FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_BUILD_RETIRE_LOG="$build_retire_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
         FAKE_DOCKER_RUNNER_REF=test_runner \

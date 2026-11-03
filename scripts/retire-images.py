@@ -2,6 +2,7 @@
 """Retire only obsolete, positively owned images from one canonical checkout."""
 
 import fcntl
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -25,10 +26,20 @@ def select_images(images, protected, current_inputs, test_base):
     """Select immutable IDs; unfamiliar ownership or aliases retain the image."""
     selected = []
     seen = set()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     for image in images:
         if not isinstance(image, dict) or not isinstance(image.get("Id"), str) or not _ID.fullmatch(image["Id"]):
             raise RetirementRefused("Docker returned an invalid image identity; no complete retirement plan was established.")
         identifier = image["Id"]
+        created = image.get("Created")
+        try:
+            if not isinstance(created, str):
+                raise ValueError
+            created = datetime.fromisoformat(created)
+            if created.utcoffset() is None:
+                raise ValueError
+        except (ValueError, OverflowError):
+            raise RetirementRefused("Image creation time is missing or invalid; retain the existing images.") from None
         if identifier in seen:
             raise RetirementRefused("Docker returned duplicate image metadata; no complete retirement plan was established.")
         seen.add(identifier)
@@ -49,9 +60,11 @@ def select_images(images, protected, current_inputs, test_base):
             continue
         input_id = labels.get("io.magnet.image.input-id")
         role = labels.get("io.magnet.image.role")
+        if input_id is not None and not _ID.fullmatch(input_id):
+            raise RetirementRefused("An owned image has an invalid input identity; retain the existing images.")
+        if created > cutoff:
+            continue
         if input_id is not None:
-            if not isinstance(input_id, str) or not _ID.fullmatch(input_id):
-                raise RetirementRefused("A Magnet image has an invalid input identity; retain the existing images.")
             if input_id in current_inputs:
                 continue
             if labels.get("io.magnet.provider.contract-inventory.v2"):
@@ -89,6 +102,9 @@ def require_directory(path):
 def retire(root):
     deadline = time.monotonic() + 180
     removed = 0
+    endpoint = os.environ.get("MAGNET_DOCKER_ENDPOINT")
+    if not endpoint:
+        raise RetirementRefused("No Docker endpoint was selected; run the retirement target through make.")
 
     def run(arguments, description):
         remaining = deadline - time.monotonic()
@@ -117,7 +133,7 @@ def retire(root):
                 raise RetirementRefused(f"{description} returned invalid text; retain the remaining images.") from None
 
     def docker(description, *arguments):
-        return run(["docker", *arguments], description)
+        return run(["docker", "--host", endpoint, *arguments], description)
 
     test_base = run([str(root / "scripts/test-base-image.sh")], "Current test-base selection").strip()
     if not re.fullmatch(r"magnet-deploy/python-test-base:[0-9a-f]{64}", test_base):
@@ -192,7 +208,7 @@ def retire(root):
             continue
         docker("Removing an obsolete image", "image", "rm", "--no-prune", identifier)
         removed += 1
-    print(f"Retired {removed} obsolete Magnet images; current, selected and container-referenced images were preserved.")
+    print(f"Retired {removed} obsolete owned images; current, selected and container-referenced images were preserved.")
 
 
 def main():

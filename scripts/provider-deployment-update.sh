@@ -6,6 +6,7 @@ set -euo pipefail
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 source "$repo_root/scripts/operator-input.sh"
 source "$repo_root/scripts/provider-product-admission.sh"
+source "$repo_root/scripts/image-operation-lock.sh"
 
 fail() {
     printf '%s\n' "$@" >&2
@@ -55,6 +56,8 @@ fi
 # command-line variables or jobserver flags to child Make processes; each
 # child runs one existing target serially with only the declared inputs below.
 
+hold_image_operation_lock "$repo_root"
+export IMAGE_OPERATION_HANDOFF_FD="$image_operation_lock_fd"
 status=0
 command env MAKEFLAGS= MAKEOVERRIDES= make \
     "${make_arguments[@]}" "PRODUCT=$product" provider/image/build || status=$?
@@ -74,3 +77,6 @@ esac
 command env MAKEFLAGS= MAKEOVERRIDES= make --no-print-directory \
     "MAGNET_DOCKER_ENDPOINT=$docker_endpoint" \
     "DEPLOYMENT=$deployment" provider/deployment/up
+exec {image_operation_lock_fd}<&-
+unset IMAGE_OPERATION_HANDOFF_FD
+retire_images_after_build "$repo_root" 'The deployment was updated'
