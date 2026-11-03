@@ -72,6 +72,11 @@ publisher's no-clobber rule preserves that file.
 An independently missing file can justify acquisition even if pip also has a
 different failure. After acquisition the command checks offline once more and
 fails if the pool is still incomplete or pip still fails; it does not loop.
+The initial shared-tool bootstrap retries classified transient network failures
+up to three times, with 1- and 2-second backoff and a 30-second Retry-After
+limit. Each attempt checks its own read deadline between reads; this is not a
+hard overall wall-clock deadline. It holds the pool's existing exclusive lock through these
+attempts, so warm readers can wait during a slow bootstrap.
 The image retirement target also retains images with repository digest
 aliases, including two unused older runner images whose aliases match their
 own IDs. Their alias origin has not been established; the cleanup policy was
