@@ -9,6 +9,13 @@
 !provider-core-install.lock
 !provider-core-native-install.lock
 !provider-core-release.json
+!dependencies/
+dependencies/*
+!dependencies/provider-core-release.json
+!bootstrap/
+bootstrap/*
+!bootstrap/provider_core/
+!bootstrap/provider_core/*.py
 !wheelhouse-tool-release.json
 !.wheelhouse/
 !.wheelhouse/*.whl
@@ -86,6 +93,7 @@ scripts/*
 !scripts/provider-container-id-map.py
 !scripts/provider-product-admission.sh
 !scripts/wheelhouse-proxy.py
+!scripts/proxy-bootstrap.py
 !scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py
 !products/

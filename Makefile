@@ -20,6 +20,10 @@ export TEST_BASE_IMAGE IMAGE_PLATFORM
 # once; operation owners validate them before using them as paths or selectors.
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
+override BOOTSTRAP_WHEEL_INPUT := $(value PROVIDER_CORE_WHEEL)
+override BOOTSTRAP_WHEEL_INPUT_ORIGIN := $(origin PROVIDER_CORE_WHEEL)
+unexport PROVIDER_CORE_WHEEL
+export BOOTSTRAP_WHEEL_INPUT BOOTSTRAP_WHEEL_INPUT_ORIGIN
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
 ifneq ($(origin SHARED_SETTINGS),undefined)
@@ -264,6 +268,10 @@ help:
 		'                                Choose a runner or all, then a target or all; omitted choices prompt interactively.' \
 		'                                Includes common provider/test dependencies and each selected declared pair independently.' \
 		'                                The additive pool is shared across targets; relative paths use the current directory.' \
+		'  make packages/proxy-bootstrap/check' \
+		'                                Verify the offline SDK proxy snapshot against its release record.' \
+		'  make packages/proxy-bootstrap/refresh PROVIDER_CORE_WHEEL=<path>' \
+		'                                Refresh the snapshot from the pinned SDK wheel.' \
 		'  make provider/image/build WHEELHOUSE=<directory>' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT=default (also used when omitted), g01_local or proart selects its package.' \
@@ -419,6 +427,14 @@ runner/list:
 .PHONY: packages/wheelhouse
 packages/wheelhouse:
 	@bash scripts/download-wheels.sh
+
+.PHONY: packages/proxy-bootstrap/check packages/proxy-bootstrap/refresh
+packages/proxy-bootstrap/check:
+	@python3 -B scripts/proxy-bootstrap.py
+
+packages/proxy-bootstrap/refresh:
+	@[[ "$$BOOTSTRAP_WHEEL_INPUT_ORIGIN" == 'command line' && -n "$$BOOTSTRAP_WHEEL_INPUT" ]] || { printf '%s\n' 'Cannot refresh proxy bootstrap: set PROVIDER_CORE_WHEEL to the pinned wheel on the make command line.' >&2; exit 2; }
+	@python3 -B scripts/proxy-bootstrap.py --wheel "$$BOOTSTRAP_WHEEL_INPUT"
 
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
