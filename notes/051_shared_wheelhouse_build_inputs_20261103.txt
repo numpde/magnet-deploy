@@ -50,8 +50,8 @@ later streamed CPU runner and provider images were deployed on ProArt; its
 provider and three runners were ready with no container restarts or OOM kills
 at the post-rollout check. The local provider and two runners also reached
 ready with no restarts or OOM kills. Tool v0.5.12 is pinned for future
-acquisition; the maintained E01 CPU warm-pool check previously passed on both
-hosts with v0.5.11.
+acquisition, and the maintained E01 CPU warm-pool check passed on both hosts
+without selecting a network interface.
 The running images retain their qualified v0.5.9 build inputs. The E01 CPU native warm pool also
 passed using its target Python. A synthetic real-pip check verified source-only
 selection and that a corrupt pool file was not changed. The shared tool's own
