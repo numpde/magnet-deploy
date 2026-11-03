@@ -49,9 +49,9 @@ The provider image built and was deployed on both hosts with tool v0.5.8. The
 later streamed CPU runner and provider images were deployed on ProArt; its
 provider and three runners were ready with no container restarts or OOM kills
 at the post-rollout check. The local provider and two runners also reached
-ready with no restarts or OOM kills. Tool v0.5.12 is pinned for future
-acquisition, and the maintained E01 CPU warm-pool check passed on both hosts
-without selecting a network interface.
+ready with no restarts or OOM kills. Tool v0.5.13 is pinned for future
+acquisition. The maintained E01 CPU warm-pool check passed on both hosts with
+v0.5.12 without selecting a network interface.
 The provider image was also built offline with v0.5.12 on each host and its
 input and wheel-selection identities were verified. Those builds were not
 deployed; the existing healthy providers were left running.
