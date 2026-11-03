@@ -1,9 +1,11 @@
 """Exercise the pinned tool bootstrap against a local HTTP server."""
 
 from functools import partial
+import fcntl
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import runpy
 import tempfile
@@ -15,6 +17,39 @@ import urllib.request
 
 
 class WheelhouseToolAssetTests(unittest.TestCase):
+    def test_cached_tool_can_be_read_while_pool_has_shared_reader(self):
+        acquire = runpy.run_path('/reviewed-root/scripts/acquire-wheelhouse-tool.py')['acquire']
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pool = root / 'pool'
+            pool.mkdir()
+            payload = b'cached tool'
+            (pool / 'wheelhouse-tool-0.5.7.pyz').write_bytes(payload)
+            pin = root / 'release.json'
+            pin.write_text(json.dumps({'version': '0.5.7', 'sha256': hashlib.sha256(payload).hexdigest()}))
+            directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
+            fcntl.flock(directory, fcntl.LOCK_SH)
+            completed = threading.Event()
+            failures = []
+
+            def read_cached():
+                try:
+                    acquire(pool, pin)
+                except Exception as error:
+                    failures.append(error)
+                finally:
+                    completed.set()
+
+            worker = threading.Thread(target=read_cached)
+            worker.start()
+            try:
+                self.assertTrue(completed.wait(5), 'a cached tool should not wait for another pool reader')
+            finally:
+                os.close(directory)
+                worker.join(timeout=10)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(failures, [])
+
     def test_missing_asset_is_downloaded_once_and_conflicts_are_preserved(self):
         helper = runpy.run_path("/reviewed-root/scripts/acquire-wheelhouse-tool.py")
         acquire = helper["acquire"]

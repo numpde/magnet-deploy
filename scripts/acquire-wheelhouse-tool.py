@@ -54,6 +54,10 @@ def acquire(pool, pin):
     name = f"wheelhouse-tool-{version}.pyz"
     directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        fcntl.flock(directory, fcntl.LOCK_SH)
+        if cached(directory, name, expected):
+            return
+        fcntl.flock(directory, fcntl.LOCK_UN)
         fcntl.flock(directory, fcntl.LOCK_EX)
         if cached(directory, name, expected):
             return
