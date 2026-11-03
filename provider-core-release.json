@@ -1,7 +1,7 @@
 {
-  "version": "0.5.15",
-  "source_revision": "dcd27ad95a7d8eb0be903e1cdb526eff7449eccd",
-  "wheel_sha256": "6981bcffc3c5a560e0601bdf935fcd743945014f59a7cf7f4824399332d2dfcc",
-  "install_lock_sha256": "dbf06c7b5f5b22b8c35ab90b642cb815bb29c097adcdb407290639fcae645038",
-  "native_install_lock_sha256": "e44149edabbfc8c6fb05b0fbe7ad880ac2fee0dec59b78484af3cedde0690201"
+  "version": "0.5.16",
+  "source_revision": "a1be7d196fc8ff103ecc20a6c0b03e80ab411106",
+  "wheel_sha256": "b3276cc3b19b200fbdddfd6cda3845326839f15c0040e5dc470243ea6c9ebf15",
+  "install_lock_sha256": "56d078afbca0669e0256d876668d367ad0713fdc1802b925419a53e529eba4f0",
+  "native_install_lock_sha256": "e3d03bce667e554f510dac616277f68a4e1919fa961e17bc6195e664cd7dae2d"
 }
