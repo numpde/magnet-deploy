@@ -216,7 +216,7 @@ class LocalInputSnapshotTests(unittest.TestCase):
 
 
 class LocalDirectorySnapshotTests(unittest.TestCase):
-    def test_returns_selected_bytes_in_lexical_name_order(self) -> None:
+    def test_returns_selected_names_and_bytes_in_lexical_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             (directory / "20-second.toml").write_bytes(b"second")
@@ -226,7 +226,7 @@ class LocalDirectorySnapshotTests(unittest.TestCase):
 
             snapshot = _read_directory(directory)
 
-        self.assertEqual(snapshot, (b"first", b"second"))
+        self.assertEqual(snapshot, (("10-first.toml", b"first"), ("20-second.toml", b"second")))
 
     def test_enforces_total_and_selected_entry_bounds(self) -> None:
         cases = (
@@ -310,7 +310,7 @@ class LocalDirectorySnapshotTests(unittest.TestCase):
             with patch("magnet_provider.local_input.os.scandir", replace_directory):
                 snapshot = _read_directory(directory)
 
-        self.assertEqual(snapshot, (b"opened",))
+        self.assertEqual(snapshot, (("only.toml", b"opened"),))
 
     def test_selected_fifo_uses_exact_nonblocking_dir_fd_open(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -418,7 +418,7 @@ def _read_directory(
     maximum_entries: int = 8,
     maximum_files: int = 4,
     maximum_file_bytes: int = 16,
-) -> tuple[bytes, ...]:
+) -> tuple[tuple[str, bytes], ...]:
     return read_ordered_bounded_regular_files(
         directory,
         filename_suffix=".toml",

@@ -4,7 +4,7 @@ These peers supply synthetic results, not chemistry or checkpoint inference.
 The maintained runtime checker uses the same processor with the real worker.
 """
 
-from interpreter_endpoint_fixture import authored_endpoint
+from interpreter_endpoint_fixture import authored_endpoints
 
 import asyncio
 from dataclasses import replace
@@ -47,7 +47,7 @@ _PRIVATE = "private-input-or-diagnostic"
 _G01_TOOLS = SimpleNamespace(
     SUBMIT_INTERPRETATION_DESCRIPTION=processor.SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA=processor.submit_interpretation_value_schema(),
-    REPORT_INPUT_PROBLEM_DESCRIPTION=processor.REPORT_INPUT_PROBLEM_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION=processor.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
 )
 _INPUT = {"smiles": "  CCO  ", "solvent": "CDCl3"}
 _MODEL_INPUT = {"smiles": "  CCO  ", "h_solvent": "CDCl3", "c_solvent": "CDCl3"}
@@ -121,7 +121,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.input_problem = None
         self.analysis = AnalysisProcessor(
             analysis_kind_ref="g01_local_fixture",
-            interpreter_endpoints=(authored_endpoint("g01-test", "scripted", self._interpret, tool_owner=_G01_TOOLS),),
+            interpreter_endpoints=authored_endpoints("g01-test", "scripted", self._interpret, tool_owner=_G01_TOOLS),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
         self.thread = threading.Thread(target=self._peer, daemon=True)
@@ -191,7 +191,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
         self.interpreter_sources.append(prompt[2]["content"])
         if self.input_problem is not None:
-            name, arguments = "report_input_problem", {"message": self.input_problem}
+            name, arguments = "report_interpretation_problem", {"message": self.input_problem}
         else:
             value = self.interpretation_value
             if value is None:
@@ -289,11 +289,11 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
         self.analysis = AnalysisProcessor(
             analysis_kind_ref="g01_local_fixture",
-            interpreter_endpoints=(authored_endpoint("g01-test", "scripted", reply, tool_owner=_G01_TOOLS),),
+            interpreter_endpoints=authored_endpoints("g01-test", "scripted", reply, tool_owner=_G01_TOOLS),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
         result = await self._process(json.dumps(self.interpretation_value))
-        self.assertEqual(result.code, "input_rejected")
+        self.assertEqual(result.code, "interpretation_failed")
         self.assertEqual(self.requests, [])
         self.assertEqual(len(prompts), 2)
         feedback = " ".join(message.get("content") or "" for message in prompts[1][3:])
@@ -318,12 +318,12 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.interpreter_sources, ["SMILES: CCO\nSolvent: CDCl3", json.dumps(_INPUT)])
         self.assertEqual(len(self.requests), 2)
 
-    async def test_reported_input_problem_does_not_invoke_prediction(self):
+    async def test_unverified_report_does_not_invoke_prediction_or_publish_report(self):
         self.input_problem = "Cannot predict NMR properties: provide explicit SMILES and one shared solvent."
         for text in ("ethanol in CDCl3", "SMILES: CCO", "SMILES: CCO; 1H solvent: CDCl3; 13C solvent: DMSO-d6"):
             result = await self._process(text)
-            self.assertEqual(result.code, "input_rejected")
-            self.assertEqual(result.message, self.input_problem)
+            self.assertEqual(result.code, "interpretation_failed")
+            self.assertNotIn(self.input_problem, result.message)
         self.assertEqual(self.requests, [])
 
     async def test_interpreter_unavailability_is_retryable_before_prediction(self):

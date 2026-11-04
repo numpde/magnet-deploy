@@ -584,6 +584,100 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(scenario.deliveries[0]._transport.requests), 1)
             self.assertTrue(scenario.controllers[0].shutdown_ready)
 
+    async def test_interpreter_event_sink_failure_is_reported_without_blocking_next_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            failure = OSError('private event sink failure')
+            failure.__cause__ = ApiFailure(
+                'read model', 'private cause',
+                response=HttpResponse(503, ((b'x-request-id', b'private-key-marker'),), b''),
+            )
+            create_session = scenario.processor.create_session
+
+            def create_with_diagnostic(**settings):
+                session = create_session(**settings)
+                session.interpreter_diagnostic_failure = failure
+                return session
+
+            scenario.processor.create_session = create_with_diagnostic
+            with patch("magnet_provider.provider_status._replace_status"), self.assertLogs("magnet_provider", level="WARNING") as logs:
+                await scenario.run()
+                await scenario.run(job="job:two")
+            self.assertIn("unexpected_internal_exception", "\n".join(logs.output))
+            self.assertNotIn('private event sink failure', "\n".join(logs.output))
+            self.assertNotIn('private-key-marker', "\n".join(logs.output))
+            self.assertTrue(scenario.processor.executed)
+            self.assertEqual(len(scenario.deliveries), 2)
+            self.assertTrue(all(len(delivery._transport.requests) == 1 for delivery in scenario.deliveries))
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
+
+    async def test_failed_fallback_diagnostic_does_not_block_next_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            create_session = scenario.processor.create_session
+            original_emit = ProviderEventLogging.emit
+
+            def create_with_diagnostic(**settings):
+                session = create_session(**settings)
+                session.interpreter_diagnostic_failure = OSError('private first sink failure')
+                return session
+
+            def emit_except_fallback(owner, event):
+                if isinstance(event, _events.UnexpectedInternalException):
+                    raise OSError('private second sink failure')
+                return original_emit(owner, event)
+
+            scenario.processor.create_session = create_with_diagnostic
+            with patch("magnet_provider.provider_status._replace_status"), patch.object(ProviderEventLogging, 'emit', emit_except_fallback):
+                await scenario.run()
+                await scenario.run(job="job:two")
+            self.assertEqual(len(scenario.deliveries), 2)
+            self.assertTrue(all(len(delivery._transport.requests) == 1 for delivery in scenario.deliveries))
+
+    async def test_historical_interruption_is_reported_without_blocking_next_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            create_session = scenario.processor.create_session
+
+            def create_with_interruption(**settings):
+                session = create_session(**settings)
+                session.interpreter_interruption_failure = OSError(5, 'private historical failure')
+                return session
+
+            scenario.processor.create_session = create_with_interruption
+            with patch("magnet_provider.provider_status._replace_status"), self.assertLogs("magnet_provider", level="WARNING") as logs:
+                await scenario.run()
+                await scenario.run(job="job:two")
+            self.assertIn('OSError', '\n'.join(logs.output))
+            self.assertNotIn('private historical failure', '\n'.join(logs.output))
+            self.assertEqual(len(scenario.deliveries), 2)
+
+    async def test_interpreter_event_sink_failure_preserves_unresolved_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = _LiveScenario(directory)
+            _ready_live_scenario(scenario)
+            fault = AnalysisOutcomeUnresolved('outcome unknown')
+            sink_failure = OSError('private event sink failure')
+            _prepare_with_availability_recovery(scenario, self, fault=fault)
+            create_session = scenario.processor.create_session
+
+            def create_with_diagnostic(**settings):
+                session = create_session(**settings)
+                session.interpreter_diagnostic_failure = sink_failure
+                return session
+
+            scenario.processor.create_session = create_with_diagnostic
+            with patch("magnet_provider.provider_status._replace_status"), self.assertLogs("magnet_provider", level="WARNING") as logs:
+                await scenario.run()
+            self.assertIn("analysis_attempt_held", "\n".join(logs.output))
+            self.assertIn("unexpected_internal_exception", "\n".join(logs.output))
+            self.assertIn(scenario.controllers[0], scenario.claims.live_owners())
+            self.assertFalse(scenario.processor.executed)
+            self.assertEqual(scenario.deliveries[0]._transport.requests, [])
+
     async def test_recovered_observation_identifies_the_attempt(self):
         with tempfile.TemporaryDirectory() as directory:
             scenario = _LiveScenario(directory)
@@ -1737,7 +1831,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(publish.call_args_list[-1].args[1], "unready:fatal")
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "unexpected_internal_exception", "detail": ANY})],
+            [("WARNING", {"provider_event": "unexpected_internal_exception", "detail": ANY})],
         )
         self.assertNotIn("private input and remote response", logs.output[0])
         self.assertIn("RuntimeError", logs.output[0])

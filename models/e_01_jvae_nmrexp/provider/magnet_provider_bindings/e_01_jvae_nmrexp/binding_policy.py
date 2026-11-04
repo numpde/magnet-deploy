@@ -5,9 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
-from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
-
-
 E01_MAX_RUNNER_STARTUP_SECONDS = 45.0
 
 
@@ -27,9 +24,8 @@ class E01RunnerPolicy:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class E01InterpreterPolicy:
-    """Combine generic OpenAI call policy with E01's aggregate deadline."""
+    """Retain the aggregate interpretation deadline."""
 
-    call_policy: OpenAIChatCallPolicy
     interpretation_timeout_seconds: float
 
     def __post_init__(self) -> None:

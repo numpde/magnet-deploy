@@ -24,10 +24,9 @@ from magnet_provider.analysis_implementation import (
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from provider_core.attempt_request import fail_body
 from provider_core.hello import AnalysisOffering, hello_body
-from provider_core.api_config import HttpsSettings
 from provider_core.chat import ChatEndpointSpec
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy, OpenAIChatEndpointSpec
+from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec
 from magnet_provider_bindings.g_01_nmr_forward import binding
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import (
     FailureKind, parse_analysis_failure_policy,
@@ -42,14 +41,13 @@ _EXAMPLE = Path("/reviewed-root/models/g_01_nmr_forward/provider/g01.toml.exampl
 _PRIVATE = "private-g01-operator-or-runner-marker"
 _CONFIG_FIELDS = {
     "startup_timeout_seconds": 45, "request_timeout_seconds": 180,
-    "interpreter_call_policy": OpenAIChatCallPolicy(request_timeout_seconds=90, turn_timeout_seconds=190),
     "interpretation_timeout_seconds": 900,
     "endpoint_config_directory": Path("/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"),
 }
 _ENDPOINT_SPECS = (OpenAIChatEndpointSpec(endpoint=ChatEndpointSpec(
     configuration_id="g01-test", url="https://fixture.invalid/v1/chat/completions",
     api_key="fixture-key", model="scripted", reasoning_effort=None,
-), http=HttpsSettings(ssl.create_default_context(), 90, 5)),)
+), trust=ssl.create_default_context()),)
 
 
 class G01BindingConfigurationTests(unittest.TestCase):
@@ -201,8 +199,9 @@ class G01BindingPublicationTests(unittest.TestCase):
         expected_codes = {
             "result_too_large": "result_too_large",
             "interpretation_exhausted": "interpretation_failed",
+            "interpretation_context_rejected": "interpretation_failed",
         }
-        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"provider_input_rejected", "reported_input_problem", "model_input_rejected", "runner_execution_failed"})
+        self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"provider_input_rejected", "model_input_rejected", "runner_execution_failed"})
         for kind, code in expected_codes.items():
             with self.subTest(kind=kind):
                 publication = policy.resolve(ClassifiedAnalysisFailure(kind, ProviderDiagnosticText(_PRIVATE)))
@@ -223,7 +222,6 @@ class G01BindingPublicationTests(unittest.TestCase):
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         for kind, code, reason in (
             ("provider_input_rejected", "input_rejected", "Cannot prepare input: U+000D at character 8."),
-            ("reported_input_problem", "input_rejected", "Cannot predict NMR properties: supply explicit SMILES and one shared solvent."),
             ("model_input_rejected", "input_rejected", "Cannot predict hydrogen: no eligible 1H atoms."),
             ("runner_execution_failed", "runner_execution_failed", "Cannot return NMR predictions: a predicted value is not a number (NaN) or is infinite."),
         ):
@@ -257,7 +255,7 @@ class G01BindingPublicationTests(unittest.TestCase):
             parse_analysis_failure_policy(raw.decode("utf-8"))
 
     def test_policy_errors_offer_only_repairs_allowed_for_the_failure_kind(self):
-        forwarded = {FailureKind.PROVIDER_INPUT_REJECTED, FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED,
+        forwarded = {FailureKind.PROVIDER_INPUT_REJECTED, FailureKind.MODEL_INPUT_REJECTED,
                      FailureKind.RUNNER_EXECUTION_FAILED}
         for kind in FailureKind:
             tables = []

@@ -41,7 +41,7 @@ from provider_core.attempt_response import AttemptAdmission
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
 from provider_core.job_input import VerifiedJobInput
-from magnet_provider.interpreter import InterpreterEndpoint, InterpreterPrompt
+from provider_core.interpreter import Interpreter
 from magnet_provider.runner_session import RunnerTerminalOutcome
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
@@ -78,8 +78,7 @@ async def _main() -> None:
     try:
         processor = AnalysisProcessor(
             analysis_kind_ref=IMPLEMENTATION.identity.analysis_kind_ref,
-            interpreter_endpoints=(InterpreterEndpoint("g01-runner-proof", "scripted", _interpret_authored_job,
-                                                      conversation=_AuthoredContext("g01-runner-proof", "scripted")),),
+            interpreter_endpoints=_AuthoredContext("g01-runner-proof", "scripted", _interpret_authored_job),
             interpretation_timeout_seconds=config.interpretation_timeout_seconds,
             runner_backend=owner,
         )
@@ -95,7 +94,7 @@ async def _main() -> None:
     print("G01 repeated shared-solvent H/C prediction, rejection and reuse OK", flush=True)
 
 
-async def _interpret_authored_job(prompt: InterpreterPrompt, _tools) -> dict[str, object]:
+async def _interpret_authored_job(prompt: list[dict[str, object]], _tools) -> dict[str, object]:
     """Submit authored fixture values; do not claim model extraction accuracy."""
 
     # Shared interpretation places the immutable source after system and
@@ -114,14 +113,26 @@ async def _interpret_authored_job(prompt: InterpreterPrompt, _tools) -> dict[str
 class _AuthoredContext:
     """This scripted proof endpoint owns no sockets or background I/O."""
 
-    def __init__(self, configuration_id, model):
+    def __init__(self, configuration_id, model, complete):
+        self.identities = ((configuration_id, model),)
+        self._complete = complete
         self.identity = json.dumps({"configuration_id": configuration_id, "model": model}).encode()
         self.tools = _interpreter_tools(
             submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
             submit_interpretation_value_schema=tool_owner.submit_interpretation_value_schema(),
-            report_input_problem_description=tool_owner.REPORT_INPUT_PROBLEM_DESCRIPTION,
+            report_interpretation_problem_description=tool_owner.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         )
         self.secrets = ()
+
+    def new_interpretation(self, *, timeout_seconds):
+        return Interpreter((lambda **_grant: self,), timeout_seconds=timeout_seconds,
+                           context_bytes=1024 * 1024, secrets=())
+
+    def release_interpretation(self, owner, run_task):
+        assert run_task.done() and owner.retirement_confirmed
+
+    async def complete(self, messages, tools, *, not_after):
+        return await self._complete(messages, tools)
 
     @property
     def retirement_confirmed(self):

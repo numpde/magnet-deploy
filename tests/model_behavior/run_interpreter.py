@@ -5,7 +5,7 @@ import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import AsyncExitStack
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import json
 from pathlib import Path, PurePosixPath
 import sys
@@ -17,38 +17,37 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from provider_core.result_verbosity import ResultVerbosity
+from provider_core.chat import ChatEndpointFactory
+from provider_core.chat_errors import ChatFailed
+from provider_core.interpreter import Interpreter, MODEL_TURNS, ModelReportedInterpretationProblem
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
     InterpretationCapability,
-    InterpreterEndpoint,
     InterpreterProtocolError,
-    InterpreterTransportError,
     InterpreterUnavailable,
-    MAX_TURNS_PER_ENDPOINT,
-    ReportedInputProblem,
+    _ReportedInputProblem,
     interpret,
 )
 from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatCallPolicy,
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01InterpretationCapability,
-    REPORT_INPUT_PROBLEM_DESCRIPTION as E01_REPORT_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION as E01_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as E01_SUBMIT_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA as E01_SUBMIT_SCHEMA,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     InterpretationCapability as E02InterpretationCapability,
-    REPORT_INPUT_PROBLEM_DESCRIPTION as E02_REPORT_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION as E02_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as E02_SUBMIT_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA as E02_SUBMIT_SCHEMA,
 )
 from magnet_provider_bindings.g_01_nmr_forward.processor import (
     InterpretationCapability as G01InterpretationCapability,
-    REPORT_INPUT_PROBLEM_DESCRIPTION as G01_REPORT_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION as G01_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as G01_SUBMIT_DESCRIPTION,
     submit_interpretation_value_schema as g01_submit_schema,
 )
@@ -61,7 +60,6 @@ _SOURCE_DIRECTORIES = {
     "e02_interpreter_cases",
     "g01_interpreter_cases",
 }
-_REQUEST_TIMEOUT_SECONDS = 25
 _INTERPRETATION_TIMEOUT_SECONDS = 240
 _MAX_REPEATS = 10
 _MAX_TRANSCRIPT_CHARS = 1024 * 1024
@@ -135,16 +133,35 @@ class _Observation:
     value: object | None
 
 
+class _RequestPacer:
+    """Space test requests without dispatching after the model deadline."""
+
+    def __init__(self):
+        self.next_start = 0.0
+
+    async def wait(self, not_after):
+        now = monotonic()
+        delay = max(0.0, self.next_start - now)
+        if now + delay >= not_after:
+            raise ChatFailed("model_deadline", "Model window expired before the paced request.")
+        if delay:
+            await asyncio.sleep(delay)
+        now = monotonic()
+        if now >= not_after:
+            raise ChatFailed("model_deadline", "Model window expired before the paced request.")
+        self.next_start = now + _MIN_REQUEST_START_INTERVAL_SECONDS
+
+
 class _ObservedCall:
     def __init__(
         self,
-        endpoint: InterpreterEndpoint,
+        endpoint,
         forbidden: tuple[str, ...],
         *,
         capture_model_output: bool,
         secrets: tuple[str, ...] = (),
     ) -> None:
-        self._complete = endpoint.complete
+        self._endpoint = endpoint
         self._capture_model_output = capture_model_output
         self._secrets = secrets
         self._forbidden = forbidden
@@ -154,16 +171,33 @@ class _ObservedCall:
         self.transport_failure: str | None = None
         self.turns = 0
 
-    async def __call__(self, prompt: list[dict[str, object]], tools) -> dict[str, object]:
-        self.turns += 1
+    def bind(self, endpoint):
+        self._endpoint = endpoint
+        return self
+
+    @property
+    def identity(self):
+        return self._endpoint.identity
+
+    @property
+    def retirement_confirmed(self):
+        return self._endpoint.retirement_confirmed
+
+    async def retire(self):
+        await self._endpoint.retire()
+
+    async def complete(self, prompt: list[dict[str, object]], tools, *, not_after) -> dict[str, object]:
         if self._capture_model_output:
             transcript = {"request_messages": deepcopy(prompt)}
             self.model_outputs.append(self._render_transcript(transcript))
         try:
-            message = await self._complete(prompt, tools)
-        except InterpreterTransportError as error:
-            self.transport_failure = error.reason
+            message = await self._endpoint.complete(prompt, tools, not_after=not_after)
+        except ChatFailed as error:
+            if error.reason != "model_deadline":
+                self.transport_failure = error.reason
             raise
+        self.transport_failure = None
+        self.turns += 1
         content = message.get("content")
         if content not in (None, ""):
             self.ordinary_content_seen = True
@@ -376,7 +410,7 @@ def _load_variant(
     max_turns = expect["max_turns"]
     if (
         type(max_turns) is not int
-        or not 1 <= max_turns <= MAX_TURNS_PER_ENDPOINT
+        or not 1 <= max_turns <= MODEL_TURNS
     ):
         raise ValueError("invalid case turn limit")
     forbidden = _text_list(
@@ -595,9 +629,19 @@ def _failure_reason(
     return None
 
 
+async def _settle_interpretation(owner, task):
+    """Observe model retirement and the original run independently."""
+    retirement, outcome = await asyncio.gather(owner.retire(), asyncio.shield(task), return_exceptions=True)
+    failures = [item for item in (retirement, outcome) if isinstance(item, BaseException)]
+    if failures:
+        raise BaseExceptionGroup("Model-behavior interpretation cleanup failed", failures)
+    if not owner.retirement_confirmed:
+        raise RuntimeError("Cannot confirm model-behavior interpretation retirement")
+
+
 async def _observe(
     *,
-    endpoint: InterpreterEndpoint,
+    endpoint,
     evaluation: _Evaluation,
     binding: _Binding,
     show_model_output: bool,
@@ -605,13 +649,27 @@ async def _observe(
     secrets: tuple[str, ...] = (),
 ) -> _Observation:
     variant = evaluation.variant
-    observed_call = _ObservedCall(
-        endpoint,
-        variant.forbidden,
-        capture_model_output=show_model_output,
-        secrets=secrets,
-    )
-    observed_endpoint = replace(endpoint, complete=observed_call)
+    observed_call = _ObservedCall(None, variant.forbidden,
+        capture_model_output=show_model_output, secrets=secrets)
+    owners = set()
+    retained_tasks = []
+    diagnostic_failures = []
+    class ObservedEndpoints:
+        identities = ((endpoint.configuration_id, endpoint.model),)
+        tools = endpoint.tools
+        secrets = endpoint.secrets
+        def new_interpretation(self, *, timeout_seconds):
+            def factory(**grants):
+                return observed_call.bind(endpoint.factory(**grants))
+            owner = Interpreter((factory,), timeout_seconds=timeout_seconds,
+                                context_bytes=endpoint.factory.context_bytes, secrets=self.secrets)
+            owners.add(owner)
+            return owner
+        def release_interpretation(self, owner, run_task):
+            if not run_task.done() or not owner.retirement_confirmed:
+                raise RuntimeError("Cannot release an unsettled model-behavior interpretation")
+            owners.remove(owner)
+    endpoints = ObservedEndpoints()
     observed_capability = _ObservedCapability(
         binding.capability_factory(),
         inject_rejection=evaluation.mode == "forced_repair",
@@ -630,18 +688,22 @@ async def _observe(
         result = await interpret(
             source_text=variant.source_text,
             capability=observed_capability,
-            endpoints=(observed_endpoint,),
+            endpoints=endpoints,
             interpretation_timeout_seconds=interpretation_timeout_seconds,
             report_endpoint_failure=report_endpoint_failure,
+            retain_diagnostic_failure=diagnostic_failures.append,
+            retain_interpretation=lambda owner, task: retained_tasks.append((owner, task)),
         )
         action = "submit_interpretation"
         value = result.value
         verbosity = result.verbosity
-    except ReportedInputProblem as problem:
-        action = "report_input_problem"
-        message = problem.message
-    except InterpreterUnavailable:
-        pass
+    except InterpreterUnavailable as unavailable:
+        failure = unavailable.__cause__
+        for _visit, reason in getattr(failure, "failures", ()):
+            if isinstance(reason, ModelReportedInterpretationProblem) and isinstance(reason.__cause__, _ReportedInputProblem):
+                action = "report_input_problem"
+                message = reason.__cause__.message
+                break
     except Exception as error:
         return _Observation(
             action="error",
@@ -650,13 +712,18 @@ async def _observe(
             duration_ms=round((monotonic() - started) * 1000),
             injected_rejections=observed_capability.injected_rejections,
             message=None,
-            model_outputs=tuple(observed_call.model_outputs),
+            model_outputs=() if observed_call is None else tuple(observed_call.model_outputs),
             passed=False,
             reason=f"unexpected_{type(error).__name__}",
-            transport_failure=observed_call.transport_failure,
-            turns=observed_call.turns,
+            transport_failure=None if observed_call is None else observed_call.transport_failure,
+            turns=0 if observed_call is None else observed_call.turns,
             value=None,
         )
+    finally:
+        for owner, task in retained_tasks:
+            if owner in owners:
+                await _settle_interpretation(owner, task)
+                endpoints.release_interpretation(owner, task)
     reason = _failure_reason(
         action=action,
         value=value,
@@ -665,6 +732,8 @@ async def _observe(
         observed_call=observed_call,
         observed_capability=observed_capability,
     )
+    if reason is None and diagnostic_failures:
+        reason = "diagnostic_sink_failed"
     if reason is None and action == "submit_interpretation" and verbosity is not variant.verbosity:
         reason = "verbosity_mismatch"
     return _Observation(
@@ -683,19 +752,25 @@ async def _observe(
     )
 
 
-async def _check_endpoint(endpoint: InterpreterEndpoint) -> _EndpointCheck:
+async def _check_endpoint(endpoint) -> _EndpointCheck:
     started = monotonic()
     try:
-        await endpoint.complete(
+        carrier = endpoint.factory(exchange_seconds=30, connect_seconds=10)
+        try:
+            await carrier.complete(
             [
                 {"role": "system", "content": "Use exactly one available tool."},
                 {
                     "role": "user",
                     "content": "Report that no interpretation input was provided.",
                 },
-            ], endpoint.conversation.tools,
-        )
-    except InterpreterTransportError as error:
+                ], endpoint.tools, not_after=monotonic() + 30,
+            )
+        finally:
+            await carrier.retire()
+            if not carrier.retirement_confirmed:
+                raise RuntimeError("Cannot confirm model-behavior endpoint retirement")
+    except ChatFailed as error:
         return _EndpointCheck(
             duration_ms=round((monotonic() - started) * 1000),
             transport_failure=error.reason,
@@ -745,36 +820,16 @@ async def _run(
     show_model_output: bool,
     endpoint_id: str | None = None,
     continue_on_transport_failure: bool = False,
-    request_timeout_seconds: int = _REQUEST_TIMEOUT_SECONDS,
     interpretation_timeout_seconds: int = _INTERPRETATION_TIMEOUT_SECONDS,
 ) -> int:
-    turn_timeout_seconds = request_timeout_seconds + 10
-    policy = OpenAIChatCallPolicy(
-        request_timeout_seconds=request_timeout_seconds,
-        turn_timeout_seconds=turn_timeout_seconds,
-    )
-    endpoint_specs = load_openai_chat_endpoint_specs(config_dir, policy)
+    endpoint_specs = load_openai_chat_endpoint_specs(config_dir)
     secrets = tuple(spec.endpoint.api_key for spec in endpoint_specs)
     if endpoint_id is not None:
         endpoint_specs = tuple(spec for spec in endpoint_specs if spec.endpoint.configuration_id == endpoint_id)
         if not endpoint_specs:
-            raise ValueError(
-                "Cannot select interpreter endpoint: --endpoint does not match a configured id. "
-                "Check the id field in CONFIG_DIR; no endpoint requests were sent."
-            )
-    # One SDK exchange and the explicit cleanup margin share a turn budget.
-    # Keep the whole interpretation independently bounded.
-    print("POLICY", f"request_timeout_seconds={request_timeout_seconds}",
-          f"turn_timeout_seconds={turn_timeout_seconds}",
-          f"interpretation_timeout_seconds={interpretation_timeout_seconds}", flush=True)
-    next_request_start = 0.0
-
-    async def pace_request() -> None:
-        nonlocal next_request_start
-        delay = next_request_start - monotonic()
-        if delay > 0:
-            await asyncio.sleep(delay)
-        next_request_start = monotonic() + _MIN_REQUEST_START_INTERVAL_SECONDS
+            raise ValueError("Cannot select interpreter endpoint: --endpoint must match a configured TOML filename; no endpoint requests were sent.")
+    print("POLICY", f"interpretation_timeout_seconds={interpretation_timeout_seconds}", flush=True)
+    pacer = _RequestPacer()
 
     endpoint_checks = 0
     endpoint_check_failures = 0
@@ -783,19 +838,32 @@ async def _run(
     unexecuted = 0
     evaluation_runs = tuple(_evaluation_runs(evaluations, repeats))
     async with AsyncExitStack() as stack:
-        endpoints = bind_openai_chat_endpoints(
-            endpoint_specs,
-            policy,
-            submit_interpretation_description=binding.submit_description,
-            submit_interpretation_value_schema=binding.submit_schema,
-            report_input_problem_description=binding.report_description,
-        )
-        stack.push_async_callback(endpoints.retire)
-        for endpoint in endpoints.endpoints:
-            async def paced_complete(prompt, tools, _complete=endpoint.complete):
-                await pace_request()
-                return await _complete(prompt, tools)
-            endpoint = replace(endpoint, complete=paced_complete)
+        for spec in endpoint_specs:
+            product = bind_openai_chat_endpoints((spec,),
+                submit_interpretation_description=binding.submit_description,
+                submit_interpretation_value_schema=binding.submit_schema,
+                report_interpretation_problem_description=binding.report_description)
+            stack.push_async_callback(product.retire)
+            factory = ChatEndpointFactory(spec=spec.endpoint, trust=spec.trust, retirement_seconds=5,
+                                          request_bytes=8 * 1024 * 1024, response_bytes=256 * 1024)
+            class PacedFactory:
+                context_bytes = factory.context_bytes
+                def __call__(self, **grants):
+                    carrier = factory(**grants)
+                    class PacedCarrier:
+                        identity = carrier.identity
+                        @property
+                        def retirement_confirmed(self):
+                            return carrier.retirement_confirmed
+                        async def retire(self):
+                            await carrier.retire()
+                        async def complete(self, messages, tools, *, not_after):
+                            await pacer.wait(not_after)
+                            return await carrier.complete(messages, tools, not_after=not_after)
+                    return PacedCarrier()
+            from types import SimpleNamespace
+            endpoint = SimpleNamespace(configuration_id=spec.endpoint.configuration_id,
+                model=spec.endpoint.model, factory=PacedFactory(), tools=product.tools, secrets=product.secrets)
             check = await _check_endpoint(endpoint)
             endpoint_checks += 1
             check_passed = check.transport_failure is None
@@ -895,7 +963,6 @@ def _arguments() -> argparse.Namespace:
         default="all",
     )
     parser.add_argument("--repeats", type=int, default=1)
-    parser.add_argument("--request-timeout-seconds", type=int, default=_REQUEST_TIMEOUT_SECONDS)
     parser.add_argument("--interpretation-timeout-seconds", type=int, default=_INTERPRETATION_TIMEOUT_SECONDS)
     output = parser.add_mutually_exclusive_group()
     output.add_argument(
@@ -911,12 +978,8 @@ def _arguments() -> argparse.Namespace:
     parser.set_defaults(show_model_output=True)
     parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
-    if not 1 <= arguments.request_timeout_seconds <= 300:
-        parser.error("--request-timeout-seconds must be between 1 and 300")
     if not 1 <= arguments.interpretation_timeout_seconds <= 3600:
         parser.error("--interpretation-timeout-seconds must be between 1 and 3600")
-    if arguments.interpretation_timeout_seconds < arguments.request_timeout_seconds + 10:
-        parser.error("interpretation timeout must cover one request plus 10 seconds")
     if not 1 <= arguments.repeats <= _MAX_REPEATS:
         parser.error(f"--repeats must be between 1 and {_MAX_REPEATS}")
     if arguments.case is not None:
@@ -951,7 +1014,6 @@ def main() -> int:
                 show_model_output=arguments.show_model_output,
                 endpoint_id=arguments.endpoint,
                 continue_on_transport_failure=arguments.continue_on_transport_failure,
-                request_timeout_seconds=arguments.request_timeout_seconds,
                 interpretation_timeout_seconds=arguments.interpretation_timeout_seconds,
             )
         )

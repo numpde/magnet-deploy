@@ -42,7 +42,6 @@ assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e01'
 assert_last_command_contains '--mode all'
-assert_last_command_contains '--request-timeout-seconds 25'
 assert_last_command_contains '--interpretation-timeout-seconds 240'
 assert_last_command_contains '--show-model-output'
 assert_last_command_contains '--network host'
@@ -107,11 +106,10 @@ if tail -n 1 "$docker_log" | grep -Fq -- '--show-model-output'; then
 fi
 
 : > "$docker_log"
-run_lane REQUEST_TIMEOUT_SECONDS=90 INTERPRETATION_TIMEOUT_SECONDS=600
-assert_last_command_contains '--request-timeout-seconds 90'
+run_lane INTERPRETATION_TIMEOUT_SECONDS=600
 assert_last_command_contains '--interpretation-timeout-seconds 600'
 
-for variable in REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS; do
+for variable in INTERPRETATION_TIMEOUT_SECONDS; do
     : > "$docker_log"
     if env "$variable=90" make --no-print-directory -C "$repo_root" \
         interpreter/model-behavior "PATH=$temporary_root/bin:$PATH" \
@@ -123,6 +121,14 @@ for variable in REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS; do
     grep -Fq "$variable must be set on the make command line." "$diagnostic"
     [[ ! -s "$docker_log" ]]
 done
+
+: > "$docker_log"
+if run_lane REQUEST_TIMEOUT_SECONDS=90 > /dev/null 2> "$diagnostic"; then
+    printf '%s\n' 'obsolete request deadline unexpectedly accepted' >&2
+    exit 2
+fi
+grep -Fq 'REQUEST_TIMEOUT_SECONDS is no longer supported.' "$diagnostic"
+[[ ! -s "$docker_log" ]]
 
 : > "$docker_log"
 run_make IMPLEMENTATION=e02 LIST=1 CASE=zero_j_coupling MODE=normal ENDPOINT=unknown
@@ -151,9 +157,8 @@ for rejected in 'IMPLEMENTATION=' \
     'ENDPOINT=' 'ENDPOINT=../escape' \
     'CONTINUE_ON_TRANSPORT_FAILURE=' 'CONTINUE_ON_TRANSPORT_FAILURE=2' \
     'LIST=' 'LIST=2' 'MODE=repair' 'REPEATS=0' 'SHOW_MODEL_OUTPUT=' \
-    'CASE=../escape' 'REQUEST_TIMEOUT_SECONDS=0' 'REQUEST_TIMEOUT_SECONDS=301' \
-    'REQUEST_TIMEOUT_SECONDS=999999999999999999999999' 'REQUEST_TIMEOUT_SECONDS=1.5' \
-    'REQUEST_TIMEOUT_SECONDS=90 INTERPRETATION_TIMEOUT_SECONDS=100' \
+    'CASE=../escape' 'INTERPRETATION_TIMEOUT_SECONDS=0' \
+    'INTERPRETATION_TIMEOUT_SECONDS=1.5' \
     'INTERPRETATION_TIMEOUT_SECONDS=3601'; do
     : > "$docker_log"
     read -r -a arguments <<< "$rejected"

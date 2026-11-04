@@ -7,6 +7,22 @@ from magnet_provider.diagnostic_text import core_failure_diagnostic, diagnostic_
 
 
 class DiagnosticTextTests(unittest.TestCase):
+    def test_chat_failure_shows_status_without_private_service_text(self):
+        from provider_core.chat_errors import ChatFailed
+        from provider_core.transport import HttpResponse
+
+        failure = ChatFailed(
+            'http_status', 'private input', response=HttpResponse(429, (), b'private body'),
+            endpoint_error={'message': 'private model response'},
+        )
+        rendered = core_failure_diagnostic(failure)
+        self.assertIn('http_status', rendered)
+        self.assertIn('429', rendered)
+        self.assertNotIn('private', rendered)
+        deadline = core_failure_diagnostic(ChatFailed('model_deadline', 'private deadline'))
+        self.assertIn('model_deadline', deadline)
+        self.assertNotIn('private deadline', deadline)
+
     def test_core_request_metadata_redacts_known_endpoint_keys_before_graph_bounds(self):
         from provider_core.transport import ExchangeFailed, HttpResponseHead
 

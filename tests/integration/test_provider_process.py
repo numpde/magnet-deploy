@@ -872,15 +872,15 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
             (interpreter_directory / "10-only.toml").write_text(
                 '\n'.join(
                     (
-                        'id = "only"',
-                        'base_url = "https://models.example/v1"',
-                        'api_key = "test-secret"',
+                        'url = "https://models.example/v1/chat/completions"',
+                        'key_file = "only.key"',
                         'model = "test-model"',
                         '',
                     )
                 ),
                 encoding="utf-8",
             )
+            (interpreter_directory / "only.key").write_text("test-secret", encoding="utf-8")
             with patch(
                 "magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH",
                 credential_path,
@@ -930,16 +930,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                     )
 
         self.assertEqual(exit_code, 0)
-        prepare_e01_activation.assert_called_once_with(
-            e01_binding.parse_e01_binding_config_v2(
-                _binding_config_bytes(Path("e01.toml")),
-            ).interpreter.call_policy,
-        )
-        prepare_e02_activation.assert_called_once_with(
-            e02_binding.parse_binding_config_v2(
-                _binding_config_bytes(Path("e02.toml")),
-            ).interpreter.call_policy,
-        )
+        prepare_e01_activation.assert_called_once_with()
+        prepare_e02_activation.assert_called_once_with()
         construct_e01_runtime.assert_not_called()
         construct_e02_runtime.assert_not_called()
         construct_e01_backend.assert_not_called()

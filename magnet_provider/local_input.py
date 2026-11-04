@@ -69,8 +69,8 @@ def read_ordered_bounded_regular_files(
     maximum_directory_entries: int,
     maximum_files: int,
     maximum_file_bytes: int,
-) -> tuple[bytes, ...]:
-    """Read selected files through one held directory descriptor.
+) -> tuple[tuple[str, bytes], ...]:
+    """Read selected filenames and files through one held directory descriptor.
 
     Names are enumerated once, then leaves are opened sequentially relative to
     the descriptor. A regular replacement may win before its leaf opens, so
@@ -100,7 +100,7 @@ def _read_directory_snapshot(
     maximum_entries: int,
     maximum_files: int,
     maximum_file_bytes: int,
-) -> tuple[bytes, ...]:
+) -> tuple[tuple[str, bytes], ...]:
     operation_succeeded = False
     try:
         snapshot = _snapshot_selected_files(
@@ -127,7 +127,7 @@ def _snapshot_selected_files(
     maximum_entries: int,
     maximum_files: int,
     maximum_file_bytes: int,
-) -> tuple[bytes, ...]:
+) -> tuple[tuple[str, bytes], ...]:
     names = _read_selected_names(
         descriptor,
         suffix,
@@ -135,9 +135,38 @@ def _snapshot_selected_files(
         maximum_files=maximum_files,
     )
     return tuple(
-        _read_directory_file(descriptor, name, maximum_bytes=maximum_file_bytes)
+        (name, _read_directory_file(descriptor, name, maximum_bytes=maximum_file_bytes))
         for name in names
     )
+
+
+def read_ordered_files_with_references(
+    directory: Path, /, *, filename_suffix: str, maximum_directory_entries: int,
+    maximum_files: int, maximum_file_bytes: int, references: Callable,
+) -> tuple[tuple[tuple[str, bytes], ...], dict[str, bytes]]:
+    """Capture selected documents and referenced leaves through one directory."""
+    _require_directory_request(
+        directory=directory, filename_suffix=filename_suffix,
+        maximum_directory_entries=maximum_directory_entries,
+        maximum_files=maximum_files, maximum_file_bytes=maximum_file_bytes,
+    )
+    descriptor = _open_directory(directory)
+    succeeded = False
+    try:
+        selected = _snapshot_selected_files(
+            descriptor, filename_suffix, maximum_entries=maximum_directory_entries,
+            maximum_files=maximum_files, maximum_file_bytes=maximum_file_bytes,
+        )
+        requested = references(selected)
+        result = selected, {
+            name: _read_directory_file(descriptor, name, maximum_bytes=limit)
+            for name, limit in requested.items()
+        }
+        succeeded = True
+        return result
+    finally:
+        _close_owned(lambda: os.close(descriptor), preserve_failure=not succeeded,
+                     failure_reason=LocalInputFailureReason.DIRECTORY_UNREADABLE)
 
 
 def _require_request(*, path: object, maximum_bytes: object) -> None:

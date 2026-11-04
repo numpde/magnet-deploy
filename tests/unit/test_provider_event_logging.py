@@ -20,6 +20,7 @@ _WARNING_EVENTS = {
     events.AttemptObservationReadFailed,
     events.AnalysisAttemptHeld,
     events.RunnerGenerationRetryStarted,
+    events.UnexpectedInternalException,
 }
 _ERROR_EVENTS = {
     events.AnalysisImplementationActivationFailed,

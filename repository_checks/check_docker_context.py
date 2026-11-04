@@ -121,6 +121,11 @@ class DockerContextTests(unittest.TestCase):
             DOCKER_CERT_PATH="/ambient/certificates",
         )
         environment.pop("MAGNET_DOCKER_ENDPOINT", None)
+        # Nested fake-context checks must not inherit the outer Make invocation's
+        # command-line context through MAKEFLAGS or MAKEOVERRIDES.
+        environment.pop("MAKEFLAGS", None)
+        environment.pop("MAKEOVERRIDES", None)
+        environment.pop("MFLAGS", None)
         return environment
 
     def _records(self) -> list[dict[str, object]]:

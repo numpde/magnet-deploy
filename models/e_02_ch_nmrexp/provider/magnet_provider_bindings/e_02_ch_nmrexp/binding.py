@@ -26,7 +26,6 @@ from magnet_provider.openai_chat_generation_runtime import (
     OpenAIChatGenerationRuntime,
 )
 from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatCallPolicy,
     OpenAIChatEndpointSpec,
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
@@ -49,7 +48,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.identity import (
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     AnalysisProcessor,
     MAX_RESULT_BYTES,
-    REPORT_INPUT_PROBLEM_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     RESULT_SCHEMA_ID,
     SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
@@ -88,15 +87,14 @@ def _activate_owner(
         bind_interpreter_endpoints=partial(
             bind_openai_chat_endpoints,
             endpoint_specs,
-            config.interpreter.call_policy,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
-            report_input_problem_description=(
-                REPORT_INPUT_PROBLEM_DESCRIPTION
+            report_interpretation_problem_description=(
+                REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),
         ),
         open_generation_backend=partial(
@@ -108,7 +106,7 @@ def _activate_owner(
         ),
     )
     return AnalysisProcessor(
-        interpreter_endpoints=endpoints.endpoints,
+        interpreter_endpoints=endpoints,
         interpretation_timeout_seconds=(
             config.interpreter.interpretation_timeout_seconds
         ),
@@ -117,7 +115,7 @@ def _activate_owner(
 
 
 def prepare_binding(config: BindingConfig) -> PreparedRuntimeActivation:
-    endpoint_specs = _endpoint_specs(config.interpreter.call_policy)
+    endpoint_specs = _endpoint_specs()
     return PreparedRuntimeActivation(
         construct_owner=OpenAIChatGenerationRuntime,
         activate_owner=partial(
@@ -139,9 +137,9 @@ def _prepare_binding_document(raw: bytes) -> PreparedRuntimeActivation:
     return prepare_binding(config)
 
 
-def _endpoint_specs(policy: OpenAIChatCallPolicy) -> tuple[OpenAIChatEndpointSpec, ...]:
+def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
     try:
-        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_PATH, policy)
+        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_PATH)
     except ValueError:
         raise AnalysisImplementationPreparationError(
             stage="endpoint_specs",

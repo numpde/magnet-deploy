@@ -159,9 +159,10 @@ _PHASE_PROGRAM = textwrap.dedent('''
     fatal = (SystemExit if sys.argv[1] == 'SystemExit' else KeyboardInterrupt)('PRIVATE_PHASE_FATAL')
     async def run_provider(product, path, *, maximum_shutdown_drain_seconds):
         acknowledged, instructions = _admission(identity.ANALYSIS_KIND_REF)
-        async def interpret(request, *phase_authority):
+        async def interpret(request, *phase_authority, retain_interpretation, retain_diagnostic_failure):
             assert request.job_input is instructions
             assert request.provider_attempt_key == 'session-test-key'
+            assert callable(retain_interpretation)
             raise fatal
         session = getattr(processor, session_name)(SimpleNamespace(_interpret_request=interpret), object(), AsyncMock(), AsyncMock())
         try:
@@ -225,7 +226,9 @@ _ENDPOINT_CLEANUP_PROGRAM = textwrap.dedent('''
             await asyncio.sleep(0.05)
             print('SECOND_ENDPOINT_RETIRED', file=sys.stderr, flush=True)
     async def run_provider(product, path, *, maximum_shutdown_drain_seconds):
-        await OpenAIChatEndpoints((Call('first', True), Call('second', False))).retire()
+        endpoints = OpenAIChatEndpoints((), (), ())
+        endpoints._interpretations.update((Call('first', True), Call('second', False)))
+        await endpoints.retire()
         return 0
     with patch.object(provider_process, '_run_provider', run_provider):
         raise SystemExit(provider_process.main(None, [
@@ -241,21 +244,31 @@ _NATIVE_BRIDGE_PROGRAM = textwrap.dedent('''
     from magnet_provider.runner_session import NativeWorkerExited
     fatal = (SystemExit if sys.argv[1] == 'SystemExit' else KeyboardInterrupt)('PRIVATE_BRIDGE_FATAL')
     native = NativeWorkerExited(object(), EOFError('authored native exit'))
-    class Conversation:
-        tools = ()
-        secrets = ()
-        identity = b'{}'
+    class Owner:
+        accepted_result = None
         retirement_confirmed = False
+        failures = ()
+        correction_failures = ()
+        async def run(self, *args):
+            raise native
         async def retire(self):
             print('BRIDGE_RETIRE_ENTERED', file=sys.stderr, flush=True)
             raise fatal
-    async def complete(*args):
-        raise native
-    endpoint = interpreter.InterpreterEndpoint('fixture', 'fixture-model', complete, Conversation())
+    class Endpoints:
+        tools = ()
+        secrets = ()
+        identities = (('fixture', 'fixture-model'),)
+        def new_interpretation(self, *, timeout_seconds):
+            return Owner()
+        def release_interpretation(self, owner, task):
+            raise AssertionError('unconfirmed cleanup must remain owned')
+    capability = SimpleNamespace(interpreter_prompt_path=interpreter._SYSTEM_PROMPT_PATH)
     async def run_provider(product, path, *, maximum_shutdown_drain_seconds):
         try:
-            await interpreter._run_endpoint_conversation(endpoint, [{'role': 'user', 'content': 'fixture'}],
-                                                         'fixture correction', AsyncMock())
+            await interpreter.interpret(source_text='fixture', capability=capability,
+                                        endpoints=Endpoints(), interpretation_timeout_seconds=1,
+                                        report_endpoint_failure=lambda event: None,
+                                        retain_diagnostic_failure=lambda failure: None)
         except NativeWorkerExited as observed:
             assert observed is native and observed.endpoint_cleanup is not None
             try:

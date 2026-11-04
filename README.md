@@ -233,36 +233,21 @@ The model-behavior lane receives the interpreter endpoint directory as
 `CONFIG_DIR`; the production provider container mounts it read-only at
 `/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`.
 
-For slower local reasoning models, the same live-test lane accepts explicit
-request and overall interpretation budgets, for example:
-
-```sh
-make interpreter/model-behavior IMPLEMENTATION=e02 CONFIG_DIR=/private/local-model \
-    REQUEST_TIMEOUT_SECONDS=90 INTERPRETATION_TIMEOUT_SECONDS=600 SHOW_MODEL_OUTPUT=0
-```
-
-Defaults remain 25 and 240 seconds. The turn budget is twice the request budget
-plus 10 seconds, covering the transport's retry, backoff and cleanup. The total
-budget bounds the whole interpretation, including repair turns. Both options
-must be set on the Make command line; they affect qualification tests only, not
-production deployment policy. The lane prints effective budgets with results.
-
 Interpreter endpoints are tried in lexical filename order. Only files ending
 in `.toml` are active; `.toml.disabled` files are ignored. For a local primary
 and remote fallback, use an earlier filename for the local endpoint. Deployment
-startup snapshots these files, so changing their order requires redeployment.
-The interpretation deadline is shared across endpoints and repairs: budget for
-fallback as well as the primary's three possible turns. With 190-second turns,
-a 900-second aggregate leaves 330 seconds after three full primary turns.
+startup snapshots each endpoint document and its sibling key and optional CA
+files, so changing them requires redeployment. The TOML filename identifies the
+endpoint; `url` is the complete HTTPS Chat Completions URL, and `key_file` and
+optional `ca_file` name sibling files. See the implementation's example.
 
-`make test/integration` deterministically checks endpoint ordering, bounded
-connection/429/timeout retries, repair exhaustion, reasoning replay, fresh
-fallback history, E02 hydrogen correction, and terminal input-problem behavior.
-It uses the real transport and interpreter with simulated HTTP responses,
-without network access or credentials. `make interpreter/model-behavior`
-separately qualifies each configured live model against the shared fixtures;
-it measures model behavior, not automatic fallback. A reported input problem
-or an incorrect answer that passes validation does not trigger fallback.
+The shared interpreter divides the overall interpretation deadline among the
+remaining models and manages retries and corrections within those windows. A
+model's report that it cannot interpret the input is unverified and can hand
+off to the next model when one remains within the deadline. It is not itself
+proof that the caller's input is invalid. If every model is exhausted, the job receives an operational
+interpretation failure. An incorrect interpretation that passes validation
+cannot be identified by this fallback mechanism.
 
 Diagnostic mode records each request's messages and the assistant reply,
 including preceding tool-rejection feedback. It also retains the request when

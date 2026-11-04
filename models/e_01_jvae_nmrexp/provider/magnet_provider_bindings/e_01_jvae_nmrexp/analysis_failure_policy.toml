@@ -4,25 +4,15 @@ submit_failure_to_api = true
 failure_code = "input_rejected"
 forward_failure_message = true
 
-[failures.reported_input_problem]
-# The interpreter deliberately chose its caller-problem tool.
-submit_failure_to_api = true
-failure_code = "input_rejected"
-# Deliberate trust decision: this forwards the interpreter's bounded freeform
-# explanation, which may quote caller input, as the API-visible failure message.
-forward_failure_message = true
-
-[failures.model_input_rejected]
-submit_failure_to_api = true
-failure_code = "input_rejected"
-# Publish the loaded model's latest diagnostic only after every interpreter
-# endpoint has exhausted its same-conversation correction turns.
-forward_failure_message = true
-
 [failures.interpretation_exhausted]
 submit_failure_to_api = true
 failure_code = "interpretation_failed"
 failure_message = "The provider could not interpret the request with its available models."
+
+[failures.interpretation_context_rejected]
+submit_failure_to_api = true
+failure_code = "interpretation_failed"
+failure_message = "The provider could not safely start interpretation."
 
 [failures.runner_request_rejected]
 submit_failure_to_api = true

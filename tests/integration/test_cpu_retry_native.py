@@ -180,7 +180,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
                             result_schema_id=stage.module.RESULT_SCHEMA_ID, maximum_result_bytes=stage.module.MAX_RESULT_BYTES))
                     interpretation = InterpretationResult(stage.client_input, ResultVerbosity.MEDIUM,
                         "primary", "fixture-model", ("primary",))
-                    async def interpreted_with_validation(_request, report_condition):
+                    async def interpreted_with_validation(_request, report_condition, *, retain_interpretation, retain_diagnostic_failure):
                         await processor._admit_model_input(stage.client_input, report_condition=report_condition)
                         return interpretation
                     processor._interpret_request = interpreted_with_validation
@@ -241,7 +241,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
                             result_schema_id=stage.module.RESULT_SCHEMA_ID, maximum_result_bytes=stage.module.MAX_RESULT_BYTES))
                     interpretation = InterpretationResult(stage.client_input, ResultVerbosity.MEDIUM,
                         "primary", "fixture-model", ("primary",))
-                    async def interpreted_with_validation(_request, report_condition):
+                    async def interpreted_with_validation(_request, report_condition, *, retain_interpretation, retain_diagnostic_failure):
                         await processor._admit_model_input(stage.client_input, report_condition=report_condition)
                         return interpretation
                     processor._interpret_request = interpreted_with_validation
@@ -275,7 +275,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
                         authority=replace(scenario.lane.authority, generation=generation,
                             result_schema_id=stage.module.RESULT_SCHEMA_ID, maximum_result_bytes=stage.module.MAX_RESULT_BYTES))
                     entered, release = asyncio.Event(), asyncio.Event()
-                    async def interpret_with_validation(_request, report_condition):
+                    async def interpret_with_validation(_request, report_condition, *, retain_interpretation, retain_diagnostic_failure):
                         entered.set()
                         await release.wait()
                         await processor._admit_model_input(stage.client_input, report_condition=report_condition)

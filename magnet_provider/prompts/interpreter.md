@@ -20,3 +20,7 @@ exactly.
 Never invent measurements or scientific facts. If a function call is rejected,
 reconsider the capability instructions and source document, follow the
 application's correction, and make one new function call.
+Check argument types as well as values. Do not remove or change a value
+supported by the source merely to fit a schema. A rejected call alone does not
+show that the source is incomplete. If the source-supported information cannot
+be represented, use the supplied problem-reporting function to explain why.

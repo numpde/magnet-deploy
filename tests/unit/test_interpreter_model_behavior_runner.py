@@ -14,7 +14,25 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from interpreter_endpoint_fixture import authored_endpoint
+from magnet_provider.openai_chat_interpreter import _interpreter_tools
+
+def authored_endpoint(configuration_id, model, complete, *, tool_owner):
+    tools = _interpreter_tools(
+        submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
+        submit_interpretation_value_schema=tool_owner.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+        report_interpretation_problem_description=tool_owner.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
+    )
+    async def send(messages, definitions, *, not_after):
+        return await complete(messages, definitions)
+    port = SimpleNamespace(identity=b'{}', complete=send, retire=AsyncMock(), retirement_confirmed=True)
+    class Factory:
+        context_bytes = 1024 * 1024
+        def __call__(self, **_grant):
+            return port
+    return SimpleNamespace(configuration_id=configuration_id, model=model, complete=send,
+                           factory=Factory(), tools=tools, secrets=(), identity=port.identity,
+                           retire=port.retire, retirement_confirmed=True)
+
 from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01_tools
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02_tools
 
@@ -536,7 +554,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             }
 
         report = turn(
-            "report_input_problem",
+            "report_interpretation_problem",
             {"message": "The reported J = 0.0 Hz cannot be represented."},
             "report",
         )
@@ -607,6 +625,80 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             self.runner._same_value("e01", capability.first_constructed, expected)
         )
 
+    def test_information_and_text_responses_count_as_model_turns(self):
+        replies = iter(({'role': 'assistant', 'content': 'ordinary text'},
+                        {'role': 'assistant', 'tool_calls': [{'id': 'info', 'type': 'function',
+                            'function': {'name': 'describe_input_constraints', 'arguments': '{}'}}]}))
+        async def complete(_messages, _tools):
+            return next(replies)
+        endpoint = authored_endpoint('fixture', 'model', complete, tool_owner=e01_tools)
+        observed = self.runner._ObservedCall(endpoint, (), capture_model_output=False)
+        async def run():
+            await observed.complete([], endpoint.tools, not_after=9999999999)
+            await observed.complete([], endpoint.tools, not_after=9999999999)
+        asyncio.run(run())
+        self.assertEqual(observed.turns, 2)
+
+    def test_recovered_transport_retry_does_not_count_as_an_extra_turn(self):
+        replies = iter((self.runner.ChatFailed('exchange_failed', 'temporary'),
+                        {'role': 'assistant', 'tool_calls': [{'id': 'call', 'type': 'function',
+                            'function': {'name': 'submit_interpretation', 'arguments': '{}'}}]}))
+        async def complete(_messages, _tools):
+            result = next(replies)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        endpoint = authored_endpoint('fixture', 'model', complete, tool_owner=e01_tools)
+        observed = self.runner._ObservedCall(endpoint, (), capture_model_output=False)
+        async def run():
+            with self.assertRaises(self.runner.ChatFailed):
+                await observed.complete([], endpoint.tools, not_after=9999999999)
+            await observed.complete([], endpoint.tools, not_after=9999999999)
+        asyncio.run(run())
+        self.assertEqual(observed.turns, 1)
+        self.assertIsNone(observed.transport_failure)
+
+    def test_pacing_refuses_a_request_that_cannot_start_before_deadline(self):
+        async def run():
+            pacer = self.runner._RequestPacer()
+            await pacer.wait(self.runner.monotonic() + 1)
+            with self.assertRaises(self.runner.ChatFailed) as caught:
+                await pacer.wait(self.runner.monotonic() + 0.01)
+            self.assertEqual(caught.exception.reason, "model_deadline")
+        asyncio.run(run())
+
+    def test_local_pacing_expiry_is_not_a_transport_outage(self):
+        async def complete(_messages, _tools):
+            raise self.runner.ChatFailed('model_deadline', 'local pacing window elapsed')
+        endpoint = authored_endpoint('fixture', 'model', complete, tool_owner=e01_tools)
+        observed = self.runner._ObservedCall(endpoint, (), capture_model_output=False)
+        with self.assertRaises(self.runner.ChatFailed):
+            asyncio.run(observed.complete([], endpoint.tools, not_after=9999999999))
+        self.assertIsNone(observed.transport_failure)
+
+    def test_failed_model_retirement_still_joins_the_run(self):
+        async def run():
+            joined = asyncio.Event()
+            async def work():
+                await asyncio.sleep(0)
+                joined.set()
+            owner = SimpleNamespace(retire=AsyncMock(side_effect=RuntimeError('retirement failed')),
+                                    retirement_confirmed=False)
+            task = asyncio.create_task(work())
+            with self.assertRaises(BaseExceptionGroup):
+                await self.runner._settle_interpretation(owner, task)
+            self.assertTrue(joined.is_set())
+            self.assertTrue(task.done())
+        asyncio.run(run())
+
+    def test_endpoint_check_rejects_unconfirmed_retirement(self):
+        carrier = SimpleNamespace(complete=AsyncMock(return_value={}), retire=AsyncMock(),
+                                  retirement_confirmed=False)
+        endpoint = SimpleNamespace(factory=lambda **_kwargs: carrier, tools=())
+        with self.assertRaisesRegex(RuntimeError, 'Cannot confirm model-behavior endpoint retirement'):
+            asyncio.run(self.runner._check_endpoint(endpoint))
+        carrier.retire.assert_awaited_once()
+
     def test_diagnostic_capture_is_explicit_and_per_turn(self) -> None:
         assistant_message = {
             "role": "assistant",
@@ -615,7 +707,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                     "id": "call-1",
                     "type": "function",
                     "function": {
-                        "name": "report_input_problem",
+                        "name": "report_interpretation_problem",
                         "arguments": '{"message":"fixture detail"}',
                     },
                 }
@@ -637,8 +729,8 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
             capture_model_output=True,
         )
 
-        asyncio.run(hidden([], endpoint.conversation.tools))
-        asyncio.run(shown([], endpoint.conversation.tools))
+        asyncio.run(hidden.complete([], endpoint.tools, not_after=9999999999))
+        asyncio.run(shown.complete([], endpoint.tools, not_after=9999999999))
 
         self.assertEqual(hidden.model_outputs, [])
         self.assertEqual(
@@ -656,7 +748,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
         observed = self.runner._ObservedCall(endpoint, ("fixture-secret",), capture_model_output=True, secrets=(key,))
         prompt = [{"role": "tool", "tool_call_id": "call-0", "content": "value and verbosity belong at top-level; " + key}]
-        asyncio.run(observed(prompt, endpoint.conversation.tools))
+        asyncio.run(observed.complete(prompt, endpoint.tools, not_after=9999999999))
         rendered = observed.model_outputs[0]
         self.assertNotIn("fixture-secret", rendered)
         transcript = json.loads(rendered)
@@ -667,7 +759,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         prompt[0]["content"] = "mutated later"
         self.assertIn("top-level", observed.model_outputs[0])
         with patch.object(self.runner, "_MAX_TRANSCRIPT_CHARS", 80):
-            asyncio.run(observed([{"role": "user", "content": key + " safe text" * 100}], endpoint.conversation.tools))
+            asyncio.run(observed.complete([{"role": "user", "content": key + " safe text" * 100}], endpoint.tools, not_after=9999999999))
         self.assertLessEqual(len(observed.model_outputs[-1]), 80)
         self.assertIn("[truncated]", observed.model_outputs[-1])
         self.assertNotIn("fixture-secret", observed.model_outputs[-1])
@@ -681,7 +773,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                     return {"role": "assistant", "content": "safe reason; " + credential}
                 endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
                 observed = self.runner._ObservedCall(endpoint, (), capture_model_output=True)
-                asyncio.run(observed([{"role": "tool", "content": "repair; " + credential}], endpoint.conversation.tools))
+                asyncio.run(observed.complete([{"role": "tool", "content": "repair; " + credential}], endpoint.tools, not_after=9999999999))
                 rendered = observed.model_outputs[0]
                 self.assertNotIn("fixture-private-value", rendered)
                 transcript = json.loads(rendered)
@@ -690,12 +782,12 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
 
     def test_diagnostic_transcript_retains_request_before_transport_failure(self):
         async def complete(_prompt, _tools):
-            raise self.runner.InterpreterTransportError("request_failed")
+            raise self.runner.ChatFailed("exchange_failed", "request failed")
         endpoint = authored_endpoint("fixture", "model", complete, tool_owner=e01_tools)
         observed = self.runner._ObservedCall(endpoint, (), capture_model_output=True, secrets=("fixture-secret",))
-        with self.assertRaises(self.runner.InterpreterTransportError):
-            asyncio.run(observed([{"role": "tool", "content": "repair reason fixture-secret"}], endpoint.conversation.tools))
-        self.assertEqual(observed.transport_failure, "request_failed")
+        with self.assertRaises(self.runner.ChatFailed):
+            asyncio.run(observed.complete([{"role": "tool", "content": "repair reason fixture-secret"}], endpoint.tools, not_after=9999999999))
+        self.assertEqual(observed.transport_failure, "exchange_failed")
         self.assertEqual(len(observed.model_outputs), 1)
         self.assertIn("repair reason", observed.model_outputs[0])
         self.assertNotIn("fixture-secret", observed.model_outputs[0])
@@ -718,21 +810,12 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         with patch.object(sys, "argv", [*base_arguments, "--hide-model-output"]):
             self.assertFalse(self.runner._arguments().show_model_output)
 
-    def test_timeout_options_are_bounded_and_cover_one_exchange(self) -> None:
+    def test_interpretation_timeout_is_bounded(self):
         base = [str(RUNNER_PATH), "--implementation", "e02", "--list"]
         with patch.object(sys, "argv", base):
-            args = self.runner._arguments()
-        self.assertEqual((args.request_timeout_seconds, args.interpretation_timeout_seconds), (25, 240))
-        with patch.object(sys, "argv", [*base, "--request-timeout-seconds", "90",
-                                       "--interpretation-timeout-seconds", "600"]):
-            args = self.runner._arguments()
-        self.assertEqual((args.request_timeout_seconds, args.interpretation_timeout_seconds), (90, 600))
-        for request, total in [("0", "240"), ("301", "240"), ("nan", "240"),
-                               ("1.5", "240"), ("90", "99"), ("90", "3601")]:
-            with self.subTest(request=request, total=total), \
-                 patch.object(sys, "argv", [*base, "--request-timeout-seconds", request,
-                                          "--interpretation-timeout-seconds", total]), \
-                 self.assertRaises(SystemExit):
+            self.assertEqual(self.runner._arguments().interpretation_timeout_seconds, 240)
+        for value in ("0", "3601", "nan", "1.5"):
+            with self.subTest(value=value), patch.object(sys, "argv", [*base, "--interpretation-timeout-seconds", value]), self.assertRaises(SystemExit):
                 self.runner._arguments()
 
     def test_listing_with_endpoint_does_not_load_configuration_or_execute_models(self) -> None:
@@ -750,11 +833,11 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
     def test_only_the_exact_selected_endpoint_spec_is_bound(self) -> None:
         """Prove selection before transport, not real model behavior."""
 
-        selected = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key"))
-        other = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="other", model="gemma-4-12b", api_key="other-fixture-key"))
+        selected = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key", reasoning_effort=None), trust=None)
+        other = SimpleNamespace(endpoint=SimpleNamespace(configuration_id="other", model="gemma-4-12b", api_key="other-fixture-key", reasoning_effort=None), trust=None)
         endpoint = authored_endpoint("gemma", "gemma-4-12b", AsyncMock(), tool_owner=e01_tools)
         release = AsyncMock()
-        bound = SimpleNamespace(endpoints=(endpoint,), retire=release)
+        bound = SimpleNamespace(tools=endpoint.tools, secrets=(), retire=release)
         check = AsyncMock(return_value=self.runner._EndpointCheck(duration_ms=1, transport_failure=None))
         observe = AsyncMock(return_value=self.runner._Observation(
             action="report_input_problem", constructor_attempts=0, constructor_rejections=0,
@@ -776,7 +859,7 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
         self.assertEqual(bind.call_args.args[0], (selected,))
 
     def test_unknown_endpoint_or_model_alias_is_rejected_before_http_activation(self) -> None:
-        specs = (SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key")),)
+        specs = (SimpleNamespace(endpoint=SimpleNamespace(configuration_id="gemma", model="gemma-4-12b", api_key="fixture-key", reasoning_effort=None), trust=None),)
         for selector in ("unknown", "gemma-4-12b", ""):
             with self.subTest(selector=selector), \
                  patch.object(self.runner, "load_openai_chat_endpoint_specs", return_value=specs), \
@@ -910,17 +993,16 @@ class InterpreterModelBehaviorRunnerTests(unittest.TestCase):
                 ),
             )
 
-        bound = SimpleNamespace(
-            endpoints=endpoints,
-            retire=retire,
-        )
+        bound = SimpleNamespace(tools=endpoints[0].tools, secrets=(), retire=retire)
+        specs = tuple(SimpleNamespace(endpoint=SimpleNamespace(configuration_id=item.configuration_id,
+            model=item.model, api_key="fixture-key", reasoning_effort=None), trust=None) for item in endpoints)
         binding = self.runner._binding("e01")
         output = io.StringIO()
         with (
             patch.object(
                 self.runner,
                 "load_openai_chat_endpoint_specs",
-                return_value=(),
+                return_value=specs,
             ),
             patch.object(
                 self.runner,

@@ -31,7 +31,7 @@ from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.g_01_nmr_forward.processor import (
     AnalysisProcessor, UnixRunnerBackend, MAX_RESULT_BYTES, RESULT_SCHEMA_ID,
     SUBMIT_INTERPRETATION_DESCRIPTION, submit_interpretation_value_schema,
-    REPORT_INPUT_PROBLEM_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
 )
 from magnet_runner_contracts.runner_g_01_nmr_forward.identity import (
     RUNNER_REF, RUNNER_CONTRACT_ID, RUNNER_SOCKET_NAME,
@@ -50,7 +50,7 @@ def prepare_binding(config: BindingConfig, /) -> PreparedRuntimeActivation:
 
     try:
         endpoint_specs = load_openai_chat_endpoint_specs(
-            config.endpoint_config_directory, config.interpreter_call_policy,
+            config.endpoint_config_directory,
         )
     except ValueError:
         raise AnalysisImplementationPreparationError(
@@ -69,10 +69,10 @@ def _activate_owner(
     runtime = cast(OpenAIChatGenerationRuntime, owner)
     endpoints, backend = runtime.acquire(
         bind_interpreter_endpoints=partial(
-            bind_openai_chat_endpoints, endpoint_specs, config.interpreter_call_policy,
+            bind_openai_chat_endpoints, endpoint_specs,
             submit_interpretation_description=SUBMIT_INTERPRETATION_DESCRIPTION,
             submit_interpretation_value_schema=submit_interpretation_value_schema(),
-            report_input_problem_description=REPORT_INPUT_PROBLEM_DESCRIPTION,
+            report_interpretation_problem_description=REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         ),
         open_generation_backend=partial(
             UnixRunnerBackend, socket_path=str(_RUNNER_SOCKET_PATH),
@@ -81,7 +81,7 @@ def _activate_owner(
         ),
     )
     return AnalysisProcessor(
-        analysis_kind_ref=ANALYSIS_KIND_REF, interpreter_endpoints=endpoints.endpoints,
+        analysis_kind_ref=ANALYSIS_KIND_REF, interpreter_endpoints=endpoints,
         interpretation_timeout_seconds=config.interpretation_timeout_seconds,
         runner_backend=backend,
     )

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
-from interpreter_endpoint_fixture import authored_endpoint
+from interpreter_endpoint_fixture import authored_endpoints
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as tool_owner
 
 from provider_core.result_verbosity import ResultVerbosity
@@ -37,7 +37,6 @@ from provider_core.job_input import VerifiedJobInput
 from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
 )
-from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_02_ch_nmrexp import binding as combined_binding
 from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import (
     FailureKind,
@@ -67,7 +66,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     AnalysisProcessor,
     InterpretationCapability,
-    REPORT_INPUT_PROBLEM_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     REQUIRED_NUCLEI,
     RESULT_SCHEMA_ID,
     SUBMIT_INTERPRETATION_DESCRIPTION,
@@ -268,11 +267,11 @@ class InterpretationCapabilityTests(unittest.TestCase):
     ) -> None:
         self.assertIn(
             "required nonempty peak list",
-            REPORT_INPUT_PROBLEM_DESCRIPTION,
+            REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         )
         self.assertIn(
             "cannot be represented by the schema",
-            REPORT_INPUT_PROBLEM_DESCRIPTION,
+            REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         )
 
     def test_constructs_exact_input_only_when_both_nuclei_are_present(self) -> None:
@@ -491,32 +490,18 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
 
         outcome = await _processor(backend, endpoint=endpoint)._interpret_request(_request(), _TEST_PERMISSION)
 
-        self.assertEqual(
-            outcome,
-            ClassifiedAnalysisFailure("model_input_rejected", diagnostics[-1]),
-        )
+        self.assertEqual(outcome.kind, "interpretation_exhausted")
         self.assertEqual(len(prompts), 3)
         self.assertEqual(backend.validated, [_client_input()] * 3)
         self.assertEqual(backend.calls, [])
-        repair_messages = prompts[-1][3:]
-        self.assertEqual(
-            [message["role"] for message in repair_messages],
-            ["assistant", "tool", "user", "assistant", "tool", "user"],
-        )
-        self.assertEqual(
-            [
-                message["content"]
-                for message in repair_messages
-                if message["role"] == "tool"
-            ],
-            diagnostics[:2],
-        )
+        self.assertIn(diagnostics[0], json.dumps(prompts[-1]))
+        self.assertIn(diagnostics[1], json.dumps(prompts[-1]))
         policy = parse_analysis_failure_policy(
             IMPLEMENTATION.failure_policy_path.read_bytes()
         )
         self.assertEqual(
             policy.resolve(outcome),
-            AnalysisFailed("input_rejected", diagnostics[-1]),
+            AnalysisFailed("interpretation_failed", "The provider could not interpret the request with its available models."),
         )
 
 
@@ -589,10 +574,6 @@ class BindingContractTests(unittest.TestCase):
                     )
         with self.assertRaises(ValueError):
             InterpreterPolicy(
-                call_policy=OpenAIChatCallPolicy(
-                    request_timeout_seconds=25,
-                    turn_timeout_seconds=60,
-                ),
                 interpretation_timeout_seconds=float("inf"),
             )
 
@@ -664,7 +645,7 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
                 processor = prepared.activate_owner(runtime)
 
         self.assertIs(type(processor), AnalysisProcessor)
-        load_specs.assert_called_once_with(config.interpreter.call_policy)
+        load_specs.assert_called_once_with()
         open_backend.assert_called_once_with(
             socket_path="/run/magnet/implementations/e02/runner.sock",
             startup_timeout=45.0,
@@ -673,15 +654,14 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
         )
         bind_endpoints.assert_called_once_with(
             specs,
-            config.interpreter.call_policy,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
-            report_input_problem_description=(
-                REPORT_INPUT_PROBLEM_DESCRIPTION
+            report_interpretation_problem_description=(
+                REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),
         )
         await runtime.aclose()
@@ -725,16 +705,15 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_endpoint_configuration_failure_is_bounded(self) -> None:
         private = "/private/path?api_key=secret\nforged"
-        policy = _binding_config().interpreter.call_policy
         with patch(
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
         ) as load, self.assertRaises(
             AnalysisImplementationPreparationError
         ) as raised:
-            combined_binding._endpoint_specs(policy)
+            combined_binding._endpoint_specs()
 
-        load.assert_called_once_with(combined_binding._INTERPRETER_CONFIG_PATH, policy)
+        load.assert_called_once_with(combined_binding._INTERPRETER_CONFIG_PATH)
         self.assertEqual(raised.exception.stage, "endpoint_specs")
         self.assertEqual(raised.exception.reason, "invalid_configuration")
         self.assertNotIn(private, str(raised.exception))
@@ -757,11 +736,9 @@ def _processor(
 
 
     return AnalysisProcessor(
-        interpreter_endpoints=(
-            authored_endpoint(
-                "primary", "interpreter-model", patched_endpoint if endpoint is None else endpoint,
-                tool_owner=tool_owner,
-            ),
+        interpreter_endpoints=authored_endpoints(
+            "primary", "interpreter-model", patched_endpoint if endpoint is None else endpoint,
+            tool_owner=tool_owner,
         ),
         interpretation_timeout_seconds=1,
         generation_backend=backend,
@@ -776,10 +753,6 @@ def _binding_config() -> BindingConfig:
             request_timeout_seconds=300,
         ),
         interpreter=InterpreterPolicy(
-            call_policy=OpenAIChatCallPolicy(
-                request_timeout_seconds=25,
-                turn_timeout_seconds=60,
-            ),
             interpretation_timeout_seconds=240,
         ),
     )

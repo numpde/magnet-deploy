@@ -58,7 +58,7 @@ acquisition_worker() {
     [[ -d "$input" && -d "$pool" ]] || return 92
     if [[ "$phase" == offline ]]; then
         [[ " ${create_ref[*]} " == *'dst=/pool,readonly '* ]] || return 93
-        printf '%s %s\n' "${app_ref[4]}" "$(head -1 "$input/requirements.lock")" >> "$SELECTION_LOG"
+        printf '%s %s\n' "${app_ref[5]}" "$(head -1 "$input/requirements.lock")" >> "$SELECTION_LOG"
         if [[ ${FAKE_CHECK_MISSING:-0} == 1 && ( ! -e "$FAKE_IDENTITY_STATE/acquired" || ${FAKE_CHECK_STILL_MISSING:-0} == 1 ) ]]; then
             printf -v "$result_name" '%s' 3
         else

@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -111,6 +112,85 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
             await self.session.retire()
         self.assertIs(cleanup.exception, failure)
         self.backend.aclose.assert_not_awaited()
+
+    async def test_interpreter_and_native_cleanup_failures_are_both_retained(self):
+        model_error = OSError('model cleanup')
+        native_error = OSError('native cleanup')
+        owner = SimpleNamespace(retire=AsyncMock(side_effect=model_error), accepted_result=None)
+        run_task = asyncio.create_task(asyncio.sleep(0))
+        await run_task
+        failure = InterpreterRetirementError('cleanup', owner=owner, run_task=run_task, endpoints=None)
+        with patch.object(g01, 'interpret', new=AsyncMock(side_effect=failure)):
+            with self.assertRaises(InterpreterRetirementError):
+                await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
+        native = asyncio.get_running_loop().create_future()
+        native.set_exception(native_error)
+        self.session._cleanup = native
+        with self.assertRaises(BaseExceptionGroup) as caught:
+            await self.session.retire()
+        self.assertIn(model_error, caught.exception.exceptions)
+        self.assertIn(native_error, caught.exception.exceptions)
+
+    async def test_session_retains_late_accepted_interpretation_on_retirement(self):
+        accepted = object()
+        owner = SimpleNamespace(retire=AsyncMock(), accepted_result=accepted, retirement_confirmed=True, last_failure=None)
+        task = asyncio.create_task(asyncio.sleep(0))
+        await task
+        self.session._retain_interpretation(owner, task)
+        self.session._processor._interpreter_endpoints = SimpleNamespace(release_interpretation=Mock())
+        await self.session.retire()
+        self.assertIs(self.session._interpreter_work[0].accepted_result, accepted)
+        self.assertIs(self.session._interpreter_work[1], task)
+
+    async def test_first_interpreter_event_sink_failure_is_retained(self):
+        first, second = OSError('first'), OSError('second')
+        self.session._retain_interpreter_diagnostic_failure(first)
+        self.session._retain_interpreter_diagnostic_failure(second)
+        self.assertIs(self.session.interpreter_diagnostic_failure, first)
+
+    async def test_cancelled_phase_preserves_independent_cleanup_failure(self):
+        failure = OSError(5, 'private cleanup failure')
+
+        async def interrupted():
+            raise asyncio.CancelledError() from failure
+
+        with self.assertRaises(asyncio.CancelledError):
+            await self.session._run_phase('preparing', interrupted)
+        await self.session.retire()
+        await self.session.retire()
+        self.assertIs(self.session.interpreter_interruption_failure, failure)
+
+    async def test_cancelled_session_reobserves_the_actual_model_owner(self):
+        owner = SimpleNamespace(retirement_confirmed=False, accepted_result=None, last_failure=None)
+
+        async def settle():
+            owner.retirement_confirmed = True
+
+        owner.retire = AsyncMock(side_effect=settle)
+        task = asyncio.create_task(asyncio.sleep(0))
+        await task
+        self.session._processor._interpreter_endpoints = SimpleNamespace(release_interpretation=Mock())
+        self.session._retain_interpretation(owner, task)
+        await self.session.retire()
+        owner.retire.assert_awaited_once()
+
+    async def test_cancelled_session_waits_for_retained_native_cleanup(self):
+        release = asyncio.Event()
+        cleanup = asyncio.create_task(release.wait())
+        failure = RunnerRetirementFailed(OSError('private'), cleanup)
+        owner = SimpleNamespace(retirement_confirmed=True, accepted_result=None, last_failure=failure)
+        task = asyncio.create_task(asyncio.sleep(0))
+        await task
+        self.session._retain_interpretation(owner, task)
+        retirement = asyncio.create_task(self.session.retire())
+        try:
+            await asyncio.sleep(0)
+            self.assertFalse(retirement.done())
+            release.set()
+            await retirement
+        finally:
+            release.set()
+            await asyncio.gather(retirement, cleanup, return_exceptions=True)
 
     def setUp(self):
         self.value = ForwardInput("  CCO  ", "CDCl3", "CDCl3")

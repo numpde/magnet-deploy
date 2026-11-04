@@ -37,9 +37,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.identity import (
     RUNNER_SOCKET_PATH,
 )
-from magnet_provider.interpreter import (
-    InterpreterEndpoint,
-)
+from provider_core.interpreter import Interpreter
 from provider_core.job_input import VerifiedJobInput
 from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import POLICY_PATH, parse_analysis_failure_policy
 
@@ -50,14 +48,26 @@ _SOURCE_TEXT = "composition check input"
 class _AuthoredContext:
     """This scripted proof endpoint owns no sockets or background I/O."""
 
-    def __init__(self, configuration_id, model):
+    def __init__(self, configuration_id, model, complete):
+        self.identities = ((configuration_id, model),)
+        self._complete = complete
         self.identity = json.dumps({"configuration_id": configuration_id, "model": model}).encode()
         self.tools = _interpreter_tools(
             submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
             submit_interpretation_value_schema=tool_owner.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
-            report_input_problem_description=tool_owner.REPORT_INPUT_PROBLEM_DESCRIPTION,
+            report_interpretation_problem_description=tool_owner.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         )
         self.secrets = ()
+
+    def new_interpretation(self, *, timeout_seconds):
+        return Interpreter((lambda **_grant: self,), timeout_seconds=timeout_seconds,
+                           context_bytes=1024 * 1024, secrets=())
+
+    def release_interpretation(self, owner, run_task):
+        assert run_task.done() and owner.retirement_confirmed
+
+    async def complete(self, messages, tools, *, not_after):
+        return await self._complete(messages, tools)
 
     @property
     def retirement_confirmed(self):
@@ -94,9 +104,9 @@ async def _check() -> None:
             _tools,
         ) -> dict[str, object]:
             if (
-                [message.get("role") for message in prompt]
+                [message.get("role") for message in prompt[:3]]
                 != ["system", "user", "user"]
-                or prompt[-1].get("content") != _SOURCE_TEXT
+                or prompt[2].get("content") != _SOURCE_TEXT
             ):
                 raise AssertionError("processor passed unexpected interpreter facts")
             arguments = {"value": interpreted.as_json_dict(), "verbosity": verbosity.value}
@@ -117,14 +127,7 @@ async def _check() -> None:
             return assistant_message
 
         processor = AnalysisProcessor(
-            interpreter_endpoints=(
-                InterpreterEndpoint(
-                    "serve-check",
-                    "scripted",
-                    interpreter_call,
-                    conversation=_AuthoredContext("serve-check", "scripted"),
-                ),
-            ),
+            interpreter_endpoints=_AuthoredContext("serve-check", "scripted", interpreter_call),
             interpretation_timeout_seconds=30,
             generation_backend=backend,
         )

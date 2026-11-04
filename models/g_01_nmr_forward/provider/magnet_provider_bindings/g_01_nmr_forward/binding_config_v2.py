@@ -2,8 +2,8 @@
 
 The endpoint directory may be shared with another mounted implementation.
 Selection does not mount it or substitute a directory when it is unavailable.
-The shared endpoint loader admits documents; the OpenAI call policy owns its
-request/turn deadlines. Runner startup retains E02's 45-second ceiling.
+The shared endpoint loader admits documents; the shared interpreter owns its
+model deadlines. Runner startup retains E02's 45-second ceiling.
 """
 
 from dataclasses import dataclass
@@ -11,9 +11,6 @@ import math
 from pathlib import Path
 import re
 import tomllib
-
-from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
-
 
 SCHEMA_ID = "magnet.provider.binding.g01.config.v2"
 MAXIMUM_DOCUMENT_BYTES = 8 * 1024
@@ -28,7 +25,6 @@ class BindingConfig:
 
     startup_timeout_seconds: float
     request_timeout_seconds: float
-    interpreter_call_policy: OpenAIChatCallPolicy
     interpretation_timeout_seconds: float
     endpoint_config_directory: Path
 
@@ -50,8 +46,6 @@ class BindingConfig:
                 "Cannot configure G01 runner: startup_timeout_seconds must be "
                 "at most 45 seconds."
             )
-        if type(self.interpreter_call_policy) is not OpenAIChatCallPolicy:
-            raise TypeError("Cannot configure G01 interpretation: an OpenAIChatCallPolicy is required.")
         if not isinstance(self.endpoint_config_directory, Path) or _ENDPOINT_DIRECTORY.fullmatch(str(self.endpoint_config_directory)) is None:
             raise ValueError(
                 "Cannot configure G01 interpretation: endpoint_config_directory must name "
@@ -90,13 +84,11 @@ def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
         )
     interpreter = document["interpreter"]
     if type(interpreter) is not dict or set(interpreter) != {
-        "request_timeout_seconds", "turn_timeout_seconds",
         "interpretation_timeout_seconds", "endpoint_config_directory",
     }:
         raise ValueError(
             "Cannot read G01 binding configuration: [interpreter] must contain exactly "
-            "request_timeout_seconds, turn_timeout_seconds, interpretation_timeout_seconds "
-            "and endpoint_config_directory."
+            "interpretation_timeout_seconds and endpoint_config_directory."
         )
     directory = interpreter["endpoint_config_directory"]
     if type(directory) is not str or _ENDPOINT_DIRECTORY.fullmatch(directory) is None:
@@ -107,10 +99,6 @@ def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
     return BindingConfig(
         startup_timeout_seconds=runner["startup_timeout_seconds"],
         request_timeout_seconds=runner["request_timeout_seconds"],
-        interpreter_call_policy=OpenAIChatCallPolicy(
-            request_timeout_seconds=interpreter["request_timeout_seconds"],
-            turn_timeout_seconds=interpreter["turn_timeout_seconds"],
-        ),
         interpretation_timeout_seconds=interpreter["interpretation_timeout_seconds"],
         endpoint_config_directory=Path(directory),
     )

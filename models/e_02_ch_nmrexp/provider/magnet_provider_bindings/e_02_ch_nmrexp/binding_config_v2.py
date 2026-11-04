@@ -6,7 +6,6 @@ import tomllib
 
 from magnet_provider.analysis_implementation import require_scientific_retry
 
-from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_policy import (
     BindingConfig,
     InterpreterPolicy,
@@ -20,8 +19,6 @@ _TOP_LEVEL = frozenset({"schema_id", "runner", "interpreter", "scientific_retry"
 _RUNNER_FIELDS = frozenset({"startup_timeout_seconds", "request_timeout_seconds"})
 _INTERPRETER_FIELDS = frozenset(
     {
-        "request_timeout_seconds",
-        "turn_timeout_seconds",
         "interpretation_timeout_seconds",
     }
 )
@@ -39,10 +36,6 @@ def parse_binding_config_v2(raw: bytes, /) -> BindingConfig:
             request_timeout_seconds=runner["request_timeout_seconds"],
         ),
         interpreter=InterpreterPolicy(
-            call_policy=OpenAIChatCallPolicy(
-                request_timeout_seconds=interpreter["request_timeout_seconds"],
-                turn_timeout_seconds=interpreter["turn_timeout_seconds"],
-            ),
             interpretation_timeout_seconds=(
                 interpreter["interpretation_timeout_seconds"]
             ),

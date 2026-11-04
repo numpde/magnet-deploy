@@ -8,8 +8,6 @@ startup_timeout_seconds = 45
 request_timeout_seconds = 180
 
 [interpreter]
-request_timeout_seconds = 90
-turn_timeout_seconds = 190
 interpretation_timeout_seconds = 900
 # Sharing a mounted implementation directory shares its endpoint ordering,
 # models and credentials. Missing selected configuration fails preparation.

@@ -13,12 +13,13 @@ def core_failure_diagnostic(
     """Render core-owned failure facts without private response or cause text."""
     from provider_core.api import ApiFailure
     from provider_core.api_config import ApiConfigurationRejected
+    from provider_core.chat_errors import ChatFailed
     from provider_core.delivery_client import DeliveryRejected, DeliveryUnavailable
     from provider_core.delivery_ipc import DeliveryRequestRejected
     from provider_core.delivery_store import DeliveryConflict, DeliveryFull, DeliveryStorageFailed
     from provider_core.diagnostics import failure_evidence
     from provider_core.failure_projection import owned_details
-    from provider_core.transport import ExchangeFailed
+    from provider_core.transport import ExchangeFailed, HttpResponse
     from magnet_provider.analysis_implementation import ScientificRetryPolicyError
     from magnet_provider.runner_session import RunnerPriorFailure, ScientificRetryRequiresCpu
 
@@ -32,6 +33,17 @@ def core_failure_diagnostic(
         # Other core projections can contain scientific input or model replies.
         if type(current) in (ScientificRetryPolicyError, RunnerPriorFailure, ScientificRetryRequiresCpu):
             return {"message": str(current)}
+        if type(current) is ChatFailed:
+            details = {}
+            if type(current.reason) is str and current.reason in {
+                "retirement_unconfirmed", "request_limit", "request_cancelled",
+                "exchange_failed", "http_status", "completion_limit", "invalid_response", "model_deadline",
+            }:
+                details["reason"] = current.reason
+            if (type(current.response) is HttpResponse and type(current.response.status) is int
+                    and 100 <= current.response.status <= 599):
+                details["status"] = current.response.status
+            return details
         details = owned_details(current) if type(current) in admitted_details else {}
         if type(current) is ApiFailure and current.retry_after_seconds is not None:
             details["retry_after_seconds"] = current.retry_after_seconds

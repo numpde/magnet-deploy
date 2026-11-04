@@ -25,9 +25,9 @@ class FailureKind(StrEnum):
     """The determinate classifications emitted by the G01 processor."""
 
     PROVIDER_INPUT_REJECTED = "provider_input_rejected"
-    REPORTED_INPUT_PROBLEM = "reported_input_problem"
     MODEL_INPUT_REJECTED = "model_input_rejected"
     INTERPRETATION_EXHAUSTED = "interpretation_exhausted"
+    INTERPRETATION_CONTEXT_REJECTED = "interpretation_context_rejected"
     RUNNER_EXECUTION_FAILED = "runner_execution_failed"
     RESULT_TOO_LARGE = "result_too_large"
 
@@ -52,7 +52,7 @@ def parse_analysis_failure_policy(raw: bytes, /) -> AnalysisFailurePolicy:
 def _rule(kind: FailureKind, value: object) -> AnalysisFailureRule:
     """Forward provider admission, interpreter, and model/worker diagnostics."""
 
-    can_forward = kind in (FailureKind.PROVIDER_INPUT_REJECTED, FailureKind.REPORTED_INPUT_PROBLEM, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
+    can_forward = kind in (FailureKind.PROVIDER_INPUT_REJECTED, FailureKind.MODEL_INPUT_REJECTED, FailureKind.RUNNER_EXECUTION_FAILED)
     if (
         can_forward
         and type(value) is dict

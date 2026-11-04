@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch, sentinel
 
 from magnet_provider.analysis_implementation import AnalysisImplementationPreparationError
-from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_IMPLEMENTATION,
@@ -22,7 +21,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
-    REPORT_INPUT_PROBLEM_DESCRIPTION,
+    REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
@@ -43,10 +42,6 @@ def _e01_config() -> E01BindingConfig:
             request_timeout_seconds=300,
         ),
         interpreter=E01InterpreterPolicy(
-            call_policy=OpenAIChatCallPolicy(
-                request_timeout_seconds=30,
-                turn_timeout_seconds=90,
-            ),
             interpretation_timeout_seconds=240,
         ),
     )
@@ -72,10 +67,6 @@ class E01BindingConfigTests(unittest.TestCase):
     def test_rejects_invalid_interpreter_policy(self) -> None:
         with self.assertRaises(ValueError):
             E01InterpreterPolicy(
-                call_policy=OpenAIChatCallPolicy(
-                    request_timeout_seconds=30,
-                    turn_timeout_seconds=90,
-                ),
                 interpretation_timeout_seconds=float("inf"),
             )
 
@@ -213,7 +204,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
                 processor = prepared_binding.activate_owner(runtime)
 
         self.assertIs(type(processor), E01AnalysisProcessor)
-        load_specs.assert_called_once_with(config.interpreter.call_policy)
+        load_specs.assert_called_once_with()
         open_backend.assert_called_once_with(
             socket_path="/run/magnet/implementations/e01/runner.sock",
             startup_timeout=45.0,
@@ -222,15 +213,14 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
         )
         bind_endpoints.assert_called_once_with(
             specs,
-            config.interpreter.call_policy,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
-            report_input_problem_description=(
-                REPORT_INPUT_PROBLEM_DESCRIPTION
+            report_interpretation_problem_description=(
+                REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),
         )
         await runtime.aclose()
@@ -288,14 +278,13 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
 
     def test_endpoint_spec_failure_is_bounded(self) -> None:
         private = "/private/path?api_key=secret\nforged"
-        policy = _e01_config().interpreter.call_policy
         with patch(
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
         ) as load, self.assertRaises(AnalysisImplementationPreparationError) as raised:
-            e01_binding._endpoint_specs(policy)
+            e01_binding._endpoint_specs()
 
-        load.assert_called_once_with(e01_binding._INTERPRETER_CONFIG_PATH, policy)
+        load.assert_called_once_with(e01_binding._INTERPRETER_CONFIG_PATH)
         self.assertEqual(raised.exception.stage, "endpoint_specs")
         self.assertEqual(raised.exception.reason, "invalid_configuration")
         self.assertNotIn(private, str(raised.exception))
@@ -328,19 +317,17 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             ]
             self.assertIs(callback(), endpoints)
 
-        prepare.assert_called_once_with(config.interpreter.call_policy)
-        call_policy = config.interpreter.call_policy
+        prepare.assert_called_once_with()
         bind.assert_called_once_with(
             specs,
-            call_policy,
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
-            report_input_problem_description=(
-                REPORT_INPUT_PROBLEM_DESCRIPTION
+            report_interpretation_problem_description=(
+                REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),
         )
 

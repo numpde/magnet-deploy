@@ -32,7 +32,7 @@ from magnet_provider.analysis_lane_control import SelectedJobControl
 from magnet_provider.analysis_processor_readiness import wait_for_processor_ready
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.diagnostic_text import core_failure_diagnostic
+from magnet_provider.diagnostic_text import core_failure_diagnostic, exception_diagnostic
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as events
 from magnet_provider.provider_pacing import ProviderPace, call_provider_pace
@@ -270,18 +270,23 @@ async def _run_selected_job(
                     independent = [cause for cause in error.cleanup_failures if cause is not cancellation]
                     if control.operation_control_error is not None:
                         independent.insert(0, control.operation_control_error)
+                    _report_interpreter_diagnostic(session, logging)
                     if independent:
                         raise cancellation from BaseExceptionGroup(
                             "Caller cancellation retained independent control or cleanup failures.", independent,
                         )
                     raise cancellation
+                _report_interpreter_diagnostic(session, logging)
                 _raise_control_failure(control, error)
                 raise
             if failure is None and result is None:
                 failure = error
-        if cancellation is not None and control.operation_control_error is not None:
-            raise cancellation from control.operation_control_error
+        if cancellation is not None:
+            _report_interpreter_diagnostic(session, logging)
+            if control.operation_control_error is not None:
+                raise cancellation from control.operation_control_error
 
+    _report_interpreter_diagnostic(session, logging)
     _raise_control_failure(control, failure)
     if failure is not None:
         cause = failure.cause
@@ -394,3 +399,20 @@ def _raise_control_failure(control, lifecycle_failure):
             (failure, lifecycle_failure),
         )
     raise failure
+
+
+def _report_interpreter_diagnostic(session, logging):
+    diagnostic = getattr(session, "interpreter_diagnostic_failure", None)
+    interruption = getattr(session, "interpreter_interruption_failure", None)
+    failures = [item for item in (diagnostic, interruption) if item is not None]
+    if not failures:
+        return
+    failure = failures[0] if len(failures) == 1 else BaseExceptionGroup(
+        "Interpreter retained independent diagnostic and interruption failures.", failures,
+    )
+    try:
+        logging.emit(events.UnexpectedInternalException(detail=exception_diagnostic(failure, include_messages=False)))
+    except Exception:
+        # A second failed diagnostic sink cannot change an Attempt disposition.
+        # The original exception remains on its session while that owner lives.
+        return

@@ -4,11 +4,6 @@
 failure_code = "input_rejected"
 forward_failure_message = true
 
-[failures.reported_input_problem]
-failure_code = "input_rejected"
-# As in E02, the interpreter's bounded explanation may quote supplied text.
-forward_failure_message = true
-
 [failures.model_input_rejected]
 failure_code = "input_rejected"
 forward_failure_message = true
@@ -16,6 +11,10 @@ forward_failure_message = true
 [failures.interpretation_exhausted]
 failure_code = "interpretation_failed"
 failure_message = "The provider could not interpret the request with its available models."
+
+[failures.interpretation_context_rejected]
+failure_code = "interpretation_failed"
+failure_message = "The provider could not safely start interpretation."
 
 [failures.runner_execution_failed]
 failure_code = "runner_execution_failed"

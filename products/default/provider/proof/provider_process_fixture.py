@@ -160,16 +160,16 @@ def _write_interpreter_config(
     interpreter = secret_root / "openai-chat-completions.d"
     interpreter.mkdir(mode=0o700)
     _write(
-        interpreter / "10-fixture.toml",
+        interpreter / f"{configuration_id}.toml",
         (
-            f'id = "{configuration_id}"\n'
-            'base_url = "https://fixture:8080/v1"\n'
-            f'ca_file = "/run/secrets/magnet-provider/implementations/{secret_root.name}/openai-chat-completions.d/fixture-ca.crt"\n'
-            f'api_key = "{api_key}"\n'
+            'url = "https://fixture:8080/v1/chat/completions"\n'
+            'ca_file = "fixture-ca.crt"\n'
+            'key_file = "fixture.key"\n'
             f'model = "{model}"\n'
         ).encode("utf-8"),
         mode=0o600,
     )
+    _write(interpreter / "fixture.key", api_key.encode("utf-8"), mode=0o600)
 
 
 def _write_provider_config(provider: Path) -> None:
@@ -238,8 +238,6 @@ def _write_e01_binding_config(implementations: Path) -> None:
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"
         b"[interpreter]\n"
-        b"request_timeout_seconds = 10\n"
-        b"turn_timeout_seconds = 30\n"
         b"interpretation_timeout_seconds = 90\n",
         mode=0o600,
     )
@@ -254,8 +252,6 @@ def _write_e02_binding_config(implementations: Path) -> None:
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"
         b"[interpreter]\n"
-        b"request_timeout_seconds = 10\n"
-        b"turn_timeout_seconds = 30\n"
         b"interpretation_timeout_seconds = 90\n",
         mode=0o600,
     )

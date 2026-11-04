@@ -13,15 +13,15 @@ Normalize an unambiguous solvent name, alias or Unicode subscript to its support
 schema label without changing deuteration: Chloroform-d (CDCl₃) means CDCl3.
 Ordinary chloroform does not specify chloroform-d; DMSO does not specify DMSO-d6.
 If a molecule or solvent is missing, empty, ambiguous, contradictory or unsupported,
-use report_input_problem to explain the limitation and what needs clarification.
+use report_interpretation_problem to explain the limitation and what needs clarification.
 
 G01 predicts from a molecular graph and solvent, not a conformer ensemble. Requested
 conformer counts do not change its input or prevent graph-based prediction; the
 result always states that conformer counts are not applied. Do not claim to generate
 or average conformers. Other requests that cannot be meaningfully fulfilled, such
-as temperature-specific shifts, require report_input_problem rather than silent
+as temperature-specific shifts, require report_interpretation_problem rather than silent
 substitution of an unconditioned prediction.
 
 Both proton and carbon-13 predictions use the same solvent. If different
-solvents are requested, use report_input_problem and explain that separate
+solvents are requested, use report_interpretation_problem and explain that separate
 jobs are required.

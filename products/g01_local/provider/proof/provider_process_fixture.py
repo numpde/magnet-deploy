@@ -175,17 +175,18 @@ def _initialize(output: Path) -> None:
     _write(implementations / "g01.toml", (
         'schema_id = "magnet.provider.binding.g01.config.v2"\n\n[runner]\n'
         'startup_timeout_seconds = 45\nrequest_timeout_seconds = 180\n'
-        '\n[interpreter]\nrequest_timeout_seconds = 90\nturn_timeout_seconds = 190\n'
+        '\n[interpreter]\n'
         'interpretation_timeout_seconds = 900\n'
         'endpoint_config_directory = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"\n'
     ).encode("ascii"))
     endpoint_directory = provider / "secrets/g01/openai-chat-completions.d"
     endpoint_directory.mkdir(parents=True, mode=0o700)
-    _write(endpoint_directory / "00-fixture.toml", (
-        'id = "g01-local-proof"\nbase_url = "https://fixture:8080/v1"\n'
-        'ca_file = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d/fixture-ca.crt"\n'
-        'api_key = "fixture-g01"\nmodel = "scripted-g01"\n'
+    _write(endpoint_directory / "g01-local-proof.toml", (
+        'url = "https://fixture:8080/v1/chat/completions"\n'
+        'ca_file = "fixture-ca.crt"\nkey_file = "fixture.key"\n'
+        'model = "scripted-g01"\n'
     ).encode("ascii"))
+    _write(endpoint_directory / "fixture.key", b"fixture-g01")
     _write_tls_material(peer=peer, provider=provider)
 
 

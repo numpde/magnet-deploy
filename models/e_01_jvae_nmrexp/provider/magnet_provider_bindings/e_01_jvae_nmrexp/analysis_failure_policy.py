@@ -21,9 +21,8 @@ class E01FailureKind(StrEnum):
     """Every determinate failure the E01 processor may report."""
 
     PROVIDER_INPUT_REJECTED = "provider_input_rejected"
-    REPORTED_INPUT_PROBLEM = "reported_input_problem"
-    MODEL_INPUT_REJECTED = "model_input_rejected"
     INTERPRETATION_EXHAUSTED = "interpretation_exhausted"
+    INTERPRETATION_CONTEXT_REJECTED = "interpretation_context_rejected"
     RUNNER_REQUEST_REJECTED = "runner_request_rejected"
     RUNNER_EXECUTION_FAILED = "runner_execution_failed"
     RESULT_TOO_LARGE = "result_too_large"

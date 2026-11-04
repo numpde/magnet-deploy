@@ -16,6 +16,7 @@ from hashlib import sha256
 
 from provider_core.analysis import AnalysisFailure, AnalysisSession, AnalysisSuccess, ObservedWorkerCrash, PreparedAnalysis
 from provider_core.attempt_record import ProtectedEvidence
+from provider_core.conversation import independent_interruption_failure
 from provider_core.task_boundary import contain_task_exit
 
 from magnet_runner_contracts.runner_g_01_nmr_forward.identity import RUNNER_REF
@@ -41,8 +42,8 @@ from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.interpreter import (
-    InterpreterEndpoint, InterpreterProtocolError, InterpreterRetirementError, InterpreterUnavailable,
-    InterpreterUnavailableReason, ReportedInputProblem, interpret,
+    InterpreterProtocolError, InterpreterRetirementError, InterpreterUnavailable,
+    InterpreterUnavailableReason, interpret,
 )
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
@@ -62,8 +63,8 @@ SUBMIT_INTERPRETATION_DESCRIPTION = (
     "names/formulas and solvent aliases without changing scientific meaning or deuteration; "
     "preserve explicit SMILES. Both prediction heads use the same solvent."
 )
-REPORT_INPUT_PROBLEM_DESCRIPTION = (
-    "Explain missing, empty, ambiguous, contradictory or unsupported scientific inputs. "
+REPORT_INTERPRETATION_PROBLEM_DESCRIPTION = (
+    "Explain why you cannot produce a source-supported molecular interpretation. "
     "Ask for clarification when interpretations would change the prediction; "
     "do not reject an unambiguous molecule name or formula merely for lacking SMILES. "
     "Different requested solvents require separate jobs."
@@ -144,13 +145,11 @@ class AnalysisProcessor:
 
     def __init__(
         self, *, analysis_kind_ref: str,
-        interpreter_endpoints: tuple[InterpreterEndpoint, ...],
+        interpreter_endpoints,
         interpretation_timeout_seconds: float, runner_backend: UnixRunnerBackend,
     ) -> None:
         if not is_analysis_kind_ref(analysis_kind_ref):
             raise ValueError("Cannot configure G01 analysis: analysis_kind_ref must be a bounded catalog key.")
-        if type(interpreter_endpoints) is not tuple or not interpreter_endpoints:
-            raise TypeError("Cannot configure G01 interpretation: a nonempty endpoint tuple is required.")
         self._analysis_kind_ref = analysis_kind_ref
         self._capability = InterpretationCapability()
         self._interpreter_endpoints = interpreter_endpoints
@@ -171,7 +170,7 @@ class AnalysisProcessor:
     ) -> AnalysisSession:
         return _G01Session(self, authority, report_availability, wait_before_retry)
 
-    async def _interpret_request(self, request):
+    async def _interpret_request(self, request, *, retain_interpretation=None, retain_diagnostic_failure=None):
         try:
             source_text = admit_source_text(request.job_input.specification_text)
         except SourceTextError as error:
@@ -187,20 +186,20 @@ class AnalysisProcessor:
                 interpretation_timeout_seconds=self._interpretation_timeout_seconds,
                 report_endpoint_failure=event_logging.emit,
                 provider_attempt_key=request.provider_attempt_key,
+                retain_interpretation=retain_interpretation,
+                retain_diagnostic_failure=retain_diagnostic_failure,
             )
-        except ReportedInputProblem as problem:
-            _report_interpreter_route(
-                event_logging=event_logging, provider_attempt_key=request.provider_attempt_key,
-                disposition="reported_input_problem", configuration_id=problem.configuration_id,
-                attempted_configuration_ids=problem.attempted_configuration_ids,
-            )
-            return ClassifiedAnalysisFailure(FailureKind.REPORTED_INPUT_PROBLEM.value, problem.message)
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
                 event_logging=event_logging, provider_attempt_key=request.provider_attempt_key,
                 disposition="unavailable", configuration_id=None,
                 attempted_configuration_ids=unavailable.attempted_configuration_ids,
             )
+            if unavailable.reason is InterpreterUnavailableReason.INPUT_CONTEXT_REJECTED:
+                return ClassifiedAnalysisFailure(
+                    FailureKind.INTERPRETATION_CONTEXT_REJECTED.value,
+                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
+                )
             if unavailable.reason in (
                 InterpreterUnavailableReason.DEADLINE_EXCEEDED,
                 InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
@@ -280,6 +279,9 @@ class _G01Session:
         self._report_availability, self._wait_before_retry = report_availability, wait_before_retry
         self._acknowledged = self._request = self._interpretation = self._prepared = None
         self._phase_task = self._cleanup = self._endpoint_cleanup = None
+        self._interpreter_work = None
+        self._interpreter_diagnostic_failure = None
+        self._interruption_failure = None
         self._retired = False
 
     async def prepare(self, acknowledged, instructions, *, report_condition):
@@ -293,7 +295,10 @@ class _G01Session:
         unavailable = False
         condition = None
         while True:
-            interpretation = await self._processor._interpret_request(self._request)
+            interpretation = await self._processor._interpret_request(
+                self._request, retain_interpretation=self._retain_interpretation,
+                retain_diagnostic_failure=self._retain_interpreter_diagnostic_failure,
+            )
             if type(interpretation) is not AnalysisUnavailable:
                 break
             if not unavailable:
@@ -374,25 +379,62 @@ class _G01Session:
         self._retired = True
         self._prepared = None
         task = self._phase_task
+        interpreter_failure = None
         if task is not None:
             if not task.done():
                 task.cancel()
             await asyncio.wait({task})
-            if not task.cancelled():
+            if task.cancelled() and self._interruption_failure is None:
+                try:
+                    task.result()
+                except asyncio.CancelledError as interruption:
+                    self._interruption_failure = independent_interruption_failure(interruption)
+            elif not task.cancelled():
                 failure = task.exception()
                 if isinstance(failure, InterpreterRetirementError):
-                    raise failure
+                    interpreter_failure = failure
                 if isinstance(failure, (NativeWorkerExited, RunnerRetirementFailed)):
                     self._cleanup = failure.cleanup
                 if isinstance(failure, NativeWorkerExited):
                     self._endpoint_cleanup = failure.endpoint_cleanup
+        if self._interpreter_work is not None:
+            owner, run_task = self._interpreter_work
+            native_failure = owner.last_failure
+            if isinstance(native_failure, (NativeWorkerExited, RunnerRetirementFailed)) and native_failure.cleanup is not None:
+                self._cleanup = native_failure.cleanup
+            if isinstance(native_failure, NativeWorkerExited) and native_failure.endpoint_cleanup is not None:
+                self._endpoint_cleanup = native_failure.endpoint_cleanup
+            if interpreter_failure is None and (not owner.retirement_confirmed or
+                    (owner.accepted_result is not None and self._interpretation is None)):
+                interpreter_failure = InterpreterRetirementError(
+                    "interpreter ownership retained", owner=owner, run_task=run_task,
+                    endpoints=self._processor._interpreter_endpoints,
+                )
         cleanups = tuple(task for task in (self._cleanup, self._endpoint_cleanup) if task is not None)
-        results = await asyncio.gather(*(asyncio.shield(task) for task in cleanups), return_exceptions=True)
+        operations = [asyncio.shield(task) for task in cleanups]
+        if interpreter_failure is not None:
+            operations.append(contain_task_exit(interpreter_failure.settle))
+        results = await asyncio.gather(*operations, return_exceptions=True)
         failures = [error for error in results if isinstance(error, BaseException)]
         if len(failures) == 1:
             raise failures[0]
         if failures:
             raise BaseExceptionGroup("Native and interpreter cleanup did not both settle.", failures)
+
+    def _retain_interpretation(self, owner, task):
+        self._interpreter_work = (owner, task)
+
+    @property
+    def interpreter_diagnostic_failure(self):
+        return self._interpreter_diagnostic_failure
+
+    @property
+    def interpreter_interruption_failure(self):
+        return self._interruption_failure
+
+    def _retain_interpreter_diagnostic_failure(self, failure):
+        if self._interpreter_diagnostic_failure is None:
+            self._interpreter_diagnostic_failure = failure
 
 
 def _construct_model_input(value: object) -> ForwardInput:
@@ -410,7 +452,7 @@ def _construct_model_input(value: object) -> ForwardInput:
         raise ValueError(
             "Cannot submit G01 interpretation: the supplied solvent is not a supported single-solvent label. "
             "Resolve only an unambiguous alias with the same deuteration; otherwise use "
-            "report_input_problem without substituting a different solvent."
+            "report_interpretation_problem without substituting a different solvent."
         )
     return ForwardInput(
         smiles=value["smiles"], h_solvent=value["solvent"], c_solvent=value["solvent"],
