@@ -40,6 +40,7 @@ from magnet_provider.analysis_contract import (
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
@@ -332,6 +333,14 @@ class E01AnalysisProcessor:
                     unavailable.attempted_configuration_ids
                 ),
             )
+            if unavailable.reason in (
+                InterpreterUnavailableReason.DEADLINE_EXCEEDED,
+                InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+            ):
+                return ClassifiedAnalysisFailure(
+                    E01FailureKind.INTERPRETATION_EXHAUSTED.value,
+                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
+                )
             return AnalysisUnavailable(
                 _analysis_unavailability_kind(unavailable)
             )
@@ -470,9 +479,10 @@ class _E01Session:
         return self._public_outcome(outcome)
 
     def _public_outcome(self, outcome):
-        evidence = ProtectedEvidence("magnet.e01.outcome.v1", canonical_json_bytes({
-            "input_fingerprint": self._request.job_input.identity.input_fingerprint,
-        }))
+        facts = {"input_fingerprint": self._request.job_input.identity.input_fingerprint}
+        if type(outcome) is ClassifiedAnalysisFailure and outcome.kind == E01FailureKind.INTERPRETATION_EXHAUSTED.value:
+            facts["interpreter_failure"] = outcome.reported_message
+        evidence = ProtectedEvidence("magnet.e01.outcome.v1", canonical_json_bytes(facts))
         if type(outcome) is AnalysisSucceeded:
             if (outcome.result_schema_id != self._authority.result_schema_id
                     or len(outcome.canonical_result) > self._authority.maximum_result_bytes):

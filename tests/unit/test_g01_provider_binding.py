@@ -200,6 +200,7 @@ class G01BindingPublicationTests(unittest.TestCase):
         policy = binding.IMPLEMENTATION.parse_failure_policy(binding.IMPLEMENTATION.failure_policy_path.read_bytes())
         expected_codes = {
             "result_too_large": "result_too_large",
+            "interpretation_exhausted": "interpretation_failed",
         }
         self.assertEqual({rule.kind for rule in policy.rules}, set(expected_codes) | {"provider_input_rejected", "reported_input_problem", "model_input_rejected", "runner_execution_failed"})
         for kind, code in expected_codes.items():

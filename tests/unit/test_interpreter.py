@@ -331,7 +331,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.prompts, [])
         self.assertEqual(generation_backend.calls, [])
 
-    async def test_all_interpreter_endpoints_map_to_explicit_unavailability(
+    async def test_all_interpreter_endpoints_end_the_interpretation(
         self,
     ) -> None:
         primary = _ScriptedEndpointCall(InterpreterTransportError())
@@ -344,15 +344,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _endpoint("local", fallback),
         )._interpret_request(_request(), _TEST_PERMISSION)
 
-        self.assertEqual(
-            outcome,
-            AnalysisUnavailable("interpreter_endpoints_exhausted"),
-        )
+        self.assertEqual(outcome.kind, "interpretation_exhausted")
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
         self.assertEqual(generation_backend.calls, [])
 
-    async def test_interpretation_deadline_maps_to_explicit_unavailability(
+    async def test_interpretation_deadline_ends_the_interpretation(
         self,
     ) -> None:
         primary = _ScriptedEndpointCall(InterpreterTransportError())
@@ -369,10 +366,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         outcome = await processor._interpret_request(_request(), _TEST_PERMISSION)
 
-        self.assertEqual(
-            outcome,
-            AnalysisUnavailable("interpreter_deadline_exceeded"),
-        )
+        self.assertEqual(outcome.kind, "interpretation_exhausted")
         self.assertTrue(fallback.cancelled)
         self.assertEqual(generation_backend.calls, [])
 
@@ -454,10 +448,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 generation_backend,
             )._interpret_request(_request(), _TEST_PERMISSION)
 
-        self.assertEqual(
-            outcome,
-            AnalysisUnavailable("interpreter_endpoints_exhausted"),
-        )
+        self.assertEqual(outcome.kind, "interpretation_exhausted")
         self.assertEqual(generation_backend.calls, [])
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(_semantic_assistant(call.prompts[1][3]), _semantic_assistant(first))

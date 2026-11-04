@@ -156,11 +156,11 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retry_safe_preparation_reports_condition_then_recovers(self):
         condition = AsyncMock()
-        unavailable = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ("fixture",))
+        unavailable = InterpreterUnavailable(InterpreterUnavailableReason.PROMPT_UNAVAILABLE, ("fixture",))
         with patch.object(g01, "interpret", new=AsyncMock(side_effect=(unavailable, self.interpretation))) as interpret:
             prepared = await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
         self.assertIs(type(prepared), PreparedAnalysis)
-        self.assertEqual([call.args[0] for call in condition.await_args_list], ["interpreter_endpoints_exhausted", None])
+        self.assertEqual([call.args[0] for call in condition.await_args_list], ["interpreter_prompt_unavailable", None])
         self.assertEqual([call.args[0] for call in self.availability.await_args_list], [False, True])
         self.retry.assert_awaited_once()
         self.assertEqual(interpret.await_count, 2)

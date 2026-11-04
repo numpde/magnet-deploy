@@ -39,6 +39,7 @@ from magnet_provider.runner_session import (
 )
 from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.interpreter import (
     InterpreterEndpoint, InterpreterProtocolError, InterpreterRetirementError, InterpreterUnavailable,
     InterpreterUnavailableReason, ReportedInputProblem, interpret,
@@ -200,6 +201,14 @@ class AnalysisProcessor:
                 disposition="unavailable", configuration_id=None,
                 attempted_configuration_ids=unavailable.attempted_configuration_ids,
             )
+            if unavailable.reason in (
+                InterpreterUnavailableReason.DEADLINE_EXCEEDED,
+                InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+            ):
+                return ClassifiedAnalysisFailure(
+                    FailureKind.INTERPRETATION_EXHAUSTED.value,
+                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
+                )
             match unavailable.reason:
                 case InterpreterUnavailableReason.PROMPT_UNAVAILABLE:
                     kind = "interpreter_prompt_unavailable"
@@ -324,9 +333,10 @@ class _G01Session:
         return self._public_outcome(outcome)
 
     def _public_outcome(self, outcome):
-        evidence = ProtectedEvidence("magnet.g01.outcome.v1", canonical_json_bytes({
-            "input_fingerprint": self._request.job_input.identity.input_fingerprint,
-        }))
+        facts = {"input_fingerprint": self._request.job_input.identity.input_fingerprint}
+        if type(outcome) is ClassifiedAnalysisFailure and outcome.kind == FailureKind.INTERPRETATION_EXHAUSTED.value:
+            facts["interpreter_failure"] = outcome.reported_message
+        evidence = ProtectedEvidence("magnet.g01.outcome.v1", canonical_json_bytes(facts))
         if type(outcome) is AnalysisSucceeded:
             if (outcome.result_schema_id != self._authority.result_schema_id
                     or len(outcome.canonical_result) > self._authority.maximum_result_bytes):

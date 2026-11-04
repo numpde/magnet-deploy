@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 import asyncio
+import json
 from datetime import UTC, datetime
 from hashlib import sha256
 import unittest
@@ -83,7 +84,10 @@ class _SessionContract:
         self.authority = RunAuthority(
             RunGenerationIdentity('provider:fixture', kind, 'session-test', CreatedAtWindow(datetime(2026, 10, 1, tzinfo=UTC))),
             self.module.RESULT_SCHEMA_ID, self.module.MAX_RESULT_BYTES,
-            AnalysisFailurePolicy((AnalysisFailureRule('runner_execution_failed', AnalysisFailed('execution_failed', 'Reviewed failure')),)),
+            AnalysisFailurePolicy((
+                AnalysisFailureRule('runner_execution_failed', AnalysisFailed('execution_failed', 'Reviewed failure')),
+                AnalysisFailureRule('interpretation_exhausted', AnalysisFailed('interpretation_failed', 'Interpretation could not be completed.')),
+            )),
         )
         self.availability, self.retry = AsyncMock(return_value=True), AsyncMock(return_value=True)
         self.session = self.new_session()
@@ -134,13 +138,28 @@ class _SessionContract:
 
     async def test_preparation_retries_unavailability_then_clears_condition(self):
         condition = AsyncMock()
-        unavailable = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ('primary',))
+        unavailable = InterpreterUnavailable(InterpreterUnavailableReason.PROMPT_UNAVAILABLE, ('primary',))
         with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=(unavailable, self.interpretation))) as interpret:
             await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
         self.assertEqual(interpret.await_count, 2)
-        self.assertEqual([call.args[0] for call in condition.await_args_list], ['interpreter_endpoints_exhausted', None])
+        self.assertEqual([call.args[0] for call in condition.await_args_list], ['interpreter_prompt_unavailable', None])
         self.assertEqual([call.args[0] for call in self.availability.await_args_list], [False, True])
         self.retry.assert_awaited_once()
+        self.backend.generate.assert_not_awaited()
+        await self.session.retire()
+
+    async def test_exhausted_interpretation_finishes_without_restarting(self):
+        failure = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ('primary',))
+        failure.__cause__ = RuntimeError('private interpreter response')
+        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=failure)) as interpret:
+            result = await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
+        self.assertEqual(result.code, 'interpretation_failed')
+        evidence = json.loads(result.evidence.content)
+        self.assertIn('interpreter_failure', evidence)
+        self.assertNotIn('private interpreter response', result.message)
+        self.assertNotIn('private interpreter response', evidence['interpreter_failure'])
+        interpret.assert_awaited_once()
+        self.retry.assert_not_awaited()
         self.backend.generate.assert_not_awaited()
         await self.session.retire()
 
