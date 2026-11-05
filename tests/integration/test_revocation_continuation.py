@@ -13,6 +13,9 @@ from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 
 from magnet_provider.analysis_lane_service import _admit_serially
+from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import UnexpectedInternalException
+from magnet_provider.provider_status import StatusPublishError
 from test_live_attempt_controller import CREATED, KIND, _Scenario, _response
 
 
@@ -155,3 +158,76 @@ class RevocationContinuationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_expired_preparation_waits_for_original_cleanup_then_continues(self):
         await self.exercise("expired", delayed=True)
+
+    async def test_settled_cancellation_keeps_the_lane_and_worker_reusable(self):
+        await self.exercise("cancelled", delayed=False)
+
+    async def test_settled_expiry_keeps_the_lane_and_worker_reusable(self):
+        await self.exercise("expired", delayed=False)
+
+    async def test_cancelled_continuation_keeps_original_control_and_interpreter_diagnostics(self):
+        with TemporaryDirectory() as directory:
+            scenario = _Scenario(directory)
+            policy = replace(scenario.lane.configured.policy, operational_poll_interval_seconds=0.001)
+            scenario.lane = replace(scenario.lane, configured=replace(scenario.lane.configured, policy=policy))
+            continuation_entered, resource_closed = asyncio.Event(), asyncio.Event()
+            continuation_tasks = []
+            control_failure = StatusPublishError()
+            create_session = scenario.processor.create_session
+            live, settle_revocation = AttemptController.live, AttemptController.settle_revocation
+
+            def session_with_diagnostics(**settings):
+                session = create_session(**settings)
+                prepare, retire = session.prepare, session.retire
+                session.interpreter_diagnostic_failure = OSError(5, "private fixture diagnostic")
+
+                async def prepare_until_revoked(*args, **kwargs):
+                    await settings["report_availability"](False)
+                    await prepare(*args, **kwargs)
+                    scenario.job_state = "cancelled"
+                    await asyncio.Future()
+
+                async def retire_original():
+                    await resource_closed.wait()
+                    await retire()
+
+                session.prepare = AsyncMock(side_effect=prepare_until_revoked)
+                session.retire = AsyncMock(side_effect=retire_original)
+                return session
+
+            def bounded_cleanup(*args, **settings):
+                settings["task_settle_seconds"] = 0.01
+                return live(*args, **settings)
+
+            async def observe_continuation(controller, failure):
+                continuation_tasks.append(asyncio.current_task())
+                continuation_entered.set()
+                return await settle_revocation(controller, failure)
+
+            scenario.processor.create_session = session_with_diagnostics
+            with patch("magnet_provider.provider_status._replace_status"), patch.object(
+                AttemptController, "live", side_effect=bounded_cleanup,
+            ), patch.object(AttemptController, "settle_revocation", new=observe_continuation), patch.object(
+                type(scenario.status), "set_analysis_available", side_effect=control_failure,
+            ), patch.object(ProviderEventLogging, "emit") as emitted:
+                running = asyncio.create_task(scenario.run())
+                try:
+                    await asyncio.wait_for(continuation_entered.wait(), 2)
+                    self.assertFalse(scenario.controllers[0].shutdown_ready)
+                    continuation_tasks[0].cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(scenario.controllers[0].shutdown_ready)
+                    resource_closed.set()
+                    with self.assertRaises(asyncio.CancelledError) as caught:
+                        await asyncio.wait_for(running, 2)
+                    self.assertIs(caught.exception.__cause__, control_failure)
+                    self.assertTrue(any(isinstance(call.args[0], UnexpectedInternalException)
+                                        for call in emitted.call_args_list))
+                finally:
+                    resource_closed.set()
+                    await asyncio.gather(running, return_exceptions=True)
+            self.assertEqual(scenario.claims.live_owners(), ())
+            self.assertTrue(scenario.controllers[0].shutdown_ready)
+            scenario.processor.sessions[0].prepare.assert_awaited_once()
+            scenario.processor.sessions[0].retire.assert_awaited_once()
+            scenario.processor.sessions[0].execute.assert_not_awaited()
