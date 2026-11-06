@@ -108,8 +108,8 @@
 \newcommand{\NMR}{NMR\xspace}
 \newcommand{\IH}{\mbox{\ce{^{1}H}}\xspace}
 \newcommand{\IC}{\mbox{\ce{^{13}C}}\xspace}
-\newcommand{\HNMR}{\mbox{\ce{^{1}H}--NMR}\xspace}
-\newcommand{\CNMR}{\mbox{\ce{^{13}C}--NMR}\xspace}
+\newcommand{\HNMR}{\mbox{\IH--\NMR}\xspace}
+\newcommand{\CNMR}{\mbox{\IC--\NMR}\xspace}
 \newcommand{\SMILES}{\textsc{smiles}\xspace}
 \newcommand{\GRIMACE}{\textsc{grimace}\xspace}
 \newcommand{\GNN}{GNN\xspace}
@@ -126,11 +126,21 @@
   \def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
   \def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
 }
-% Show molecular strings in text and mathematics; no chemistry parsing.
-\newcommand{\smiles}[1]{%
-  \ifmmode\text{{\ttfamily\small\detokenize{#1}}}%
-  \else{\ttfamily\small\detokenize{#1}}\fi%
-}
+% Use the reference's expl3 conversion: direct \detokenize duplicates
+% TeX parameter tokens (#) in SMILES triple bonds (C#N -> C##N).
+% Keep this text/mathematics-safe; it does not parse molecular structures.
+\ExplSyntaxOn
+\cs_new:Npn \smiles_convert:n #1
+  {
+    \tl_set:Nn \l_tmpa_tl { #1 }
+    \regex_replace_all:nnN { \cP\# } { \cO\# } \l_tmpa_tl
+    \detokenize\expandafter{\l_tmpa_tl}
+  }
+\NewDocumentCommand{\smiles}{m}
+  {
+    \text{\ttfamily\small\smiles_convert:n {#1}}
+  }
+\ExplSyntaxOff
 % Retain the reference's optional hyperlink from a SMILES string to its
 % molecular drawing. This percent-encodes common SMILES punctuation only;
 % the helper should be extended before using other reserved URL characters.
@@ -147,13 +157,24 @@
   \EncodeSmilesToMacro{#1}{\EncodedSmiles}%
   \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
 }
-\newlength{\TokenSide}
-\setlength{\TokenSide}{0.85em}
-\NewDocumentCommand{\tokenbox}{O{1.2} m}{%
-  \begingroup
-  \setlength{\fboxrule}{0.2pt}\setlength{\fboxsep}{1pt}%
-  \fcolorbox{frameGrey}{white}{\makebox[#1\TokenSide][c]{\strut\smiles{#2}}}%
-  \endgroup
+% Match protein-pharm's stable token sizing and optional border color.
+% Use \tokenbox[<width multiplier>][<border color>]{<typeset token>}.
+\newlength\TokenSide
+\setlength\TokenSide{0.85em}
+\NewDocumentCommand{\tokenbox}{O{1.2} O{lightgray} m}{%
+  \text{%
+    \hspace{0.125pt}%
+    \begingroup
+      \setlength{\fboxsep}{0pt}%
+      \setlength{\fboxrule}{0.1pt}%
+      \fcolorbox{#2}{white}{%
+        \makebox[#1\TokenSide][c]{%
+          \raisebox{0pt}[0.95\TokenSide][0.35\TokenSide]{#3}%
+        }%
+      }%
+    \endgroup
+    \hspace{0.125pt}%
+  }%
 }
 % Use after the sentence/figure that the code verifies. No private host paths.
 \newcommand{\codelink}[1]{%
@@ -163,7 +184,7 @@
 \newcommand{\figureplaceholder}[1]{%
   \parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
 }
-\newcommand{\Fig}[1]{Fig.~\ref{#1}}
+\DeclareRobustCommand{\Fig}[1]{Fig.~\ref{#1}}
 \newcommand{\Tab}[1]{Table~\ref{#1}}
 \newcommand{\Eq}[1]{Eq.~\eqref{#1}}
 
