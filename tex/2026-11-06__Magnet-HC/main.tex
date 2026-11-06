@@ -293,7 +293,85 @@ or agreement with the atom inventory.
 
 \section{Molecular reconstruction as a structural reference}
 \label{s:graph}
-\placeholder{\GNN encoder and shared decoder. Two intended roles: (i) \JEPA-inspired functional alignment through a common decoding task; (ii) graph-to-molecule self-recovery as an empirical familiarity probe. Distinguish intention from established effect; direct latent matching is inactive; \SIGReg is active on both branches.}
+
+The graph branch has two roles: it supplies a structural reference for training
+and tests which molecules the trained encoder--decoder can reconstruct.
+
+\subsection{Graph encoder}
+
+The \GNN updates each atom's representation from its bonded neighbours and
+bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.
+%
+Atom and bond inputs are projected to 64 dimensions.
+%
+A learned softmax-weighted sum of the four layer outputs produces one
+64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py}
+%
+The node feature table supplies the decoder-conditioning path in \S\ref{s:decoder}.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py}%
+
+\subsection{A structural reference for spectral learning}
+
+Graph-conditioned reconstruction trains a representation from which the decoder
+can reproduce a known molecule.
+%
+The \NMR encoder must produce features that the same decoder can use to recover
+that molecule from spectra.
+%
+The intended benefit is to guide spectral learning towards representations useful
+for molecular reconstruction, rather than learning the spectral route in isolation.
+
+This design is \JEPA-inspired~\cite{Assran2023IJEPA}, but couples the two views
+through a shared decoding task rather than direct prediction of one embedding
+from the other.
+%
+Both encoders and the decoder are optimized jointly; no active loss requires
+paired graph and spectral feature vectors to coincide.
+%
+\SIGReg~\cite{Balestriero2025LeJEPA} is applied separately to each branch's node
+features, encouraging an isotropic Gaussian distribution.
+%
+This distributional regularization does not align individual molecule--spectrum pairs.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml}
+%
+A related structural-reference strategy appears in DiffNMR, which contrastively
+aligns spectral features with a pretrained, frozen molecular encoder~\cite{Yang2025DiffNMR}.
+
+\subsection{Molecular self-recovery}
+
+The second role is to test reconstruction independently of the spectral input.
+%
+We encode a reference graph and sample the decoder without teacher forcing or
+molecule-specific next-token restrictions.
+%
+We define \emph{molecular self-recovery} as the fraction of draws that terminate
+and parse to the input molecule, for a fixed checkpoint, decoding policy and
+molecular identity convention.
+%
+Repeated draws count separately; invalid or unfinished outputs count as failures.
+%
+The comparison concerns molecular identity, not string equality:
+\smiles{CCO} reconstructed as \smiles{OCC} is a success.
+%
+Stereochemistry-sensitive and stereochemistry-ignored recovery are distinct measurements.
+
+We use self-recovery to characterize the model's \emph{reconstructible domain},
+the molecules it reproduces reliably.
+%
+Reconstruction loss has also been used to estimate molecular familiarity~\cite{VanTilborg2026ChemicalSpace};
+our diagnostic instead tests molecular identity during free generation.
+%
+Whether this predicts \NMR recovery or membership in the training distribution
+remains an empirical question.
+%
+A molecule recovered from its graph but missed from its spectra establishes that
+the decoder can generate the answer with graph-derived conditioning;
+it does not identify a unique cause of the spectral failure.
+%
+The paired-generation audit enables this comparison using the same reference
+molecules, decoder settings and per-molecule seeds for both encoder routes.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py}%
 
 \section{Experimental \NMR inputs and encoder}
 \label{s:nmr}
@@ -302,7 +380,7 @@ or agreement with the atom inventory.
 \subsection{The active set-encoder pathway}
 \placeholder{Joint \NMR peak encoding, inventory-backed candidate slots, peak-to-slot cross-attention, transformer operations, decoder conditioning. Cite Set Transformer, Perceiver, and NMRTrans appropriately.}
 
-\begin{figure}[tbp]
+\begin{figure}[hbp]
   \centering
   \figureplaceholder{Figure 2 placeholder: graph and \NMR routes meeting at the shared decoder; clearly mark training-only edges.}
   \caption{\emph{Placeholder.} Active Magnet-HC architecture (\GNN and \NMR routes) and training/inference boundaries.}
@@ -351,9 +429,14 @@ relative to one-hot supervision on the same sampled trajectories?
 %
 Does the additional off-support penalty improve recovery beyond \KL supervision alone?
 \paragraph*{Does the graph reconstruction route help the \NMR encoder?}
-\placeholder{Question only; distinguish functional alignment from explicit latent matching.}
+At fixed spectral training exposure, does adding graph-conditioned reconstruction
+improve \NMR recovery?
+%
+Does explicit alignment of paired graph and spectral features add a benefit
+beyond the shared decoder?
 \paragraph*{Does graph self-recovery predict recovery from \NMR?}
-\placeholder{Question only; include possible confounders, without pursuing them here.}
+Does graph self-recovery predict \NMR recovery after accounting for molecule size
+and structural similarity to the training set?
 \paragraph*{Which spectral measurements carry discriminative information?}
 \placeholder{Question only.}
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
