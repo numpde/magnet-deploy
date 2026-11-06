@@ -1,0 +1,280 @@
+% !TEX program = lualatex
+% !TEX encoding = UTF-8 Unicode
+%
+% Magnet-HC — one-source-file manuscript skeleton.
+% Based on the transferable layout conventions of numpde/protein-pharm/tex.
+% Build: lualatex main.tex
+%        biber main
+%        lualatex main.tex (twice)
+% The filecontents block creates the bibliography database at build time;
+% no second editable source file or external artwork is required.
+%
+% Attributions below are starter metadata; verify/pin versions before submission.
+\begin{filecontents*}[overwrite]{\jobname.bib}
+@thesis{Andreev2025NMR,
+  author      = {Andreev, R.},
+  title       = {NMR spectroscopy with language transformers},
+  type        = {MSc thesis},
+  institution = {ETH Z\"urich},
+  year        = {2025},
+  url         = {https://numpde.github.io/shared/msc/}
+}
+@online{GrimacePy,
+  author  = {{numpde}},
+  title   = {grimace-py: molecule-specific SMILES support and online decoding},
+  url     = {https://github.com/numpde/grimace-py},
+  urldate = {2026-11-06}
+}
+% TODO (references): NMRexp; Set Transformer; Perceiver; JEPA / LeJEPA;
+% NMRTrans; NMRGen; DiffNMR; MoLeR; molecular reconstruction/familiarity.
+\end{filecontents*}
+
+\documentclass[10pt,oneside,notitlepage]{article}
+
+% ---------- Fonts / page geometry (in the spirit of protein-pharm) ----------
+% Requires LuaLaTeX or XeLaTeX, not pdfLaTeX.
+\usepackage{fontspec}
+\usepackage{mathtools}
+\usepackage{unicode-math}
+% TeX Gyre Termes X is a close OTF variant usable on standard TeX Live.
+% If TeX Gyre Termes OTF is installed, replace the following family name.
+\setmainfont{TeX Gyre Termes X}
+\setmonofont{Latin Modern Mono}
+\setmathfont{Latin Modern Math}
+\usepackage[
+  a5paper,
+  left=10mm,right=10mm,top=10mm,bottom=10mm,
+  headheight=12pt,headsep=6pt
+]{geometry}
+
+% ---------- Typography / scientific notation ----------
+\usepackage[english]{babel}
+\usepackage{csquotes}
+\usepackage[stretch=10,shrink=10]{microtype}
+\usepackage{parskip}
+\usepackage{enumitem}
+\setlist{nosep}
+\usepackage{xspace}
+\usepackage[version=4]{mhchem}
+\usepackage{siunitx}
+\sisetup{group-separator={\ensuremath{\mkern1mu}},group-minimum-digits=4}
+\usepackage[svgnames,table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\captionsetup{margin=10pt,font=small,labelfont=bf}
+\usepackage{subcaption}
+\usepackage{fancybox}
+\usepackage{floatrow}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{marginnote}
+\usepackage{xurl}
+
+% A light frame encloses figure/table + caption (protein-pharm convention).
+\definecolor{frameGrey}{gray}{0.92}
+\DeclareColorBox{greyframe}{\fcolorbox{frameGrey}{white}}
+\floatsetup[figure]{
+  style=BOXED,framestyle=colorbox,framearound=all,
+  colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
+  framefit=yes
+}
+\floatsetup[table]{
+  style=BOXED,framestyle=colorbox,framearound=all,
+  colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
+  framefit=yes
+}
+
+% ---------- Numeric bibliography with live DOI/URL links ----------
+\usepackage[
+  backend=biber,style=numeric,natbib=true,sorting=none,
+  giveninits=true,maxcitenames=2,maxbibnames=3,
+  date=ymd,urldate=ymd,url=true,doi=true,isbn=false
+]{biblatex}
+\addbibresource{\jobname.bib}
+\renewcommand*{\bibinitperiod}{}
+\renewcommand*{\bibinitdelim}{}
+\renewcommand*{\bibinithyphendelim}{-}
+\renewbibmacro*{in:}{}
+
+\usepackage[colorlinks=true,linkcolor=DarkBlue,citecolor=DarkRed,urlcolor=DarkBlue]{hyperref}
+\usepackage[nameinlink,noabbrev]{cleveref}
+% Grey outward arrow replaces the original emoji-paperclip link glyph.
+\newcommand{\externallink}[1]{\href{#1}{\textcolor{gray}{\scriptsize$\nearrow$}}}
+\DeclareFieldFormat{url}{%
+  \ifentrytype{online}{\newline\url{#1}}{\iffieldundef{doi}{\externallink{#1}}{}}%
+  \nopunct
+}
+\DeclareFieldFormat{doi}{\externallink{https://doi.org/#1}\nopunct}
+% Printed reference-number links are configured after \begin{document},
+% once hyperref and biblatex have fully initialized.
+
+
+% ---------- Distinctive but small editorial conveniences ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\textcolor{gray}{\scriptsize\thepage}}
+\renewcommand{\headrulewidth}{0pt}
+\titleformat{\subsubsection}[runin]
+  {\normalfont\bfseries}{\thesubsubsection}{0.5em}{}[.]
+\makeatletter
+\renewcommand{\tagform@}[1]{\maketag@@@{\textcolor{gray}{(#1)}}}
+\makeatother
+
+\newcommand{\NMR}{NMR\xspace}
+\newcommand{\HNMR}{\mbox{\ce{^{1}H}--NMR}\xspace}
+\newcommand{\CNMR}{\mbox{\ce{^{13}C}--NMR}\xspace}
+\newcommand{\SMILES}{\textsc{smiles}\xspace}
+\newcommand{\GRIMACE}{\textsc{grimace}\xspace}
+\newcommand{\GNN}{GNN\xspace}
+\newcommand{\KL}{KL\xspace}
+\newcommand{\given}{\mathrel{\mid}}
+% This is intentionally a simple printable SMILES helper, not a SMILES parser.
+\newcommand{\smiles}[1]{{\ttfamily\small\detokenize{#1}}}
+\newlength{\TokenSide}
+\setlength{\TokenSide}{0.85em}
+\NewDocumentCommand{\tokenbox}{O{1.2} m}{%
+  \begingroup
+  \setlength{\fboxrule}{0.2pt}\setlength{\fboxsep}{1pt}%
+  \fcolorbox{frameGrey}{white}{\makebox[#1\TokenSide][c]{\strut\smiles{#2}}}%
+  \endgroup
+}
+% Use after the sentence/figure that the code verifies. No private host paths.
+\newcommand{\codelink}[1]{%
+  \leavevmode\smash{\marginnote{\externallink{#1}}}%
+}
+\newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
+\newcommand{\figureplaceholder}[1]{%
+  \fbox{\parbox[c][36mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}}%
+}
+\newcommand{\Fig}[1]{Fig.~\ref{#1}}
+\newcommand{\Tab}[1]{Table~\ref{#1}}
+\newcommand{\Eq}[1]{Eq.~\eqref{#1}}
+
+\hypersetup{
+  pdftitle={Magnet-HC: molecule-aware structure generation from experimental NMR},
+  pdfauthor={Authors to be confirmed},
+  pdfsubject={GRIMACE-supervised molecular structure inference from 1H and 13C NMR peak annotations},
+  pdfkeywords={NMR, molecular structure elucidation, SMILES, GRIMACE, graph encoder, set encoder}
+}
+
+% ---------- Manuscript ----------
+\title{\Large Magnet-HC: molecule-aware structure generation\\
+  from experimental \ce{^{1}H} and \ce{^{13}C} NMR peak lists}
+\author{[Authors and affiliations to be finalized]}
+\date{}
+
+\begin{document}
+% Source-style DOI/URL-linked bibliography labels (defer until after begin-document).
+\DeclareFieldFormat{labelnumber}{%
+  \iffieldundef{doi}
+    {\iffieldundef{url}{#1}{\href{\strfield{url}}{#1}}}
+    {\href{https://doi.org/\strfield{doi}}{#1}}%
+}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+  \placeholder{Task, method, principal measured result, and scope; write last.}
+\end{abstract}
+
+{\footnotesize
+\subsubsection*{Abbreviations}
+\placeholder{Define GRIMACE, NMR, SMILES, GNN, and other abbreviations actually used.}
+}
+
+\section{Introduction}
+\label{s:introduction}
+\placeholder{Scientific task and available inputs. State the inventory-conditioned nature of inference, and motivate molecule-aware next-token supervision.}
+
+\section{GRIMACE: molecule-aware SMILES continuations}
+\label{s:grimace}
+\subsection{Principle and origin}
+\placeholder{Explain the supported next-token set for a reference molecule and prefix; distinguish the 2025 thesis's sampled frequencies from the current implementation's support semantics. Cite \texttt{Andreev2025NMR}.}
+\subsection{Online traversal and local target distribution}
+\placeholder{The grimace-py implementation, the locally uniform distribution over distinct visible next tokens, and the fact that suffix frequencies are not measured. Cite \texttt{GrimacePy}.}
+
+\begin{figure}[tbp]
+  \centering
+  \figureplaceholder{Figure 1 placeholder: ethanol variants and the first two GRIMACE continuation sets.}
+  \caption{\emph{Placeholder.} Local token support versus complete-SMILES frequencies.}
+  \label{f:ethanol}
+\end{figure}
+
+\section{A GRIMACE-supervised molecular decoder}
+\label{s:decoder}
+\placeholder{The causal decoder and its conditioning interface; one sampled trajectory, all permitted next-token labels, KL and off-support loss; teacher forcing versus free generation.}
+
+\section{Molecular reconstruction as a structural reference}
+\label{s:graph}
+\placeholder{Graph encoder and shared decoder. Two intended roles: (i) JEPA-inspired functional alignment through a common decoding task; (ii) graph-to-molecule self-recovery as an empirical familiarity probe. Distinguish intention from established effect; direct latent matching is inactive.}
+
+\section{Experimental NMR inputs and encoder}
+\label{s:nmr}
+\subsection{NMRexp and training-example preparation}
+\placeholder{Data provenance, molecular grouping and splits, paired-nucleus admission, source-entry selection, 32-atom cap, status-preserving numeric preprocessing, atom inventory.}
+\subsection{The active set-encoder pathway}
+\placeholder{Joint peak encoding, inventory-backed candidate slots, peak-to-slot cross-attention, transformer operations, decoder conditioning. Cite Set Transformer, Perceiver, and NMRTrans appropriately.}
+
+\begin{figure}[tbp]
+  \centering
+  \figureplaceholder{Figure 2 placeholder: graph and NMR routes meeting at the shared decoder; clearly mark training-only edges.}
+  \caption{\emph{Placeholder.} Active Magnet-HC architecture and training/inference boundaries.}
+  \label{f:architecture}
+\end{figure}
+
+\section{Training and evaluation protocol}
+\label{s:training}
+\subsection{Training sequence and checkpoint identity}
+\placeholder{Actual initial full-population training and continuation on 20\% / 50\% subsets; active losses, optimizer policy, exposed-sample counts, immutable checkpoint identity.}
+\subsection{Evaluation protocol}
+\placeholder{Separate teacher-forced next-token metrics and free-generation molecular recovery. Define sampling budget, duplicates, completion, molecular identity, and external sample selection.}
+
+\section{Preliminary results}
+\label{s:results}
+\subsection{Teacher-forced continuation prediction}
+\placeholder{Report graph/NMR next-token KL and off-support mass, with population and correct-prefix qualification.}
+\subsection{Free generation and molecular recovery}
+\placeholder{Report NMRexp and NMRBank candidate-set recovery. Keep graph self-recovery separate unless explicitly measured for the same panel.}
+
+\begin{table}[tbp]
+  \centering
+  \small
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Evaluation panel & Exact recovery & Stereo-ignored recovery \\
+    \midrule
+    NMRexp test & --- & --- \\
+    NMRBank external & --- & --- \\
+    \bottomrule
+  \end{tabular}
+  \caption{\emph{Placeholder.} Molecular recovery within a fixed number of generated candidates; insert values and selection qualifications.}
+  \label{t:recovery}
+\end{table}
+
+\section{Discussion and open scientific questions}
+\label{s:discussion}
+\subsection{Interpretation and limitations}
+\placeholder{What the available experiments demonstrate, what they do not, and the distinction between self-recovery and true in-distribution membership.}
+\subsection{Open scientific questions}
+\subsubsection*{What does molecule-aware supervision contribute?}
+\placeholder{Question only; no new experiment or answer here.}
+\subsubsection*{Does the graph reconstruction route help the NMR encoder?}
+\placeholder{Question only; distinguish functional alignment from explicit latent matching.}
+\subsubsection*{Does graph self-recovery predict recovery from NMR?}
+\placeholder{Question only; include possible confounders, without pursuing them here.}
+\subsubsection*{Which spectral measurements carry discriminative information?}
+\placeholder{Question only.}
+\subsubsection*{How does recovery transfer beyond the sampled test populations?}
+\placeholder{Question only.}
+
+\section*{Reproducibility and availability}
+\label{s:availability}
+\placeholder{Pin code revisions, GRIMACE release and writer flags, NMRexp version, checkpoint SHA-256, evaluation scripts and fixed sampling settings. No local machine paths.}
+
+% Skeleton-only: display the starter references even before in-text citations.
+% Remove this line once the actual sections cite sources.
+\nocite{Andreev2025NMR,GrimacePy}
+\printbibliography[heading=bibintoc,title={References}]
+
+\end{document}
