@@ -69,12 +69,14 @@ not a learned subword unit.
 %
 Each atom spelling is one token, including its brackets and any isotope,
 hydrogen-count, charge or chirality annotations:
-\smiles{C}, \smiles{Cl}, \smiles{[NH4+]} and \smiles{[C@H]}.
+\tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
+\tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
 %
-Explicit bonds such as \smiles{=}, \smiles{\#}, \smiles{/}
-and \texttt{\textbackslash}, branch parentheses,
-whole ring labels such as \smiles{1} and \smiles{\%10},
-and the component separator \smiles{.} are separate tokens.
+Explicit bonds such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
+\tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
+branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
+whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
+and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
 Implicit bonds emit no token.
 %
@@ -138,13 +140,14 @@ The data pipeline adds sequence markers, including the end-token,
 separately from the writer tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py}%
 
-For ethanol (\Fig{f:ethanol}), three of the four strings start with \smiles{C}
-and one with \smiles{O}.
+For ethanol (\Fig{f:ethanol}), three of the four strings start with \tokenbox{\smiles{C}}
+and one with \tokenbox{\smiles{O}}.
 %
 Equal weights on complete strings would give initial probabilities
 $3/4$ and $1/4$; our next-token rule gives $1/2$ to each.
 %
-After \smiles{C}, the choices are \smiles{(} and \smiles{C}, again equally weighted.
+After \tokenbox{\smiles{C}}, the choices are \tokenbox{\smiles{(}}
+and \tokenbox{\smiles{C}}, again equally weighted.
 %
 Equal next-token probabilities thus do not make complete strings equally likely.
 
@@ -165,7 +168,7 @@ Equal next-token probabilities thus do not make complete strings equally likely.
         Empty
         & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
         & $(1/2,\,1/2)$ & $(3/4,\,1/4)$ \\
-        \smiles{C}
+        \tokenbox{\smiles{C}}
         & \tokenbox{\cred{\smiles{(}}}\quad\tokenbox{\cred{\smiles{C}}}
         & $(1/2,\,1/2)$ & $(2/3,\,1/3)$ \\
         \bottomrule
