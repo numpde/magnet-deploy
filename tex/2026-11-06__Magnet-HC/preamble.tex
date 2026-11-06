@@ -1,0 +1,175 @@
+% Magnet-HC preamble. Included by main.tex; compile with XeLaTeX.
+% Style and macros follow numpde/protein-pharm/tex.
+
+% ---------- Fonts / page geometry (from protein-pharm) ----------
+% Uses XeLaTeX and the same OpenType font families as the reference.
+\usepackage{fontspec}
+\usepackage{mathtools}
+\usepackage[warnings-off={mathtools-colon,mathtools-overbracket}]{unicode-math}
+% Match the TeX Gyre Termes family used by protein-pharm.
+% XeLaTeX needs its OpenType fonts (Ubuntu/Debian: fonts-texgyre).
+\setmainfont{TeX Gyre Termes}
+\setmonofont{TeX Gyre Cursor}
+\setmathfont{Latin Modern Math}
+\usepackage[
+  a5paper,
+  left=10mm,right=10mm,top=10mm,bottom=10mm,
+  headheight=12pt,headsep=6pt
+]{geometry}
+
+% ---------- Typography / scientific notation ----------
+\usepackage[english]{babel}
+\usepackage{csquotes}
+\usepackage[stretch=10,shrink=10]{microtype}
+\usepackage{parskip}
+\usepackage{enumitem}
+\setlist{nosep}
+\usepackage{xspace}
+\usepackage[version=4]{mhchem}
+\usepackage{siunitx}
+\sisetup{group-separator={\ensuremath{\mkern1mu}},group-minimum-digits=4,
+  number-unit-product=\ensuremath{\mkern1mu}}
+\mhchemoptions{textfontcommand=\rmfamily\selectfont,
+  mathfontcommand=\mathrm\selectfont}
+\usepackage[svgnames,table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\captionsetup{margin=10pt,font=small,labelfont=bf}
+\usepackage{subcaption}
+\usepackage{fancybox}
+\usepackage{floatrow}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{marginnote}
+\usepackage{xurl}
+
+% A light frame encloses figure/table + caption (protein-pharm convention).
+\definecolor{frameGrey}{gray}{0.95}
+\DeclareColorBox{greyframe}{\fcolorbox{frameGrey}{white}}
+\floatsetup[figure]{
+  style=BOXED,framestyle=colorbox,framearound=all,
+  colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
+  framefit=yes
+}
+\floatsetup[table]{
+  style=BOXED,framestyle=colorbox,framearound=all,
+  colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
+  framefit=yes
+}
+
+% ---------- Numeric bibliography with live DOI/URL links ----------
+\usepackage[
+  backend=biber,style=numeric,natbib=true,sorting=none,
+  giveninits=true,maxcitenames=2,maxbibnames=3,
+  date=ymd,urldate=ymd,url=false,doi=false,isbn=false,
+  backrefstyle=two % Backreferences remain disabled, as in the source.
+]{biblatex}
+\addbibresource{references.bib}
+\renewcommand*{\bibinitperiod}{}
+\renewcommand*{\bibinitdelim}{}
+\renewcommand*{\bibinithyphendelim}{-}
+\renewbibmacro*{in:}{}
+
+\usepackage[colorlinks=true,linkcolor=DarkBlue,citecolor=DarkRed,urlcolor=DarkBlue]{hyperref}
+\usepackage{cleveref}
+% A pale bracketed arrow approximates the reference's bracketed paperclip,
+% without requiring its Symbola emoji font.
+\newcommand{\externallink}[1]{\href{#1}{\textcolor{lightgray}{\scriptsize[\ensuremath{\nearrow}]}}}
+\DeclareFieldFormat{url}{%
+  \ifentrytype{online}{\newline\href{#1}{#1}}{\iffieldundef{doi}{\externallink{#1}}{}}%
+  \nopunct
+}
+\DeclareFieldFormat{doi}{\externallink{https://doi.org/#1}\nopunct}
+\DefineBibliographyStrings{english}{%
+  backrefpage={\MakeLowercase{p.}},
+  backrefpages={\MakeLowercase{pp.}},
+}
+% DOI/URL-linked reference numbers are defined after \begin{document},
+% avoiding premature hyperref expansion while Biber's output is read.
+
+
+% The short-paper template omits the thesis-only title page, logos, emoji font,
+% manual figure/table counter synchronization, global display-math redefinition,
+% and unused listings/PDF-layer dependencies from the source manuscript.
+% ---------- Distinctive but small editorial conveniences ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\textcolor{gray}{\scriptsize\thepage}}
+\renewcommand{\headrulewidth}{0pt}
+\overfullrule=5pt % Mark overflow during drafting, as in the reference.
+\titleformat{\subsubsection}[runin]
+  {\normalfont\bfseries}{\thesubsubsection}{0.5em}{}[.]
+\makeatletter
+\renewcommand{\tagform@}[1]{\maketag@@@{\textcolor{gray}{(#1)}}}
+\makeatother
+
+% Consistent, reusable scientific abbreviations (as in protein-pharm).
+\newcommand{\NMR}{NMR\xspace}
+\newcommand{\IH}{\mbox{\ce{^{1}H}}\xspace}
+\newcommand{\IC}{\mbox{\ce{^{13}C}}\xspace}
+\newcommand{\HNMR}{\mbox{\ce{^{1}H}--NMR}\xspace}
+\newcommand{\CNMR}{\mbox{\ce{^{13}C}--NMR}\xspace}
+\newcommand{\SMILES}{\textsc{smiles}\xspace}
+\newcommand{\GRIMACE}{\textsc{grimace}\xspace}
+\newcommand{\GNN}{GNN\xspace}
+\newcommand{\KL}{\ensuremath{\mathrm{KL}}\xspace}
+\newcommand{\JEPA}{JEPA\xspace}
+\newcommand{\SIGReg}{SIGReg\xspace}
+\newcommand{\NMRexp}{NMRexp\xspace}
+\newcommand{\given}{\mathrel{\mid}}
+% Plain-text equivalents for section bookmarks and PDF strings.
+\pdfstringdefDisableCommands{%
+  \def\NMR{NMR}\def\IH{1H}\def\IC{13C}%
+  \def\HNMR{1H-NMR}\def\CNMR{13C-NMR}%
+  \def\SMILES{SMILES}\def\GRIMACE{GRIMACE}%
+  \def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
+  \def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
+}
+% Show molecular strings in text and mathematics; no chemistry parsing.
+\newcommand{\smiles}[1]{%
+  \ifmmode\text{{\ttfamily\small\detokenize{#1}}}%
+  \else{\ttfamily\small\detokenize{#1}}\fi%
+}
+% Retain the reference's optional hyperlink from a SMILES string to its
+% molecular drawing. This percent-encodes common SMILES punctuation only;
+% the helper should be extended before using other reserved URL characters.
+\usepackage{xstring}
+\newcommand{\EncodeSmilesToMacro}[2]{%
+  \StrSubstitute{#1}{+}{\%2B}[\SmA]%
+  \StrSubstitute{\SmA}{=}{\%3D}[\SmB]%
+  \StrSubstitute{\SmB}{[}{\%5B}[\SmC]%
+  \StrSubstitute{\SmC}{]}{\%5D}[\SmD]%
+  \StrSubstitute{\SmD}{(}{\%28}[\SmE]%
+  \StrSubstitute{\SmE}{)}{\%29}[#2]%
+}
+\newcommand{\smileslink}[1]{%
+  \EncodeSmilesToMacro{#1}{\EncodedSmiles}%
+  \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
+}
+\newlength{\TokenSide}
+\setlength{\TokenSide}{0.85em}
+\NewDocumentCommand{\tokenbox}{O{1.2} m}{%
+  \begingroup
+  \setlength{\fboxrule}{0.2pt}\setlength{\fboxsep}{1pt}%
+  \fcolorbox{frameGrey}{white}{\makebox[#1\TokenSide][c]{\strut\smiles{#2}}}%
+  \endgroup
+}
+% Use after the sentence/figure that the code verifies. No private host paths.
+\newcommand{\codelink}[1]{%
+  \makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
+}
+\newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
+\newcommand{\figureplaceholder}[1]{%
+  \parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
+}
+\newcommand{\Fig}[1]{Fig.~\ref{#1}}
+\newcommand{\Tab}[1]{Table~\ref{#1}}
+\newcommand{\Eq}[1]{Eq.~\eqref{#1}}
+
+\hypersetup{
+  pdftitle={Magnet-HC: molecule-aware structure generation from experimental NMR},
+  pdfauthor={Authors to be confirmed},
+  pdfsubject={GRIMACE-supervised molecular structure inference from 1H and 13C NMR peak annotations},
+  pdfkeywords={NMR, molecular structure elucidation, SMILES, GRIMACE, graph encoder, set encoder}
+}
