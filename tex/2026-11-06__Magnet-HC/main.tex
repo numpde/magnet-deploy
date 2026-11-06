@@ -91,7 +91,8 @@
 \usepackage[
   backend=biber,style=numeric,natbib=true,sorting=none,
   giveninits=true,maxcitenames=2,maxbibnames=3,
-  date=ymd,urldate=ymd,url=false,doi=false,isbn=false
+  date=ymd,urldate=ymd,url=false,doi=false,isbn=false,
+  backrefstyle=two % Backreferences remain disabled, as in the source.
 ]{biblatex}
 \addbibresource{\jobname.bib}
 \renewcommand*{\bibinitperiod}{}
@@ -101,13 +102,18 @@
 
 \usepackage[colorlinks=true,linkcolor=DarkBlue,citecolor=DarkRed,urlcolor=DarkBlue]{hyperref}
 \usepackage{cleveref}
-% Grey outward arrow replaces the original emoji-paperclip link glyph.
-\newcommand{\externallink}[1]{\href{#1}{\textcolor{gray}{\scriptsize$\nearrow$}}}
+% A pale bracketed arrow approximates the reference's bracketed paperclip,
+% without requiring its Symbola emoji font.
+\newcommand{\externallink}[1]{\href{#1}{\textcolor{lightgray}{\scriptsize[\ensuremath{\nearrow}]}}}
 \DeclareFieldFormat{url}{%
-  \ifentrytype{online}{\newline\url{#1}}{\iffieldundef{doi}{\externallink{#1}}{}}%
+  \ifentrytype{online}{\newline\href{#1}{#1}}{\iffieldundef{doi}{\externallink{#1}}{}}%
   \nopunct
 }
 \DeclareFieldFormat{doi}{\externallink{https://doi.org/#1}\nopunct}
+\DefineBibliographyStrings{english}{%
+  backrefpage={\MakeLowercase{p.}},
+  backrefpages={\MakeLowercase{pp.}},
+}
 % DOI/URL-linked reference numbers are defined after \begin{document},
 % avoiding premature hyperref expansion while Biber's output is read.
 
