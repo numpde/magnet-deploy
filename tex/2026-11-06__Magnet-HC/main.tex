@@ -53,14 +53,10 @@
 
 \subsection{Principle and origin}
 
-A molecule can have several \SMILES representations,
-differing in the starting atom and traversal order.
+\SMILES serialization depends on the starting atom and traversal order.
 %
-\GRIMACE identifies the next tokens that allow a partial serialization
-to be completed to the specified molecule,
-not merely to a syntactically valid \SMILES.
-%
-The alternatives depend on the supported writer rules.
+Given a molecule and a \SMILES prefix,
+\GRIMACE returns the next tokens that lead to that molecule.
 %
 The original construction~\cite{Andreev2025NMR}
 collected randomized \SMILES in a prefix tree,
@@ -71,7 +67,7 @@ and normalized edge visit counts to obtain next-token targets.
 
 We use the incremental \SMILES writer in \texttt{grimace-py}~\cite{GrimacePy}.
 %
-A token is the literal text emitted by one writer transition.
+A token is the text emitted in one writer step.
 %
 Token boundaries follow the writer operations,
 not a learned subword segmentation.
@@ -94,33 +90,31 @@ For example, \smiles{C(=O)Cl} is emitted as
 %
 Concatenating the token texts recovers the \SMILES string.
 
-Magnet-HC maps these strings directly to fixed vocabulary IDs.
+Magnet-HC assigns each token string a fixed integer ID.
 %
-Sequence markers, including the end-token,
-are added separately by the model's data pipeline.%
+The data pipeline adds sequence markers, including the end-token.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py}%
 
 \subsection{Next-token supervision}
 
-At each prefix, the determinized writer interface exposes
-one choice per distinct token text,
-retaining the alternative writer branches behind that choice.
+When several writer branches emit the same token,
+the decoder combines them into one choice and retains their continuations.
 %
-In Magnet-HC, we assign equal target probability to these choices
-and zero to the other vocabulary tokens.
+Magnet-HC assigns equal target probability to each distinct next token
+and zero to the remaining vocabulary tokens.
 %
-The weights use neither suffix frequencies
-nor the number of hidden writer branches.%
+We use neither suffix frequencies nor writer-branch counts
+to set these probabilities.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml}%
 
-One token is sampled to extend the training trajectory,
-but all admissible next tokens and their probabilities
-are retained as supervision at each visited position.%
+At each step, we sample one token to extend the training sequence.
+%
+The target at that position contains every next token returned by the writer
+and its probability, not just the sampled token.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
 
-For ethanol (\Fig{f:ethanol}),
-three supported strings start with \smiles{C}
-and one with \smiles{O}.
+Of the four ethanol strings emitted by \texttt{grimace-py} (\Fig{f:ethanol}),
+three start with \smiles{C} and one with \smiles{O}.
 %
 Equal weights on complete strings would give initial probabilities
 $3/4$ and $1/4$;
@@ -155,19 +149,18 @@ uniform sampling of complete serializations.
         \bottomrule
     \end{tabular}
     \caption{%
-        Ethanol with ordinary hydrogens implicit and all starting atoms allowed.
-        The four strings are the documented supported serializations~\cite{GrimacePy};
-        each box contains one writer token.
+        Ethanol written by \texttt{grimace-py} from each starting atom,
+        with hydrogens and single bonds implicit~\cite{GrimacePy}.
+        Each box contains one token.
         Probabilities follow the token order shown.
-        The last column assumes equal weights on complete strings,
-        rather than the local rule used here.
+        The last column weights the four complete strings equally.
     }
     \label{f:ethanol}
 \end{figure}
 
 \section{A \GRIMACE-supervised molecular decoder}
 \label{s:decoder}
-\placeholder{The causal decoder and its conditioning interface; one sampled trajectory, all permitted next-token labels, \KL and off-support loss; teacher forcing versus free generation.}
+\placeholder{The causal decoder and its conditioning interface; one sampled trajectory, the full next-token target, \KL and off-support loss; teacher forcing versus free generation.}
 
 \section{Molecular reconstruction as a structural reference}
 \label{s:graph}
@@ -176,7 +169,7 @@ uniform sampling of complete serializations.
 \section{Experimental \NMR inputs and encoder}
 \label{s:nmr}
 \subsection{\NMRexp and training-example preparation}
-\placeholder{\NMRexp provenance, molecular grouping and splits, \HNMR / \CNMR admission, source-entry selection, 32-atom cap, status-preserving numeric preprocessing, atom inventory.}
+\placeholder{\NMRexp provenance, molecular grouping and splits, require both \HNMR and \CNMR, source-entry selection, 32-atom cap, status-preserving numeric preprocessing, atom inventory.}
 \subsection{The active set-encoder pathway}
 \placeholder{Joint \NMR peak encoding, inventory-backed candidate slots, peak-to-slot cross-attention, transformer operations, decoder conditioning. Cite Set Transformer, Perceiver, and NMRTrans appropriately.}
 
@@ -197,7 +190,7 @@ uniform sampling of complete serializations.
 \section{Preliminary results}
 \label{s:results}
 \subsection{Teacher-forced continuation prediction}
-\placeholder{Report \GNN/\NMR next-token \KL and off-support mass, with population and correct-prefix qualification.}
+\placeholder{Report \GNN/\NMR next-token \KL and off-support mass, with the sample count; state that each prefix comes from a reference serialization.}
 \subsection{Free generation and molecular recovery}
 \placeholder{Report \NMRexp and NMRBank candidate-set recovery. Keep graph self-recovery separate unless explicitly measured for the same panel.}
 
@@ -212,7 +205,7 @@ uniform sampling of complete serializations.
     NMRBank external & --- & --- \\
     \bottomrule
   \end{tabular}
-  \caption{\emph{Placeholder.} Molecular recovery within a fixed number of generated candidates; insert values and selection qualifications.}
+  \caption{\emph{Placeholder.} Molecular recovery within a fixed number of generated candidates; insert values and sample-selection criteria.}
   \label{t:recovery}
 \end{table}
 
@@ -222,7 +215,7 @@ uniform sampling of complete serializations.
 \placeholder{What the available experiments demonstrate, what they do not, and the distinction between self-recovery and true in-distribution membership.}
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
-Does supervision over all admissible next tokens improve molecular recovery
+Does supervision on the full next-token distribution improve molecular recovery
 relative to one-hot supervision on the same sampled trajectories?
 \paragraph*{Does the graph reconstruction route help the \NMR encoder?}
 \placeholder{Question only; distinguish functional alignment from explicit latent matching.}
