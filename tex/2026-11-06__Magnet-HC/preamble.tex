@@ -136,37 +136,75 @@
   \def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
   \def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
 }
-% Use the reference's expl3 conversion: direct \detokenize duplicates
-% TeX parameter tokens (#) in SMILES triple bonds (C#N -> C##N).
-% Keep this text/mathematics-safe; it does not parse molecular structures.
+% SMILES contain TeX-special ASCII characters: # (triple bond), % (ring
+% index), and \ (directional bond). Normalize tokens once for both display
+% and links. Write ring '%' as \% in TeX source; a backslash stereobond may
+% be written literally before its next atom (e.g. \C).
+% In moving arguments such as captions, write \# instead of raw #.
 \ExplSyntaxOn
-\cs_new:Npn \smiles_convert:n #1
+\msg_new:nnn {magnet-hc} {bad-smiles}
+  {SMILES~URL~requires~printable~ASCII;~found~character~code~#1.}
+\msg_new:nnn {magnet-hc} {space-smiles}
+  {SMILES~links~cannot~contain~spaces;~check~the~molecule~text.}
+\cs_new_protected:Npn \magnet_smiles_normalize:nN #1#2
   {
-    \tl_set:Nn \l_tmpa_tl { #1 }
-    \regex_replace_all:nnN { \cP\# } { \cO\# } \l_tmpa_tl
-    \detokenize\expandafter{\l_tmpa_tl}
+    % Token-map helpers can discard TeX spaces; never silently change a
+    % molecule by removing them.
+    \tl_if_in:nnT {#1} { ~ }
+      {\msg_error:nn {magnet-hc} {space-smiles}}
+    \tl_clear:N #2
+    \tl_map_inline:nn {#1}
+      {
+        \token_if_cs:NTF ##1
+          {
+            % TeX's \% and \# escape literal punctuation. Other control
+            % names represent a backslash followed by that name, without
+            % the separator space that \detokenize inserts.
+            \exp_args:Nxx \str_if_in:nnTF
+              {\c_percent_str \c_hash_str} {\cs_to_str:N ##1}
+              {\tl_put_right:Nx #2 {\cs_to_str:N ##1}}
+              {\tl_put_right:Nx #2 {\c_backslash_str \cs_to_str:N ##1}}
+          }
+          {\tl_put_right:Nx #2 {\token_to_str:N ##1}}
+      }
+  }
+\cs_new_protected:Npn \magnet_smiles_encode:nN #1#2
+  {
+    \magnet_smiles_normalize:nN {#1} \l_tmpa_str
+    \tl_clear:N #2
+    \str_map_inline:Nn \l_tmpa_str
+      {
+        \int_compare:nNnT {`##1} < {33}
+          {\msg_error:nnx {magnet-hc} {bad-smiles} {\int_eval:n {`##1}}}
+        \int_compare:nNnT {`##1} > {126}
+          {\msg_error:nnx {magnet-hc} {bad-smiles} {\int_eval:n {`##1}}}
+        % Query-parameter percent encoding, not path or fragment escaping.
+        \str_if_in:nnTF
+          {ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._} {##1}
+          {\tl_put_right:Nn #2 {##1}}
+          {\tl_put_right:Nx #2 {\c_percent_str \int_to_Hex:n {`##1}}}
+      }
   }
 \NewDocumentCommand{\smiles}{m}
   {
-    \text{\ttfamily\small\smiles_convert:n {#1}}
+    \text{%
+      \ttfamily\small
+      \magnet_smiles_normalize:nN {#1} \l_tmpa_str
+      \str_use:N \l_tmpa_str
+    }%
+  }
+% Preserve the reference's two-argument interface: #2 receives the URI
+% query-parameter encoding of #1.
+\NewDocumentCommand{\EncodeSmilesToMacro}{m m}
+  {\magnet_smiles_encode:nN {#1} #2}
+\NewDocumentCommand{\smileslink}{m}
+  {
+    \group_begin:
+      \EncodeSmilesToMacro{#1}{\EncodedSmiles}
+      \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
+    \group_end:
   }
 \ExplSyntaxOff
-% Retain the reference's optional hyperlink from a SMILES string to its
-% molecular drawing. This percent-encodes common SMILES punctuation only;
-% the helper should be extended before using other reserved URL characters.
-\usepackage{xstring}
-\newcommand{\EncodeSmilesToMacro}[2]{%
-  \StrSubstitute{#1}{+}{\%2B}[\SmA]%
-  \StrSubstitute{\SmA}{=}{\%3D}[\SmB]%
-  \StrSubstitute{\SmB}{[}{\%5B}[\SmC]%
-  \StrSubstitute{\SmC}{]}{\%5D}[\SmD]%
-  \StrSubstitute{\SmD}{(}{\%28}[\SmE]%
-  \StrSubstitute{\SmE}{)}{\%29}[#2]%
-}
-\newcommand{\smileslink}[1]{%
-  \EncodeSmilesToMacro{#1}{\EncodedSmiles}%
-  \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
-}
 % Match protein-pharm's stable token sizing and optional border color.
 % Use \tokenbox[<width multiplier>][<border color>]{<typeset token>}.
 \newlength\TokenSide
