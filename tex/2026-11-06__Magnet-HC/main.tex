@@ -1,11 +1,10 @@
-% !TEX program = lualatex
+% !TEX program = xelatex
 % !TEX encoding = UTF-8 Unicode
 %
 % Magnet-HC — one-source-file manuscript skeleton.
 % Based on the transferable layout conventions of numpde/protein-pharm/tex.
-% Build: lualatex main.tex
-%        biber main
-%        lualatex main.tex (twice)
+% Build: latexmk -xelatex -outdir=/path/to/output main.tex
+% latexmk invokes Biber and the required XeLaTeX passes.
 % The filecontents block creates the bibliography database at build time;
 % no second editable source file or external artwork is required.
 %
@@ -36,9 +35,9 @@
 \usepackage{fontspec}
 \usepackage{mathtools}
 \usepackage{unicode-math}
-% TeX Gyre Termes X is a close OTF variant usable on standard TeX Live.
-% If TeX Gyre Termes OTF is installed, replace the following family name.
-\setmainfont{TeX Gyre Termes X}
+% Match the TeX Gyre Termes family used by protein-pharm.
+% XeLaTeX needs its OpenType fonts (Ubuntu/Debian: fonts-texgyre).
+\setmainfont{TeX Gyre Termes}
 \setmonofont{Latin Modern Mono}
 \setmathfont{Latin Modern Math}
 \usepackage[
