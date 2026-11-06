@@ -51,47 +51,29 @@
 \section{\GRIMACE: molecule-aware \SMILES continuations}
 \label{s:grimace}
 
-\subsection{Principle and origin}
+\GRIMACE represents alternative \SMILES strings of one molecule
+as token-labelled paths through a directed acyclic word graph~\cite{Andreev2025NMR}.
+%
+We use it to construct training targets from the known reference molecule.
 
-\SMILES serialization depends on the starting atom and traversal order.
-%
-\GRIMACE represents alternative tokenized \SMILES strings of one molecule
-as paths through a directed acyclic word graph~\cite{Andreev2025NMR}.
-%
-Its nodes are serialization states, not atoms; its edges carry tokens.
-%
-Each path from the initial state to a terminal state spells
-one \SMILES representation of the molecule.
-%
-Shared prefixes and identical remaining continuations reuse nodes.
-%
-After a prefix, the outgoing edges identify the possible next tokens.
+\subsection{Tokens and prefixes}
 
-The original implementation constructed this graph from sampled randomized
-\SMILES by building a prefix tree and merging identical suffix subgraphs.
+A \SMILES writer converts a molecular graph into a string.
 %
-It accumulated edge visit counts and normalized them to obtain next-token targets.
+Different starting atoms and traversal orders give different strings
+for the same molecule.
 %
-Here, \texttt{grimace-py}~\cite{GrimacePy} computes the continuations directly
-while traversing the molecular graph, without first enumerating complete
-\SMILES strings.
-
-\subsection{Writer-defined tokens}
-
-A token is the text emitted in one writer step.
+In \texttt{grimace-py}~\cite{GrimacePy},
+a token is the text emitted in one writer step,
+not a learned subword unit.
 %
-Token boundaries follow the writer operations,
-not a learned subword segmentation.
+Each atom spelling is one token, including its brackets and any isotope,
+hydrogen-count, charge or chirality annotations:
+\smiles{C}, \smiles{Cl}, \smiles{[NH4+]} and \smiles{[C@H]}.
 %
-Each atom spelling is kept intact, including its brackets and any
-isotope, hydrogen-count, charge or chirality annotations:
-\smiles{C}, \smiles{Cl}, \smiles{[NH4+]} and \smiles{[C@H]}
-are each one token.
-%
-Explicit bond symbols, including \smiles{=}, \smiles{\#},
-\smiles{/} and \texttt{\textbackslash},
-branch parentheses \smiles{(} and \smiles{)},
-ring labels such as \smiles{1} and \smiles{\%10},
+Explicit bonds such as \smiles{=}, \smiles{\#}, \smiles{/}
+and \texttt{\textbackslash}, branch parentheses,
+whole ring labels such as \smiles{1} and \smiles{\%10},
 and the component separator \smiles{.} are separate tokens.
 %
 Implicit bonds emit no token.
@@ -99,48 +81,72 @@ Implicit bonds emit no token.
 For example, \smiles{C(=O)Cl} is emitted as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
-Concatenating the token texts recovers the \SMILES string.
+Concatenating these tokens recovers the string.
+%
+A prefix is the sequence of tokens already written;
+a continuation supplies the remaining tokens.
+
+\subsection{Graph representation and traversal}
+
+The \GRIMACE graph has serialization states as nodes and tokens as edge labels.
+%
+Following a path from the initial state to a terminal state spells
+one complete \SMILES string for the reference molecule.
+%
+Shared prefixes reuse the same path;
+states with identical sets of remaining token sequences can also be merged.
+%
+The outgoing edges after a prefix give its next-token alternatives.
+%
+A token that leads only to a different molecule is not an alternative,
+even if it produces valid \SMILES syntax.
+
+The original implementation built a prefix tree from sampled randomized
+\SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
+%
+Here, \texttt{grimace-py} computes the next steps directly from the molecular graph,
+without first enumerating complete strings~\cite{GrimacePy}.
+%
+Different atom traversals can produce the same prefix.
+%
+The interface used here groups their next steps by emitted token text
+and retains all continuations behind each choice.
+
+\subsection{From writer choices to training targets}
+
+The next-token alternatives do not specify their probabilities.
+%
+The original implementation normalized sampled edge counts.
+%
+Magnet-HC instead assigns equal target probability to each distinct next token
+and zero to the remaining vocabulary tokens.
+%
+We use neither suffix frequencies nor writer-branch counts.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml}%
+
+At each step, we record the current prefix and its full next-token target.
+%
+We sample one token from this target and append it to form the next prefix.
+%
+The neural decoder is trained on the recorded prefix--target pairs;
+its own predictions do not determine the training prefixes.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
 
 Magnet-HC assigns each token string a fixed integer ID.
 %
-The data pipeline adds sequence markers, including the end-token.%
+The data pipeline adds sequence markers, including the end-token,
+separately from the writer tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py}%
 
-\subsection{Next-token supervision}
-
-\GRIMACE specifies the next-token alternatives;
-their target probabilities are assigned separately.
-%
-When several writer branches emit the same token,
-\texttt{grimace-py} combines them into one choice and retains their continuations.
-%
-Magnet-HC assigns equal target probability to each distinct next token
-and zero to the remaining vocabulary tokens.
-%
-We use neither suffix frequencies nor writer-branch counts
-to set these probabilities.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml}%
-
-At each step, we sample one token to extend the training sequence.
-%
-The target at that position contains every next token returned by the writer
-and its probability, not just the sampled token.
-%
-The neural decoder is trained to predict this distribution.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
-
-Of the four ethanol strings emitted by \texttt{grimace-py} (\Fig{f:ethanol}),
-three start with \smiles{C} and one with \smiles{O}.
+For ethanol (\Fig{f:ethanol}), three of the four strings start with \smiles{C}
+and one with \smiles{O}.
 %
 Equal weights on complete strings would give initial probabilities
-$3/4$ and $1/4$;
-our local rule assigns $1/2$ to each token.
+$3/4$ and $1/4$; our next-token rule gives $1/2$ to each.
 %
-After \smiles{C}, the alternatives are \smiles{(} and \smiles{C},
-again with equal local weight.
+After \smiles{C}, the choices are \smiles{(} and \smiles{C}, again equally weighted.
 %
-Uniform next-token choices therefore do not imply
-uniform sampling of complete serializations.
+Equal next-token probabilities thus do not make complete strings equally likely.
 
 \begin{figure}[hbp]
     \centering
@@ -173,6 +179,12 @@ uniform sampling of complete serializations.
     }
     \label{f:ethanol}
 \end{figure}
+
+When inferring an unknown structure from \NMR, the reference molecule is absent.
+%
+The neural decoder generates candidates without the molecule-specific
+next-token choices used to construct its training targets.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py}%
 
 \section{A \GRIMACE-supervised molecular decoder}
 \label{s:decoder}
