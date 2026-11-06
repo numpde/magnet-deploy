@@ -66,6 +66,11 @@ class OpenAIChatEndpoints:
     def identities(self):
         return tuple((spec.endpoint.configuration_id, spec.endpoint.model) for spec in self._specs)
 
+    @property
+    def retry_seconds(self):
+        """Keep prose-dependent Jobs unstarted while every service asks to wait."""
+        return min(service.retry_seconds for service in self._prose_services)
+
     def new_interpretation(self, *, timeout_seconds):
         from provider_core.interpreter import Interpreter
 
