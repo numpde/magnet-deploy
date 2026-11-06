@@ -50,16 +50,120 @@
 
 \section{\GRIMACE: molecule-aware \SMILES continuations}
 \label{s:grimace}
+
 \subsection{Principle and origin}
-\placeholder{Explain the supported next-token set for a reference molecule and prefix; distinguish the 2025 thesis's sampled frequencies from the current implementation's support semantics. Cite \texttt{Andreev2025NMR}.}
+
+A molecule can have several \SMILES representations,
+differing in the starting atom and traversal order.
+%
+\GRIMACE represents alternative tokenized serializations
+as paths in a graph of molecularly equivalent continuations.
+%
+The original construction~\cite{Andreev2025NMR}
+collected randomized \SMILES in a prefix tree,
+merged equivalent suffixes,
+and normalized edge visit counts to obtain next-token targets.
+
+For fixed writer options and tokenization,
+let $\mathcal{L}(M)$ be the supported token sequences for molecule $M$.
+%
+For a supported nonterminal prefix $u$, the admissible next-token set is
+\begin{equation}
+    A_M(u)
+    = \{a : \exists v,\; uav \in \mathcal{L}(M)\},
+    \label{e:grimace-support}
+\end{equation}
+where $a$ is one token and $v$ is a possibly empty suffix.
+%
+Admissibility requires a completion to the specified molecule,
+not merely a syntactically valid continuation.
+%
+The support is relative to the writer rules;
+it need not contain every \SMILES spelling of the molecule.
+
 \subsection{Online traversal and local target distribution}
-\placeholder{The grimace-py implementation, the locally uniform distribution over distinct visible next tokens, and the fact that suffix frequencies are not measured. Cite \texttt{GrimacePy}.}
+
+We use \texttt{grimace-py}~\cite{GrimacePy}
+to obtain admissible continuations incrementally from a prepared molecule.
+%
+Its determinized decoder merges choices with the same emitted token text
+while retaining their alternative underlying continuations.
+%
+A writer token need not be one character;
+examples include \smiles{Cl} and \smiles{[C@H]}.
+
+In Magnet-HC, we assign equal probability
+to the distinct admissible tokens:
+\begin{equation}
+    q_M(a\given u)
+    = \begin{cases}
+        |A_M(u)|^{-1}, & a \in A_M(u),\\
+        0, & \text{otherwise}.
+      \end{cases}
+    \label{e:grimace-target}
+\end{equation}
+%
+This is a choice of supervision weights,
+not an estimate of serialization frequencies.
+%
+It uses neither suffix counts
+nor the local multiplicities of hidden writer branches.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml}%
+
+At each visited prefix, the sampler records the full admissible set
+and its target probabilities,
+then draws one token from $q_M$ to extend the trajectory.
+%
+That trajectory supplies the teacher-forcing prefixes;
+the labels retain all admissible alternatives at each visited position.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
+
+For ethanol (\Fig{f:ethanol}),
+three supported strings start with \smiles{C}
+and one with \smiles{O}.
+%
+Equal weights on complete strings would therefore give initial probabilities
+$3/4$ and $1/4$,
+whereas \Eq{e:grimace-target} gives $1/2$ to each token.
+%
+After \smiles{C}, the admissible tokens are \smiles{(} and \smiles{C},
+again with equal local weight.
+%
+Uniform next-token choices consequently do not imply
+uniform sampling of complete serializations.
 
 \begin{figure}[tbp]
-  \centering
-  \figureplaceholder{Figure 1 placeholder: ethanol variants and the first two \GRIMACE continuation sets.}
-  \caption{\emph{Placeholder.} Local token support versus complete-\SMILES frequencies.}
-  \label{f:ethanol}
+    \centering
+    \begin{tabular}{@{}cccc@{}}
+        \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{O}}
+        & \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{(}}\tokenbox{\smiles{C}}\tokenbox{\smiles{)}}\tokenbox{\smiles{O}}
+        & \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{(}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox{\smiles{C}}
+        & \tokenbox{\cblu{\smiles{O}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{C}}
+    \end{tabular}
+
+    \medskip
+    \begin{tabular}{@{}lccc@{}}
+        \toprule
+        Prefix & Next tokens & Local weights & Equal string weights \\
+        \midrule
+        $\varepsilon$
+        & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
+        & $(1/2,\,1/2)$ & $(3/4,\,1/4)$ \\
+        \smiles{C}
+        & \tokenbox{\cred{\smiles{(}}}\quad\tokenbox{\cred{\smiles{C}}}
+        & $(1/2,\,1/2)$ & $(2/3,\,1/3)$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Ethanol with ordinary hydrogens implicit and all starting atoms allowed.
+        The four strings are the documented supported serializations~\cite{GrimacePy};
+        each box contains one writer token.
+        Here $\varepsilon$ denotes the empty prefix.
+        Probabilities follow the token order shown.
+        The last column assumes equal weights on complete strings,
+        rather than the local rule used here.
+    }
+    \label{f:ethanol}
 \end{figure}
 
 \section{A \GRIMACE-supervised molecular decoder}
@@ -119,7 +223,8 @@
 \placeholder{What the available experiments demonstrate, what they do not, and the distinction between self-recovery and true in-distribution membership.}
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
-\placeholder{Question only; no new experiment or answer here.}
+Does supervision over all admissible next tokens improve molecular recovery
+relative to one-hot supervision on the same sampled trajectories?
 \paragraph*{Does the graph reconstruction route help the \NMR encoder?}
 \placeholder{Question only; distinguish functional alignment from explicit latent matching.}
 \paragraph*{Does graph self-recovery predict recovery from \NMR?}
@@ -132,9 +237,6 @@
 \section*{Reproducibility and availability}
 \placeholder{Pin code revisions, \GRIMACE release and writer flags, \NMRexp version, checkpoint SHA-256, evaluation scripts and fixed sampling settings. No local machine paths.}
 
-% Skeleton-only: display the starter references even before in-text citations.
-% Remove this line once the actual sections cite sources.
-\nocite{Andreev2025NMR,GrimacePy}
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
 
