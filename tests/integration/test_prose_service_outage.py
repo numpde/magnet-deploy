@@ -168,6 +168,57 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
     async def test_restored_service_drains_every_original_job_in_a_finite_backlog(self):
         await self._run_outage(8, drain_all=True)
 
+    async def test_known_prose_service_wait_keeps_the_next_job_unstarted(self):
+        """The parent has accepted the 503 before the admission assertion."""
+        restored, received_status = asyncio.Event(), asyncio.Event()
+
+        def reply(_body):
+            if not restored.is_set():
+                return 503, ((b"retry-after", b"1"),), b'{"error":"Temporarily unavailable"}'
+            return 200, (), interpretation_reply()
+
+        async with ProseServicePeer(reply) as peer:
+            endpoints = bind_openai_chat_endpoints((OpenAIChatEndpointSpec(
+                endpoint=ChatEndpointSpec(configuration_id="prose-test", model="local-prose-test-model",
+                    url=peer.url, api_key="fixture-key", reasoning_effort=None),
+                trust=https_trust(peer.ca, label="Magnet prose test service")),),
+                submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
+                submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
+            with tempfile.TemporaryDirectory() as directory:
+                scenario = LaneScenario(directory, endpoints, 8)
+                events = []
+
+                def report(message):
+                    events.append(message)
+                    # This is the parent's classified HTTP status event, not
+                    # merely the test service having written an HTTP response.
+                    if "failure_reason='http_status'" in message:
+                        received_status.set()
+
+                with patch("magnet_provider.provider_event_logging.ProviderEventLogging.load",
+                           return_value=ProviderEventLogging(_destinations={
+                               event: report for event in PROVIDER_EVENT_TYPES})):
+                    run = asyncio.create_task(scenario.run_lane())
+                    try:
+                        await asyncio.wait_for(received_status.wait(), 2)
+                        await asyncio.sleep(0.2)
+                        starts_while_waiting = [item for item in scenario.order if item.startswith("start:")]
+                        restored.set()
+                        self.assertEqual(0, await asyncio.wait_for(asyncio.shield(run), 4), repr(events))
+                        self.assertEqual(["start:job:outage-0000"], starts_while_waiting,
+                            "Magnet started another prose-dependent Job after receiving the service's one-second wait")
+                        self.assertEqual(2, len(scenario.controllers))
+                        self.assertEqual(1, len(scenario.backend.generated))
+                        self.assertFalse(scenario.backend.closed)
+                        self.assertEqual((), scenario.claims.live_owners())
+                        self.assertTrue(all(controller.shutdown_ready for controller in scenario.controllers))
+                    finally:
+                        restored.set()
+                        scenario.status.stop_event.set()
+                        await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 3)
+                        await endpoints.retire()
+
     async def _run_outage(self, backlog, *, drain_all=False):
         retry_after_seconds, outage_seconds = 1, 2.2
         restored, restored_at = asyncio.Event(), None
