@@ -234,7 +234,87 @@ next-token choices used to construct its training targets.%
 
 \section{A \GRIMACE-supervised molecular decoder}
 \label{s:decoder}
-\placeholder{The causal decoder and its conditioning interface; one sampled trajectory, the full next-token target, \KL and off-support loss; teacher forcing versus free generation.}
+
+The neural decoder predicts the next \SMILES token from the tokens already
+written and numerical features describing the input.
+%
+An encoder produces these features from either the molecular graph or the
+\IH and \IC \NMR peak lists together with the supplied atom types and counts.
+%
+During training, we run the same decoder twice, once with each encoder's features,
+using the same reference-derived prefixes and \GRIMACE targets.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py}%
+
+\subsection{Reading the input and prefix}
+
+The decoder uses six transformer layers~\cite{Vaswani2017Attention},
+with 96-dimensional token representations, four parallel attention heads,
+and a vocabulary of 306 entries including sequence markers.
+%
+To predict the next token, each layer reads the preceding tokens but not
+future tokens; this is causal self-attention.
+%
+Each layer also reads summaries of the encoder features through a separate
+attention operation, called cross-attention.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py}%
+
+For either encoder, two attention-pooling modules each summarize its
+64-dimensional feature rows in six 96-dimensional vectors.
+%
+One set is reused across all decoder layers.
+%
+The other passes through a six-layer transformer, whose successive outputs
+supply the corresponding decoder layers.
+%
+Together, the two sets provide twelve conditioning vectors per layer.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py}%
+%
+The decoder converts its final token representation into vocabulary scores.
+%
+After suppressing input-only sequence markers, a softmax normalizes the scores
+to obtain next-token probabilities.
+%
+The token embeddings and output projection share weights.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml}%
+
+\subsection{Learning the next-token distribution}
+
+Training supplies prefixes sampled from the reference molecule rather than
+from the decoder's predictions, a procedure called teacher forcing.
+%
+A beginning-of-sequence marker supplies the context for the first token.
+%
+The end-token receives target probability one only after the writer completes
+the molecule; reaching the training length limit does not add an end-token.
+%
+Padding positions contribute no loss.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py}%
+
+At each supervised position, we compare the predicted distribution with the
+full \GRIMACE target using \KL divergence from target to prediction.
+%
+We also penalize the total predicted probability outside that target's
+next-token set, called the off-support mass.
+%
+For example, assigning probability 0.4 to each initial ethanol token,
+\tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}, leaves off-support mass 0.2.
+%
+We average each term over supervised positions and add them with equal weights.
+%
+The graph-conditioned and \NMR-conditioned losses also receive equal weights.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py}%
+
+\subsection{Generating candidates}
+
+Generation instead feeds each selected token back into the decoder to predict
+the next, stopping at the end-token or the length limit.
+%
+The same fixed vocabulary mask suppresses input-only sequence markers during
+training and generation; it does not impose the reference molecule's next-token choices.
+%
+Consequently, vocabulary masking alone guarantees neither valid \SMILES nor
+agreement with the supplied atom inventory.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py}%
 
 \section{Molecular reconstruction as a structural reference}
 \label{s:graph}
@@ -293,6 +373,8 @@ One-hot supervision treats only the sampled next token as the training label.
 %
 Does supervision on the full next-token distribution improve molecular recovery
 relative to one-hot supervision on the same sampled trajectories?
+%
+Does the additional off-support penalty improve recovery beyond \KL supervision alone?
 \paragraph*{Does the graph reconstruction route help the \NMR encoder?}
 \placeholder{Question only; distinguish functional alignment from explicit latent matching.}
 \paragraph*{Does graph self-recovery predict recovery from \NMR?}
