@@ -55,18 +55,29 @@
 
 \SMILES serialization depends on the starting atom and traversal order.
 %
-Given a molecule and a \SMILES prefix,
-\GRIMACE returns the next tokens that lead to that molecule.
+\GRIMACE represents alternative tokenized \SMILES strings of one molecule
+as paths through a directed acyclic word graph~\cite{Andreev2025NMR}.
 %
-The original construction~\cite{Andreev2025NMR}
-collected randomized \SMILES in a prefix tree,
-merged equivalent suffixes,
-and normalized edge visit counts to obtain next-token targets.
+Its nodes are serialization states, not atoms; its edges carry tokens.
+%
+Each path from the initial state to a terminal state spells
+one \SMILES representation of the molecule.
+%
+Shared prefixes and identical remaining continuations reuse nodes.
+%
+After a prefix, the outgoing edges identify the possible next tokens.
+
+The original implementation constructed this graph from sampled randomized
+\SMILES by building a prefix tree and merging identical suffix subgraphs.
+%
+It accumulated edge visit counts and normalized them to obtain next-token targets.
+%
+Here, \texttt{grimace-py}~\cite{GrimacePy} computes the continuations directly
+while traversing the molecular graph, without first enumerating complete
+\SMILES strings.
 
 \subsection{Writer-defined tokens}
 
-We use the incremental \SMILES writer in \texttt{grimace-py}~\cite{GrimacePy}.
-%
 A token is the text emitted in one writer step.
 %
 Token boundaries follow the writer operations,
@@ -97,8 +108,11 @@ The data pipeline adds sequence markers, including the end-token.%
 
 \subsection{Next-token supervision}
 
+\GRIMACE specifies the next-token alternatives;
+their target probabilities are assigned separately.
+%
 When several writer branches emit the same token,
-the decoder combines them into one choice and retains their continuations.
+\texttt{grimace-py} combines them into one choice and retains their continuations.
 %
 Magnet-HC assigns equal target probability to each distinct next token
 and zero to the remaining vocabulary tokens.
@@ -110,7 +124,9 @@ to set these probabilities.%
 At each step, we sample one token to extend the training sequence.
 %
 The target at that position contains every next token returned by the writer
-and its probability, not just the sampled token.%
+and its probability, not just the sampled token.
+%
+The neural decoder is trained to predict this distribution.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
 
 Of the four ethanol strings emitted by \texttt{grimace-py} (\Fig{f:ethanol}),
