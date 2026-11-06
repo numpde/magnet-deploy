@@ -154,7 +154,12 @@ def interpretation_reply():
 
 class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
     async def test_lane_retains_retry_after_across_jobs_and_resumes_without_a_command(self):
-        retry_after_seconds, outage_seconds = 1, 1.2
+        for backlog in (80, 800):
+            with self.subTest(backlog=backlog):
+                await self._run_outage(backlog)
+
+    async def _run_outage(self, backlog):
+        retry_after_seconds, outage_seconds = 1, 2.2
         restored, restored_at = asyncio.Event(), None
 
         def reply(body):
@@ -172,7 +177,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
                 report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
             with tempfile.TemporaryDirectory() as directory:
-                scenario = LaneScenario(directory, endpoints, 80)
+                scenario = LaneScenario(directory, endpoints, backlog)
                 events = []
 
                 async def restore():
@@ -192,6 +197,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(0, outcome, repr(events))
                         await restoration
                         evidence = json.dumps({
+                            "backlog": backlog,
                             "started_jobs": len(scenario.controllers),
                             "request_seconds": [request.received_at - peer.requests[0].received_at
                                                 for request in peer.requests],
@@ -203,8 +209,11 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                 self.assertGreaterEqual(later.received_at - earlier.received_at,
                                     retry_after_seconds - 0.02,
                                     "A later Magnet Job bypassed the prose service's Retry-After: " + evidence)
+                        outage_requests = sum(request.received_at < restored_at for request in peer.requests)
+                        self.assertGreaterEqual(outage_requests, 2, "The outage must affect more Jobs than the one slot")
+                        self.assertLessEqual(outage_requests, 1 + int(outage_seconds / retry_after_seconds), evidence)
                         self.assertLess(peer.requests[-1].received_at - restored_at, retry_after_seconds + 1)
-                        self.assertLess(len(scenario.controllers), 80)
+                        self.assertLess(len(scenario.controllers), backlog)
                         self.assertEqual(1, len(scenario.backend.validated))
                         self.assertEqual(1, len(scenario.backend.generated))
                         self.assertIs(scenario.backend.validated[0], scenario.backend.generated[0]["client_input"])
