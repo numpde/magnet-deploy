@@ -56,83 +56,83 @@
 A molecule can have several \SMILES representations,
 differing in the starting atom and traversal order.
 %
-\GRIMACE represents alternative tokenized serializations
-as paths in a graph of molecularly equivalent continuations.
+\GRIMACE identifies the next tokens that allow a partial serialization
+to be completed to the specified molecule,
+not merely to a syntactically valid \SMILES.
+%
+The alternatives depend on the supported writer rules.
 %
 The original construction~\cite{Andreev2025NMR}
 collected randomized \SMILES in a prefix tree,
 merged equivalent suffixes,
 and normalized edge visit counts to obtain next-token targets.
 
-For fixed writer options and tokenization,
-let $\mathcal{L}(M)$ be the supported token sequences for molecule $M$.
-%
-For a supported nonterminal prefix $u$, the admissible next-token set is
-\begin{equation}
-    A_M(u)
-    = \{a : \exists v,\; uav \in \mathcal{L}(M)\},
-    \label{e:grimace-support}
-\end{equation}
-where $a$ is one token and $v$ is a possibly empty suffix.
-%
-Admissibility requires a completion to the specified molecule,
-not merely a syntactically valid continuation.
-%
-The support is relative to the writer rules;
-it need not contain every \SMILES spelling of the molecule.
+\subsection{Writer-defined tokens}
 
-\subsection{Online traversal and local target distribution}
+We use the incremental \SMILES writer in \texttt{grimace-py}~\cite{GrimacePy}.
+%
+A token is the literal text emitted by one writer transition.
+%
+Token boundaries follow the writer operations,
+not a learned subword segmentation.
+%
+Each atom spelling is kept intact, including its brackets and any
+isotope, hydrogen-count, charge or chirality annotations:
+\smiles{C}, \smiles{Cl}, \smiles{[NH4+]} and \smiles{[C@H]}
+are each one token.
+%
+Explicit bond symbols, including \smiles{=}, \smiles{\#},
+\smiles{/} and \texttt{\textbackslash},
+branch parentheses \smiles{(} and \smiles{)},
+ring labels such as \smiles{1} and \smiles{\%10},
+and the component separator \smiles{.} are separate tokens.
+%
+Implicit bonds emit no token.
+%
+For example, \smiles{C(=O)Cl} is emitted as
+\mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
+%
+Concatenating the token texts recovers the \SMILES string.
 
-We use \texttt{grimace-py}~\cite{GrimacePy}
-to obtain admissible continuations incrementally from a prepared molecule.
+Magnet-HC maps these strings directly to fixed vocabulary IDs.
 %
-Its determinized decoder merges choices with the same emitted token text
-while retaining their alternative underlying continuations.
-%
-A writer token need not be one character;
-examples include \smiles{Cl} and \smiles{[C@H]}.
+Sequence markers, including the end-token,
+are added separately by the model's data pipeline.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py}%
 
-In Magnet-HC, we assign equal probability
-to the distinct admissible tokens:
-\begin{equation}
-    q_M(a\given u)
-    = \begin{cases}
-        |A_M(u)|^{-1}, & a \in A_M(u),\\
-        0, & \text{otherwise}.
-      \end{cases}
-    \label{e:grimace-target}
-\end{equation}
+\subsection{Next-token supervision}
+
+At each prefix, the determinized writer interface exposes
+one choice per distinct token text,
+retaining the alternative writer branches behind that choice.
 %
-This is a choice of supervision weights,
-not an estimate of serialization frequencies.
+In Magnet-HC, we assign equal target probability to these choices
+and zero to the other vocabulary tokens.
 %
-It uses neither suffix counts
-nor the local multiplicities of hidden writer branches.%
+The weights use neither suffix frequencies
+nor the number of hidden writer branches.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml}%
 
-At each visited prefix, the sampler records the full admissible set
-and its target probabilities,
-then draws one token from $q_M$ to extend the trajectory.
-%
-That trajectory supplies the teacher-forcing prefixes;
-the labels retain all admissible alternatives at each visited position.%
+One token is sampled to extend the training trajectory,
+but all admissible next tokens and their probabilities
+are retained as supervision at each visited position.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
 
 For ethanol (\Fig{f:ethanol}),
 three supported strings start with \smiles{C}
 and one with \smiles{O}.
 %
-Equal weights on complete strings would therefore give initial probabilities
-$3/4$ and $1/4$,
-whereas \Eq{e:grimace-target} gives $1/2$ to each token.
+Equal weights on complete strings would give initial probabilities
+$3/4$ and $1/4$;
+our local rule assigns $1/2$ to each token.
 %
-After \smiles{C}, the admissible tokens are \smiles{(} and \smiles{C},
+After \smiles{C}, the alternatives are \smiles{(} and \smiles{C},
 again with equal local weight.
 %
-Uniform next-token choices consequently do not imply
+Uniform next-token choices therefore do not imply
 uniform sampling of complete serializations.
 
-\begin{figure}[tbp]
+\begin{figure}[hbp]
     \centering
     \begin{tabular}{@{}cccc@{}}
         \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{O}}
@@ -146,7 +146,7 @@ uniform sampling of complete serializations.
         \toprule
         Prefix & Next tokens & Local weights & Equal string weights \\
         \midrule
-        $\varepsilon$
+        Empty
         & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
         & $(1/2,\,1/2)$ & $(3/4,\,1/4)$ \\
         \smiles{C}
@@ -158,7 +158,6 @@ uniform sampling of complete serializations.
         Ethanol with ordinary hydrogens implicit and all starting atoms allowed.
         The four strings are the documented supported serializations~\cite{GrimacePy};
         each box contains one writer token.
-        Here $\varepsilon$ denotes the empty prefix.
         Probabilities follow the token order shown.
         The last column assumes equal weights on complete strings,
         rather than the local rule used here.
