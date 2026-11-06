@@ -87,17 +87,24 @@ class LaneAPITransport(_ApiTransport):
 class LocalReportTransport(_DeliveryTransport):
     async def exchange(self, request, *, maximum_bytes, owner):
         response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
-        if "/complete/" in request.url.path:
+        finished = (sum(item.startswith("ack:") for item in self.scenario.order) == len(self.scenario.inputs)
+                    if self.scenario.drain_all else "/complete/" in request.url.path)
+        if finished:
             self.scenario.status.stop_event.set()
         return response
 
 
 class LaneScenario(_Scenario):
-    def __init__(self, directory, endpoints, backlog):
+    def __init__(self, directory, endpoints, backlog, *, drain_all=False):
         super().__init__(directory, claims=AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152)))
+        self.drain_all = drain_all
         self.backend = RecordingGeneration()
         self.processor = e02.AnalysisProcessor(interpreter_endpoints=endpoints,
-            interpretation_timeout_seconds=0.4, generation_backend=self.backend)
+            # The finite-drain guard allows the existing two HTTP attempts. The
+            # 80/800 guards retain their original 0.4-second allowance. A peer
+            # sending Retry-After does not prove the parent received it before
+            # a very short Job deadline expired.
+            interpretation_timeout_seconds=2 if drain_all else 0.4, generation_backend=self.backend)
         failure_policy = AnalysisFailurePolicy((AnalysisFailureRule("interpretation_exhausted",
             AnalysisFailed("interpretation_failed", "Interpretation could not be completed.")),))
         authority = replace(self.lane.authority,
@@ -158,7 +165,10 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(backlog=backlog):
                 await self._run_outage(backlog)
 
-    async def _run_outage(self, backlog):
+    async def test_restored_service_drains_every_original_job_in_a_finite_backlog(self):
+        await self._run_outage(8, drain_all=True)
+
+    async def _run_outage(self, backlog, *, drain_all=False):
         retry_after_seconds, outage_seconds = 1, 2.2
         restored, restored_at = asyncio.Event(), None
 
@@ -177,7 +187,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
                 report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
             with tempfile.TemporaryDirectory() as directory:
-                scenario = LaneScenario(directory, endpoints, backlog)
+                scenario = LaneScenario(directory, endpoints, backlog, drain_all=drain_all)
                 events = []
 
                 async def restore():
@@ -212,11 +222,29 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         outage_requests = sum(request.received_at < restored_at for request in peer.requests)
                         self.assertGreaterEqual(outage_requests, 2, "The outage must affect more Jobs than the one slot")
                         self.assertLessEqual(outage_requests, 1 + int(outage_seconds / retry_after_seconds), evidence)
-                        self.assertLess(peer.requests[-1].received_at - restored_at, retry_after_seconds + 1)
-                        self.assertLess(len(scenario.controllers), backlog)
-                        self.assertEqual(1, len(scenario.backend.validated))
-                        self.assertEqual(1, len(scenario.backend.generated))
-                        self.assertIs(scenario.backend.validated[0], scenario.backend.generated[0]["client_input"])
+                        if drain_all:
+                            self.assertEqual(backlog, len(scenario.controllers))
+                            reports = [request for delivery in scenario.deliveries
+                                       for request in delivery._transport.requests]
+                            self.assertEqual(backlog, len(reports))
+                            self.assertEqual(set(scenario.inputs),
+                                             {request.headers["NMR-Job-Ref"] for request in reports})
+                            successful = [request for request in reports if "/complete/" in request.url.path]
+                            self.assertGreater(len(successful), 1)
+                            self.assertLess(len(successful), backlog, "Keep the original failed Job reports too")
+                            self.assertEqual(len(successful), len(scenario.backend.validated))
+                            self.assertEqual(len(successful), len(scenario.backend.generated))
+                            self.assertEqual(len(successful), len({request["provider_attempt_key"]
+                                                                  for request in scenario.backend.generated}))
+                            for admitted, generated in zip(scenario.backend.validated,
+                                                           scenario.backend.generated, strict=True):
+                                self.assertIs(admitted, generated["client_input"])
+                        else:
+                            self.assertLess(peer.requests[-1].received_at - restored_at, retry_after_seconds + 1)
+                            self.assertLess(len(scenario.controllers), backlog)
+                            self.assertEqual(1, len(scenario.backend.validated))
+                            self.assertEqual(1, len(scenario.backend.generated))
+                            self.assertIs(scenario.backend.validated[0], scenario.backend.generated[0]["client_input"])
                         self.assertFalse(scenario.backend.closed)
                         starts = [item for item in scenario.order if item.startswith("start:")]
                         acknowledgements = [item for item in scenario.order if item.startswith("ack:")]
@@ -224,6 +252,8 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual({item.removeprefix("start:") for item in starts},
                                          {item.removeprefix("ack:") for item in acknowledgements})
                         self.assertEqual(len(starts), len(set(starts)))
+                        if drain_all:
+                            self.assertEqual(set(scenario.inputs), {item.removeprefix("start:") for item in starts})
                         self.assertEqual((), scenario.claims.live_owners())
                         self.assertTrue(all(controller.shutdown_ready for controller in scenario.controllers))
                         self.assertTrue(any("endpoint_failed" in event for event in events))
