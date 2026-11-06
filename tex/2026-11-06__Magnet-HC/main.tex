@@ -51,24 +51,14 @@
 \section{\GRIMACE: molecule-aware \SMILES continuations}
 \label{s:grimace}
 
-In cheminformatics, molecular structures are commonly stored as \SMILES strings.
+\SMILES encode molecular structures by recording traversals of the molecular
+graph, including branches and ring closures.
 %
-A molecular graph consists of atoms joined by bonds.
+Changing the starting atom or branch order can change the string without
+changing the molecule: \smiles{CCO} and \smiles{OCC} both represent ethanol.
 %
-A \SMILES writer follows these connections and records the atoms,
-branches and ring closures in text.
-%
-Starting at a different atom or visiting branches in a different order
-can give a different string for the same molecule;
-for example, \smiles{CCO} and \smiles{OCC} both represent ethanol.
-
-We organize alternative spellings of one molecule by their shared beginnings
-and endings.
-%
-Strings with the same beginning follow the same branch of a tree.
-%
-Where different branches have identical possible endings,
-those remaining parts are shared rather than copied.
+Alternative strings can be grouped by common prefixes and identical possible
+continuations, avoiding duplicate storage.
 %
 This representation is called \GRIMACE
 (graph representation integrating multiple alternate chemical equivalents).
@@ -76,109 +66,82 @@ This representation is called \GRIMACE
 \GRIMACE represents alternative \SMILES strings of one molecule
 as token-labelled paths through a directed acyclic word graph~\cite{Andreev2025NMR}.
 %
-We use it to tell the model which next steps still describe the known training molecule.
+We use its next-token choices to construct training targets for known reference molecules.
 
 \subsection{Tokens and prefixes}
 
-The writer outputs a string in pieces called tokens.
-%
-One token can contain several characters: a two-letter element symbol,
-for example, is kept together.
-%
-In \texttt{grimace-py}~\cite{GrimacePy},
-a token is the text emitted in one writer step.
-%
-These boundaries follow the \SMILES writing rules,
-rather than being learned by splitting a text corpus.
+In \texttt{grimace-py}~\cite{GrimacePy}, a token is the text emitted by one
+writer step; token boundaries follow writer operations rather than learned
+subword segmentation.
 %
 Each atom spelling is one token, including its brackets and any isotope,
 hydrogen-count, charge or chirality annotations:
 \tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
 \tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
 %
-Bonds written explicitly, such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
+Explicit bond notation such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
 \tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
 branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
 whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
 and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
-A bond left implicit in the string has no symbol and emits no token.
+Implicit bonds emit no token.
 %
 For example, \smiles{C(=O)Cl} is emitted as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
-Concatenating these tokens recovers the string.
+Concatenation recovers the \SMILES string.
 %
-The part already written is called the prefix;
-a continuation is a sequence of tokens that completes it.
+A prefix consists of the tokens already emitted; a continuation completes it.
 
 \subsection{Graph representation and traversal}
 
-This graph tracks ways to finish writing a molecule; its nodes are not atoms.
+The graph's nodes represent serialization states, not atoms, and its edges
+carry tokens.
 %
-A node represents a writing state, and each arrow adds one token to the string.
+Each path from the initial state to a terminal state spells a complete
+\SMILES string for the reference molecule.
 %
-In graph terminology, these are serialization states connected by token-labelled edges.
+States with identical sets of remaining token sequences can share the same
+continuation subgraph; agreement on the next token alone is insufficient.
 %
-Following the arrows from the initial state to a terminal state
-spells one complete \SMILES string for the reference molecule.
-%
-Two states can share the remaining graph when exactly the same token sequences
-can finish both of them; sharing only the next token is not enough.
-%
-The arrows leaving a state---its outgoing edges---give the next-token choices.
-%
-Each choice must still lead to the reference molecule,
-not merely to some molecule with valid \SMILES syntax.
+Outgoing edges give next-token choices that preserve a route to the reference
+molecule, rather than merely valid \SMILES syntax.
 
-The original implementation first sampled randomized \SMILES,
-then organized their beginnings in a prefix tree and merged identical
-ending structures, or suffix subgraphs~\cite{Andreev2025NMR}.
+The original implementation built a prefix tree from sampled randomized
+\SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
 %
-Here, \texttt{grimace-py} computes the next steps from the molecular graph
-as they are needed, without first enumerating complete strings~\cite{GrimacePy}.
+Here, \texttt{grimace-py} computes continuations incrementally from the
+molecular graph, without pre-enumerating complete strings~\cite{GrimacePy}.
 %
-Different walks through the atoms can write the same prefix and next token.
+At a given prefix, different atom traversals may emit the same next token.
 %
-Choosing that token must preserve the possible endings of all those walks.
-%
-The interface therefore groups next steps by emitted token text
-and retains their continuations.
+The interface used here groups these choices by token text while retaining
+the union of their continuations.
 
 \subsection{From writer choices to training targets}
 
-Knowing which tokens can come next does not determine how likely each should be.
+The continuation graph determines the next-token alternatives, not their probabilities.
 %
-The training target specifies the probability that the model should assign to each token.
+The original construction normalized sampled outgoing-edge counts.
 %
-The original implementation used how often each edge was visited
-in the sampled strings, dividing by the total visits to edges leaving the same state.
-%
-Magnet-HC instead assigns equal target probability to each distinct next token
-and zero to the remaining vocabulary tokens.
-%
-A token receives no extra weight because more writing routes pass through it:
-we use neither suffix frequencies nor writer-branch counts.%
+Magnet-HC assigns equal target probability to each distinct next token
+and zero to the remaining vocabulary tokens, without using suffix frequencies
+or writer-branch counts.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml}%
 
-At each step, we record what has been written and the probabilities of all next-token choices.
+At each visited prefix, we record the full target distribution, then sample
+one token from it to extend the sequence.
 %
-These are the prefix and its training target.
+Sampling determines the next prefix but does not reduce the recorded target
+to the sampled token.
 %
-We then sample one token from this target and append it to form the next prefix.
-%
-Sampling selects where writing continues; it does not remove the other choices
-from the recorded target.
-%
-The neural decoder learns to predict these targets from the recorded prefixes;
-its own predictions do not determine the training prefixes.%
+The neural decoder learns these prefix--target pairs; its predictions do not
+select the training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py}%
 
-The neural network uses numbers internally, so Magnet-HC assigns each token string
-a fixed integer ID.
-%
-The data pipeline also adds sequence markers, including an end-token that tells
-the decoder to stop; these are separate from the writer's \SMILES tokens.%
+Magnet-HC maps token strings to fixed integer IDs and adds sequence markers,
+including the end-token, separately from the writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py}%
 
 For ethanol (\Fig{f:ethanol}), three of the four strings start with \tokenbox{\smiles{C}}
@@ -192,7 +155,7 @@ and \tokenbox{\smiles{C}}, again equally weighted.
 %
 Equal next-token probabilities thus do not make complete strings equally likely.
 
-\begin{figure}[hbp]
+\begin{figure}[htbp]
     \centering
     \begin{tabular}{@{}cccc@{}}
         \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{O}}
@@ -224,130 +187,109 @@ Equal next-token probabilities thus do not make complete strings equally likely.
     \label{f:ethanol}
 \end{figure}
 
-The writer needs the molecule to determine its next-token choices.
+During training, the known molecule determines the writer's next-token choices.
 %
-For an unknown structure, that answer is precisely what must be inferred from \NMR.
-%
-The neural decoder therefore generates candidates without the molecule-specific
-next-token choices used to construct its training targets.%
+At inference, the neural decoder predicts an unknown structure from
+\NMR-derived features without those choices.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py}%
 
 \section{A \GRIMACE-supervised molecular decoder}
 \label{s:decoder}
 
-The neural decoder learns to predict the next \SMILES token from a prefix
-and numerical features describing the input.
+Magnet-HC uses a shared neural decoder to predict the next \SMILES token from
+a prefix and encoder features.
 %
-An encoder converts its input into a table of learned feature vectors.
+One encoder processes the reference molecular graph; the other processes
+\IH and \IC \NMR peak lists with the supplied atom types and counts
+(the atom inventory).
 %
-One encoder reads the reference molecular graph; the other reads the
-\IH and \IC \NMR peak lists and supplied atom types and counts (the atom inventory).
+During training, the decoder is evaluated separately on each encoder's feature
+table, using identical reference-derived prefixes and \GRIMACE targets.
 %
-During training, each feature table is passed separately to the same decoder,
-with the same reference-derived prefixes and \GRIMACE targets.
-%
-The two encoder outputs are not concatenated.%
+The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py}%
 
-\subsection{Reading the input and prefix}
+\subsection{Architecture and conditioning}
 
-Each token ID selects a learned vector of 96 numbers, its embedding.
+The decoder is a six-layer transformer~\cite{Vaswani2017Attention} with
+96-dimensional token embeddings and four attention heads per layer.
 %
-Six transformer layers~\cite{Vaswani2017Attention} update these vectors.
+Causal self-attention combines representations across the entire prefix,
+including its last token, without accessing the token being predicted.
 %
-Each layer uses attention to combine information from different positions
-with learned weights, computed in four parallel attention heads.
-%
-When predicting a token, it can read the entire prefix, including its last token,
-but not the token being predicted or later tokens: this is causal self-attention.
-%
-A second attention operation reads the encoder-derived features instead of
-other token positions; this is cross-attention.%
+Cross-attention reads encoder-derived conditioning vectors.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py}%
 
-Before cross-attention, two learned pooling modules read the same encoder table.
+Two attention-pooling modules read the same encoder feature table, each mapping
+its 64-dimensional rows to six 96-dimensional vectors.
 %
-Each converts its 64-dimensional feature rows into six 96-dimensional summary vectors.
+One set is reused at every decoder layer.
 %
-One set of six is reused at every decoder layer.
+A separate six-layer transformer refines the other set; its output after
+layer $j$ supplies decoder layer $j$.
 %
-The other is refined by a separate six-layer transformer;
-its output after layer $j$ supplies decoder layer $j$.
-%
-Thus each decoder layer receives twelve vectors derived from one encoder's input,
-not six from the graph and six from the spectra.%
+Each decoder layer thus receives twelve conditioning vectors from one encoder,
+not a mixture of graph and spectral features.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py}%
 
-The final token vector is projected to scores for the 306 vocabulary entries,
-including sequence markers.
+The output projection uses the token-embedding matrix to score all 306 vocabulary
+entries, including sequence markers.
 %
-The learned token vectors also serve as the output-projection weights.
-%
-A fixed mask removes input-only markers, including the beginning and padding markers,
-from the possible outputs.
-%
-A softmax converts the remaining scores into probabilities that sum to one.%
+A fixed mask suppresses input-only markers, such as the beginning and padding
+markers; softmax then gives the next-token distribution.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml}%
 
-\subsection{Learning the next-token distribution}
+\subsection{Training objective}
 
-Training supplies the reference-derived token sequence, not the decoder's own
-choices; this is teacher forcing.
+Training uses teacher forcing: the decoder receives reference-derived prefixes,
+with the prediction at each position compared against the following token's
+\GRIMACE target.
 %
-The prediction at each position is compared with the target for the following token.
+A beginning marker supplies the context for the first prediction.
 %
-A beginning marker provides the context for the first prediction.
+Completed writer sequences receive an end-token target with probability one;
+truncated sequences retain their recorded targets but receive no end-token target.
 %
-Only a completed writer sequence receives an end-token target, with probability one.
-%
-A sequence cut short by the training length limit retains its recorded targets
-but receives no end-token target.
-%
-Padding makes sequences equal in length within a batch; padding positions contribute no loss.%
+Padding positions are excluded from the loss.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py}%
 
-The loss compares the target probabilities with the predicted probabilities
-using \KL divergence from target to prediction.
-%
-This term is zero only when the distributions agree.
-%
-We also add the predicted probability assigned to tokens absent from the target,
-the off-support mass.
+The decoder loss is the sum of target-to-prediction \KL divergence and
+\emph{off-support mass}, the predicted probability assigned to tokens absent
+from the target.
 %
 For the initial ethanol target, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
 each have probability 0.5.
 %
-Predictions of 0.4 and 0.4 leave off-support mass 0.2;
-predictions of 0.9 and 0.1 have zero off-support mass but still disagree with the target.
+Predictions of 0.4 and 0.4 leave off-support mass 0.2; predictions of 0.9 and 0.1
+have zero off-support mass but nonzero \KL divergence.
 %
-\KL already penalizes probability outside the target set;
-the additional term increases that penalty.%
+\KL already penalizes off-support probability; the additional term strengthens
+this penalty.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py}
 %
-For each encoder pass, we average both terms over supervised positions in the batch
-and add them with equal weights.
+For each encoder pass, both terms are averaged over supervised positions
+in the batch and added with equal weights.
 %
-The two decoder losses, one per encoder, also enter training with equal weights.%
+The graph-conditioned and \NMR-conditioned decoder losses also enter training
+with equal weights.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml}%
 
 \subsection{Generating candidates}
 
-For an unknown structure, the decoder receives the \NMR encoder's features.
+Inference uses the \NMR encoder's features and generates tokens autoregressively:
+each selected token extends the prefix for the next prediction.
 %
-Starting with the beginning marker, it predicts a token, appends the selected token,
-and uses that extended prefix for its next prediction.
-%
-Generation stops at the end-token or the length limit; a sequence stopped by
-that limit without an end-token is recorded as unfinished.%
+Generation starts with the beginning marker and stops at the end-token or
+length limit; sequences reaching the limit without an end-token are recorded
+as unfinished.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py}
 %
-The vocabulary mask is fixed across molecules and positions.
-%
-It removes input-only markers, not tokens that would give the wrong structure.%
+The vocabulary mask is independent of the molecule and prefix and does not
+enforce the reference writer's next-token choices.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py}
 %
-Neither the mask nor an end-token verifies \SMILES syntax or agreement with
-the atom inventory; the reference-molecule writer is not used during this generation.
+Neither this mask nor end-token termination establishes \SMILES validity
+or agreement with the atom inventory.
 
 \section{Molecular reconstruction as a structural reference}
 \label{s:graph}
