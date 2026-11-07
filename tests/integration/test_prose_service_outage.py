@@ -305,7 +305,10 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                     await healthy_endpoints.retire()
 
     async def _run_outage(self, backlog, *, drain_all=False):
-        retry_after_seconds, outage_seconds = 1, 2.2
+        # Leave room to observe a second original Job after two permitted HTTP
+        # attempts on the first; stay below three Retry-After intervals so the
+        # existing three-request ceiling remains unchanged.
+        retry_after_seconds, outage_seconds = 1, 2.8
         restored, restored_at = asyncio.Event(), None
 
         def reply(body):
