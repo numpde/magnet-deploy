@@ -78,6 +78,7 @@ class LaneAPITransport(_ApiTransport):
             })
         response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
         if request.url.path.endswith("/start"):
+            self.scenario.start_times.append(monotonic())
             document = json.loads(response.body)
             document["analysis_kind_ref"] = e02.ANALYSIS_KIND_REF
             return _response(document)
@@ -98,6 +99,7 @@ class LaneScenario(_Scenario):
     def __init__(self, directory, endpoints, backlog, *, drain_all=False):
         super().__init__(directory, claims=AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152)))
         self.drain_all = drain_all
+        self.start_times = []
         self.backend = RecordingGeneration()
         self.processor = e02.AnalysisProcessor(interpreter_endpoints=endpoints,
             # A Job must have time to start the real supervised HTTPS child and
@@ -362,7 +364,10 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                     retry_after_seconds - 0.02,
                                     "A later Magnet Job bypassed the prose service's Retry-After: " + evidence)
                         outage_requests = sum(request.received_at < restored_at for request in peer.requests)
-                        self.assertGreaterEqual(outage_requests, 2, "The outage must affect more Jobs than the one slot")
+                        outage_starts = sum(started < restored_at for started in scenario.start_times)
+                        self.assertGreaterEqual(outage_starts, 2,
+                            "The outage must reach more than one original Job, not only retry within one Job: " + evidence)
+                        self.assertGreaterEqual(outage_requests, 2, "The outage must produce multiple HTTP refusals")
                         self.assertLessEqual(outage_requests, 1 + int(outage_seconds / retry_after_seconds), evidence)
                         if drain_all:
                             self.assertEqual(backlog, len(scenario.controllers))
