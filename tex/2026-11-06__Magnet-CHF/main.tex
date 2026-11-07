@@ -1005,8 +1005,86 @@ selection or other methods evaluated on those same samples?
 
 \section{Discussion}
 \label{s:discussion}
-\subsection{Interpretation and limitations}
-\placeholder{What the available experiments demonstrate, what they do not, and the distinction between self-recovery and true in-distribution membership.}
+
+\subsection{Interpretation of molecular recovery}
+
+The experiments compare two forms of conditioning for one shared decoder.
+%
+On the selected \NMRexp test panel, exact ten-candidate recovery was
+114/128 with the reference molecular graph and 64/128 with \NMR inputs;
+on the external NMRBank panel it was 111/128 and 33/128, respectively
+(\S\ref{s:results}).
+%
+The graph route receives the reference connectivity, so its recovery is
+a structural reconstruction reference rather than independent structure
+elucidation.
+%
+Its stronger performance shows that the decoder can reproduce more of
+these reference molecules with graph-derived features than with spectral
+features under the same candidate budget.
+%
+It does not isolate the contribution of spectral information, encoder
+capacity, supervision or decoding.
+
+The teacher-forced validation metrics assess prediction along
+reference-derived \GRIMACE prefixes.
+%
+They are distinct from molecular identity in free generation.
+%
+Likewise, the defined completion-gated per-draw self-recovery statistic
+(\S\ref{s:self-recovery}) differs from the reported per-molecule
+ten-candidate recovery: repeated draws and unfinished candidates
+contribute differently to these measures.
+
+The spectral evaluations receive an atom inventory calculated from the
+reference molecule.
+%
+Consequently, the reported recovery includes formula-derived atomic
+composition as input; obtaining that inventory for an unknown sample
+is outside the evaluated task.
+%
+Each evaluation panel contains 128 molecules, but the external NMRBank
+screen applies different eligibility criteria from the \NMRexp test
+sample.
+%
+The difference in their recovery rates cannot be attributed solely
+to the spectral source.
+%
+Possible overlap between training and held-out molecules after removing
+stereochemistry was not evaluated, which also limits conclusions about
+stereochemistry-independent transfer.
+
+\subsection{The Hub and end-to-end analysis}
+
+The \NMR Hub exposes independently implemented methods through
+common project, job, upload, attempt and result interfaces
+(\S\ref{s:platform}).
+%
+The browser allows researchers to inspect the submitted materials and
+returned evidence; the API allows programmatic clients to orchestrate
+the same operations.
+%
+This shared interface does not make the underlying models
+scientifically interchangeable.
+%
+In particular, a forward predictor, a generative structure model and
+an index-based elucidation method answer different questions, and their
+scores do not share a calibrated interpretation.
+
+The deployed Magnet-CHF provider also interprets free-form requests
+before constructing the model input.
+%
+The recovery experiments instead use prepared, reference-derived
+inputs and do not measure interpretation errors, end-to-end service
+reliability or user-facing effectiveness.
+%
+Similarly, exposing multiple providers permits comparison of their
+outputs but does not itself implement or validate a consensus method.
+%
+The present evidence therefore concerns a common execution interface
+and a separately evaluated, inventory-conditioned molecular generator;
+the scientific accuracy of the entire submission-to-result workflow
+remains an independent evaluation task.
 \section*{Reproducibility and availability}
 
 The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the pinned release;
