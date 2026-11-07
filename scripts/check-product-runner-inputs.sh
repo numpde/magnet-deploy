@@ -34,7 +34,8 @@ check_product() {
     local product_id=$1 selection manifest
     # Reuse the same product ID and manifest authority as deployment selection.
     admit_provider_product "$repo_root" "$product_id" >/dev/null || return
-    selection="$(python3 -B -P "$toml_adapter" strings         "$products_root/$product_id/provider-deployment.toml" implementation_manifests)" || return
+    selection="$(python3 -B -P "$toml_adapter" strings \
+        "$products_root/$product_id/provider-deployment.toml" implementation_manifests)" || return
     [[ -n "$selection" ]] || fail "provider product declares no implementations: $product_id"
     while IFS= read -r manifest; do
         check_implementation_runner "$manifest"
