@@ -104,7 +104,7 @@ class _Delivery(_DeliveryTransport):
             scenario.report_entered.set()
             await scenario.report_release.wait()
         # This confirms relay intake only, not SDK controller/claim retirement.
-        # The completed signal belongs to the later post-terminal status owner.
+        # The all-reports-settled signal belongs to the post-terminal status owner.
         return await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
 
 
@@ -112,7 +112,7 @@ class _Lane(LaneScenario):
     def __init__(self, directory, endpoints, jobs):
         super().__init__(directory, endpoints, len(jobs), drain_all=True)
         self.inputs = {job: b"Reviewed proton and carbon spectra." for job in jobs}
-        self.completed = asyncio.Event()
+        self.all_reports_settled = asyncio.Event()
         self.settled_reports = 0
         self.pause_first_handoff = False
         self.report_entered = asyncio.Event()
@@ -162,7 +162,7 @@ class _SettlementStatusBoard(ProviderStatusBoard):
         super().revalidate_processor_after_terminal(implementation_ref)
         lane.settled_reports += 1
         if lane.settled_reports == len(lane.inputs):
-            lane.completed.set()
+            lane.all_reports_settled.set()
 
 
 def _endpoints(label):
@@ -246,7 +246,7 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     _wait_for_status(root / "status", "unready:interpreter_retirement\n"), 6,
                 )
                 await _require_observation(
-                    healthy.completed, group, timeout=6,
+                    healthy.all_reports_settled, group, timeout=6,
                     describe=lambda: (
                         f"Healthy sibling did not deliver its original two Jobs; "
                         f"order={healthy.order!r}, generated={len(healthy.backend.generated)}, "
@@ -285,7 +285,7 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(0, len(faulted.backend.generated))
                 faulted.report_release.set()
                 await _require_observation(
-                    faulted.completed, group, timeout=6,
+                    faulted.all_reports_settled, group, timeout=6,
                     describe=lambda: (
                         f"Faulted lane did not resume after confirmed child exit and report ACK; "
                         f"order={faulted.order!r}, generated={len(faulted.backend.generated)}, "
@@ -299,6 +299,8 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(2, len(faulted.controllers))
                 self.assertEqual(1, len(faulted.backend.generated))
                 self.assertEqual((), claims.live_owners())
+                self.assertFalse(group.done(), "A completed Job must not stop the provider's other lanes")
+                self.assertFalse(stop.is_set())
                 self.assertTrue(all(controller.shutdown_ready for controller in
                                     (*faulted.controllers, *healthy.controllers)))
                 reports = [request for delivery in faulted.deliveries
