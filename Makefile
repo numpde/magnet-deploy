@@ -14,6 +14,15 @@ override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_IMAGE := $(shell scripts/test-base-image.sh)
 override NMR_API_V1_REVISION := 27c8b94075961ffb057f1ad28e5d52e9f991acd6
 override INSTALLED_TEST_TARGETS := check/container-posture test/unit test/contract test/integration
+# File-scoped test selection is an explicit operator input. Keep its literal
+# value out of Make's recipe expansion and pass it as a validated shell word.
+override FOCUSED_TEST_SUITE_INPUT := $(value TEST_SUITE)
+override FOCUSED_TEST_SUITE_ORIGIN := $(origin TEST_SUITE)
+override FOCUSED_TEST_FILE_INPUT := $(value TEST_FILE)
+override FOCUSED_TEST_FILE_ORIGIN := $(origin TEST_FILE)
+unexport TEST_FILE
+export FOCUSED_TEST_SUITE_INPUT FOCUSED_TEST_SUITE_ORIGIN
+export FOCUSED_TEST_FILE_INPUT FOCUSED_TEST_FILE_ORIGIN
 export TEST_BASE_IMAGE IMAGE_PLATFORM
 
 # Command-line inputs are untrusted Make syntax. Capture their literal values
@@ -146,7 +155,7 @@ override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/te
 	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
 	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/provider-lock check/g01-provider-peer \
-	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
+	test/unit test/contract test/integration test/focused test/generation-oom interpreter/model-behavior test
 ifneq ($(filter $(DOCKER_MAKE_GOALS),$(MAKECMDGOALS)),)
 override DOCKER_ENDPOINT_OVERRIDES := $(foreach variable,DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH,$(if $(filter command line,$(origin $(variable))),$(variable)))
 ifneq ($(strip $(DOCKER_ENDPOINT_OVERRIDES)),)
@@ -199,7 +208,7 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test test/focused
 .PHONY: g01-release/write g01-release/check check/g01-release-inputs packages/images/retire
 
 help:
@@ -419,6 +428,8 @@ help:
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
 		'  make test/integration         Run fake-backed lifecycle tests.' \
+		'  make test/focused TEST_SUITE=unit TEST_FILE=test_process_operation_task_exit.py' \
+		'                                Run exactly one test module in unit, integration, contract or repository.' \
 		'  make test/generation-oom      Prove E01/E02 replay after a real 64 MiB container OOM (opt-in).'
 
 runner/list:
@@ -650,6 +661,22 @@ test/unit test/contract test/integration: override TEST_SUITE = $(@F)
 $(INSTALLED_TEST_TARGETS): check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner "/test-suites/$(TEST_SUITE)"
+
+test/focused: check/test-image
+	@$(NON_ROOT_GUARD); \
+	[[ "$FOCUSED_TEST_SUITE_ORIGIN" == "command line" && \
+	   "$FOCUSED_TEST_FILE_ORIGIN" == "command line" ]] || { \
+		printf "%s\n" "Cannot select a focused test: set TEST_SUITE and TEST_FILE on the make command line." >&2; exit 2; \
+	}; \
+	case "$FOCUSED_TEST_SUITE_INPUT" in \
+	unit|integration|contract|repository) ;; \
+	*) printf "%s\n" "Cannot select a focused test: TEST_SUITE must be unit, integration, contract or repository." >&2; exit 2 ;; \
+	esac; \
+	[[ "$FOCUSED_TEST_FILE_INPUT" =~ ^test_[A-Za-z0-9_]+\.py$ ]] || { \
+		printf "%s\n" "Cannot select a focused test: TEST_FILE must be one test_*.py filename, not a path or glob." >&2; exit 2; \
+	}; \
+	$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner \
+		"/test-suites/$FOCUSED_TEST_SUITE_INPUT" --pattern "$FOCUSED_TEST_FILE_INPUT"
 
 .PHONY: test/generation-oom
 test/generation-oom:
