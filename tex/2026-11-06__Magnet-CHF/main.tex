@@ -602,6 +602,13 @@ The effect of replacing reference-derived identities with only the
 information available from an ordinary molecular formula has not been evaluated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
+% TODO (input fidelity): Re-evaluate both panels using atom inventories
+% constructible from ordinary molecular formulas and explicitly reported charge
+% evidence, following the deployed interpretation policy. Hold the checkpoint,
+% peaks and decoding fixed; count inventory mismatches/unrepresentable cases
+% and report exact and stereo-ignored recovery, separately for references
+% containing nonzero formal-charge identities.
+
 \subsubsection{Peak features and numerical preprocessing}
 
 Each peak carries a chemical-shift interval, integral, multiplicity and up to
@@ -835,6 +842,12 @@ The graph-conditioned and \NMR-conditioned decoder losses also enter training
 with equal weights.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
+% TODO (GRIMACE control): Under matched prefixes, molecule splits,
+% architectures, update and candidate budgets, compare full-distribution
+% targets with one-hot targets sampled from those same distributions. Ablate
+% the additional off-support penalty separately; report recovery, optimization
+% variability over independent seeds and computational cost.
+
 \subsubsection{Structural reference and regularization}
 
 Graph-conditioned reconstruction trains a representation from which the decoder
@@ -862,6 +875,11 @@ This distributional regularization does not align individual molecule--spectrum 
 %
 A related structural-reference strategy appears in DiffNMR, which contrastively
 aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang2025DiffNMR}.
+
+% TODO (joint-training control): Compare the joint graph/spectral training
+% route against spectral-only training with matched spectral examples, updates,
+% decoder capacity and evaluation. Isolate the effect of graph-conditioned
+% reconstruction from the effects of regularization and additional compute.
 
 \subsubsection{Training procedure}
 
@@ -1001,6 +1019,13 @@ structures with such notation, which does not imply that all accepted
 NMRBank molecules are achiral.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/2e2be6832e3e90190e401860df491a6b4be97650/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+% TODO (generalization and benchmarking): Audit training--evaluation
+% molecular overlap under both stereochemistry-sensitive and stereo-ignored
+% identities, and repeat recovery on demonstrably disjoint cases. Construct
+% panels with matched eligibility, molecular size and peak-annotation coverage;
+% compare candidate recovery against relevant alternative methods using the
+% same cases, input information, identity rules and candidate budgets.
+
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
 the graph and spectral routes on reference-derived prefixes.
@@ -1023,6 +1048,12 @@ or beam search, and a limit of 96 generated tokens.%
 The spectral route receives the measured peaks and a reference-derived
 atom inventory, but no reference connectivity; the graph route receives
 the reference molecular graph.
+
+% TODO (spectral information baseline): Train and evaluate a matched
+% inventory-only baseline with peak information withheld, not merely masked
+% at inference in the existing model. Use the same data partitions, candidate
+% budgets and identity criteria to measure the incremental contribution of
+% the reported NMR peaks over the supplied atom inventory.
 
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
@@ -1285,6 +1316,12 @@ The present evidence therefore concerns a common execution interface
 and a separately evaluated, inventory-conditioned molecular generator;
 the scientific accuracy of the entire submission-to-result workflow
 remains an independent evaluation task.
+% TODO (end-to-end validation): Test the deployed text-to-inventory and
+% peak-interpretation workflow through the provider on held-out, user-like
+% submissions. Compare interpreted inputs with verified prepared inputs;
+% report interpretation failures and final molecular recovery separately,
+% without treating model-only recovery as service accuracy.
+
 \section*{Reproducibility and availability}
 
 The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the pinned release;
@@ -1324,6 +1361,14 @@ procedure remains necessary.
 The recorded seeds and settings describe historical evaluation runs;
 bit-exact model inference and retraining of the historical checkpoint
 have not been established.
+
+% TODO (independent reproduction): Make the evaluated checkpoint,
+% inference/training code, numerical normalizer, token inventory, original
+% per-sample JSON reports, panel selection records, seeds and run instructions
+% accessible publicly or through a documented controlled-access process.
+% Verify the reported candidate statistics and inference outcomes from a
+% clean environment; state explicitly which training-history artifacts
+% cannot be reconstructed.
 
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
