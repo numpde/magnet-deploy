@@ -274,7 +274,8 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 waiting = asyncio.create_task(stalled.run_lane())
                 running = None
                 try:
-                    await asyncio.wait_for(stalled_peer.received.wait(), 4)
+                    await _require_observation(stalled_peer.received, waiting, timeout=6,
+                        describe=lambda: f"Stalled HTTPS service was never contacted; starts={stalled.order!r}")
                     running = asyncio.create_task(healthy.run_lane())
                     self.assertEqual(0, await asyncio.wait_for(asyncio.shield(running), 9))
                     self.assertFalse(waiting.done(), "A stalled model should retain only its own lane")

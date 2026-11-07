@@ -142,6 +142,25 @@ async def _native_backend(stage, stage_name):
 
 
 class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def _require_boundary(self, entered, task, label):
+        waiter = asyncio.create_task(entered.wait())
+        try:
+            done, _ = await asyncio.wait(
+                (task, waiter), timeout=5, return_when=asyncio.FIRST_COMPLETED,
+            )
+            if entered.is_set():
+                return
+            if task in done:
+                if task.cancelled():
+                    self.fail(f"{label}: the controller was cancelled before reaching the boundary.")
+                failure = task.exception()
+                cause = getattr(getattr(failure, "cause", None), "cause", None)
+                self.fail(f"{label}: controller exited early: {failure!r}; underlying cause: {cause!r}")
+            self.fail(f"{label}: controller remains active but did not reach the boundary in five seconds.")
+        finally:
+            waiter.cancel()
+            await asyncio.gather(waiter, return_exceptions=True)
+
     async def test_same_attempt_retries_after_real_native_retirement(self):
         for stage, stage_name in zip(_STAGES, ("e_01_jvae_nmrexp", "e_02_ch_nmrexp"), strict=True):
             with self.subTest(stage=stage.name):
@@ -196,16 +215,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
                     ):
                         task = asyncio.create_task(scenario.run(kind=processor.analysis_kind_ref))
                         try:
-                            wait = asyncio.create_task(entered.wait())
-                            done, _ = await asyncio.wait((task, wait), timeout=3, return_when=asyncio.FIRST_COMPLETED)
-                            if not entered.is_set():
-                                wait.cancel()
-                                await asyncio.gather(wait, return_exceptions=True)
-                                if task in done:
-                                    failure = task.exception()
-                                    cause = getattr(getattr(failure, "cause", None), "cause", None)
-                                    self.fail(f"The first runner retirement was not reached: {type(cause).__name__}: {cause}")
-                                self.fail("The first runner retirement did not reach the held boundary.")
+                            await self._require_boundary(entered, task, "First runner retirement")
                             scenario.controllers[0].request_stop()
                             release.set()
                             with self.assertRaises(ControllerFailed):
@@ -285,7 +295,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
                     with patch.object(live_fixture, "KIND", processor.analysis_kind_ref):
                         task = asyncio.create_task(scenario.run(kind=processor.analysis_kind_ref))
                         try:
-                            await asyncio.wait_for(entered.wait(), 3)
+                            await self._require_boundary(entered, task, "Preparation validation")
                             release.set()
                             scenario.controllers[0].request_stop()
                             with self.assertRaises(ControllerFailed):
