@@ -34,6 +34,7 @@ _LANE_STATUS_PORTS = (
     "set_feed_available",
     "revalidate_processor_after_terminal",
     "set_hold",
+    "clear_interpreter_hold",
     "publish_fatal",
 )
 
@@ -179,6 +180,7 @@ class ProviderStatusTests(unittest.TestCase):
             [(status.name, status.value) for status in ProviderHoldStatus],
             [
                 ("FEED_CAPACITY", "unready:feed_capacity"),
+                ("INTERPRETER_RETIREMENT", "unready:interpreter_retirement"),
             ],
         )
 
