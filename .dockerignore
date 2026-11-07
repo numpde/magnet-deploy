@@ -81,7 +81,6 @@ scripts/*
 !scripts/runner-wheel-report.py
 !scripts/install-native-sdk.py
 !scripts/list-runner-targets.sh
-!scripts/check-product-runner-inputs.sh
 !scripts/operator-input.sh
 !scripts/operator-git.sh
 !scripts/render-checkpoint-release.sh

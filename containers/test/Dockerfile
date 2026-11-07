@@ -150,7 +150,6 @@ COPY --chown=65532:65532 scripts/install-native-sdk.py /reviewed-root/scripts/in
 COPY --chown=65532:65532 provider-core-release.json provider-core-install.lock provider-core-native-install.lock /reviewed-root/
 COPY --chown=65532:65532 wheelhouse-tool-release.json /reviewed-root/
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
-COPY --chown=65532:65532 scripts/check-product-runner-inputs.sh /reviewed-root/scripts/check-product-runner-inputs.sh
 COPY --chown=65532:65532 scripts/operator-input.sh /reviewed-root/scripts/operator-input.sh
 COPY --chown=65532:65532 scripts/operator-git.sh /reviewed-root/scripts/operator-git.sh
 COPY --chown=65532:65532 scripts/render-checkpoint-release.sh /reviewed-root/scripts/render-checkpoint-release.sh
