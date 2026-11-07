@@ -24,12 +24,13 @@ from magnet_provider.analysis_implementation import AnalysisImplementationIdenti
 from magnet_provider.analysis_lane_service import _admit_serially
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec, bind_openai_chat_endpoints
 from magnet_provider.provider_pacing import paced_wait
-from magnet_provider.provider_status import ProviderStatusBoard, ProviderHoldStatus
 from magnet_provider.provider_supervision import run_process_operations
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
 
 from test_live_attempt_controller import ORIGIN, PROVIDER, _DeliveryTransport
-from test_prose_service_outage import LaneScenario, _require_observation, interpretation_reply
+from test_prose_service_outage import (
+    LaneScenario, _PostTerminalStatusBoard, _require_observation, interpretation_reply,
+)
 
 
 class _ChildState:
@@ -113,7 +114,6 @@ class _Lane(LaneScenario):
         super().__init__(directory, endpoints, len(jobs), drain_all=True)
         self.inputs = {job: b"Reviewed proton and carbon spectra." for job in jobs}
         self.all_reports_settled = asyncio.Event()
-        self.settled_reports = 0
         self.pause_first_handoff = False
         self.report_entered = asyncio.Event()
         self.report_release = asyncio.Event()
@@ -126,43 +126,6 @@ class _Lane(LaneScenario):
         delivery._transport = _Delivery(self)
         self.deliveries.append(delivery)
         return delivery
-
-
-class _SettlementStatusBoard(ProviderStatusBoard):
-    """Observe a Job only after its actual SDK controller has settled.
-
-    The delivery transport's ACK precedes the SDK's claim release. Treating
-    that ACK as a completed Job races the original controller's finalizer.
-    The production post-terminal revalidation is after the same selected
-    controller has completed its original report and released its claim.
-    """
-
-    def __init__(self, path, implementation_refs, stop_event, *, lanes):
-        super().__init__(path, implementation_refs, stop_event)
-        self._lanes = lanes
-
-    def revalidate_processor_after_terminal(self, implementation_ref, /):
-        lane = self._lanes[implementation_ref]
-        index = lane.settled_reports
-        acknowledgements = tuple(
-            item for item in lane.order if item.startswith("ack:")
-        )
-        if index >= len(lane.inputs) or len(acknowledgements) != index + 1:
-            raise AssertionError(
-                f"Unexpected terminal revalidation for {implementation_ref}: "
-                f"settled={index}, acknowledged={acknowledgements!r}"
-            )
-        if len(lane.controllers) <= index:
-            raise AssertionError("Terminal revalidation has no original controller.")
-        controller = lane.controllers[index]
-        if not controller.shutdown_ready or controller in lane.claims.live_owners():
-            raise AssertionError(
-                f"Terminal revalidation preceded controller retirement in {implementation_ref}."
-            )
-        super().revalidate_processor_after_terminal(implementation_ref)
-        lane.settled_reports += 1
-        if lane.settled_reports == len(lane.inputs):
-            lane.all_reports_settled.set()
 
 
 def _endpoints(label):
@@ -212,9 +175,33 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             ))
             faulted.claims = healthy.claims = claims
             stop = asyncio.Event()
-            board = _SettlementStatusBoard(
+            lanes = {"faulted": faulted, "healthy": healthy}
+
+            def after_terminal(implementation_ref):
+                lane = lanes[implementation_ref]
+                index = lane.settled_reports
+                acknowledgements = tuple(
+                    item for item in lane.order if item.startswith("ack:")
+                )
+                if index >= len(lane.inputs) or len(acknowledgements) != index + 1:
+                    raise AssertionError(
+                        f"Unexpected terminal revalidation for {implementation_ref}: "
+                        f"settled={index}, acknowledged={acknowledgements!r}"
+                    )
+                if len(lane.controllers) <= index:
+                    raise AssertionError("Terminal revalidation has no original controller.")
+                controller = lane.controllers[index]
+                if not controller.shutdown_ready or controller in lane.claims.live_owners():
+                    raise AssertionError(
+                        f"Terminal revalidation preceded controller retirement in {implementation_ref}."
+                    )
+                lane.settled_reports += 1
+                if lane.settled_reports == len(lane.inputs):
+                    lane.all_reports_settled.set()
+
+            board = _PostTerminalStatusBoard(
                 root / "status", ("faulted", "healthy"), stop,
-                lanes={"faulted": faulted, "healthy": healthy},
+                on_terminal=after_terminal,
             )
             for label, scenario in (("faulted", faulted), ("healthy", healthy)):
                 scenario.status = board
