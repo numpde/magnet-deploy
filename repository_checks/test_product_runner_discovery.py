@@ -23,6 +23,8 @@ class ProductRunnerDiscoveryTests(unittest.TestCase):
                 "check-product-runner-inputs.sh",
                 "toml-to-bash.py",
                 "provider-implementation-manifest.py",
+                "operator-input.sh",
+                "provider-product-admission.sh",
             )
             (root / "scripts").mkdir()
             for name in scripts:
