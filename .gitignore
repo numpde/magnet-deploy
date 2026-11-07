@@ -28,3 +28,6 @@ config/deployments/localhost/*
 config/deployments/nmr-dapp32-com/*
 .requirements.lock.tmp.*
 .idea
+# Potential LaTeX output
+out
+
