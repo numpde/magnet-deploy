@@ -225,33 +225,44 @@ all are continuously online.
   \footnotesize
   \setlength{\tabcolsep}{3pt}
   \renewcommand{\arraystretch}{1.15}
-  \begin{tabular}{@{}p{0.18\linewidth}p{0.33\linewidth}p{0.27\linewidth}p{0.13\linewidth}@{}}
+  \begin{tabular}{@{}p{0.14\linewidth}p{0.275\linewidth}p{0.225\linewidth}p{0.135\linewidth}p{0.165\linewidth}@{}}
     \toprule
-    Method & Scientific input & Reported output & Reference \\
+    Method & Scientific input & Reported output & Reference & Licence evidence \\
     \midrule
-    \multicolumn{4}{@{}l}{\textbf{Forward models}: molecular structure $\rightarrow$ \NMR features} \\
+    \multicolumn{5}{@{}l}{\textbf{Forward models}: molecular structure $\rightarrow$ \NMR features} \\
     \addlinespace[3pt]
     NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
       conformers & Atom-resolved \IH/\IC chemical shifts &
-      \cite{Jin2026NMRNet} \\
+      \cite{Jin2026NMRNet} &
+      \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{MIT} (code);
+      \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{not established} (checkpoints) \\
     Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
       \IH multiplicities and candidate $J$ values &
-      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Implementation} \\
+      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Implementation} &
+      Not stated in inspected sources \\
     \midrule
-    \multicolumn{4}{@{}l}{\textbf{Inverse models}: \NMR observations $\rightarrow$ molecular candidates} \\
+    \multicolumn{5}{@{}l}{\textbf{Inverse models}: \NMR observations $\rightarrow$ molecular candidates} \\
     \addlinespace[3pt]
     Magnet E01 & Molecular formula and unassigned \IH peak list &
       Ranked candidate \SMILES &
-      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Implementation} \\
+      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Implementation} &
+      Not stated in inspected sources \\
     Magnet-CHF (E02) & Formula or atom-count statement with unassigned
-      \IH/\IC peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} \\
+      \IH/\IC peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} &
+      Not stated in inspected sources \\
     NMRPeak HF & Molecular formula and \IH peak annotations &
-      Candidate \SMILES & \cite{Xu2026NMRPeak} \\
+      Candidate \SMILES & \cite{Xu2026NMRPeak} &
+      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{CC BY-NC-SA 4.0} (code);
+      \href{https://zenodo.org/records/19122815}{CC BY 4.0} (deposit) \\
     NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
-      Candidate \SMILES & \cite{Xu2026NMRPeak} \\
+      Candidate \SMILES & \cite{Xu2026NMRPeak} &
+      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{CC BY-NC-SA 4.0} (code);
+      \href{https://zenodo.org/records/19122815}{CC BY 4.0} (deposit) \\
     SECS & Dense \IH spectrum and molecular formula &
       Ranked candidate \SMILES and search evidence &
-      \cite{Mirza2026SECS} \\
+      \cite{Mirza2026SECS} &
+      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{AGPLv3} (file);
+      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{MIT} (metadata): conflict \\
     \bottomrule
   \end{tabular}
   \caption{%
@@ -261,11 +272,25 @@ all are continuously online.
     formula information into an atom inventory, while the reported evaluation
     uses reference-derived identities by element, isotope and formal charge.
     Availability depends on Project access and operating providers.
+    Licence evidence concerns inspected upstream software and artifact
+    declarations; it is not a licence for independently authored provider
+    integrations or permission to access the service.
   }
   \label{t:platform-analyses}
 \end{table}
 \end{landscape}
 \clearpage
+
+The listed licences describe different materials, not one licence for each
+entire provider. NMRNet++'s source carries MIT terms, while the retained
+checkpoint provenance does not establish an artifact-specific licence.
+NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial); its Zenodo deposit
+separately declares CC BY 4.0. SECS has an unresolved conflict between
+AGPLv3 in its \texttt{LICENSE} and MIT in its package metadata; no licence
+for its external model artifacts was verified here. The inspected Magnet
+implementation sources do not state licences for the provider code or
+trained models. Licensing of training data, including the CC BY 4.0
+NMRexp data used by E01 and E02, does not itself license model parameters.
 
 Magnet E01 uses an unassigned \IH peak list and an atom inventory
 derived from the supplied formula; Magnet-CHF (E02) requires both
