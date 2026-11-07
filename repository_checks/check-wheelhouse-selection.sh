@@ -14,11 +14,12 @@ cleanup_work() {
 }
 trap cleanup_work EXIT
 fixture="$work/repo"
-mkdir -p "$fixture/scripts" "$fixture/containers/test" "$fixture/containers/provider" "$fixture/containers/runner-lock" "$work/bin"
+mkdir -p "$fixture/scripts" "$fixture/dependencies" "$fixture/containers/test" "$fixture/containers/provider" "$fixture/containers/runner-lock" "$work/bin"
 mkdir -p "$fixture/bootstrap/acquisition/acquisition_tool"
 cp "$source_root/Makefile" "$source_root/requirements.lock" \
-    "$source_root/provider-core-install.lock" "$source_root/provider-core-native-install.lock" \
     "$source_root/provider-core-release.json" "$source_root/wheelhouse-tool-release.json" "$fixture/"
+cp "$source_root/dependencies/provider-core-api.lock" "$source_root/dependencies/provider-core-native.lock" \
+    "$fixture/dependencies/"
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
 cp "$source_root/containers/runner-lock/torch-sources.json" "$fixture/containers/runner-lock/"

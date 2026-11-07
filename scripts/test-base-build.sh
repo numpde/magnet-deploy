@@ -57,14 +57,15 @@ cleanup() {
     exit "$status"
 }
 trap cleanup EXIT
-mkdir -p "$work/source/scripts"
-cp pyproject.toml requirements.lock provider-core-install.lock provider-core-release.json "$work/source/"
+mkdir -p "$work/source/scripts" "$work/source/dependencies"
+cp pyproject.toml requirements.lock provider-core-release.json "$work/source/"
+cp dependencies/provider-core-api.lock "$work/source/dependencies/"
 cp wheelhouse-tool-release.json "$work/source/"
 cp scripts/stage-wheels.py scripts/provider-wheel-report.py "$work/source/scripts/"
 cp containers/test/Dockerfile.base "$work/source/Dockerfile"
 [[ "$(scripts/test-base-image.sh)" == "$TEST_BASE_IMAGE" ]] && \
     cmp -s requirements.lock "$work/source/requirements.lock" && \
-    cmp -s provider-core-install.lock "$work/source/provider-core-install.lock" && \
+    cmp -s dependencies/provider-core-api.lock "$work/source/dependencies/provider-core-api.lock" && \
     cmp -s provider-core-release.json "$work/source/provider-core-release.json" && \
     cmp -s containers/test/Dockerfile.base "$work/source/Dockerfile" || {
         printf '%s\n' 'Cannot build the test base: its inputs changed during capture; retry from a stable checkout.' >&2
@@ -134,7 +135,7 @@ timeout --foreground --kill-after=30s 10m docker --host "$MAGNET_DOCKER_ENDPOINT
     --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --platform "$IMAGE_PLATFORM" \
     --mount "type=bind,src=$wheelhouse,dst=/pool,readonly" \
     --mount "type=bind,src=$work/source/requirements.lock,dst=/input/requirements.lock,readonly" \
-    --mount "type=bind,src=$work/source/provider-core-install.lock,dst=/input/provider-core-install.lock,readonly" \
+    --mount "type=bind,src=$work/source/dependencies/provider-core-api.lock,dst=/input/dependencies/provider-core-api.lock,readonly" \
     --mount "type=bind,src=$work/source/scripts/provider-wheel-report.py,dst=/input/report.py,readonly" \
     "${bundle_args[@]}" "$image" python -I -B /input/report.py "${report_args[@]}" > "$work/report.json" || status=$?
 if (( status != 0 )); then
@@ -156,7 +157,7 @@ if bundle:
     report['install'] = [item for item in items if item is not selected[0]]
 (root / 'pool-report.json').write_text(json.dumps(report))
 sources = []
-for name in ('Dockerfile', 'requirements.lock', 'provider-core-install.lock'):
+for name in ('Dockerfile', 'requirements.lock', 'dependencies/provider-core-api.lock'):
     path = root / 'source' / name
     sources.append({'path': str(path), 'destination': name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                     'executable': bool(path.stat().st_mode & 0o111)})

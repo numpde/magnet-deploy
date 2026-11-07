@@ -969,7 +969,7 @@ import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 for name in ('scripts/provider-wheel-report.py', 'scripts/stage-wheels.py',
              'wheelhouse-tool-release.json', 'provider-core-release.json',
-             'provider-core-install.lock', 'requirements.lock', 'pyproject.toml',
+             'dependencies/provider-core-api.lock', 'requirements.lock', 'pyproject.toml',
              'containers/provider/Dockerfile'):
     item = entries['source/' + name]
     descriptor = os.open(item['path'], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -997,7 +997,7 @@ PY
             --platform "$image_platform" \
             --mount "type=bind,src=$wheelhouse,dst=/pool,readonly" \
             --mount "type=bind,src=$source_context/requirements.lock,dst=/input/requirements.lock,readonly" \
-            --mount "type=bind,src=$source_context/provider-core-install.lock,dst=/input/provider-core-install.lock,readonly" \
+            --mount "type=bind,src=$source_context/dependencies/provider-core-api.lock,dst=/input/dependencies/provider-core-api.lock,readonly" \
             --mount "type=bind,src=$source_context/scripts/provider-wheel-report.py,dst=/input/report.py,readonly" \
             "$provider_python_image" \
             python -I -B /input/report.py > "$image_build_context/report.json" || status=$?
@@ -1031,7 +1031,7 @@ import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 runner, target = sys.argv[2:]
 for name in ('scripts/provider-wheel-report.py', 'scripts/runner-wheel-report.py', 'scripts/stage-wheels.py',
-             'wheelhouse-tool-release.json', 'provider-core-release.json', 'provider-core-native-install.lock',
+             'wheelhouse-tool-release.json', 'provider-core-release.json', 'dependencies/provider-core-native.lock',
              f'models/{runner}/runner/Dockerfile.runner', f'models/{runner}/runner/build-requirements.lock',
              f'models/{runner}/runner/targets/{target}/requirements.lock'):
     item = entries[name]
@@ -1061,7 +1061,7 @@ PY
             --mount "type=bind,src=$wheelhouse,dst=/pool,readonly" \
             --mount "type=bind,src=$source_context/models/$runner/runner/build-requirements.lock,dst=/input/build-requirements.lock,readonly" \
             --mount "type=bind,src=$source_context/models/$runner/runner/targets/$target/requirements.lock,dst=/input/requirements.lock,readonly" \
-            --mount "type=bind,src=$source_context/provider-core-native-install.lock,dst=/input/provider-core-native-install.lock,readonly" \
+            --mount "type=bind,src=$source_context/dependencies/provider-core-native.lock,dst=/input/dependencies/provider-core-native.lock,readonly" \
             --mount "type=bind,src=$source_context/scripts/runner-wheel-report.py,dst=/input/report.py,readonly" \
             "$runner_python_image" python -I -B /input/report.py > "$image_build_context/reports.json" || status=$?
         if (( status != 0 )); then

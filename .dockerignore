@@ -6,11 +6,11 @@
 !Makefile
 !pyproject.toml
 !requirements.lock
-!provider-core-install.lock
-!provider-core-native-install.lock
 !provider-core-release.json
 !dependencies/
 dependencies/*
+!dependencies/provider-core-api.lock
+!dependencies/provider-core-native.lock
 !dependencies/provider-core-release.json
 !bootstrap/
 bootstrap/*

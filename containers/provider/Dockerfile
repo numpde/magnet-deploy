@@ -9,11 +9,12 @@ RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
 
 WORKDIR /build
 ENV PROVIDER_CORE_IN_CONTAINER=1
-COPY source/requirements.lock source/provider-core-install.lock /build/
+COPY source/requirements.lock /build/
+COPY source/dependencies/provider-core-api.lock /build/dependencies/
 RUN --network=none --mount=type=bind,from=wheelhouse,source=/wheels,target=/build/.wheelhouse \
     python -m pip install --no-cache-dir --no-index \
         --find-links=/build/.wheelhouse --require-hashes --only-binary=:all: \
-        --requirement requirements.lock --requirement provider-core-install.lock
+        --requirement requirements.lock --requirement dependencies/provider-core-api.lock
 
 # The Git-backed materializer supplies only generic core, selected product,
 # and selected binding files. Docker therefore consumes the already-closed

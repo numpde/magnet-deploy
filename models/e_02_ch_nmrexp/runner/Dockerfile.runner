@@ -48,11 +48,11 @@ RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/wheels,ro \
 # The same interpreter owns science and SDK imports. Refuse conflicting pins
 # before installing the released native SDK from its selected offline grant.
 ENV PROVIDER_CORE_IN_CONTAINER=1
-COPY provider-core-native-install.lock /tmp/provider-core-native-install.lock
+COPY dependencies/provider-core-native.lock /tmp/dependencies/provider-core-native.lock
 COPY scripts/install-native-sdk.py /tmp/install-native-sdk.py
 RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/sdk-wheels,ro \
-    python -B /tmp/install-native-sdk.py /tmp/provider-core-native-install.lock /tmp/sdk-wheels \
-    && rm /tmp/install-native-sdk.py /tmp/provider-core-native-install.lock
+    python -B /tmp/install-native-sdk.py /tmp/dependencies/provider-core-native.lock /tmp/sdk-wheels \
+    && rm /tmp/install-native-sdk.py /tmp/dependencies/provider-core-native.lock
 
 WORKDIR /opt/e02
 COPY --chown=0:0 models/e_02_ch_nmrexp/magnet/ magnet/

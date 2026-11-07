@@ -110,6 +110,7 @@ acquire_selections() {
         ordinal=$((ordinal + 1))
         inputs="$work/input-$ordinal"
         mkdir -m 700 -- "$inputs" || return $?
+        mkdir -- "$inputs/dependencies" || return $?
         if [[ "$selection" == common ]]; then
             mode=common
             label='common provider/test dependencies'
@@ -130,9 +131,9 @@ acquire_selections() {
         fi
         printf 'Preparing %s.\n' "$label"
         if [[ "$mode" == native ]]; then
-            cp provider-core-native-install.lock "$inputs/" || return $?
+            cp dependencies/provider-core-native.lock "$inputs/dependencies/" || return $?
         else
-            cp provider-core-install.lock "$inputs/" || return $?
+            cp dependencies/provider-core-api.lock "$inputs/dependencies/" || return $?
         fi
         cp provider-core-release.json "$inputs/" || return $?
         cp scripts/acquire-wheelhouse-tool.py scripts/provider-wheel-report.py wheelhouse-tool-release.json "$inputs/" || return $?

@@ -36,7 +36,7 @@ readonly renderer_ignore="$target_root/Dockerfile.lock.dockerignore"
 readonly lock="$target_root/requirements.lock"
 readonly compiler="$repo_root/containers/runner-lock/seed-and-compile.sh"
 readonly compose_file="$repo_root/compose/runner-lock.yml"
-readonly sdk_constraints="$repo_root/provider-core-native-install.lock"
+readonly sdk_constraints="$repo_root/dependencies/provider-core-native.lock"
 readonly max_lock_bytes=$((16 * 1024 * 1024))
 readonly public_command="make runner/lock/write RUNNER=$runner TARGET=$target"
 render_command=$public_command
@@ -114,7 +114,7 @@ readonly renderer_snapshot="$tmp/Dockerfile.lock"
 readonly renderer_ignore_snapshot="$tmp/Dockerfile.lock.dockerignore"
 readonly compiler_snapshot="$tmp/seed-and-compile.sh"
 readonly compose_snapshot="$tmp/runner-lock.yml"
-readonly sdk_constraints_snapshot="$tmp/provider-core-native-install.lock"
+readonly sdk_constraints_snapshot="$tmp/dependencies/provider-core-native.lock"
 readonly lock_snapshot="$tmp/requirements.current"
 readonly seed="$tmp/requirements.seed"
 readonly rendered="$tmp/requirements.rendered"
@@ -155,6 +155,7 @@ cleanup() {
     exit "$status"
 }
 trap cleanup EXIT
+mkdir -- "$tmp/dependencies"
 
 # The intent and seed are immutable resolver inputs. Build/config inputs are
 # baselined here and must still match before a result can be accepted.

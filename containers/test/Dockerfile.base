@@ -18,9 +18,10 @@ RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
     && printf '%s\n' 'magnet:x:65532:65532:magnet-deploy checks:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
 
 WORKDIR /build
-COPY requirements.lock provider-core-install.lock /build/
+COPY requirements.lock /build/
+COPY dependencies/provider-core-api.lock /build/dependencies/
 RUN --network=none --mount=type=bind,from=wheelhouse,source=/wheels,target=/build/.wheelhouse \
     python -m pip install --no-cache-dir --no-index \
     --find-links=/build/.wheelhouse --require-hashes --only-binary=:all: \
     --force-reinstall --requirement /build/requirements.lock \
-    --requirement /build/provider-core-install.lock
+    --requirement /build/dependencies/provider-core-api.lock

@@ -54,7 +54,7 @@ acquisition_worker() {
 
 class AcquisitionAdapterTests(unittest.TestCase):
     def fixture(self, root):
-        for name in ('scripts', 'containers/provider', 'containers/runner-lock',
+        for name in ('scripts', 'dependencies', 'containers/provider', 'containers/runner-lock',
                      'models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64',
                      'bootstrap/acquisition/acquisition_tool', 'tmp', 'pool'):
             (root / name).mkdir(parents=True, exist_ok=True)
@@ -63,8 +63,8 @@ class AcquisitionAdapterTests(unittest.TestCase):
                      'provider-wheel-report.py', 'stage-wheels.py'):
             shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
         (root / 'scripts/list-runner-targets.sh').chmod(0o755)
-        for name in ('requirements.lock', 'provider-core-install.lock',
-                     'provider-core-native-install.lock', 'provider-core-release.json',
+        for name in ('requirements.lock', 'dependencies/provider-core-api.lock',
+                     'dependencies/provider-core-native.lock', 'provider-core-release.json',
                      'wheelhouse-tool-release.json', 'containers/provider/Dockerfile',
                      'containers/runner-lock/torch-sources.json'):
             shutil.copyfile(ROOT / name, root / name)

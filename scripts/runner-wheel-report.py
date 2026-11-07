@@ -31,7 +31,7 @@ def report():
             for name, lock, extra in (
                 ('build', inputs / 'build-requirements.lock', ()),
                 ('science', inputs / 'requirements.lock', ('--no-binary=antlr4-python3-runtime', '--no-build-isolation')),
-                ('sdk', inputs / 'provider-core-native-install.lock', ()),
+                ('sdk', inputs / 'dependencies/provider-core-native.lock', ()),
             ):
                 if name == 'science':
                     subprocess.run(base + ['-r', str(inputs / 'build-requirements.lock')], check=True,

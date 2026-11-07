@@ -66,7 +66,7 @@ def verify_release(context: Path, *, native: bool = False):
     version = release["version"]
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
         raise WheelStagingRefused("the core release version must be a three-part numeric version")
-    lock_name = "provider-core-native-install.lock" if native else "provider-core-install.lock"
+    lock_name = "dependencies/provider-core-native.lock" if native else "dependencies/provider-core-api.lock"
     hash_name = "native_install_lock_sha256" if native else "install_lock_sha256"
     core_lock = (context / lock_name).read_bytes()
     if hashlib.sha256(core_lock).hexdigest() != release[hash_name]:

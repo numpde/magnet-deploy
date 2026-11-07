@@ -56,6 +56,7 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
         dirs_exist_ok=True,
     )
     (root / "scripts").mkdir()
+    (root / "dependencies").mkdir()
     shutil.copy2(
         REVIEWED_ROOT / "scripts/dependency-lock.sh",
         root / "scripts/dependency-lock.sh",
@@ -64,7 +65,7 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
         REVIEWED_ROOT / "scripts/toml-to-bash.py",
         root / "scripts/toml-to-bash.py",
     )
-    for filename in ("provider-core-release.json", "provider-core-install.lock"):
+    for filename in ("provider-core-release.json", "dependencies/provider-core-api.lock"):
         shutil.copy2(REVIEWED_ROOT / filename, root / filename)
     shutil.copy2(REVIEWED_ROOT / "scripts/stage-wheels.py", root / "scripts/stage-wheels.py")
     shutil.copy2(REVIEWED_ROOT / "containers/lock/seed-and-compile.sh", root / "containers/lock/seed-and-compile.sh")
@@ -74,7 +75,7 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
     native_lock = (
         f"provider-core=={version} \\\n    --hash=sha256:{release['wheel_sha256']}\n"
     ).encode()
-    (root / "provider-core-native-install.lock").write_bytes(native_lock)
+    (root / "dependencies/provider-core-native.lock").write_bytes(native_lock)
     release["native_install_lock_sha256"] = sha256(native_lock).hexdigest()
     release_file.write_text(json.dumps(release))
     project = root / "pyproject.toml"

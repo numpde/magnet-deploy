@@ -22,6 +22,7 @@ class WheelStagingTests(unittest.TestCase):
         self.context = self.root / "context"
         self.cache = self.root / "cache"
         self.context.mkdir()
+        (self.context / "dependencies").mkdir()
         self.cache.mkdir()
         self.core = self.cache / "provider_core-0.2.0-py3-none-any.whl"
         self.core.write_bytes(b"synthetic wheel bytes")
@@ -32,8 +33,8 @@ class WheelStagingTests(unittest.TestCase):
         lock = native_lock + (
             "api-dependency==3.0 \\\n    --hash=sha256:" + "d" * 64 + "\n"
         ).encode()
-        (self.context / "provider-core-install.lock").write_bytes(lock)
-        (self.context / "provider-core-native-install.lock").write_bytes(native_lock)
+        (self.context / "dependencies/provider-core-api.lock").write_bytes(lock)
+        (self.context / "dependencies/provider-core-native.lock").write_bytes(native_lock)
         (self.context / "requirements.lock").write_text(
             "selected-dependency==1.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
         )
@@ -109,7 +110,7 @@ class WheelStagingTests(unittest.TestCase):
             )
 
     def test_rejects_changed_shared_lock_before_constraint_resolution(self):
-        (self.context / "provider-core-install.lock").write_bytes(b"changed")
+        (self.context / "dependencies/provider-core-api.lock").write_bytes(b"changed")
         with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "install lock"):
             _HELPER["verify_release"](self.context)
         self.assertFalse((self.context / ".wheelhouse").exists())
@@ -155,7 +156,7 @@ class WheelStagingTests(unittest.TestCase):
 
     def test_native_rejects_changed_native_lock_before_staging(self):
         self._native_inputs()
-        (self.context / "provider-core-native-install.lock").write_bytes(b"changed")
+        (self.context / "dependencies/provider-core-native.lock").write_bytes(b"changed")
         with self.assertRaises(_HELPER["WheelStagingRefused"]):
             _HELPER["stage"](
                 self.context, self.cache, runner="selected_runner", target="cpu-x86_64",

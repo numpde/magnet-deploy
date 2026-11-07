@@ -99,11 +99,12 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
 
             def lock(name, version, artifact, destination):
                 digest = sha256(artifact.read_bytes()).hexdigest()
+                (inputs / destination).parent.mkdir(parents=True, exist_ok=True)
                 (inputs / destination).write_text(f'{name}=={version} \\\n    --hash=sha256:{digest}\n')
 
             lock('fixture-backend', '1.0', backend, 'build-requirements.lock')
             lock('antlr4-python3-runtime', '4.9.3', source, 'requirements.lock')
-            lock('provider-core', '0.5.4', sdk, 'provider-core-native-install.lock')
+            lock('provider-core', '0.5.4', sdk, 'dependencies/provider-core-native.lock')
             before = {path.name: (path.stat().st_ino, sha256(path.read_bytes()).hexdigest()) for path in pool.iterdir()}
             directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
             try:
@@ -204,9 +205,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 inputs, pool = (root / name for name in ('input', 'pool'))
                 for directory in (inputs, pool):
                     directory.mkdir()
-                lock_name = 'provider-core-install.lock' if mode == 'common' else 'provider-core-native-install.lock'
+                lock_name = 'dependencies/provider-core-api.lock' if mode == 'common' else 'dependencies/provider-core-native.lock'
                 hash_name = 'install_lock_sha256' if mode == 'common' else 'native_install_lock_sha256'
                 lock = inputs / lock_name
+                lock.parent.mkdir()
                 lock.write_bytes(b'provider-core==0.5.0 \\\n    --hash=sha256:' + b'1' * 64 + b'\n')
                 shutil.copy('/reviewed-root/scripts/stage-wheels.py', inputs / 'stage-wheels.py')
                 (inputs / 'provider-core-release.json').write_text(json.dumps({

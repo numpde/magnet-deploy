@@ -35,7 +35,7 @@ def report(bundle_name=None, bundle_sha256=None):
                 '--dry-run', '--ignore-installed', '--no-index', '--no-deps',
                 '--no-cache-dir', '--require-hashes', '--only-binary=:all:', '--find-links', str(pool),
                 '--report', str(report), '-r', '/input/requirements.lock',
-                '-r', '/input/provider-core-install.lock',
+                '-r', '/input/dependencies/provider-core-api.lock',
             ]
             if bundle_name is not None:
                 if (not re.fullmatch(r'provider_core-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any\.whl', bundle_name)

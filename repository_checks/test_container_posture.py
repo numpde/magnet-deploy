@@ -2081,8 +2081,6 @@ exit 7
             ".dockerignore",
             ".wheelhouse",
             "provider-core-release.json",
-            "provider-core-install.lock",
-            "provider-core-native-install.lock",
             "wheelhouse-tool-release.json",
             "Makefile",
             "compose",
@@ -2155,7 +2153,7 @@ exit 7
         ]
         self.assertEqual(len(external_bases), 1)
         self.assertIn("@sha256:", external_bases[0])
-        for option in ("--network=none", "--no-index", "--find-links", "--require-hashes", "provider-core-install.lock", "requirements.lock"):
+        for option in ("--network=none", "--no-index", "--find-links", "--require-hashes", "dependencies/provider-core-api.lock", "requirements.lock"):
             with self.subTest(option=option):
                 self.assertIn(option, base_dockerfile)
         self.assertIn("USER 65532:65532", dockerfile)
@@ -2338,7 +2336,7 @@ exit 7
             "${DEPENDENCY_LOCK_REQUIREMENTS:?set DEPENDENCY_LOCK_REQUIREMENTS}:/work/requirements.in:ro",
             "--generate-hashes",
             "platform: linux/amd64",
-            '${DEPENDENCY_LOCK_CONSTRAINTS:?set DEPENDENCY_LOCK_CONSTRAINTS}:/work/provider-core-install.lock:ro',
+            '${DEPENDENCY_LOCK_CONSTRAINTS:?set DEPENDENCY_LOCK_CONSTRAINTS}:/work/dependencies/provider-core-api.lock:ro',
             '"3.12"',
             "--only-binary",
             "--no-python-downloads",

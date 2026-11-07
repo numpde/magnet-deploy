@@ -58,7 +58,7 @@ def offline_native(inputs, directory):
             base + ['-r', str(inputs / 'build-requirements.lock')],
             base + ['--dry-run', '--no-binary=antlr4-python3-runtime', '--no-build-isolation',
                     '-r', str(inputs / 'requirements.lock')],
-            base + ['--dry-run', '-r', str(inputs / 'provider-core-native-install.lock')],
+            base + ['--dry-run', '-r', str(inputs / 'dependencies/provider-core-native.lock')],
         ]
         for index, command in enumerate(commands):
             status = subprocess.run(command, pass_fds=(directory,)).returncode
@@ -149,7 +149,7 @@ def main(check_only=False):
     inputs = Path("/input")
     release = json.loads((inputs / "provider-core-release.json").read_text())
     native = sys.argv[2] == "native"
-    lock_name = "provider-core-native-install.lock" if native else "provider-core-install.lock"
+    lock_name = "dependencies/provider-core-native.lock" if native else "dependencies/provider-core-api.lock"
     hash_name = "native_install_lock_sha256" if native else "install_lock_sha256"
     if hashlib.sha256((inputs / lock_name).read_bytes()).hexdigest() != release.get(hash_name):
         raise SystemExit("Cannot download SDK dependencies: the captured install lock does not match the release pin.")

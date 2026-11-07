@@ -147,7 +147,7 @@ write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixt
 # deployment locks. The retirement algorithm has separate Engine-port tests.
 write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\npaths=[root]\nif not os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n paths.extend((root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"))\nfor path in paths:\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nif os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n pathlib.Path(os.environ["FAKE_BUILD_RETIRE_LOG"]).write_text("retired\\n")\nelse:\n with open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
-    $'containers/provider/Dockerfile\nprovider-core-install.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'containers/provider/Dockerfile\ndependencies/provider-core-api.lock\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 
 mkdir "$work/wheelhouse"
@@ -168,10 +168,10 @@ PY
 tool_digest=$(sha256sum < "$work/wheelhouse/wheelhouse-tool-0.0.1.pyz")
 write_fixture wheelhouse-tool-release.json "{\"version\":\"0.0.1\",\"sha256\":\"${tool_digest%% *}\"}"
 write_fixture requirements.lock $'fixture-dependency==1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
-write_fixture provider-core-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
-write_fixture provider-core-native-install.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
-lock_digest="$(sha256sum < "$fixture/provider-core-install.lock")"
-native_lock_digest="$(sha256sum < "$fixture/provider-core-native-install.lock")"
+write_fixture dependencies/provider-core-api.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
+write_fixture dependencies/provider-core-native.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
+lock_digest="$(sha256sum < "$fixture/dependencies/provider-core-api.lock")"
+native_lock_digest="$(sha256sum < "$fixture/dependencies/provider-core-native.lock")"
 write_fixture provider-core-release.json \
     "{\"version\":\"0.2.0\",\"wheel_sha256\":\"${core_digest%% *}\",\"install_lock_sha256\":\"${lock_digest%% *}\",\"native_install_lock_sha256\":\"${native_lock_digest%% *}\"}"
 export WHEELHOUSE_INPUT_ORIGIN='command line' WHEELHOUSE_INPUT="$work/wheelhouse"
@@ -191,7 +191,7 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-native-install.lock\nprovider-core-release.json\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'dependencies/provider-core-native.lock\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-release.json\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
@@ -335,13 +335,13 @@ mkdir "$work/provider-initial"
 assert_context_paths "$work/provider-initial" \
     'provider context did not contain exactly its selected product closure' \
     containers/provider/Dockerfile \
+    dependencies/provider-core-api.lock \
     models/e_01_jvae_nmrexp/provider/binding.py \
     models/e_01_jvae_nmrexp/provider/deployment.toml \
     models/e_01_jvae_nmrexp/pyproject.toml \
     products/default/provider-deployment.toml \
     products/default/provider/product.py \
     products/default/provider/pyproject.toml \
-    provider-core-install.lock \
     provider-core-release.json \
     provider/process.py \
     pyproject.toml \
@@ -403,6 +403,7 @@ diff -qr "$work/provider-initial" "$work/provider-explicit-default" ||
     linux/amd64 g01_local "$work/provider-g01" >/dev/null
 assert_context_paths "$work/provider-g01" 'G01 provider context differs from its lightweight installed closure' \
     containers/provider/Dockerfile \
+    dependencies/provider-core-api.lock \
     models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json \
     models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py \
     models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py \
@@ -423,7 +424,6 @@ assert_context_paths "$work/provider-g01" 'G01 provider context differs from its
     products/g01_local/provider/magnet_provider_products/g01_local/__init__.py \
     products/g01_local/provider/magnet_provider_products/g01_local/command.py \
     products/g01_local/provider/pyproject.toml \
-    provider-core-install.lock \
     provider-core-release.json \
     provider/process.py \
     pyproject.toml \
@@ -1995,12 +1995,12 @@ captured_cpu_id="$(
 [[ "$captured_cpu_id" == "$cpu_id" ]] ||
     fail 'runner ID and materialized context disagree'
 printf '%s\n' \
+    dependencies/provider-core-native.lock \
     models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     models/test_runner/runner/Dockerfile.runner \
     models/test_runner/runner/build-requirements.lock \
     models/test_runner/runner/common.py \
     models/test_runner/runner/targets/cpu/requirements.lock \
-    provider-core-native-install.lock \
     provider-core-release.json \
     scripts/provider-wheel-report.py \
     scripts/runner-wheel-report.py \

@@ -4,7 +4,7 @@ set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 repo="$work/repo"
-mkdir -p "$repo/scripts" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
+mkdir -p "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
 cp scripts/test-base-build.sh scripts/image-operation-lock.sh "$repo/scripts/"
 cat > "$repo/scripts/operator-input.sh" <<'EOF'
 resolve_wheelhouse_input() { printf -v "$1" '%s' "$WHEELHOUSE_INPUT"; }
@@ -50,7 +50,7 @@ EOF
 chmod +x "$work/bin/rm"
 printf 'FROM docker.io/library/python:fixture@sha256:%064d\n' 1 > "$repo/containers/test/Dockerfile.base"
 printf '{"version":"0.2.0","wheel_sha256":"%064d"}\n' 1 > "$repo/provider-core-release.json"
-touch "$repo/pyproject.toml" "$repo/requirements.lock" "$repo/provider-core-install.lock" "$repo/wheelhouse-tool-release.json"
+touch "$repo/pyproject.toml" "$repo/requirements.lock" "$repo/dependencies/provider-core-api.lock" "$repo/wheelhouse-tool-release.json"
 
 status=0
 (cd "$repo" && env PATH="$work/bin:$PATH" TMPDIR="$work/scratch" \

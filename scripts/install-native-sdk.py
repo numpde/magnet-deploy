@@ -22,7 +22,7 @@ def install(lock: Path, wheels: Path) -> None:
         if installed != required:
             raise SystemExit(
                 f"Cannot install native SDK: the image has {name} {installed}; the released SDK requires {required}. "
-                "Regenerate the runner target lock with provider-core-native-install.lock before building."
+                "Regenerate the runner target lock with dependencies/provider-core-native.lock before building."
             )
     subprocess.run([
         sys.executable, "-m", "pip", "install", "--ignore-installed", "--no-cache-dir", "--no-index",

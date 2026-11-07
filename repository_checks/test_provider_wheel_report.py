@@ -61,9 +61,10 @@ class ProviderWheelReportTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.context = self.root / 'source'
         (self.context / 'scripts').mkdir(parents=True)
+        (self.context / 'dependencies').mkdir()
         shutil.copy('/reviewed-root/scripts/stage-wheels.py', self.context / 'scripts/stage-wheels.py')
         self.lock = b'provider-core==0.5.4 \\\n    --hash=sha256:' + b'a' * 64 + b'\n'
-        (self.context / 'provider-core-install.lock').write_bytes(self.lock)
+        (self.context / 'dependencies/provider-core-api.lock').write_bytes(self.lock)
         (self.context / 'provider-core-release.json').write_text(json.dumps({
             'version': '0.5.4', 'wheel_sha256': 'a' * 64,
             'install_lock_sha256': sha256(self.lock).hexdigest(),
@@ -75,16 +76,16 @@ class ProviderWheelReportTests(unittest.TestCase):
 
     def test_selection_requires_release_lock_and_exact_wheel(self):
         helper['verify_selection'](self.context, self.selection)
-        (self.context / 'provider-core-install.lock').write_bytes(b'changed')
+        (self.context / 'dependencies/provider-core-api.lock').write_bytes(b'changed')
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection)
-        (self.context / 'provider-core-install.lock').write_bytes(self.lock)
+        (self.context / 'dependencies/provider-core-api.lock').write_bytes(self.lock)
         self.selection.write_text(json.dumps([self.entry | {'sha256': 'b' * 64}]))
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection)
 
     def test_native_selection_requires_native_release_lock_and_exact_wheel(self):
-        native_lock = self.context / 'provider-core-native-install.lock'
+        native_lock = self.context / 'dependencies/provider-core-native.lock'
         native_lock.write_bytes(self.lock)
         release_path = self.context / 'provider-core-release.json'
         release = json.loads(release_path.read_text())

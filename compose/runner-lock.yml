@@ -24,13 +24,13 @@ services:
     volumes:
       - "${RUNNER_LOCK_INTENT:?set RUNNER_LOCK_INTENT}:/work/pyproject.toml:ro"
       - "${RUNNER_LOCK_SEED:?set RUNNER_LOCK_SEED}:/seed/requirements.lock:ro"
-      - "${RUNNER_LOCK_SDK_CONSTRAINTS:?set RUNNER_LOCK_SDK_CONSTRAINTS}:/seed/provider-core-native-install.lock:ro"
+      - "${RUNNER_LOCK_SDK_CONSTRAINTS:?set RUNNER_LOCK_SDK_CONSTRAINTS}:/seed/dependencies/provider-core-native.lock:ro"
     command:
       - /work/pyproject.toml
       - --group
       - "/work/pyproject.toml:${RUNNER_LOCK_TARGET:?set RUNNER_LOCK_TARGET}"
       - --constraint
-      - /seed/provider-core-native-install.lock
+      - /seed/dependencies/provider-core-native.lock
       - --generate-hashes
       - --no-annotate
       - --custom-compile-command
