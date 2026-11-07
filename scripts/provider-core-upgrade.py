@@ -2,6 +2,7 @@
 """Import an issued SDK bundle; never resolve dependencies or rebuild its files."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -15,6 +16,21 @@ import tempfile
 
 
 def upgrade(root, artifacts, version, record_sha256):
+    """Wait for existing image users, then import under their checkout lock."""
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('SDK import is waiting for current image work to release the checkout; '
+                  'no release inputs have changed.', file=sys.stderr)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        _upgrade(root, artifacts, version, record_sha256)
+    finally:
+        os.close(descriptor)
+
+
+def _upgrade(root, artifacts, version, record_sha256):
     """Stage complete inputs, then publish the runtime pin last.
 
     A failed preflight leaves the checkout untouched. An interrupted publication
