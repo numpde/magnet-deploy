@@ -524,15 +524,18 @@ in the 80\% training partition, with the 32-atom limit described in \S\ref{s:nmr
 The first epoch emitted \num{828842} examples.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/notes/20260815-025041_training_paired_recap32_family_01.txt\#L158-L170}
 %
-Training subsequently continued on fixed 20\% and then 50\% hash subsets of
-that training partition, selected before spectral and graph-size filtering.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L32-L40}
+Further full-population updates reached an epoch-four checkpoint. Training
+then continued on fixed 20\% and 50\% hash subsets of the same training
+partition, selected before spectral and graph-size filtering.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L338-L356}
 %
 Both subsets use seed 20260815, so the smaller is contained in the larger;
 validation and test membership are unchanged.
 %
-The released weights therefore inherit full-population training, rather than
-representing a model trained from scratch on half the training data.%
+The recorded ancestry indicates that the released weights inherit training
+on all three populations, rather than training from scratch on the 50\%
+subset; some intermediate checkpoint files were unavailable for
+independent verification.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L338-L367}
 
 Continuations load model weights from a named endpoint and initialize a fresh
