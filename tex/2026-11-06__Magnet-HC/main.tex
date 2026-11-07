@@ -516,88 +516,44 @@ weights are not themselves an assignment result.
 
 \section{Training and evaluation protocol}
 \label{s:training}
-\subsection{Training sequence and checkpoint identity}
+\subsection{Training}
 
-Training began from fresh weights on the full eligible paired-spectrum population
-in the 80\% training partition, with the 32-atom limit described in \S\ref{s:nmr}.
+Training used the 80\% \NMRexp molecule-key partition described in
+\S\ref{s:nmr}, requiring both nuclei and at most 32 graph atoms.
 %
-The first epoch emitted \num{828842} examples.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/notes/20260815-025041_training_paired_recap32_family_01.txt\#L158-L170}
+Fresh training on the full eligible paired-spectrum population emitted
+\num{828842} examples in its first epoch; further full-data updates preceded
+continuations on fixed, nested 20\% and 50\% subsets of the training partition.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
-Further full-population updates reached an epoch-four checkpoint. Training
-then continued on fixed 20\% and 50\% hash subsets of the same training
-partition, selected before spectral and graph-size filtering.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L338-L356}
-%
-Both subsets use seed 20260815, so the smaller is contained in the larger;
-validation and test membership are unchanged.
-%
-The recorded ancestry indicates that the released weights inherit training
-on all three populations, rather than training from scratch on the 50\%
-subset; some intermediate checkpoint files were unavailable for
-independent verification.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L338-L367}
+Subset membership was determined before spectral-availability and graph-size
+filtering; the percentages do not denote fractions of the final eligible cohort.
 
-Continuations load model weights from a named endpoint and initialize a fresh
-optimizer, rather than restoring its accumulated state.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/notes/20260815-025041_training_paired_recap32_family_01.txt\#L63-L79}
+The recorded lineage passes full-population weights through the subset stages,
+with each continuation loading model weights into a fresh optimizer.
 %
-The final continuation ran for one epoch on 16 August 2026.
+The final 50\% run emitted \num{414232} training and \num{104056}
+validation examples after decoder-traversal failures.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L309-L317}
 %
-Its selected training spectra used effective selection epoch 42, combining
-local epoch 1 with offset 41; validation fixed selection epoch zero.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L326-L332}
-%
-Its four data workers emitted \num{414232} training examples after 64 traversal
-failures; the endpoint validation emitted \num{104056} after 12 such failures.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L78-L94}
-%
-These counts describe individual epochs, not cumulative training exposure or
-unique molecules across the continuation history.
-%
-The retained records do not establish an independently verified lifetime exposure
-count for the released checkpoint.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L198-L202}
+These are single-epoch example counts, not distinct molecules or cumulative
+training exposure across the recorded history.
 
-The evaluated release is the final run's epoch-1 endpoint, recorded as
-\nolinkurl{last-epoch=0001-val_loss_avg=0.287562.pt}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L221-L229}
+The evaluated checkpoint uses equally weighted graph- and
+\NMR-conditioned \GRIMACE decoder losses.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
-The filename reports the mean validation value of the combined training
-objective, not molecular recovery during free generation.
+Separate \SIGReg penalties have weights 3 and 5, respectively, without an
+active loss aligning the two encoders' features molecule by molecule.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 %
-Its recorded file SHA-256 is:
-\par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L6-L7}}\par
-
-The final run weights the graph and \NMR decoder losses equally, as in
-\S\ref{s:decoder}, and applies \SIGReg with weights 3 and 5, respectively.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
+Each example contributes one writer trajectory capped at 255 tokens,
+with truncated sequences lacking an end-token target.
 %
-Transport, node-diversity and slack penalties are disabled; Gaussian-prior
-and paired-posterior losses have zero weight.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L833-L899}
-%
-Each example supplies one \GRIMACE trajectory, capped at 255 writer tokens.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L167-L183}
-
-Muon updates selected matrix weights and AdamW updates the remaining parameters.
-%
-The final learning rates are \num{9.765625e-6} and \num{2.9296875e-7}, respectively,
-with weight decay 0.01 for both groups.
-%
-Muon uses Nesterov momentum 0.95 and five Newton--Schulz steps; AdamW uses
-$\beta=(0.9,0.95)$ and $\epsilon=10^{-10}$.%
+The final continuation used Muon for selected matrix parameters and
+AdamW for the remainder; exact optimizer settings are retained in the
+resolved release configuration.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
-%
-The final run has no learning-rate scheduler or mixed-precision training;
-gradients are clipped to norm 1. The trainer seed is 42, with deterministic
-algorithm enforcement disabled.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L551-L589}
-%
-Dropout is zero in the spectral encoder and peak-to-slot blocks, and 0.03125
-in the graph encoder and decoder.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L658-L736}
 
 \subsection{Evaluation protocol}
 
