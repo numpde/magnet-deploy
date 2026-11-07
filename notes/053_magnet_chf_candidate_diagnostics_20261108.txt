@@ -103,6 +103,17 @@ canonicalized candidate molecules, not of raw SMILES strings or chemistry.
 
 Reproduction using locally retrieved original blobs
 ----------------------------------------------------
+The executable Python 3 standard-library recounter is
+  tex/2026-11-06__Magnet-CHF/recount_reports.py
+pinned in the manuscript at commit 541893bf75d9914441065588ab4c312917acd35f.
+With read access to the private original report blobs, retrieve them without
+JSON reserialization (for example, git cat-file blob <sha> > <panel>.json),
+then run:
+  python3 recount_reports.py nmrexp.v1.json nmrbank.v1.json
+The tool checks both original Git blob identities before counting and emits
+a machine-readable JSON summary. It does not rerun model inference.
+
+Independent field-level audit:
 Load each blob as JSON, assert len(samples)==128, then verify ten candidates
 per sample per branch. Count candidate.match, candidate.match_no_stereo,
 candidate.valid and whether 2 appears in candidate.token_ids. For top-k
