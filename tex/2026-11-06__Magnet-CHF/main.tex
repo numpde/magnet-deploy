@@ -50,7 +50,64 @@
 
 \section{Introduction}
 \label{s:introduction}
-\placeholder{Scientific task and available inputs. State the inventory-conditioned nature of inference, and motivate molecule-aware next-token supervision.}
+
+Nuclear magnetic resonance (\NMR) measurements support complementary
+computational tasks.
+%
+Given a molecular structure, chemical-shift prediction supplies spectral
+features that can be compared with experiments.
+%
+Given experimental measurements, structure elucidation instead seeks
+molecules consistent with those observations.
+%
+The tasks require different inputs: atom-resolved geometry, a
+molecular graph, unassigned peak annotations or a sampled spectrum.
+%
+Recent approaches span chemical-shift predictors, neural structure
+generators and spectrum-guided search~\cite{Jin2026NMRNet,Xu2026NMRPeak,Mirza2026SECS}.
+
+We present the \NMR Hub, which exposes these complementary analyses through
+a common service.
+%
+A signed HTTP API supports programmatic clients, including software agents;
+a web GUI supports human users.
+%
+Projects, uploaded experimental data, analysis Jobs, independent providers,
+execution attempts and returned results share one interface, while the
+scientific input requirements and meaning of a result remain
+provider-specific (\S\ref{s:platform}).
+%
+This separation allows researchers to inspect multiple methods without
+treating their outputs as interchangeable evidence.
+
+We also present Magnet-CHF, a molecular generator conditioned on
+unassigned experimental \IH and \IC \NMR peak lists and a supplied atom
+inventory.
+%
+Its training uses molecule-aware next-token alternatives derived from the
+\GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}, rather than only the
+particular serialization sampled at each step (\S\ref{s:grimace}).
+%
+A molecular-graph encoder provides a structural reconstruction reference;
+a spectral encoder provides the information available for structure
+generation from measured peaks.
+%
+Both train one decoder on reference-derived prefixes, without requiring
+their feature tables to coincide (\S\ref{s:magnet-chf}).
+
+We evaluate the retained checkpoint on separate 128-molecule
+\NMRexp test and external NMRBank panels.
+%
+Among ten sampled candidates, exact molecular recovery is 64/128 and
+33/128, respectively; the panels have different selection rules.
+%
+The evaluations use reference-derived atom inventories and prepared
+peak annotations, and do not measure the Hub's free-text interpretation
+or end-to-end service accuracy.
+%
+Thus the paper documents the available analysis workflows and reports
+the experimental behaviour of one integrated, inventory-conditioned
+structure generator, with those two forms of evidence kept distinct.
 
 \section{NMR Hub}
 \label{s:platform}
