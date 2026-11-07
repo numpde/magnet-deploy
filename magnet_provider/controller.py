@@ -227,8 +227,7 @@ async def _run_selected_job(
                 or not isinstance(session, InterpretingSession)):
             return False
         executor = controller.operation
-        if (type(executor) is not AttemptExecutor or executor.session is not session
-                or acknowledged is not executor._acknowledged):
+        if type(executor) is not AttemptExecutor or executor.session is not session:
             raise RuntimeError("Cannot wait for interpreter retirement: the original Attempt executor is absent.")
         claim = executor.claim
         controller.require_execution_ready(claim, executor, acknowledged)
