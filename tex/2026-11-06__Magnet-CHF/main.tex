@@ -1299,8 +1299,24 @@ at pinned revisions; a checked index gives the two report blob identities,
 sampling policies and independently recounted outcomes.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
 %
-The recorded seeds and settings describe the historical runs; bit-exact
-reproduction has not been established.
+A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
+the two original JSON report blobs in \NMRexp/NMRBank order,
+checks their Git blob identities, and prints the candidate-set,
+per-draw, validity, inventory and uncertainty statistics presented here.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/541893bf75d9914441065588ab4c312917acd35f/tex/2026-11-06__Magnet-CHF/recount_reports.py}
+%
+It can be run without model weights or a GPU once the reports have been obtained.
+
+At present, the cited Magnet training and archived evaluation repositories,
+and the Hub's API/GUI implementation repositories, are private.
+%
+Immutable links identify the evidence but do not give an unauthenticated
+reader access to it; a public reproduction bundle or controlled-access
+procedure remains necessary.
+%
+The recorded seeds and settings describe historical evaluation runs;
+bit-exact model inference and retraining of the historical checkpoint
+have not been established.
 
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
