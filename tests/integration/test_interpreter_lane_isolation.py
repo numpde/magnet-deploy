@@ -36,8 +36,6 @@ class _ChildState:
     def __init__(self):
         self.entered = asyncio.Event()
         self.exited = asyncio.Event()
-        self.created = []
-        self.failures = []
 
 
 class _ScriptedChildTransport:
@@ -94,7 +92,6 @@ class _Factory:
         self.requests[self.spec.configuration_id] = count + 1
         held = self.spec.configuration_id == "faulted" and count == 0
         transport = _ScriptedChildTransport(delayed_exit=held, state=self.state)
-        self.state.created.append((self.spec.configuration_id, transport))
         return ChatEndpoint(self.spec, transport=transport,
             request_bytes=self.request_bytes, response_bytes=self.response_bytes,
             error_response_bytes=self.error_response_bytes)

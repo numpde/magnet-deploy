@@ -67,7 +67,7 @@ class InterpreterRetirementError(RuntimeError):
         super().__init__("Cannot continue interpretation: endpoint I/O cleanup is unconfirmed; replacement remains blocked.")
 
     async def settle(self) -> None:
-        """Settle the exact owner after its session has stopped."""
+        """Observe the original task and release only its confirmed interpreter owner."""
         if self.owner is None:
             raise self
         await asyncio.wait({self.run_task})
