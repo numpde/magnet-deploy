@@ -404,6 +404,7 @@ help:
 		'Focused checks (included by make test):' \
 		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
+		'  make check/script-execution  Check Git script modes, Make launchers and runner image entrypoints.' \
 		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
 		'  make check/runner-lock        Check runner declarations and lock publication fixtures.' \
@@ -741,7 +742,11 @@ check/runner-selector:
 	done; \
 	bash repository_checks/check-wheelhouse-selection.sh
 
-check/interpreter-model-behavior:
+.PHONY: check/script-execution
+check/script-execution:
+	@python3 -B -P repository_checks/check_script_execution.py
+
+check/interpreter-model-behavior: check/script-execution
 	@bash repository_checks/check-interpreter-model-behavior.sh
 
 check/g01-release-inputs:
@@ -878,7 +883,7 @@ interpreter/model-behavior:
 		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
-test: packages/acquisition-bootstrap/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/script-execution packages/acquisition-bootstrap/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:
