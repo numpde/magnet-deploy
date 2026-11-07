@@ -742,7 +742,7 @@ check/runner-selector:
 	bash repository_checks/check-wheelhouse-selection.sh
 
 check/interpreter-model-behavior:
-	@repository_checks/check-interpreter-model-behavior.sh
+	@bash repository_checks/check-interpreter-model-behavior.sh
 
 check/g01-release-inputs:
 	@repository_checks/check-g01-release-inputs.sh
