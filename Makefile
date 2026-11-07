@@ -255,7 +255,7 @@ help:
 		'Provider deployment (offline provider builds; local runtime):' \
 		'  A deployment name owns one config, credential set, Compose project, lock, and retained state.' \
 		'  Images remain shared across deployments.' \
-		'  make provider/deployment/init DEPLOYMENT=<name> [PRODUCT=default|g01_local|proart]' \
+		'  make provider/deployment/init DEPLOYMENT=<name> [PRODUCT=<declared-product>]' \
 		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
 		'                                PRODUCT selects new config/targets; omitted means default. Existing product mismatches are rejected.' \
 		'                                Adds missing reviewed examples without replacement.' \
@@ -273,7 +273,7 @@ help:
 		'                                Refresh the owner from the pinned SDK release archive.' \
 		'  make provider/image/build WHEELHOUSE=<directory>' \
 		'                                Build the provider from its exact committed image inputs.' \
-		'                                PRODUCT=default (also used when omitted), g01_local or proart selects its package.' \
+		'                                PRODUCT selects a declared product; omitted means default.' \
 		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
 		'                                proart combines E01/E02/G01 under one identity.' \
 		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
@@ -313,7 +313,7 @@ help:
 		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/test/runtime [PRODUCT=default|g01_local|proart]' \
+		'  make provider/test/runtime [PRODUCT=<declared-product>]' \
 		'                                ProArt proves a complete hello and one Job through each loaded CPU runner.' \
 		'                                default starts its reviewed lanes and completes one E01 Job in an isolated project.' \
 		'                                Targets come from the selected products/<product>/deployment.toml.example.' \
