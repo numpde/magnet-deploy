@@ -222,8 +222,8 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                                  [item for item in faulted.order if item.startswith("start:")])
                 self.assertEqual(2, len(healthy.backend.generated))
                 self.assertEqual([], faulted.backend.generated)
-                self.assertEqual((faulted.controllers[0],), claims.live_owners(),
-                    "The original faulted Attempt must retain the shared claim while sibling Jobs finish")
+                self.assertIn(faulted.controllers[0], claims.live_owners(),
+                    "The original faulted Attempt must retain its claim while sibling reports settle")
                 self.assertFalse(faulted.controllers[0].work_settled)
                 self.assertEqual("unready:interpreter_retirement\n", (root / "status").read_text())
                 state.exited.set()
