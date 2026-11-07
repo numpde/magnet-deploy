@@ -113,8 +113,8 @@ molecule, rather than merely valid \SMILES syntax.
 The original implementation built a prefix tree from sampled randomized
 \SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
 %
-Here, \texttt{grimace-py} computes continuations incrementally from the
-molecular graph, without pre-enumerating complete strings~\cite{GrimacePy}.
+Here, \texttt{grimace-py} generates continuations directly from the
+molecular graph without enumerating complete strings~\cite{GrimacePy}.
 %
 At a given prefix, different atom traversals may emit the same next token.
 %
