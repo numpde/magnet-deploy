@@ -31,7 +31,29 @@
 \thispagestyle{empty}
 
 \begin{abstract}
-  \placeholder{Task, method, principal measured result, and scope; write last.}
+  The NMR Hub provides common interfaces to computational nuclear magnetic
+  resonance (\NMR) analyses, including structure elucidation and chemical-shift
+  prediction by independently implemented providers.
+  %
+  A signed HTTP API supports programmatic agents, while a web interface
+  supports human researchers.
+  %
+  We also describe Magnet-CHF, which trains a shared molecular decoder on
+  molecule-aware \SMILES next-token targets obtained from \GRIMACE.
+  %
+  Its spectral encoder uses unassigned experimental \IH and \IC peak
+  annotations and a supplied atom inventory; a separate graph encoder
+  provides structural reconstruction supervision.
+  %
+  With ten sampled candidates per molecule, at least one candidate exactly
+  matched 64/128 references (\SI{50.0}{\percent}) in the \NMRexp test panel
+  and 33/128 (\SI{25.8}{\percent}) in a selected external NMRBank panel.
+  %
+  The evaluation panels have different selection criteria, and the atom
+  inventories were derived from their reference structures.
+  %
+  These measurements characterize prepared-input model generation, not the
+  accuracy of free-text interpretation or the end-to-end service.
 \end{abstract}
 
 {\footnotesize
