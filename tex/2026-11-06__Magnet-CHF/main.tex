@@ -87,6 +87,13 @@ molecular graph, unassigned peak annotations or a sampled spectrum.
 %
 Recent approaches span chemical-shift predictors, neural structure
 generators and spectrum-guided search~\cite{Jin2026NMRNet,Xu2026NMRPeak,Mirza2026SECS}.
+%
+NMRTrans already applies set-based spectral encoding to \NMR-conditioned
+\SMILES generation~\cite{Yang2026NMRTrans}, while NMRPeak combines several
+analysis functions within one system~\cite{Xu2026NMRPeak}.
+%
+The Hub instead provides common job and result interfaces for methods
+implemented and operated as independent providers.
 
 We present the \NMR Hub, which exposes these complementary analyses through
 a common service.
@@ -439,8 +446,11 @@ continuation subgraph; agreement on the next token alone is insufficient.
 Outgoing edges give next-token choices that preserve a route to the reference
 molecule, rather than merely valid \SMILES syntax.
 
-The original implementation built a prefix tree from sampled randomized
-\SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
+Randomized \SMILES training is an established way to expose a neural
+model to alternative serializations of the same molecule~\cite{ArusPous2019RandomizedSMILES}.
+%
+The original \GRIMACE implementation built a prefix tree from sampled
+randomized \SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
 %
 Here, \texttt{grimace-py} generates continuations directly from the
 molecular graph without enumerating complete strings~\cite{GrimacePy}.
@@ -955,18 +965,34 @@ possible training--test overlap after ignoring stereochemistry has not
 been measured.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
-The external NMRBank panel was selected without replacement from records
-reporting both nuclei, with no retractions, distinct articles and
-structures, and at most 32 graph atoms.
+The external NMRBank panel used the dataset produced by
+NMRExtractor~\cite{Wang2025NMRExtractor}, from the
+156621-SMILES-record source archive at the pinned dataset revision.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
+%
+It was selected without replacement from records reporting both nuclei,
+with no retractions, distinct articles and structures,
+and at most 32 graph atoms.
 %
 Disconnected structures, explicit stereochemical markers, records not
 accepted by the NMR input parser, and structures in the retained
 \NMRexp catalogue (ignoring stereochemistry) were excluded.
 %
-Of \num{1027} examined records, 128 met these criteria.%
+Of \num{1027} examined records, 128 met these criteria.
+%
+The source ZIP had SHA-256
+\texttt{7a8877d6\ldots37264}; the retained full digest and
+source-row selection checksum identify the material used.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 %
 The two panels therefore differ in selection criteria as well as source.
+%
+Of the \num{128} selected \NMRexp references, \num{42} include
+explicit stereochemical \SMILES notation; NMRBank selection excluded
+structures with such notation, which does not imply that all accepted
+NMRBank molecules are achiral.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/2e2be6832e3e90190e401860df491a6b4be97650/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
