@@ -133,6 +133,10 @@ class DockerContextTests(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    # Nested Make is deliberately unattended. stdin=DEVNULL does not prevent
+    # select-docker-endpoint.py from opening the operator's /dev/tty; a new
+    # session removes that controlling terminal without changing production
+    # context selection or the explicit PTY test below.
     def _make(
         self,
         *arguments: str,
@@ -143,6 +147,7 @@ class DockerContextTests(unittest.TestCase):
             cwd=REPOSITORY,
             env=environment or self._environment(),
             stdin=subprocess.DEVNULL,
+            start_new_session=True,
             capture_output=True,
             text=True,
             check=False,
@@ -154,6 +159,7 @@ class DockerContextTests(unittest.TestCase):
             cwd=REPOSITORY,
             env=self._environment(),
             stdin=subprocess.DEVNULL,
+            start_new_session=True,
             capture_output=True,
             text=True,
             check=False,
@@ -337,14 +343,8 @@ class DockerContextTests(unittest.TestCase):
         )
         environment = self._environment()
         environment["MAGNET_DOCKER_ENDPOINT"] = self.alpha
-        result = subprocess.run(
-            ["make", "--no-print-directory", "-f", str(makefile), "unclassified-docker"],
-            cwd=REPOSITORY,
-            env=environment,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
+        result = self._make(
+            "-f", str(makefile), "unclassified-docker", environment=environment,
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("did not select a Docker context", result.stderr)
