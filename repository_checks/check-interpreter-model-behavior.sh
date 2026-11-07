@@ -37,7 +37,14 @@ assert_last_command_contains() {
     }
 }
 
-run_lane
+run_lane > "$temporary_root/initial-run.out" 2> "$diagnostic"
+if [[ -s "$diagnostic" ]] || ! grep -Fq \
+    'Retired 0 obsolete owned images; current, selected and container-referenced images were preserved.' \
+    "$temporary_root/initial-run.out"; then
+    cat "$diagnostic" >&2
+    printf '%s\n' 'Interpreter selector fixture did not complete clean image retirement.' >&2
+    exit 2
+fi
 assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e01'
