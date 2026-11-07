@@ -45,6 +45,15 @@ if [[ -s "$diagnostic" ]] || ! grep -Fq \
     printf '%s\n' 'Interpreter selector fixture did not complete clean image retirement.' >&2
     exit 2
 fi
+for invocation in \
+    'ps --all --quiet --no-trunc' \
+    'image ls --all --quiet --no-trunc --filter label=io.magnet.image.input-id' \
+    'image ls --all --quiet --no-trunc --filter label=io.magnet.image.role'; do
+    grep -Fq -- "$invocation" "$docker_log" || {
+        printf '%s\n' "Interpreter fixture omitted retirement inventory: $invocation" >&2
+        exit 2
+    }
+done
 assert_last_command_contains \
     /test-suites/model_behavior/run_interpreter.py
 assert_last_command_contains '--implementation e01'
