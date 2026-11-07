@@ -15,6 +15,7 @@ class MakeLaunchTests(unittest.TestCase):
     def test_nonexecutable_direct_command_is_rejected(self):
         for source in (
             "check/fixture:\n\t@repository_checks/check-fixture.sh\n",
+            "check/fixture:\n\t@./repository_checks/check-fixture.sh\n",
             "check/fixture:\n\t@$(GUARD); repository_checks/check-fixture.sh\n",
             "VALUE := $(shell scripts/test-base-image.sh)\n",
         ):

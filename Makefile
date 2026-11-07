@@ -745,6 +745,7 @@ check/runner-selector:
 .PHONY: check/script-execution
 check/script-execution:
 	@python3 -B -P repository_checks/check_script_execution.py
+	@python3 -B -P repository_checks/test_script_execution.py
 
 check/interpreter-model-behavior: check/script-execution
 	@bash repository_checks/check-interpreter-model-behavior.sh

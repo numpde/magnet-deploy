@@ -15,7 +15,7 @@ from collections.abc import Mapping
 
 
 _SCRIPT_REFERENCE = re.compile(
-    r"(?<![\w./-])((?:scripts|repository_checks|models)/[\w./-]+\.(?:sh|py))(?![\w./-])"
+    r"(?<![\w./-])(?:\./)?((?:scripts|repository_checks|models)/[\w./-]+\.(?:sh|py))(?![\w./-])"
 )
 _INTERPRETER = re.compile(
     r"(?<![\w-])(bash|sh|python(?:3(?:\.\d+)?)?|source|\.)\s+(?:-[\w-]+\s+)*$"
