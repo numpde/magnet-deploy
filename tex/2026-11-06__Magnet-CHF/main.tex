@@ -1032,7 +1032,7 @@ one quarter of the selected external NMRBank panel (\Tab{t:recovery}).
 Ignoring stereochemistry increased the recovered counts by eight and one,
 respectively.
 %
-The panels have different inclusion criteria (\S\ref{s:training}); their
+The panels have different inclusion criteria (\S\ref{s:evaluation}); their
 difference does not isolate an effect of spectral source. In both panels,
 the model was supplied the reference-derived atom inventory.
 
@@ -1042,28 +1042,62 @@ stereochemistry ignored on \NMRexp; on NMRBank it recovered 111/128 by
 either criterion.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L22-L44}
 %
-These are graph-conditioned candidate-set outcomes, not independent \NMR
-structure elucidation and not the completion-gated per-draw self-recovery
-defined in \S\ref{s:graph}.
+These graph-conditioned candidate-set outcomes are not independent
+\NMR structure elucidation.
+%
+Counting successful, end-token-terminated graph draws instead gives
+completion-gated per-draw self-recovery of 796/1280 (\SI{62.2}{\percent})
+on \NMRexp and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
+%
+This differs from the per-molecule ten-candidate any-hit measure
+(\S\ref{s:self-recovery}).%
+\codelink{https://github.com/numpde/magnet-deploy/blob/2e2be6832e3e90190e401860df491a6b4be97650/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \begin{table}[htbp]
   \centering
-  \small
-  \begin{tabular}{@{}lcc@{}}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llcc@{}}
     \toprule
-    Evaluation panel & Exact recovery & Stereo-ignored recovery \\
+    Panel & Input & Exact recovery & Stereo ignored \\
     \midrule
-    \NMRexp test & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
-    NMRBank external & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+    \NMRexp test & \NMR & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+                & Graph & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
+    NMRBank & \NMR & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+            & Graph & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
     \bottomrule
   \end{tabular}
   \caption{%
-    \NMR-conditioned candidate-set recovery: molecules matched by at least
-    one of ten sampled outputs (count and percentage; 128 molecules per panel).
-    Exact matching retains stereochemistry; stereo-ignored matching does not.
+    Candidate-set recovery: molecules with at least one matching result
+    among ten sampled outputs (128 molecules per panel).
+    The \NMR branch uses peak annotations and the reference-derived,
+    charge-qualified atom inventory; the graph branch receives the
+    complete reference graph and is a reconstruction reference,
+    not independent NMR elucidation.
+    Exact identity retains stereochemistry; stereo-ignored identity does not.
   }
   \label{t:recovery}
 \end{table}
+
+The exact \NMR any-hit counts at candidate budgets
+$k=1,3,5,10$ were $21,43,55,64$ on \NMRexp and $12,25,30,33$
+on NMRBank, respectively.
+%
+Among the \num{1280} \NMR-generated candidate slots in each panel,
+\num{1222} (\SI{95.5}{\percent}) and \num{1116}
+(\SI{87.2}{\percent}) parsed as molecules; \num{1279} per panel
+included an end-token.
+%
+All matching candidates terminated.
+%
+Descriptive 95\% Wilson intervals for exact ten-candidate \NMR
+recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
+\SIrange{19.0}{34.0}{\percent} on NMRBank.
+%
+These intervals describe nominal finite-panel precision, not
+uncertainty from training variation, reference errors or unmatched
+panel selection.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/2e2be6832e3e90190e401860df491a6b4be97650/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
