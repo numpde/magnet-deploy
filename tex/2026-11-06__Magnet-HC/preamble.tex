@@ -33,6 +33,11 @@
   mathfontcommand=\mathrm\selectfont}
 \usepackage[svgnames,table]{xcolor}
 \usepackage{graphicx}
+% Inkscape renders the editable SVG, including its labels, into ignored out/.
+\usepackage[
+  inkscapelatex=false,inkscapearea=page,inkscapepath=out/svg/,
+  notransparent
+]{svg}
 \usepackage{booktabs}
 \usepackage{caption}
 \captionsetup{margin=10pt,font=small,labelfont=bf}
