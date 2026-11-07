@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="154mm"
+     viewBox="0 0 1280 1540" role="img" aria-labelledby="title description">
+  <title id="title">Magnet-HC: training and NMR-conditioned inference</title>
+  <desc id="description">Training uses two separately conditioned passes through
+    the same neural decoder. The reference molecule supplies the graph, atom
+    inventory, and GRIMACE supervision. GRIMACE produces a reference prefix u
+    and next-token target distribution q. Repeated u and q labels denote the
+    same reference-derived values: u enters each decoder, q enters each decoder
+    loss. Neither enters an encoder. Each SIGReg penalty reads only its own
+    encoder feature table. Peak lists enter the peak encoder; the inventory
+    initializes slots that attend to the peak features. Inference retains only
+    the spectral route, with a supplied inventory and an autoregressive loop.
+    Decoder boxes include the shared feature-to-conditioning adapters.</desc>
+  <!--
+    Editable SVG source; all labels remain text and all connectors are paths.
+    Repeated u/q ports avoid long crossing supervision wires. They denote data
+    identity, not separate target construction or learned module parameters.
+    Dashed, arrowless bracket denotes decoder parameter identity, not data flow.
+
+    Architecture evidence (pinned to the manuscript's implemented model):
+    https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py#L156-L244
+    https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py#L392-L435
+    https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py#L92-L136
+    https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml#L900-L928
+    SIGReg denotes sketched isotropic Gaussian regularization.
+    No reference connectivity or GRIMACE target is available at inference.
+  -->
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
+      .heading { font-size: 34px; font-weight: 600; }
+      .route-label { font-size: 29px; font-weight: 600; }
+      .note { font-size: 27px; fill: #354352; }
+      .center { text-anchor: middle; }
+      .box { fill: #ffffff; stroke: #536170; stroke-width: 2; }
+      .graph { fill: #edf4fa; stroke: #416985; }
+      .spectral { fill: #f4f0f8; stroke: #75548d; }
+      .shared { fill: #f1f3f5; stroke: #536170; }
+      .teacher { fill: #f8f8f8; stroke: #68727c; }
+      .port { fill: #ffffff; stroke: #68727c; stroke-width: 1.8; stroke-dasharray: 6 5; }
+      .flow { fill: none; stroke: #263747; stroke-width: 2.5; stroke-linejoin: round; marker-end: url(#arrow); }
+      .sharing { fill: none; stroke: #536170; stroke-width: 2; stroke-dasharray: 7 6; }
+      .separator { stroke: #bac3ca; stroke-width: 1.5; }
+    </style>
+    <marker id="arrow" viewBox="0 0 12 10" markerWidth="12" markerHeight="10"
+            refX="11" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 12 5 L 0 10 Z" fill="#263747"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="1540" fill="#ffffff"/>
+
+  <g id="training" aria-label="Training">
+    <text x="40" y="48" class="heading">A  Training: two passes, one shared decoder</text>
+
+    <!-- One reference molecule supplies the graph, inventory and teacher. -->
+    <g id="reference-molecule">
+      <rect x="40" y="132" width="160" height="92" class="box teacher"/>
+      <text x="120" y="169" class="center"><tspan x="120">Reference</tspan><tspan x="120" dy="34">molecule</tspan></text>
+    </g>
+    <g id="grimace-writer">
+      <rect x="280" y="132" width="180" height="92" class="box teacher"/>
+      <text x="370" y="169" class="center"><tspan x="370">GRIMACE</tspan><tspan x="370" dy="34">writer</tspan></text>
+    </g>
+    <path id="molecule-to-grimace" d="M 200 178 H 280" class="flow"/>
+    <g id="common-prefix">
+      <rect x="610" y="132" width="200" height="92" class="box teacher"/>
+      <text x="710" y="187" class="center">Prefix u</text>
+    </g>
+    <g id="common-target">
+      <rect x="1000" y="132" width="240" height="92" class="box teacher"/>
+      <text x="1120" y="169" class="center"><tspan x="1120">Next-token</tspan><tspan x="1120" dy="34">distribution q</tspan></text>
+    </g>
+    <path id="grimace-to-prefix" d="M 460 178 H 610" class="flow"/>
+    <path id="grimace-to-target" d="M 520 178 V 96 H 1120 V 132" class="flow"/>
+    <circle cx="520" cy="178" r="4" fill="#263747"/>
+    <text x="610" y="272" class="note">The same u and q are reused in both passes.</text>
+
+    <!-- Graph-conditioned decoder pass. -->
+    <text x="440" y="390" class="route-label">Graph route</text>
+    <path id="molecule-to-inventory" d="M 120 224 V 635" class="flow"/>
+    <path id="molecule-to-graph-encoder" d="M 120 476 H 440" class="flow"/>
+    <circle cx="120" cy="476" r="4" fill="#263747"/>
+    <text x="270" y="455" class="note">graph</text>
+    <g id="graph-encoder">
+      <rect x="440" y="430" width="160" height="92" class="box graph"/>
+      <text x="520" y="467" class="center"><tspan x="520">Graph</tspan><tspan x="520" dy="34">encoder</tspan></text>
+    </g>
+    <g id="graph-features">
+      <rect x="640" y="430" width="160" height="92" class="box graph"/>
+      <text x="720" y="467" class="center"><tspan x="720">Graph</tspan><tspan x="720" dy="34">features</tspan></text>
+    </g>
+    <path id="graph-encoder-to-features" d="M 600 476 H 640" class="flow"/>
+    <g id="graph-prefix-port">
+      <rect x="840" y="345" width="160" height="55" class="box port"/>
+      <text x="920" y="381" class="center">Prefix u</text>
+    </g>
+    <g id="graph-target-port">
+      <rect x="1040" y="345" width="200" height="55" class="box port"/>
+      <text x="1140" y="381" class="center">Target q</text>
+    </g>
+    <g id="graph-decoder">
+      <rect x="840" y="430" width="160" height="92" class="box shared"/>
+      <text x="920" y="467" class="center"><tspan x="920">Neural</tspan><tspan x="920" dy="34">decoder</tspan></text>
+    </g>
+    <g id="graph-decoder-loss">
+      <rect x="1040" y="430" width="200" height="92" class="box"/>
+      <text x="1140" y="467" class="center"><tspan x="1140">Decoder</tspan><tspan x="1140" dy="34">loss</tspan></text>
+    </g>
+    <path id="graph-features-to-decoder" d="M 800 476 H 840" class="flow"/>
+    <path id="graph-prefix-to-decoder" d="M 920 400 V 430" class="flow"/>
+    <path id="graph-target-to-loss" d="M 1140 400 V 430" class="flow"/>
+    <path id="graph-prediction-to-loss" d="M 1000 476 H 1040" class="flow"/>
+    <g id="graph-sigreg">
+      <rect x="640" y="555" width="160" height="60" class="box graph"/>
+      <text x="720" y="594" class="center">SIGReg</text>
+    </g>
+    <path id="graph-features-to-sigreg" d="M 720 522 V 555" class="flow"/>
+
+    <!-- Inventory bypasses the peak encoder and initializes attention slots. -->
+    <text x="240" y="600" class="route-label">Spectral route</text>
+    <g id="training-inventory">
+      <rect x="40" y="635" width="160" height="80" class="box spectral"/>
+      <text x="120" y="667" class="center"><tspan x="120">Atom</tspan><tspan x="120" dy="34">inventory</tspan></text>
+    </g>
+    <g id="training-slot-init">
+      <rect x="440" y="635" width="160" height="80" class="box spectral"/>
+      <text x="520" y="667" class="center"><tspan x="520">Initialize</tspan><tspan x="520" dy="34">slots</tspan></text>
+    </g>
+    <path id="training-inventory-to-slots" d="M 200 675 H 440" class="flow"/>
+    <g id="training-peaks">
+      <rect x="40" y="765" width="160" height="92" class="box spectral"/>
+      <text x="120" y="802" class="center"><tspan x="120">¹H / ¹³C</tspan><tspan x="120" dy="34">peak lists</tspan></text>
+    </g>
+    <g id="training-peak-encoder">
+      <rect x="240" y="765" width="160" height="92" class="box spectral"/>
+      <text x="320" y="802" class="center"><tspan x="320">Peak</tspan><tspan x="320" dy="34">encoder</tspan></text>
+    </g>
+    <g id="training-peak-to-slot">
+      <rect x="440" y="765" width="160" height="92" class="box spectral"/>
+      <text x="520" y="802" class="center"><tspan x="520">Peak–slot</tspan><tspan x="520" dy="34">attention</tspan></text>
+    </g>
+    <g id="spectral-features">
+      <rect x="640" y="765" width="160" height="92" class="box spectral"/>
+      <text x="720" y="802" class="center"><tspan x="720">Slot</tspan><tspan x="720" dy="34">features</tspan></text>
+    </g>
+    <path id="training-peaks-to-encoder" d="M 200 811 H 240" class="flow"/>
+    <path id="training-peak-features-to-slots" d="M 400 811 H 440" class="flow"/>
+    <path id="training-initialized-slots-to-attention" d="M 520 715 V 765" class="flow"/>
+    <path id="training-attention-to-features" d="M 600 811 H 640" class="flow"/>
+    <g id="spectral-prefix-port">
+      <rect x="840" y="680" width="160" height="55" class="box port"/>
+      <text x="920" y="716" class="center">Prefix u</text>
+    </g>
+    <g id="spectral-target-port">
+      <rect x="1040" y="680" width="200" height="55" class="box port"/>
+      <text x="1140" y="716" class="center">Target q</text>
+    </g>
+    <g id="spectral-decoder">
+      <rect x="840" y="765" width="160" height="92" class="box shared"/>
+      <text x="920" y="802" class="center"><tspan x="920">Neural</tspan><tspan x="920" dy="34">decoder</tspan></text>
+    </g>
+    <g id="spectral-decoder-loss">
+      <rect x="1040" y="765" width="200" height="92" class="box"/>
+      <text x="1140" y="802" class="center"><tspan x="1140">Decoder</tspan><tspan x="1140" dy="34">loss</tspan></text>
+    </g>
+    <path id="spectral-features-to-decoder" d="M 800 811 H 840" class="flow"/>
+    <path id="spectral-prefix-to-decoder" d="M 920 735 V 765" class="flow"/>
+    <path id="spectral-target-to-loss" d="M 1140 735 V 765" class="flow"/>
+    <path id="spectral-prediction-to-loss" d="M 1000 811 H 1040" class="flow"/>
+    <g id="spectral-sigreg">
+      <rect x="640" y="890" width="160" height="60" class="box spectral"/>
+      <text x="720" y="929" class="center">SIGReg</text>
+    </g>
+    <path id="spectral-features-to-sigreg" d="M 720 857 V 890" class="flow"/>
+
+    <!-- This bracket has no arrowheads: it is not a computational edge. -->
+    <path id="decoder-parameter-sharing" d="M 1000 508 H 1018 V 778 H 1000" class="sharing"/>
+    <text x="1045" y="610" class="note"><tspan x="1045">Same decoder</tspan><tspan x="1045" dy="34">parameters</tspan></text>
+    <text x="40" y="992" class="note">Decoder loss: target-to-prediction KL + off-support probability.</text>
+    <text x="40" y="1026" class="note">SIGReg: sketched isotropic Gaussian regularization of encoder features.</text>
+  </g>
+
+  <line x1="40" y1="1060" x2="1240" y2="1060" class="separator"/>
+  <g id="inference" aria-label="NMR-conditioned inference">
+    <text x="40" y="1110" class="heading">B  Inference: spectra + supplied inventory</text>
+    <g id="inference-inventory">
+      <rect x="40" y="1170" width="160" height="80" class="box spectral"/>
+      <text x="120" y="1202" class="center"><tspan x="120">Supplied</tspan><tspan x="120" dy="34">inventory</tspan></text>
+    </g>
+    <g id="inference-slot-init">
+      <rect x="440" y="1170" width="160" height="80" class="box spectral"/>
+      <text x="520" y="1202" class="center"><tspan x="520">Initialize</tspan><tspan x="520" dy="34">slots</tspan></text>
+    </g>
+    <path id="inference-inventory-to-slots" d="M 200 1210 H 440" class="flow"/>
+    <g id="inference-peaks">
+      <rect x="40" y="1290" width="160" height="92" class="box spectral"/>
+      <text x="120" y="1327" class="center"><tspan x="120">¹H / ¹³C</tspan><tspan x="120" dy="34">peak lists</tspan></text>
+    </g>
+    <g id="inference-peak-encoder">
+      <rect x="240" y="1290" width="160" height="92" class="box spectral"/>
+      <text x="320" y="1327" class="center"><tspan x="320">Peak</tspan><tspan x="320" dy="34">encoder</tspan></text>
+    </g>
+    <g id="inference-peak-to-slot">
+      <rect x="440" y="1290" width="160" height="92" class="box spectral"/>
+      <text x="520" y="1327" class="center"><tspan x="520">Peak–slot</tspan><tspan x="520" dy="34">attention</tspan></text>
+    </g>
+    <g id="inference-features">
+      <rect x="640" y="1290" width="160" height="92" class="box spectral"/>
+      <text x="720" y="1327" class="center"><tspan x="720">Slot</tspan><tspan x="720" dy="34">features</tspan></text>
+    </g>
+    <g id="inference-prefix">
+      <rect x="840" y="1170" width="160" height="80" class="box shared"/>
+      <text x="920" y="1202" class="center"><tspan x="920">Current</tspan><tspan x="920" dy="34">prefix</tspan></text>
+    </g>
+    <g id="inference-decoder">
+      <rect x="840" y="1290" width="160" height="92" class="box shared"/>
+      <text x="920" y="1327" class="center"><tspan x="920">Neural</tspan><tspan x="920" dy="34">decoder</tspan></text>
+    </g>
+    <g id="token-sampler">
+      <rect x="1040" y="1290" width="200" height="92" class="box"/>
+      <text x="1140" y="1327" class="center"><tspan x="1140">Token</tspan><tspan x="1140" dy="34">sampling</tspan></text>
+    </g>
+    <g id="candidate-smiles">
+      <rect x="1040" y="1420" width="200" height="80" class="box"/>
+      <text x="1140" y="1452" class="center"><tspan x="1140">Candidate</tspan><tspan x="1140" dy="34">SMILES</tspan></text>
+    </g>
+    <path id="inference-peaks-to-encoder" d="M 200 1336 H 240" class="flow"/>
+    <path id="inference-peak-features-to-slots" d="M 400 1336 H 440" class="flow"/>
+    <path id="inference-initialized-slots-to-attention" d="M 520 1250 V 1290" class="flow"/>
+    <path id="inference-attention-to-features" d="M 600 1336 H 640" class="flow"/>
+    <path id="inference-features-to-decoder" d="M 800 1336 H 840" class="flow"/>
+    <path id="inference-prefix-to-decoder" d="M 920 1250 V 1290" class="flow"/>
+    <path id="inference-prediction-to-sampling" d="M 1000 1336 H 1040" class="flow"/>
+    <path id="sampled-token-to-prefix" d="M 1240 1336 H 1260 V 1150 H 920 V 1170" class="flow"/>
+    <text x="1045" y="1188" class="note"><tspan x="1045">Append token</tspan><tspan x="1045" dy="34">to prefix</tspan></text>
+    <path id="sampled-sequence-to-smiles" d="M 1140 1382 V 1420" class="flow"/>
+    <text x="40" y="1443" class="note">Same trained spectral route and decoder; no reference graph.</text>
+    <text x="40" y="1477" class="note">Stop at the end-token or the configured length limit.</text>
+    <text x="40" y="1520" class="note">Inventory: counts by element, isotope and formal charge.</text>
+  </g>
+</svg>
