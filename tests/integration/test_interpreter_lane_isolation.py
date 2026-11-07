@@ -106,7 +106,10 @@ class _Delivery(_DeliveryTransport):
             await scenario.report_release.wait()
         # This confirms relay intake only, not SDK controller/claim retirement.
         # The all-reports-settled signal belongs to the post-terminal status owner.
-        return await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
+        result = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
+        if scenario.all_reports_settled.is_set():
+            raise AssertionError("Report ACK was misclassified as completed SDK settlement.")
+        return result
 
 
 class _Lane(LaneScenario):
@@ -239,7 +242,8 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                         f"order={healthy.order!r}, generated={len(healthy.backend.generated)}, "
                         f"controllers={len(healthy.controllers)}, "
                         f"faulted_controllers={len(faulted.controllers)}, "
-                        f"live_claims={len(claims.live_owners())}, stop={stop.is_set()}"
+                        f"live_claims={len(claims.live_owners())}, "
+                        f"settled_reports={healthy.settled_reports}, stop={stop.is_set()}"
                     ),
                 )
                 self.assertFalse(group.done(), "Unretired interpreter stopped sibling service")
@@ -276,7 +280,9 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     describe=lambda: (
                         f"Faulted lane did not resume after confirmed child exit and report ACK; "
                         f"order={faulted.order!r}, generated={len(faulted.backend.generated)}, "
-                        f"controllers={len(faulted.controllers)}, stop={stop.is_set()}"
+                        f"controllers={len(faulted.controllers)}, settled_reports={faulted.settled_reports}, "
+                        f"shutdown_ready={tuple(c.shutdown_ready for c in faulted.controllers)}, "
+                        f"live_claims={len(claims.live_owners())}, stop={stop.is_set()}"
                     ),
                 )
                 self.assertEqual(
