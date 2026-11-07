@@ -327,7 +327,7 @@ class _SessionContract:
         task = asyncio.create_task(asyncio.sleep(0))
         await task
         self.session._retain_interpretation(owner, task)
-        self.session._processor._interpreter_endpoints = SimpleNamespace(release_interpretation=Mock())
+        self.session._processor._interpreter_endpoints = SimpleNamespace(retry_seconds=0, release_interpretation=Mock())
         await self.session.retire()
         self.assertIs(self.session._interpreter_work[0].accepted_result, accepted)
         self.assertIs(self.session._interpreter_work[1], task)
@@ -360,7 +360,7 @@ class _SessionContract:
         owner.retire = AsyncMock(side_effect=settle)
         task = asyncio.create_task(asyncio.sleep(0))
         await task
-        self.session._processor._interpreter_endpoints = SimpleNamespace(release_interpretation=Mock())
+        self.session._processor._interpreter_endpoints = SimpleNamespace(retry_seconds=0, release_interpretation=Mock())
         self.session._retain_interpretation(owner, task)
         await self.session.retire()
         owner.retire.assert_awaited_once()

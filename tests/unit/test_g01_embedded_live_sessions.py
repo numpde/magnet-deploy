@@ -137,7 +137,7 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(asyncio.sleep(0))
         await task
         self.session._retain_interpretation(owner, task)
-        self.session._processor._interpreter_endpoints = SimpleNamespace(release_interpretation=Mock())
+        self.session._processor._interpreter_endpoints = SimpleNamespace(retry_seconds=0, release_interpretation=Mock())
         await self.session.retire()
         self.assertIs(self.session._interpreter_work[0].accepted_result, accepted)
         self.assertIs(self.session._interpreter_work[1], task)
@@ -169,7 +169,7 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
         owner.retire = AsyncMock(side_effect=settle)
         task = asyncio.create_task(asyncio.sleep(0))
         await task
-        self.session._processor._interpreter_endpoints = SimpleNamespace(release_interpretation=Mock())
+        self.session._processor._interpreter_endpoints = SimpleNamespace(retry_seconds=0, release_interpretation=Mock())
         self.session._retain_interpretation(owner, task)
         await self.session.retire()
         owner.retire.assert_awaited_once()
@@ -197,7 +197,7 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
         self.interpretation = InterpretationResult(self.value, ResultVerbosity.MAX, "fixture", "fixture-model", ("fixture",))
         self.backend = Mock(ensure_ready=AsyncMock(return_value=True), predict=AsyncMock(return_value=(RunnerTerminalOutcome.SUCCEEDED, {"result": {"future_field": "preserved"}})), aclose=AsyncMock())
         self.processor = g01.AnalysisProcessor(
-            analysis_kind_ref="g01_fixture", interpreter_endpoints=(object(),),
+            analysis_kind_ref="g01_fixture", interpreter_endpoints=SimpleNamespace(retry_seconds=0),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
         self.availability, self.retry = AsyncMock(return_value=True), AsyncMock(return_value=True)
