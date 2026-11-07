@@ -75,6 +75,34 @@ class InterpreterRetirementError(RuntimeError):
         self.endpoints.release_interpretation(self.owner, self.run_task)
 
 
+def _owned_model_timeout(owner, task, failure):
+    """Only the original supervised HTTP timeout can await late retirement.
+
+    This is a protected, non-public classification. An accepted tool, caller
+    cancellation, unrelated exception or independent cleanup failure cannot
+    become a replacement interpretation or a terminal result.
+    """
+    from provider_core.chat_errors import ChatFailed
+    from provider_core.conversation import ConversationRetirementFailed
+    from provider_core.interpreter import Interpreter
+    from provider_core.transport_errors import ExchangeFailed
+
+    if (type(owner) is not Interpreter or type(failure) is not ConversationRetirementFailed
+            or owner.last_failure is not failure or not task.done() or task.cancelled()
+            or task.exception() is not failure or owner.accepted_result is not None
+            or not owner.failures):
+        return None
+    visit, request = owner.failures[-1]
+    if type(request) is not ChatFailed or request.reason != "exchange_failed":
+        return None
+    exchange = request.cause
+    if (type(exchange) is not ExchangeFailed or type(exchange.primary) is not TimeoutError
+            or exchange.caller_interruption is not None
+            or (exchange.interruption is not None and not isinstance(exchange.interruption, TimeoutError))):
+        return None
+    return visit, exchange
+
+
 class InterpretingSession:
     """Retain a delayed interpreter close on its original preparation task."""
 
@@ -203,6 +231,7 @@ async def interpret(
     provider_attempt_key: str | None = None,
     retain_interpretation: Callable[[object, asyncio.Task], None] | None = None,
     retain_diagnostic_failure: Callable[[Exception], None],
+    wait_for_interpreter_retirement: Callable[[InterpreterRetirementError], Awaitable[bool]] | None = None,
 ) -> InterpretationResult[T]:
     """Interpret one input using the shared model owner and provider admission."""
     from provider_core.conversation import ConversationRetirementFailed, independent_interruption_failure
@@ -359,18 +388,43 @@ async def interpret(
             report_failures()
             raise
         except BaseException as error:
+            owned_timeout = _owned_model_timeout(owner, task, error)
             try:
                 await owner.retire()
             except BaseException as cleanup:
                 report_failures()
                 deferred = True
-                if isinstance(error, ConversationRetirementFailed):
-                    raise InterpreterRetirementError(
+                if type(error) is ConversationRetirementFailed:
+                    retirement = InterpreterRetirementError(
                         core_failure_diagnostic(error, secrets=endpoints.secrets),
                         owner=owner, run_task=task, endpoints=endpoints,
-                    ) from BaseExceptionGroup("Interpreter retirement attempts failed.", [error, cleanup])
+                    )
+                    if (owned_timeout is not None and wait_for_interpreter_retirement is not None
+                            and type(cleanup) is ConversationRetirementFailed
+                            and cleanup.cause is error and cleanup.interruption_cause is None
+                            and await wait_for_interpreter_retirement(retirement)):
+                        visit, exchange = owned_timeout
+                        if (not owner.retirement_confirmed or exchange.cleanup_failures
+                                or _owned_model_timeout(owner, task, error) != owned_timeout):
+                            raise retirement from cleanup
+                        raise InterpreterUnavailable(
+                            InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+                            attempted_configuration_ids=tuple(
+                                name for name, _ in endpoints.identities[:visit]
+                            ),
+                        ) from error
+                    raise retirement from BaseExceptionGroup(
+                        "Interpreter retirement attempts failed.", [error, cleanup],
+                    )
                 raise error from cleanup
             accepted = owner.accepted_result
+            if owned_timeout is not None and owner.retirement_confirmed and not owned_timeout[1].cleanup_failures:
+                visit, _exchange = owned_timeout
+                report_failures()
+                raise InterpreterUnavailable(
+                    InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+                    attempted_configuration_ids=tuple(name for name, _ in endpoints.identities[:visit]),
+                ) from error
             if not isinstance(error, ConversationRetirementFailed) or accepted is None:
                 report_failures()
                 raise
