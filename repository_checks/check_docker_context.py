@@ -165,6 +165,85 @@ class DockerContextTests(unittest.TestCase):
             check=False,
         )
 
+    def test_installed_suite_reuses_one_exact_module_selector(self) -> None:
+        for goal, file, directory in (
+            ("test/unit", "test_process_operation_task_exit.py", "unit"),
+            ("test/integration", "test_interpreter_lane_isolation.py", "integration"),
+            ("check/container-posture", "test_wheel_download.py", "repository"),
+        ):
+            with self.subTest(goal=goal):
+                self.log.unlink(missing_ok=True)
+                result = self._make(goal, "DOCKER_CONTEXT=alpha", f"TEST={file}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                runs = [record["args"] for record in self._records()
+                        if "python-unit-test-runner" in record["args"]]
+                self.assertEqual(len(runs), 1, runs)
+                self.assertEqual(runs[0][-3:],
+                                 [f"/test-suites/{directory}", "--pattern", file])
+                self.assertEqual(
+                    {record["host"] for record in self._records()
+                     if record["args"][:2] != ["context", "ls"]},
+                    {self.alpha},
+                )
+
+    def test_unspecified_test_runs_the_complete_existing_suite(self) -> None:
+        for goal, directory in (
+            ("test/unit", "unit"),
+            ("test/integration", "integration"),
+            ("test/contract", "contract"),
+            ("check/container-posture", "repository"),
+        ):
+            with self.subTest(goal=goal):
+                self.log.unlink(missing_ok=True)
+                result = self._make(goal, "DOCKER_CONTEXT=alpha")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                runs = [record["args"] for record in self._records()
+                        if "python-unit-test-runner" in record["args"]]
+                self.assertEqual(len(runs), 1, runs)
+                self.assertEqual(runs[0][-1], f"/test-suites/{directory}")
+                self.assertNotIn("--pattern", runs[0])
+
+    def test_test_selector_refuses_invalid_and_foreign_modules_before_image_build(self) -> None:
+        for value in (
+            "",
+            "../test_process_operation_task_exit.py",
+            "tests/unit/test_process_operation_task_exit.py",
+            "test_*.py",
+            "test_not_in_unit.py",
+            "TEST_UNIT.py",
+        ):
+            with self.subTest(test=value):
+                self.log.unlink(missing_ok=True)
+                result = self._make("test/unit", "DOCKER_CONTEXT=alpha", f"TEST={value}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Cannot select a test", result.stderr)
+                self.assertFalse(any("compose" in record["args"] for record in self._records()),
+                                 "Bad selection initiated an image build or test runner")
+
+    def test_test_selector_rejects_aggregate_and_untrusted_environment(self) -> None:
+        aggregate = self._make("test", "DOCKER_CONTEXT=alpha",
+                               "TEST=test_process_operation_task_exit.py")
+        self.assertNotEqual(aggregate.returncode, 0)
+        self.assertIn("Cannot select a test", aggregate.stderr)
+        self.assertFalse(any("compose" in record["args"] for record in self._records()))
+
+        environment = self._environment()
+        environment["TEST"] = "test_process_operation_task_exit.py"
+        self.log.unlink(missing_ok=True)
+        result = self._make("test/unit", "DOCKER_CONTEXT=alpha", environment=environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("command line", result.stderr)
+        self.assertFalse(any("compose" in record["args"] for record in self._records()))
+
+    def test_test_selector_is_data_not_make_or_shell_syntax(self) -> None:
+        marker = self.root / "test-selector-executed"
+        value = f"$(shell touch {marker})"
+        result = self._make("test/unit", "DOCKER_CONTEXT=alpha", f"TEST={value}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Cannot select a test", result.stderr)
+        self.assertFalse(marker.exists())
+        self.assertFalse(any("compose" in record["args"] for record in self._records()))
+
     def test_explicit_context_pins_make_and_nested_cleanup_commands(self) -> None:
         environment = self._environment()
         # `$(shell ...)` can see variables from Make's original environment
