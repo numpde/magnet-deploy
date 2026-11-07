@@ -1,0 +1,55 @@
+Magnet-HC Section 6: archived evaluation evidence
+=================================================
+
+Checked: 2026-11-07. This is a compact recount of two archived
+Magnet E02 paired-branch generation v1 reports, not a new model run.
+Source repository: numpde/magnet; retained revision 15a1cbda47e47f7b7590a692ddef9e5def34ddc1.
+Source file identity below uses the Git blob SHA-1, not a model checkpoint checksum.
+Each blob can be retrieved at https://api.github.com/repos/numpde/magnet/git/blobs/<sha>.
+
+Shared evaluation:
+  Checkpoint: last-epoch=0001-val_loss_avg=0.287562.pt
+  Released checkpoint SHA-256: 8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375
+  Generation: do_sample=true, num_beams=1, num_return_sequences=10,
+    max_new_tokens=96, temperature=1, top_p=0.95, top_k=null, use_cache=true.
+  Both encoder branches generate for the same reference molecule with a common per-row seed.
+  Reference graphs supply the atom inventories for the spectral branch.
+  Each branch has 128 samples and 1,280 candidate slots; duplicates remain counted.
+  The archived scoring marks a hit when any candidate matches by RDKit molecular identity.
+  A match does not require an end-token in the v1 scorer.
+  Counts below are recomputed directly from samples[].branches[branch].candidates.
+
+NMRexp test panel:
+  Report Git blob: b8c042df53e6a25d8f923927cf0f53cc4940a116 (9424236 UTF-8 bytes)
+  Created UTC: 2026-08-19T12:22:28.824703+00:00
+  Audit code commit: 9c60675e564c7bd60107ee76fcaf08ce718c6b59
+  Sample selection: reservoir, n=128, seed=12345, selection_epoch=0
+  NMR-branch any-hit: strict=64/128; stereo-ignored=72/128.
+  GNN-branch any-hit: strict=114/128; stereo-ignored=118/128.
+  NMR candidate slots: RDKit-valid=1222/1280; with end-token=1279/1280; duplicate SMILES strings=23.
+  Matches without end-token: NMR=0; GNN=0.
+
+NMRBank external panel:
+  Report Git blob: 6ca9341a7bad54d9501f684d7cfa80f4439ba798 (9621548 UTF-8 bytes)
+  Created UTC: 2026-08-19T14:04:44.903407+00:00
+  Audit code commit: 76c08d9f03d12458bef10f8ccf4a1b675a3b0b01
+  Sample selection: seeded rejection without replacement, n=128, seed=12345.
+  Records examined=1027; accepted=128.
+  Exclusions: above_max_graph_nodes=130; duplicate_article=7; missing_required_field=78; multiple_components=46; present_in_nmrexp=51; stereochemical_smiles=236; unsupported_record=351.
+  Unique selected source lines SHA-256: a676a6e1b7880c626c6ae2803871233fd9729d4aac8a7869172fea11e11acb0b
+  Source archive SHA-256: 7a8877d63c65e108429189e21687d929e673be705994e8967ec872b933a37264
+  NMR-branch any-hit: strict=33/128; stereo-ignored=34/128.
+  GNN-branch any-hit: strict=111/128; stereo-ignored=111/128.
+  NMR candidate slots: RDKit-valid=1116/1280; with end-token=1279/1280; duplicate SMILES strings=13.
+  Matches without end-token: NMR=0; GNN=0.
+
+Important boundaries:
+  The any-hit rates are per molecule, not per draw; duplicates consume candidate slots.
+  The GNN branch receives reference connectivity and is not an NMR-elucidation baseline.
+  NMRBank excludes overlap with the retained NMRexp structure catalogue modulo stereochemistry.
+  The two panels have different inclusion criteria and are not matched cohorts.
+  End-token gating would not change these recorded any-hit numerators;
+  the reports nevertheless do not establish the completion-gated per-draw
+  self-recovery diagnostic defined in Magnet-HC Section 4.
+  The original large report blobs remain authoritative. This note preserves
+  only metadata and aggregate checks, not proprietary/raw spectral records.
