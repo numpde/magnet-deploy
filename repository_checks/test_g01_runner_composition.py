@@ -188,18 +188,20 @@ class G01RunnerCompositionTests(unittest.TestCase):
             (5, "projected_atom_mapped_cxsmiles", _PRIVATE + "-changed"),
             (18, "h_atom_indices", [2]),
         ):
-            with self.subTest(request_id=request_id, field=field), self.assertRaises(AssertionError) as caught:
-                self._run_main(change_at=(request_id, field, replacement))
-            self.assertIn("atom correspondence", str(caught.exception))
-            self.assertNotIn(_PRIVATE, "".join(traceback.format_exception(caught.exception)))
+            with self.subTest(request_id=request_id, field=field):
+                with self.assertRaises(AssertionError) as caught:
+                    self._run_main(change_at=(request_id, field, replacement))
+                self.assertIn("atom correspondence", str(caught.exception))
+                self.assertNotIn(_PRIVATE, "".join(traceback.format_exception(caught.exception)))
 
     def test_execution_failure_is_not_success_or_loaded_rejection(self) -> None:
         for request_id in (1, 7):
-            with self.subTest(request_id=request_id), self.assertRaises(AssertionError) as caught:
-                self._run_main(fail_at=request_id)
-            message = "".join(traceback.format_exception(caught.exception))
-            self.assertIn(f"request {request_id}", message)
-            self.assertNotIn(_PRIVATE, message)
+            with self.subTest(request_id=request_id):
+                with self.assertRaises(AssertionError) as caught:
+                    self._run_main(fail_at=request_id)
+                message = "".join(traceback.format_exception(caught.exception))
+                self.assertIn(f"request {request_id}", message)
+                self.assertNotIn(_PRIVATE, message)
 
     def test_cleanup_omission_is_not_hidden_by_fixture_cleanup(self) -> None:
         with patch.object(_PROCESSOR.UnixRunnerBackend, "aclose", return_value=None):
@@ -222,11 +224,12 @@ class G01RunnerCompositionTests(unittest.TestCase):
             (13, "ForwardInference: cannot predict: graph_atoms=485 exceeds "
                  "self.max_graph_atoms=1600 after hydrogen projection."),
         ):
-            with self.subTest(request_id=request_id), self.assertRaises(AssertionError) as caught:
-                self._run_main(rejection_at=(request_id, diagnostic))
-            message = "".join(traceback.format_exception(caught.exception))
-            self.assertIn("terminal rejection", message)
-            self.assertNotIn("private-g01-runtime-rejection-marker", message)
+            with self.subTest(request_id=request_id):
+                with self.assertRaises(AssertionError) as caught:
+                    self._run_main(rejection_at=(request_id, diagnostic))
+                message = "".join(traceback.format_exception(caught.exception))
+                self.assertIn("terminal rejection", message)
+                self.assertNotIn("private-g01-runtime-rejection-marker", message)
 
     def _run_main(self, *, change_at=None, fail_at=None, rejection_at=None):
         """Run real frames and retain independent foreground/peer failures."""
