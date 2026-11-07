@@ -662,7 +662,7 @@ $(INSTALLED_TEST_TARGETS): check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner "/test-suites/$(TEST_SUITE)"
 
-test/focused: check/test-image
+test/focused:
 	@$(NON_ROOT_GUARD); \
 	[[ "$FOCUSED_TEST_SUITE_ORIGIN" == "command line" && \
 	   "$FOCUSED_TEST_FILE_ORIGIN" == "command line" ]] || { \
@@ -675,6 +675,7 @@ test/focused: check/test-image
 	[[ "$FOCUSED_TEST_FILE_INPUT" =~ ^test_[A-Za-z0-9_]+\.py$ ]] || { \
 		printf "%s\n" "Cannot select a focused test: TEST_FILE must be one test_*.py filename, not a path or glob." >&2; exit 2; \
 	}; \
+	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
 	$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner \
 		"/test-suites/$FOCUSED_TEST_SUITE_INPUT" --pattern "$FOCUSED_TEST_FILE_INPUT"
 
