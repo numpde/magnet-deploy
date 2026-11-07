@@ -1,0 +1,216 @@
+"""Require an unretired SDK HTTP child to hold only its original analysis lane.
+
+The real provider-core Interpreter, AttemptController, feed and delivery
+owners are retained. A scripted transport substitutes for the supervised
+HTTP child so its exit can be withheld beyond the normal retirement cap.
+No scientific backend or model transport is repeated to repair that exit.
+"""
+
+import asyncio
+from dataclasses import replace
+from pathlib import Path
+import ssl
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from provider_core.chat import ChatEndpoint, ChatEndpointSpec
+from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
+from provider_core.transport_errors import ExchangeFailed
+
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.analysis_lane_service import _admit_serially
+from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec, bind_openai_chat_endpoints
+from magnet_provider.provider_pacing import paced_wait
+from magnet_provider.provider_status import ProviderStatusBoard, ProviderHoldStatus
+from magnet_provider.provider_supervision import run_process_operations
+from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
+
+from test_live_attempt_controller import ORIGIN, PROVIDER, _DeliveryTransport
+from test_prose_service_outage import LaneScenario, interpretation_reply
+
+
+class _ChildState:
+    def __init__(self):
+        self.entered = asyncio.Event()
+        self.exited = asyncio.Event()
+        self.created = []
+        self.failures = []
+
+
+class _ScriptedChildTransport:
+    """Model a single owned HTTP child that can exit after its initial refusal."""
+
+    def __init__(self, *, delayed_exit, state):
+        self.delayed_exit = delayed_exit
+        self.state = state
+        self.owner = None
+        self.last_failure = None
+
+    @property
+    def retirement_confirmed(self):
+        return not self.delayed_exit or self.state.exited.is_set()
+
+    async def exchange_decoded(self, request, *, maximum_bytes, error_maximum_bytes, owner, not_after):
+        if self.owner is not None:
+            raise AssertionError("One SDK HTTP child attempted a second exchange")
+        self.owner = owner
+        if not self.delayed_exit:
+            return SimpleNamespace(status=200, headers=(), body=interpretation_reply())
+        self.last_failure = ExchangeFailed(
+            "The scripted model child exceeded its original deadline.",
+            primary=TimeoutError("The original model request timed out."),
+        )
+        # This describes an owned exit pending beyond the fixed cleanup grace.
+        self.last_failure.cleanup_failures = (TimeoutError("Original child exit pending."),)
+        self.state.entered.set()
+        raise self.last_failure
+
+    async def retire(self, *, owner):
+        if owner is not self.owner:
+            raise AssertionError("Interpreter retirement changed HTTP child owner")
+        if not self.retirement_confirmed:
+            raise self.last_failure
+        if self.last_failure is not None:
+            self.last_failure.cleanup_failures = ()
+
+
+class _Factory:
+    state = None
+    requests = {}
+
+    def __init__(self, *, spec, trust, request_bytes, response_bytes,
+                 retirement_seconds, proxy_socket=None, error_response_bytes=None):
+        self.spec = spec
+        self.request_bytes = request_bytes
+        self.response_bytes = response_bytes
+        self.error_response_bytes = error_response_bytes
+        self.context_bytes = request_bytes - 8192
+
+    def __call__(self, *, exchange_seconds, connect_seconds):
+        count = self.requests.get(self.spec.configuration_id, 0)
+        self.requests[self.spec.configuration_id] = count + 1
+        held = self.spec.configuration_id == "faulted" and count == 0
+        transport = _ScriptedChildTransport(delayed_exit=held, state=self.state)
+        self.state.created.append((self.spec.configuration_id, transport))
+        return ChatEndpoint(self.spec, transport=transport,
+            request_bytes=self.request_bytes, response_bytes=self.response_bytes,
+            error_response_bytes=self.error_response_bytes)
+
+
+class _Delivery(_DeliveryTransport):
+    async def exchange(self, request, *, maximum_bytes, owner):
+        response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
+        scenario = self.scenario
+        if sum(item.startswith("ack:") for item in scenario.order) == len(scenario.inputs):
+            scenario.completed.set()
+        return response
+
+
+class _Lane(LaneScenario):
+    def __init__(self, directory, endpoints, jobs):
+        super().__init__(directory, endpoints, len(jobs), drain_all=True)
+        self.inputs = {job: b"Reviewed proton and carbon spectra." for job in jobs}
+        self.completed = asyncio.Event()
+
+    def delivery(self):
+        delivery = DeliveryClient(
+            DeliveryEndpoint(ORIGIN, PROVIDER, Path("/tmp/fixture.sock")),
+            exchange_seconds=1, retirement_seconds=1,
+        )
+        delivery._transport = _Delivery(self)
+        self.deliveries.append(delivery)
+        return delivery
+
+
+def _endpoints(label):
+    spec = OpenAIChatEndpointSpec(
+        endpoint=ChatEndpointSpec(
+            configuration_id=label, model="local-fixture", url="https://example.test/chat/completions",
+            api_key="fixture-only", reasoning_effort=None,
+        ),
+        trust=ssl.create_default_context(),
+    )
+    return bind_openai_chat_endpoints(
+        (spec,),
+        submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
+        submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+        report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
+    )
+
+
+class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_late_child_exit_recovers_original_attempt_without_blocking_sibling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "faulted").mkdir()
+            (root / "healthy").mkdir()
+            state = _ChildState()
+            _Factory.state, _Factory.requests = state, {}
+            with patch("provider_core.chat.ChatEndpointFactory", _Factory):
+                faulted_endpoints, healthy_endpoints = _endpoints("faulted"), _endpoints("healthy")
+            faulted = _Lane(root / "faulted", faulted_endpoints, ("job:fault", "job:resumed"))
+            healthy = _Lane(root / "healthy", healthy_endpoints,
+                            ("job:healthy-first", "job:healthy-next"))
+            stop = asyncio.Event()
+            board = ProviderStatusBoard(root / "status", ("faulted", "healthy"), stop)
+            for label, scenario in (("faulted", faulted), ("healthy", healthy)):
+                scenario.status = board
+                identity = AnalysisImplementationIdentity(label, scenario.processor.analysis_kind_ref)
+                scenario.lane = replace(scenario.lane,
+                    configured=replace(scenario.lane.configured,
+                        implementation=replace(scenario.lane.configured.implementation, identity=identity)))
+
+            def serve(scenario):
+                async def work(pacer):
+                    return await _admit_serially(
+                        lane=scenario.lane, intake_api=scenario.intake,
+                        new_attempt_api=scenario.api, new_delivery_client=scenario.delivery,
+                        claims=scenario.claims, retain_controller=scenario.controllers.append,
+                        status_board=board, forced_shutdown=scenario.forced, pace=pacer,
+                    )
+                return work
+
+            lane_tasks = (
+                ("faulted", serve(faulted)),
+                ("healthy", serve(healthy)),
+            )
+            group = asyncio.create_task(run_process_operations(
+                paced_wait, operations=lane_tasks, stop_event=stop,
+            ))
+            try:
+                await asyncio.wait_for(state.entered.wait(), 6)
+                await asyncio.wait_for(healthy.completed.wait(), 6)
+                self.assertFalse(group.done(), "Unretired interpreter stopped sibling service")
+                self.assertFalse(stop.is_set())
+                self.assertEqual(len(faulted.controllers), 1)
+                self.assertEqual(["start:job:fault"],
+                                 [item for item in faulted.order if item.startswith("start:")])
+                self.assertEqual(2, len(healthy.backend.generated))
+                self.assertEqual([], faulted.backend.generated)
+                self.assertEqual("unready:interpreter_retirement\n", (root / "status").read_text())
+                state.exited.set()
+                await asyncio.wait_for(faulted.completed.wait(), 6)
+                self.assertEqual(
+                    [item for item in faulted.order if item.startswith(("start:", "ack:"))],
+                    ["start:job:fault", "ack:job:fault", "start:job:resumed", "ack:job:resumed"],
+                )
+                self.assertEqual(2, len(faulted.controllers))
+                self.assertEqual(1, len(faulted.backend.generated))
+                self.assertEqual(0, len(faulted.claims.live_owners()))
+                self.assertEqual(0, len(healthy.claims.live_owners()))
+                self.assertTrue(all(controller.shutdown_ready for controller in
+                                    (*faulted.controllers, *healthy.controllers)))
+                reports = [request for delivery in faulted.deliveries
+                           for request in delivery._transport.requests]
+                self.assertEqual(["fail", "complete"],
+                    [request.url.path.split("/")[-2] for request in reports])
+                self.assertEqual(1, _Factory.requests["faulted"] - 1,
+                    "The recovered Job must not resend the first interpretation request")
+            finally:
+                stop.set()
+                state.exited.set()
+                await asyncio.wait_for(asyncio.gather(group, return_exceptions=True), 12)
+                await faulted_endpoints.retire()
+                await healthy_endpoints.retire()
