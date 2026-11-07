@@ -16,6 +16,8 @@
   computational \NMR workflows and molecule-aware structure generation}
 % Match protein-pharm: put the dynamic date in the right-aligned author footnote,
 % not as a separate line below the title.
+% TODO (authorship): Confirm authors, affiliations and correspondence with
+% the contributors before submission; do not infer this metadata from code.
 \author{[Authors to be finalized]%
   \thanks{[Affiliations and correspondence to be finalized]\hfill\textcolor{gray}{\today}}}
 \date{}
@@ -493,7 +495,10 @@ the union of their continuations.%
 
 The continuation graph determines the next-token alternatives, not their probabilities.
 %
-The original construction normalized sampled outgoing-edge counts.
+The original construction normalized sampled outgoing-edge counts,
+and earlier training already used its per-prefix probability tables
+as distributional targets.%
+\codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
 %
 Magnet-CHF assigns equal target probability to each distinct next token
 and zero to the remaining vocabulary tokens, without using suffix frequencies
@@ -1449,6 +1454,10 @@ have not been established.
 % exact dependency versions and the checkpoint-selection rule, and state
 % which historical training artifacts cannot be reconstructed.
 
+% TODO (final production check): Compile the complete manuscript with
+% XeLaTeX/Biber and inspect the rendered PDF, especially landscape Table 1,
+% architecture-figure legibility, long digests/URLs, equations and references.
+% Source-level reference checks do not establish page/layout correctness.
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
 
