@@ -1113,9 +1113,10 @@ Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
 %
 A candidate string must parse as an RDKit molecule. The archived
-comparator adds explicit hydrogens before computing registration hashes:
-\texttt{HashScheme.ALL\_LAYERS} for exact identity and
-\texttt{HashScheme.STEREO\_INSENSITIVE\_LAYERS} for stereo-ignored identity.%
+comparator adds explicit hydrogens before computing registration hashes,
+using \texttt{RegistrationHash.HashScheme} with \texttt{ALL\_LAYERS}
+for exact identity and \texttt{STEREO\_INSENSITIVE\_LAYERS}
+when stereochemistry is ignored.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
 %
 The report provenance does not record the runtime RDKit version.
