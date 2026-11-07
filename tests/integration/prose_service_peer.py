@@ -62,7 +62,10 @@ class ProseServicePeer:
             body = await reader.readexactly(length)
             self.requests.append(ProseRequest(monotonic(), body))
             self.received.set()
-            status, extra_headers, response = self.reply(body)
+            reply = self.reply(body)
+            if asyncio.iscoroutine(reply):
+                reply = await reply
+            status, extra_headers, response = reply
             writer.write(f"HTTP/1.1 {status} Test response\r\n".encode()
                 + b"Content-Type: application/json\r\nConnection: close\r\n"
                 + b"".join(name + b": " + value + b"\r\n" for name, value in extra_headers)

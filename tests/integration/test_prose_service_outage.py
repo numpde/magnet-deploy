@@ -219,6 +219,71 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 3)
                         await endpoints.retire()
 
+    async def test_blocked_model_exchange_does_not_block_a_healthy_lane(self):
+        """The supervised SDK request waits independently of another lane's work."""
+        release_stalled_reply = asyncio.Event()
+
+        async def stalled_reply(_body):
+            await release_stalled_reply.wait()
+            return 200, (), interpretation_reply()
+
+        def bind(peer, configuration_id):
+            return bind_openai_chat_endpoints((OpenAIChatEndpointSpec(
+                endpoint=ChatEndpointSpec(
+                    configuration_id=configuration_id, model="local-prose-test-model",
+                    url=peer.url, api_key="fixture-key", reasoning_effort=None,
+                ),
+                trust=https_trust(peer.ca, label="Magnet independent prose test service"),
+            ),),
+                submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
+                submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
+
+        async with ProseServicePeer(stalled_reply) as stalled_peer, ProseServicePeer(
+            lambda _body: (200, (), interpretation_reply())
+        ) as healthy_peer:
+            stalled_endpoints = bind(stalled_peer, "stalled")
+            healthy_endpoints = bind(healthy_peer, "healthy")
+            with tempfile.TemporaryDirectory() as directory:
+                stalled_dir = Path(directory) / "stalled"
+                healthy_dir = Path(directory) / "healthy"
+                stalled_dir.mkdir()
+                healthy_dir.mkdir()
+                stalled = LaneScenario(stalled_dir, stalled_endpoints, 1, drain_all=True)
+                healthy = LaneScenario(healthy_dir, healthy_endpoints, 1, drain_all=True)
+                stalled.processor._interpretation_timeout_seconds = 15
+                healthy.processor._interpretation_timeout_seconds = 5
+                healthy.inputs = {"job:healthy": next(iter(healthy.inputs.values()))}
+                waiting = asyncio.create_task(stalled.run_lane())
+                running = None
+                try:
+                    await asyncio.wait_for(stalled_peer.received.wait(), 4)
+                    running = asyncio.create_task(healthy.run_lane())
+                    self.assertEqual(0, await asyncio.wait_for(asyncio.shield(running), 9))
+                    self.assertFalse(waiting.done(), "A stalled model should retain only its own lane")
+                    self.assertEqual(1, len(healthy.backend.generated))
+                    self.assertEqual(0, len(stalled.backend.generated))
+                    self.assertEqual(1, len(healthy_peer.requests))
+                    self.assertEqual(["ack:job:healthy"],
+                                     [event for event in healthy.order if event.startswith("ack:")])
+                    self.assertEqual((), healthy.claims.live_owners())
+                    self.assertTrue(all(owner.shutdown_ready for owner in healthy.controllers))
+                    release_stalled_reply.set()
+                    self.assertEqual(0, await asyncio.wait_for(asyncio.shield(waiting), 9))
+                    self.assertEqual(1, len(stalled.backend.generated))
+                    self.assertEqual((), stalled.claims.live_owners())
+                    self.assertTrue(all(owner.shutdown_ready for owner in stalled.controllers))
+                finally:
+                    release_stalled_reply.set()
+                    stalled.status.stop_event.set()
+                    healthy.status.stop_event.set()
+                    tasks = [waiting]
+                    if running is not None:
+                        tasks.append(running)
+                    await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 10)
+                    await stalled_endpoints.retire()
+                    await healthy_endpoints.retire()
+
     async def _run_outage(self, backlog, *, drain_all=False):
         retry_after_seconds, outage_seconds = 1, 2.2
         restored, restored_at = asyncio.Event(), None
