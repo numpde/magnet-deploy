@@ -144,33 +144,63 @@ _BOOT_CLOSE_PROGRAM = textwrap.dedent('''
 _PHASE_PROGRAM = textwrap.dedent('''
     import importlib, sys
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import AsyncMock, Mock, patch
     sys.path.insert(0, '/test-suites/unit')
     from test_e01_e02_live_sessions import _admission
     from magnet_provider import provider_process
     label = sys.argv[2]
-    binding, session_name = {
-        'e01': ('e_01_jvae_nmrexp', '_E01Session'),
-        'e02': ('e_02_ch_nmrexp', '_E02Session'),
-        'g01': ('g_01_nmr_forward', '_G01Session'),
+    binding = {
+        'e01': 'e_01_jvae_nmrexp',
+        'e02': 'e_02_ch_nmrexp',
+        'g01': 'g_01_nmr_forward',
     }[label]
     processor = importlib.import_module('magnet_provider_bindings.' + binding + '.processor')
     identity = importlib.import_module('magnet_provider_bindings.' + binding + '.identity')
     fatal = (SystemExit if sys.argv[1] == 'SystemExit' else KeyboardInterrupt)('PRIVATE_PHASE_FATAL')
+
     async def run_provider(product, path, *, maximum_shutdown_drain_seconds):
         acknowledged, instructions = _admission(identity.ANALYSIS_KIND_REF)
-        async def interpret(request, *phase_authority, retain_interpretation, retain_diagnostic_failure):
-            assert request.job_input is instructions
-            assert request.provider_attempt_key == 'session-test-key'
-            assert callable(retain_interpretation)
-            raise fatal
-        session = getattr(processor, session_name)(SimpleNamespace(_interpret_request=interpret), object(), AsyncMock(), AsyncMock())
+        # Exercise the real product adapter, including its retained interpreter
+        # callback contract. Only the shared model interpretation is injected.
+        backend = Mock(ensure_ready=AsyncMock(), validate_model_input=AsyncMock(),
+                       generate=AsyncMock(), predict=AsyncMock(), aclose=AsyncMock())
+        endpoints = SimpleNamespace(retry_seconds=0)
+        if label == 'g01':
+            analysis = processor.AnalysisProcessor(
+                analysis_kind_ref=identity.ANALYSIS_KIND_REF,
+                interpreter_endpoints=endpoints, interpretation_timeout_seconds=1,
+                runner_backend=backend,
+            )
+        else:
+            adapter = (processor.E01AnalysisProcessor if label == 'e01'
+                       else processor.AnalysisProcessor)
+            analysis = adapter(
+                interpreter_endpoints=endpoints, interpretation_timeout_seconds=1,
+                generation_backend=backend,
+            )
+        session = analysis.create_session(
+            authority=object(), report_availability=AsyncMock(),
+            wait_before_retry=AsyncMock(),
+        )
+        shared_interpretation = AsyncMock(side_effect=fatal)
         try:
-            await session.prepare(acknowledged, instructions, report_condition=AsyncMock())
+            with patch.object(processor, 'interpret', new=shared_interpretation):
+                await session.prepare(acknowledged, instructions, report_condition=AsyncMock())
         finally:
             await session.retire()
             print('PHASE_JOINED_' + label, file=sys.stderr, flush=True)
+            assert session._request.job_input is instructions
+            shared_interpretation.assert_awaited_once()
+            kwargs = shared_interpretation.await_args.kwargs
+            assert kwargs['provider_attempt_key'] == 'session-test-key'
+            assert callable(kwargs['retain_interpretation'])
+            assert callable(kwargs['retain_diagnostic_failure'])
+            assert callable(kwargs['wait_for_interpreter_retirement'])
+            backend.validate_model_input.assert_not_awaited()
+            backend.generate.assert_not_awaited()
+            backend.predict.assert_not_awaited()
         return 0
+
     with patch.object(provider_process, '_run_provider', run_provider):
         raise SystemExit(provider_process.main(None, [
             'run', '/unused', '--maximum-shutdown-drain-seconds', '2',
