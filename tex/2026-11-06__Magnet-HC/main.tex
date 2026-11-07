@@ -2,9 +2,9 @@
 % !TEX encoding = UTF-8 Unicode
 %
 % Magnet-HC manuscript skeleton.
-% Build from this directory (requires Inkscape on PATH):
-% latexmk -xelatex -shell-escape -outdir=out main.tex
-% Shell escape runs Inkscape for the trusted SVG; generated PDFs stay in out/.
+% Build from this directory: latexmk -xelatex -outdir=out main.tex
+% Tracked vector PDFs accompany the editable SVGs; no shell escape is needed.
+% After editing an SVG, re-export the corresponding PDF with Inkscape.
 % Preamble: preamble.tex; bibliography: references.bib (Biber).
 %
 \documentclass[10pt,notitlepage,oneside,dvipsnames]{article}
@@ -450,12 +450,12 @@ fitted on a 10\% hash subset of the training partition, including molecules
 reporting only one of the two nuclei.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
 %
-Midpoints, integrals, frequencies and coupling positions use mean--standard-deviation
-scaling; interval widths use root-mean-square scaling without centering.%
+Midpoints, integrals, frequencies and couplings use z-score scaling.
+Interval widths use root-mean-square scaling without centering.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
 %
-Missing and invalid fields use distinct learned vectors instead of numeric
-values; absent coupling positions contribute zero.%
+Missing and invalid fields use separate learned vectors. Absent coupling
+positions contribute zero.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L257}
 
 \subsection{From peak sets to decoder features}
@@ -516,9 +516,9 @@ The training and inference routes are summarized in \Fig{f:architecture}
 \clearpage
 \begin{figure}[p!]
   \centering
-  \includesvg[width=\linewidth]{figures/architecture-training}
+  \includegraphics[width=\linewidth]{figures/architecture-training.pdf}
   \par\bigskip
-  \includesvg[width=\linewidth]{figures/architecture-inference}
+  \includegraphics[width=\linewidth]{figures/architecture-inference.pdf}
   \caption{%
     Magnet-HC training and \NMR-conditioned generation.
     \textbf{Top: training.} The graph and spectral routes train one shared decoder in
@@ -713,9 +713,8 @@ The release manifest identifies the resolved configuration, the
 
 The input dataset is \NMRexp v2~\cite[Files, v2]{Wang2025NMRexpData}.
 %
-Training continuation records and the retained source/configuration audit
-document the model's ancestry, although some intermediate checkpoints
-are unavailable and cumulative exposure cannot be independently reconstructed.%
+The training journal records the checkpoint ancestry. Some intermediate
+checkpoints are unavailable, so cumulative exposure cannot be verified.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 
 The paired-evaluation scripts and original per-sample reports are preserved
