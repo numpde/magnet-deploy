@@ -85,6 +85,11 @@ molecules consistent with those observations.
 The tasks require different inputs: atom-resolved geometry, a
 molecular graph, unassigned peak annotations or a sampled spectrum.
 %
+For a researcher comparing candidate structures against measurements,
+the available methods need not accept the same evidence or return
+scores with the same meaning. A common execution interface can preserve
+those distinctions, but does not by itself establish molecular identity.
+%
 Recent approaches span chemical-shift predictors, neural structure
 generators and spectrum-guided search~\cite{Jin2026NMRNet,Xu2026NMRPeak,Mirza2026SECS}.
 %
@@ -138,9 +143,14 @@ The evaluations use reference-derived atom inventories and prepared
 peak annotations, and do not measure the Hub's free-text interpretation
 or end-to-end service accuracy.
 %
-Thus the paper documents the available analysis workflows and reports
-the experimental behaviour of one integrated, inventory-conditioned
-structure generator, with those two forms of evidence kept distinct.
+The contributions are distinct: the Hub documents an interface to
+independent scientific providers; \GRIMACE supplies molecule-preserving
+next-token alternatives for training; and Magnet-CHF implements
+graph-conditioned and spectral-conditioned training of a shared decoder.
+%
+Only Magnet-CHF's prepared-input recovery is evaluated quantitatively
+here. Neither a gain from the training choices nor end-to-end scientific
+accuracy of the Hub has been established.
 
 \section{NMR Hub}
 \label{s:platform}
@@ -369,7 +379,6 @@ measurements as missing.
 The input policy uses zero formal charge where no atom charge was
 reported; it does not infer the internal distribution of formal charges
 from a molecular formula.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
 The deployed textual interpretation step is absent from the
@@ -393,6 +402,11 @@ perform a validated cross-provider consensus.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
+% TODO (worked Hub example): Document one complete, reproducible user-like
+% submission and its interpreted scientific inputs, compatible provider
+% methods, returned outputs and limits of comparison. Supply an accessible
+% deployment or demonstrator; do not substitute a hypothetical job trace.
+%
 \section{\GRIMACE: molecule-aware \SMILES continuations}
 \label{s:grimace}
 
@@ -593,7 +607,7 @@ atom-wise formal-charge identities.
 %
 In the archived evaluation panels, 8/128 \NMRexp and 10/128 NMRBank
 reference inventories contain at least one nonzero formal-charge identity.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/265dd65080db312ff8dea3b6ecad844516127891/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 For an unknown sample, the inventory must be supplied or constructed from
 reported composition and charge facts; the model does not infer it.
@@ -1019,7 +1033,7 @@ Of the \num{128} selected \NMRexp references, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
 structures with such notation, which does not imply that all accepted
 NMRBank molecules are achiral.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/265dd65080db312ff8dea3b6ecad844516127891/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 % TODO (generalization and benchmarking): Audit training--evaluation
 % molecular overlap under both stereochemistry-sensitive and stereo-ignored
@@ -1052,12 +1066,18 @@ atom inventory, but no reference connectivity; the graph route receives
 the reference molecular graph.
 %
 The historical reports store each ten-candidate pool in an intended
-likelihood ranking. In the inspected scoring path, post-termination
-padding can distort this order in mixed-length batches; the historical
-rank cutoffs have not been validated.
+likelihood ranking. The inspected scoring path can include post-termination
+padding scores, distorting the order in mixed-length batches.
 %
 We therefore report only order-invariant ten-candidate pool statistics.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
+%
+% TODO (clean ranking evaluation): Fix the non-beam transition-score
+% aggregation to ignore post-EOS PAD positions (without multiplying 0 by
+% negative infinity). Verify mixed-length cases against manual scores.
+% Then rerun and archive scored candidate sets, explicitly distinguishing
+% ranking k candidates from a ten-draw pool versus generation with k draws.
+% Do not restore k<10 figures from the historically ordered JSON reports.
 
 % TODO (spectral information baseline): Train and evaluate a matched
 % inventory-only baseline with peak information withheld, not merely masked
@@ -1125,7 +1145,7 @@ on \NMRexp and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
 %
 This differs from the per-molecule ten-candidate any-hit measure
 (\S\ref{s:self-recovery}).%
-\codelink{https://github.com/numpde/magnet-deploy/blob/265dd65080db312ff8dea3b6ecad844516127891/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \begin{table}[htbp]
   \centering
@@ -1153,28 +1173,10 @@ This differs from the per-molecule ten-candidate any-hit measure
   \label{t:recovery}
 \end{table}
 
-The stored candidate order does not establish a validated top-$k$
-ranking for $k<10$; previously reported first-position and short-prefix
-hits are therefore withdrawn pending corrected scoring and rescoring
-of the archived candidate pools.
+The archived candidate order does not establish a validated top-$k$
+ranking for $k<10$; those order-dependent recovery figures are withheld.
 %
 The ten-candidate any-hit rates in \Tab{t:recovery} do not depend on rank.
-%
-In the paired exact ten-candidate outcomes, the counts for
-(both graph and \NMR, graph only, \NMR only, neither) were
-$(61,53,3,11)$ for \NMRexp and $(33,78,0,17)$ for NMRBank.
-%
-In particular, three \NMRexp references were recovered from peaks but
-not from the graph within ten samples; graph recovery is not a
-per-molecule upper bound on \NMR recovery.
-%
-Among references with nonzero atom formal-charge identities, exact
-\NMR recovery was 4/8 (\NMRexp) and 0/10 (NMRBank);
-among references with exclusively zero atom formal-charge identities
-it was 60/120 and 33/118, respectively.
-%
-These are reference-derived-inventory subgroups, not experiments with
-formula-only inputs or matched evaluation populations.
 %
 Among the \num{1280} \NMR-generated candidate slots in each panel,
 \num{1222} (\SI{95.5}{\percent}) and \num{1116}
@@ -1190,7 +1192,7 @@ recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
 These intervals describe nominal finite-panel precision, not
 uncertainty from training variation, reference errors or unmatched
 panel selection.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/265dd65080db312ff8dea3b6ecad844516127891/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
@@ -1380,11 +1382,16 @@ sampling policies and independently recounted outcomes.%
 %
 A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
 the two original JSON report blobs in \NMRexp/NMRBank order,
-checks their Git blob identities, and prints the candidate-set,
-per-draw, validity, inventory and uncertainty statistics presented here.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/541893bf75d9914441065588ab4c312917acd35f/tex/2026-11-06__Magnet-CHF/recount_reports.py}
+checks their Git blob identities, and recounts the recorded
+ten-candidate hit flags, per-draw matches, validity, inventory and
+uncertainty statistics.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/1de85d86ddd09dc4ab9b90574da43554d7c6c7d2/tex/2026-11-06__Magnet-CHF/recount_reports.py}
 %
 It can be run without model weights or a GPU once the reports have been obtained.
+%
+It authenticates and aggregates stored results; it does not independently
+recompute RDKit molecular identity, regenerate candidates or reproduce
+training. These are separate levels of reproducibility.
 
 At present, the cited Magnet training and archived evaluation repositories,
 and the Hub's API/GUI implementation repositories, are private.
