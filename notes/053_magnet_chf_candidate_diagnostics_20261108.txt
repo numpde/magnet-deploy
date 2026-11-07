@@ -134,8 +134,7 @@ and a new verified evaluation that records the scoring evidence.
 Reproduction using locally retrieved original blobs
 ----------------------------------------------------
 The executable Python 3 standard-library recounter is
-  tex/2026-11-06__Magnet-CHF/recount_reports.py
-as revised on tex at commit 1de85d86ddd09dc4ab9b90574da43554d7c6c7d2.
+  tex/2026-11-06__Magnet-CHF/scripts/recount_reports.py
 With read access to the private original report blobs, retrieve them without
 JSON reserialization (for example, git cat-file blob <sha> > <panel>.json),
 then run:
