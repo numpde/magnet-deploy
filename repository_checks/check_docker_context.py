@@ -235,6 +235,16 @@ class DockerContextTests(unittest.TestCase):
         self.assertIn("command line", result.stderr)
         self.assertFalse(any("compose" in record["args"] for record in self._records()))
 
+    def test_removed_dual_selector_is_rejected_without_running_suite(self) -> None:
+        for argument in ("TEST_SUITE=unit",
+                         "TEST_FILE=test_process_operation_task_exit.py"):
+            with self.subTest(argument=argument):
+                self.log.unlink(missing_ok=True)
+                result = self._make("test/unit", "DOCKER_CONTEXT=alpha", argument)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("TEST_SUITE and TEST_FILE were retired", result.stderr)
+                self.assertFalse(any("compose" in record["args"] for record in self._records()))
+
     def test_test_selector_is_data_not_make_or_shell_syntax(self) -> None:
         marker = self.root / "test-selector-executed"
         value = f"$(shell touch {marker})"
