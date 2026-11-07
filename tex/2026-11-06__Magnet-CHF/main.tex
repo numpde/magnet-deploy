@@ -85,10 +85,11 @@ molecules consistent with those observations.
 The tasks require different inputs: atom-resolved geometry, a
 molecular graph, unassigned peak annotations or a sampled spectrum.
 %
-For a researcher comparing candidate structures against measurements,
-the available methods need not accept the same evidence or return
-scores with the same meaning. A common execution interface can preserve
-those distinctions, but does not by itself establish molecular identity.
+For a researcher interpreting unassigned \IH/\IC peak annotations
+from one compound, structure generators and forward predictors need
+not accept the same evidence or return scores with the same meaning.
+A common execution interface preserves those distinctions, but does
+not by itself establish molecular identity.
 %
 Recent approaches span chemical-shift predictors, neural structure
 generators and spectrum-guided search~\cite{Jin2026NMRNet,Xu2026NMRPeak,Mirza2026SECS}.
@@ -143,14 +144,16 @@ The evaluations use reference-derived atom inventories and prepared
 peak annotations, and do not measure the Hub's free-text interpretation
 or end-to-end service accuracy.
 %
-The contributions are distinct: the Hub documents an interface to
-independent scientific providers; \GRIMACE supplies molecule-preserving
-next-token alternatives for training; and Magnet-CHF implements
-graph-conditioned and spectral-conditioned training of a shared decoder.
+The contributions are distinct: the Hub exposes independently implemented
+methods through common interfaces; earlier \GRIMACE work already
+represented alternative next tokens and used distributional supervision;
+here the writer obtains alternatives directly from the molecular graph,
+and Magnet-CHF trains a shared decoder with uniform distinct-token targets.
 %
-Only Magnet-CHF's prepared-input recovery is evaluated quantitatively
-here. Neither a gain from the training choices nor end-to-end scientific
-accuracy of the Hub has been established.
+Only Magnet-CHF is evaluated quantitatively here, using teacher-forced
+prediction metrics and prepared-input molecular recovery. Neither a gain
+from these training choices nor end-to-end scientific accuracy of the Hub
+has been established.
 
 \section{NMR Hub}
 \label{s:platform}
@@ -410,6 +413,10 @@ perform a validated cross-provider consensus.%
 \section{\GRIMACE: molecule-aware \SMILES continuations}
 \label{s:grimace}
 
+Magnet-CHF is one of the Hub's independent providers. Its training
+raises a separate molecular-generation question: how should a decoder
+learn when several next-token choices preserve the same reference molecule?
+%
 \SMILES encode molecular structures by recording traversals of the molecular
 graph, including branches and ring closures.
 %
@@ -490,7 +497,11 @@ The original construction normalized sampled outgoing-edge counts.
 %
 Magnet-CHF assigns equal target probability to each distinct next token
 and zero to the remaining vocabulary tokens, without using suffix frequencies
-or writer-branch counts.%
+or writer-branch counts.
+%
+For a reference molecule $M$ and nonterminal prefix $p$, let $A(M,p)$
+be the distinct next-token choices. The target $q(t\mid M,p)$ equals
+$1/|A(M,p)|$ when $t\in A(M,p)$ and zero otherwise.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
 
 At each visited prefix, we record the full target distribution, then sample
@@ -860,7 +871,9 @@ with equal weights.%
 % architectures, update and candidate budgets, compare full-distribution
 % targets with one-hot targets sampled from those same distributions. Ablate
 % the additional off-support penalty separately; report recovery, optimization
-% variability over independent seeds and computational cost.
+% variability over independent seeds and computational cost. Predeclare
+% validation-based checkpoint selection and record the full training schedule
+% so all matched experiments have auditable exposure.
 
 \subsubsection{Structural reference and regularization}
 
@@ -1072,6 +1085,12 @@ padding scores, distorting the order in mixed-length batches.
 We therefore report only order-invariant ten-candidate pool statistics.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
 %
+The separately implemented deployed provider computes scores from masked
+model logits with explicit EOS/PAD handling; it did not produce, and
+does not retrospectively validate, the historical candidate order.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
+%
 % TODO (clean ranking evaluation): Fix the non-beam transition-score
 % aggregation to ignore post-EOS PAD positions (without multiplying 0 by
 % negative infinity). Verify mixed-length cases against manual scores.
@@ -1088,10 +1107,18 @@ We therefore report only order-invariant ten-candidate pool statistics.%
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
 %
-The candidate string must parse as a molecule; exact identity uses RDKit
-registration hashes with stereochemistry, and stereo-ignored identity
-uses stereochemistry-insensitive hashes.%
+A candidate string must parse as an RDKit molecule. The archived
+comparator adds explicit hydrogens before computing registration hashes:
+\texttt{HashScheme.ALL\_LAYERS} for exact identity and
+\texttt{HashScheme.STEREO\_INSENSITIVE\_LAYERS} for stereo-ignored identity.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
+%
+The report provenance does not record the runtime RDKit version.
+%
+% TODO (identity reproducibility): Determine the historical RDKit runtime
+% version if recoverable. For independent validation, pin the RDKit release,
+% recompute reference/candidate identity from stored structures, and
+% distinguish any new comparisons from the archived match flags.
 %
 Repeated structures consume draw slots; duplicate or invalid outputs are
 not replaced.
@@ -1353,6 +1380,15 @@ The present evidence therefore concerns a common execution interface
 and a separately evaluated, inventory-conditioned molecular generator;
 the scientific accuracy of the entire submission-to-result workflow
 remains an independent evaluation task.
+
+The first decisive control for the spectral claim is a trained
+inventory-only comparator: if it matches the current recovery, these
+results do not establish that the observed peaks improved identification.
+%
+Matched one-hot versus distributional-target and spectral-only versus
+joint-training controls separately test the proposed learning benefits.
+A null effect would narrow the corresponding methodological claim without
+changing the descriptive recovery of the saved checkpoint.
 % TODO (end-to-end validation): Test the deployed text-to-inventory and
 % peak-interpretation workflow through the provider on held-out, user-like
 % submissions. Compare interpreted inputs with verified prepared inputs;
@@ -1385,7 +1421,7 @@ the two original JSON report blobs in \NMRexp/NMRBank order,
 checks their Git blob identities, and recounts the recorded
 ten-candidate hit flags, per-draw matches, validity, inventory and
 uncertainty statistics.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/tex/tex/2026-11-06__Magnet-CHF/scripts/recount_reports.py}
+\codelink{https://github.com/numpde/magnet-deploy/blob/8ad68aee4f3cddabd68c26fdd5d97d8579fd5f30/tex/2026-11-06__Magnet-CHF/scripts/recount_reports.py}
 %
 It can be run without model weights or a GPU once the reports have been obtained.
 %
@@ -1409,8 +1445,9 @@ have not been established.
 % per-sample JSON reports, panel selection records, seeds and run instructions
 % accessible publicly or through a documented controlled-access process.
 % Verify the reported candidate statistics and inference outcomes from a
-% clean environment; state explicitly which training-history artifacts
-% cannot be reconstructed.
+% clean environment; separately verify RDKit identity computation, record
+% exact dependency versions and the checkpoint-selection rule, and state
+% which historical training artifacts cannot be reconstructed.
 
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
