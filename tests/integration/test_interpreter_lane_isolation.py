@@ -29,7 +29,7 @@ from magnet_provider.provider_supervision import run_process_operations
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
 
 from test_live_attempt_controller import ORIGIN, PROVIDER, _DeliveryTransport
-from test_prose_service_outage import LaneScenario, interpretation_reply
+from test_prose_service_outage import LaneScenario, _require_observation, interpretation_reply
 
 
 class _ChildState:
@@ -205,7 +205,16 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(
                     _wait_for_status(root / "status", "unready:interpreter_retirement\n"), 6,
                 )
-                await asyncio.wait_for(healthy.completed.wait(), 6)
+                await _require_observation(
+                    healthy.completed, group, timeout=6,
+                    describe=lambda: (
+                        f"Healthy sibling did not deliver its original two Jobs; "
+                        f"order={healthy.order!r}, generated={len(healthy.backend.generated)}, "
+                        f"controllers={len(healthy.controllers)}, "
+                        f"faulted_controllers={len(faulted.controllers)}, "
+                        f"live_claims={len(claims.live_owners())}, stop={stop.is_set()}"
+                    ),
+                )
                 self.assertFalse(group.done(), "Unretired interpreter stopped sibling service")
                 self.assertFalse(stop.is_set())
                 self.assertEqual(len(faulted.controllers), 1)
@@ -215,7 +224,14 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([], faulted.backend.generated)
                 self.assertEqual("unready:interpreter_retirement\n", (root / "status").read_text())
                 state.exited.set()
-                await asyncio.wait_for(faulted.report_entered.wait(), 6)
+                await _require_observation(
+                    faulted.report_entered, group, timeout=6,
+                    describe=lambda: (
+                        f"Original faulted Attempt did not offer its failure for delivery; "
+                        f"order={faulted.order!r}, controllers={len(faulted.controllers)}, "
+                        f"live_claims={len(claims.live_owners())}, stop={stop.is_set()}"
+                    ),
+                )
                 self.assertEqual(1, len(faulted.controllers))
                 self.assertEqual(["start:job:fault"],
                     [item for item in faulted.order if item.startswith("start:")],
@@ -225,7 +241,14 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     "Original report custody was not yet transferred")
                 self.assertEqual(0, len(faulted.backend.generated))
                 faulted.report_release.set()
-                await asyncio.wait_for(faulted.completed.wait(), 6)
+                await _require_observation(
+                    faulted.completed, group, timeout=6,
+                    describe=lambda: (
+                        f"Faulted lane did not resume after confirmed child exit and report ACK; "
+                        f"order={faulted.order!r}, generated={len(faulted.backend.generated)}, "
+                        f"controllers={len(faulted.controllers)}, stop={stop.is_set()}"
+                    ),
+                )
                 self.assertEqual(
                     [item for item in faulted.order if item.startswith(("start:", "ack:"))],
                     ["start:job:fault", "ack:job:fault", "start:job:resumed", "ack:job:resumed"],
