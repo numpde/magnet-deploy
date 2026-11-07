@@ -661,7 +661,17 @@ per-draw self-recovery defined in \S\ref{s:graph}.
 \section{Preliminary results}
 \label{s:results}
 \subsection{Teacher-forced continuation prediction}
-\placeholder{Report \GNN/\NMR next-token \KL and off-support mass, with the sample count; state that each prefix comes from a reference serialization.}
+
+At the evaluated checkpoint, validation on \about{\SI{100}{\k}} examples
+gave a mean next-token \KL divergence of \num{0.0364} and off-support
+mass of \num{0.0159} for graph-conditioned prediction.
+%
+The \NMR-conditioned values were \num{0.1489} and \num{0.0617},
+respectively.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
+%
+Both measurements use prefixes drawn from reference \GRIMACE trajectories,
+not freely generated continuations.
 \subsection{Free generation and molecular recovery}
 \placeholder{Report \NMRexp and NMRBank candidate-set recovery. Keep graph self-recovery separate unless explicitly measured for the same panel.}
 
