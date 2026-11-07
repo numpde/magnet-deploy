@@ -960,8 +960,8 @@ select_mixed_deployment() {
 }
 
 select_runnerless_deployment() {
-    # The runner-input checker reads default's manifest list; named deployment
-    # admission and image inputs resolve the saved product_id instead.
+    # This fixture switches both the default and explicitly named product to
+    # a runnerless declaration; unrelated products remain independent.
     cp -- "$source_root/repository_checks/fixtures/provider-products/runnerless.toml" \
         "$fixture/products/default/provider-deployment.toml"
     mkdir -p "$fixture/products/runnerless_fixture/provider"
@@ -1656,7 +1656,7 @@ assert_file_excludes "${input_bundles[0]}/compose.yml" \
 select_runnerless_deployment
 : > "$work/runnerless-runner-check.log"
 FAKE_RUNNER_CHECK_LOG="$work/runnerless-runner-check.log" \
-    "$fixture/scripts/check-product-runner-inputs.sh"
+    "$fixture/scripts/check-product-runner-inputs.sh" --product runnerless_fixture
 [[ ! -s "$work/runnerless-runner-check.log" ]] ||
     fail 'product runner-input check invoked a runner for a runnerless implementation'
 commit_fixture 'exercise provider-only replacement' >/dev/null
