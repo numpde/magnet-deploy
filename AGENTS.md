@@ -34,6 +34,10 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
 - Exercise real product adapters in fault-injection tests; replace the smallest
   stable external port and autospec its interface. Do not duplicate evolving
   private processor method signatures in fixtures.
+- In asynchronous lifecycle tests, signal at the owner of the asserted fact:
+  relay ACK confirms report intake, not SDK controller retirement, claim release
+  or completed lane traversal. Assert these at the post-terminal owner boundary
+  or after joining the actual controller; do not repair timing with sleeps.
 
 ## Error messages
 
