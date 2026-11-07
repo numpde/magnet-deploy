@@ -133,6 +133,26 @@ class DockerContextTests(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def _compose_invocations(self, action: str) -> list[list[str]]:
+        """Select an actual Compose subcommand, not its shared service name."""
+        prefix = ["compose", "-p", "magnet-deploy-test", "-f", "compose/test.yml", action]
+        return [
+            args[8:]
+            for record in self._records()
+            if (args := record["args"])[2:8] == prefix
+        ]
+
+    def _assert_single_test_run(self, directory: str, *, file: str | None = None) -> None:
+        """A suite builds one image and runs one exact installed test command."""
+        self.assertEqual(self._compose_invocations("build"), [["python-unit-test-runner"]])
+        command = [
+            "--pull", "never", "--rm", "--no-deps", "--no-TTY",
+            "python-unit-test-runner", f"/test-suites/{directory}",
+        ]
+        if file is not None:
+            command.extend(("--pattern", file))
+        self.assertEqual(self._compose_invocations("run"), [command])
+
     # Nested Make is deliberately unattended. stdin=DEVNULL does not prevent
     # select-docker-endpoint.py from opening the operator's /dev/tty; a new
     # session removes that controlling terminal without changing production
@@ -175,11 +195,7 @@ class DockerContextTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 result = self._make(goal, "DOCKER_CONTEXT=alpha", f"TEST={file}")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                runs = [record["args"] for record in self._records()
-                        if "python-unit-test-runner" in record["args"]]
-                self.assertEqual(len(runs), 1, runs)
-                self.assertEqual(runs[0][-3:],
-                                 [f"/test-suites/{directory}", "--pattern", file])
+                self._assert_single_test_run(directory, file=file)
                 self.assertEqual(
                     {record["host"] for record in self._records()
                      if record["args"][:2] != ["context", "ls"]},
@@ -197,11 +213,7 @@ class DockerContextTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 result = self._make(goal, "DOCKER_CONTEXT=alpha")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                runs = [record["args"] for record in self._records()
-                        if "python-unit-test-runner" in record["args"]]
-                self.assertEqual(len(runs), 1, runs)
-                self.assertEqual(runs[0][-1], f"/test-suites/{directory}")
-                self.assertNotIn("--pattern", runs[0])
+                self._assert_single_test_run(directory)
 
     def test_test_selector_refuses_invalid_and_foreign_modules_before_image_build(self) -> None:
         for value in (
