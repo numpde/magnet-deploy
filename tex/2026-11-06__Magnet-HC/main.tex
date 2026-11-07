@@ -612,9 +612,9 @@ These measurements assess next-token prediction, not free-generation recovery.
 The two retained audits, produced on 19 August 2026, each evaluate 128 molecules
 with ten draws per molecule and encoder route.
 %
-Sampling uses temperature 1, nucleus-sampling threshold $p=0.95$, no top-$k$
-cutoff, one beam and at most 96 new tokens, including the end-token.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/paired_branch_generation/data=nmrexp__20260205-195935/20260819-122228__git=9c60675e__dirty=0/phase=test__overrides=none__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562__num_samples=128__num_candida---3ea84cf4c0fb/paired_branch_generation.v1.json\#L1-L46}
+Sampling uses temperature 1, top-$p$ sampling with $p=0.95$, no top-$k$
+cutoff, one beam and at most 96 new tokens, including any end-token.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
 %
 The graph and spectral routes use the same seed, 12345 plus the zero-based
 sample index, and the same decoding settings.%
@@ -623,9 +623,11 @@ sample index, and the same decoding settings.%
 The spectral route receives the reference-derived inventory but no reference
 connectivity; the graph route receives the reference graph.
 %
+The sampled outputs are ranked by mean next-token log-probability.
+%
 Repeated structures retain their draw slots; no deduplication or replacement
 sampling is used.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L123-L174}
+\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L123-L184}
 
 \paragraph*{Molecular identity and recovery.}
 Generated strings are parsed with RDKit and compared using registration hashes
@@ -647,8 +649,12 @@ The archived match test compares the decoded molecule without requiring an
 end-token.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/evaluation.py\#L54-L98}
 %
-These any-hit figures therefore differ in definition from the completion-gated,
-per-draw self-recovery in \S\ref{s:graph}.
+These any-hit figures differ from the completion-gated, per-draw self-recovery
+in \S\ref{s:graph}.
+%
+All recorded matching draws did terminate, so adding an end-token requirement
+would not change the observed any-hit counts.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
 
 \paragraph*{Evaluation panels.}
 The \NMRexp panel is a reservoir sample from the eligible test partition, using
@@ -676,7 +682,7 @@ are rejected.%
 %
 Of \num{1027} examined records, 128 were accepted; the source archive,
 selected record identifiers and sampling settings are retained with the report.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/nmrbank_paired_branch_generation/data=nmrexp__20260205-195935/20260819-140444__git=76c08d9f__dirty=0/phase=nmrbank__overrides=none__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562__num_samples=128__num_cand---34828e622c3b/paired_branch_generation.v1.json\#L33-L78}
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 %
 The two panels consequently describe differently selected populations, not a
 matched comparison differing only in spectral source.
