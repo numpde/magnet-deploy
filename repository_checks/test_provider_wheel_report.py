@@ -51,9 +51,20 @@ class ProviderWheelReportTests(unittest.TestCase):
             self.assertEqual(decoy.read_bytes(), b'invalid pool decoy')
             decoy.write_bytes(core.read_bytes())
             core.write_bytes(b'wrong bundle')
-            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            mismatched = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(mismatched.returncode, 0,
+                "EXPECTED REJECTION: a tampered explicit bundle must not fall back to the pool")
+            self.assertRegex(mismatched.stdout + mismatched.stderr, r"(?i)(hash|digest|checksum)")
+            print("EXPECTED REJECTION [offline pip / tampered explicit bundle]: "
+                  "verified hash mismatch", flush=True)
             core.unlink()
-            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            missing = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(missing.returncode, 0,
+                "EXPECTED REJECTION: a missing explicit bundle must not fall back to the pool")
+            self.assertRegex(missing.stdout + missing.stderr,
+                r"(?i)(not found|no such file|does not exist)")
+            print("EXPECTED REJECTION [offline pip / missing explicit bundle]: "
+                  "verified missing file", flush=True)
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
