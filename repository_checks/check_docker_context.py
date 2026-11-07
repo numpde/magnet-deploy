@@ -235,6 +235,15 @@ class DockerContextTests(unittest.TestCase):
         self.assertIn("command line", result.stderr)
         self.assertFalse(any("compose" in record["args"] for record in self._records()))
 
+    def test_parallel_make_rejects_invalid_test_before_image_work(self) -> None:
+        result = self._make(
+            "-j2", "test/unit", "DOCKER_CONTEXT=alpha", "TEST=test_not_in_unit.py",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Cannot select a test", result.stderr)
+        self.assertFalse(any("compose" in record["args"] for record in self._records()),
+                         "Parallel Make launched Docker despite invalid test selection")
+
     def test_removed_dual_selector_is_rejected_without_running_suite(self) -> None:
         for argument in ("TEST_SUITE=unit",
                          "TEST_FILE=test_process_operation_task_exit.py"):
