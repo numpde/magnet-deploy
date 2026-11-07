@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from provider_core.chat import ChatEndpoint, ChatEndpointSpec
 from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
+from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from provider_core.transport_errors import ExchangeFailed
 
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
@@ -153,6 +154,11 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             faulted = _Lane(root / "faulted", faulted_endpoints, ("job:fault", "job:resumed"))
             healthy = _Lane(root / "healthy", healthy_endpoints,
                             ("job:healthy-first", "job:healthy-next"))
+            # The provider's real live registry is shared across lanes. A
+            # retained fault must still consume its slot while healthy Jobs
+            # use the remaining explicitly admitted capacity.
+            claims = AttemptClaims.live(limits=LiveAttemptLimits(3, 131072, 2097152))
+            faulted.claims = healthy.claims = claims
             stop = asyncio.Event()
             board = ProviderStatusBoard(root / "status", ("faulted", "healthy"), stop)
             for label, scenario in (("faulted", faulted), ("healthy", healthy)):
@@ -198,16 +204,15 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(2, len(faulted.controllers))
                 self.assertEqual(1, len(faulted.backend.generated))
-                self.assertEqual(0, len(faulted.claims.live_owners()))
-                self.assertEqual(0, len(healthy.claims.live_owners()))
+                self.assertEqual((), claims.live_owners())
                 self.assertTrue(all(controller.shutdown_ready for controller in
                                     (*faulted.controllers, *healthy.controllers)))
                 reports = [request for delivery in faulted.deliveries
                            for request in delivery._transport.requests]
                 self.assertEqual(["fail", "complete"],
                     [request.url.path.split("/")[-2] for request in reports])
-                self.assertEqual(1, _Factory.requests["faulted"] - 1,
-                    "The recovered Job must not resend the first interpretation request")
+                self.assertEqual(2, _Factory.requests["faulted"],
+                    "The two original Jobs must each send one interpretation request")
             finally:
                 stop.set()
                 state.exited.set()
