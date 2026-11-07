@@ -51,7 +51,6 @@ Panel: NMRexp test
   Sum of distinct canonical isomeric candidate molecules per reference
     (NMR/GNN; exclude invalid): 842/406
   Charged-reference molecules with NMR exact any-hit: 4/8
-  All-zero-formal-charge-reference molecules with NMR exact any-hit: 60/120
   Exact any-hit paired contingency:
     both=61, GNN-only=53,
     NMR-only=3, neither=11
@@ -78,7 +77,6 @@ Panel: NMRBank external
   Sum of distinct canonical isomeric candidate molecules per reference
     (NMR/GNN; exclude invalid): 893/479
   Charged-reference molecules with NMR exact any-hit: 0/10
-  All-zero-formal-charge-reference molecules with NMR exact any-hit: 33/118
   Exact any-hit paired contingency:
     both=33, GNN-only=78,
     NMR-only=0, neither=17
@@ -100,12 +98,6 @@ nominal finite-panel precision only; they do not account for selection
 bias, multiple training seeds, possible training/validation molecular overlap,
 or differences between NMRexp and NMRBank cohort admission rules.
 Ten draws per molecule must not be treated as 1280 independent cases.
-
-The charge-stratified counts are descriptive subgroups conditioned on the
-reference-derived inventory, NOT experiments using ordinary molecular
-formulas. The cross-panel difference remains in the all-zero-charge-identity
-subgroups (60/120 versus 33/118), but eligibility, stereochemistry and other
-input differences remain unmatched.
 
 The NMR/GNN paired contingencies compare outputs on the same reference
 molecules but do not identify causal effects of graph reconstruction
@@ -137,21 +129,21 @@ Accordingly no k<10 rank-cutoff result is asserted here or in the paper.
 All-ten any-hit, termination, validity, per-draw matching and subgroup
 statistics are insensitive to this ordering. A future validated top-k
 selection result requires corrected scoring, a mixed-length unit check,
-and rescoring/reordering of the fixed ten-candidate pools.
+and a new verified evaluation that records the scoring evidence.
 
 Reproduction using locally retrieved original blobs
 ----------------------------------------------------
 The executable Python 3 standard-library recounter is
   tex/2026-11-06__Magnet-CHF/recount_reports.py
-revised at commit 669a03ec7abeb7d39c4b749bfc22bcd992bf8181.
+as revised on tex at commit 1de85d86ddd09dc4ab9b90574da43554d7c6c7d2.
 With read access to the private original report blobs, retrieve them without
 JSON reserialization (for example, git cat-file blob <sha> > <panel>.json),
 then run:
   python3 recount_reports.py nmrexp.v1.json nmrbank.v1.json
 The tool checks both original Git blob identities before counting and emits
 a machine-readable JSON summary of order-invariant ten-candidate counts,
-including reference-charge subgroups. It neither re-evaluates molecular
-identity from structures nor reruns model inference.
+without rank-cutoff claims. It neither re-evaluates molecular identity
+from structures nor reruns model inference.
 
 Independent field-level audit:
 Load each blob as JSON, assert len(samples)==128, then verify ten candidates
