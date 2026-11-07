@@ -8,8 +8,10 @@ not model weights, native worker processes or central Jobs API publication.
 
 import asyncio
 from dataclasses import replace
+from types import SimpleNamespace
 from hashlib import sha256
 import json
+import httpx
 from pathlib import Path
 import tempfile
 from time import monotonic
@@ -222,6 +224,38 @@ async def _require_observation(signal, lane, *, timeout, describe):
 
 
 class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_relay_ack_is_not_a_settled_sdk_attempt(self):
+        """The response transport cannot own a post-controller completion."""
+        with tempfile.TemporaryDirectory() as directory:
+            scenario = LaneScenario(
+                directory, SimpleNamespace(retry_seconds=0), 1, drain_all=True,
+            )
+            job, = scenario.inputs
+            delivery = scenario.delivery()
+            request = httpx.Request(
+                "POST",
+                "https://relay.example.test/fail/execution_attempt:sha256:" + "a" * 64,
+                headers={"NMR-Job-Ref": job}, content=b'{"failure_code":"interpretation_failed"}',
+            )
+            accepted = await delivery._transport.exchange(
+                request, maximum_bytes=65536, owner=delivery,
+            )
+            self.assertEqual(accepted.status, 200)
+            self.assertEqual(scenario.accepted_terminal_operations, ["fail"])
+            self.assertEqual(scenario.order.count("ack:" + job), 1)
+            self.assertEqual(scenario.settled_reports, 0)
+            self.assertFalse(
+                scenario.status.stop_event.is_set(),
+                "Relay ACK must not announce SDK claim retirement or stop the provider",
+            )
+
+            # Only a later, separately observed SDK settlement permits stop.
+            # The live integration cases exercise this with real controllers.
+            scenario.controllers.append(SimpleNamespace(shutdown_ready=True))
+            scenario.status.revalidate_processor_after_terminal("fixture")
+            self.assertEqual(scenario.settled_reports, 1)
+            self.assertTrue(scenario.status.stop_event.is_set())
+
     async def test_lane_retains_retry_after_across_jobs_and_resumes_without_a_command(self):
         for backlog in (80, 800):
             with self.subTest(backlog=backlog):
