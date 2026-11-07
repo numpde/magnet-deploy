@@ -365,7 +365,11 @@ class ProcessOperationTaskExitTests(unittest.IsolatedAsyncioTestCase):
                     output = result.stdout + result.stderr
                     self.assertEqual(result.returncode, 2, output)
                     self.assertIn('PHASE_JOINED_' + label, output)
-                    self.assertIn(kind, output)
+                    self.assertIn(
+                        '"exception_type": "' + kind + '"', output,
+                        "The provider must classify the injected process exit, not an earlier "
+                        "fixture signature or adapter failure.",
+                    )
                     self.assertNotIn('PRIVATE_PHASE_FATAL', output)
 
     async def test_raw_api_retirement_exit_uses_private_process_failure_boundary(self):
