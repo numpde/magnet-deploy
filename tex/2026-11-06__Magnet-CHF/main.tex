@@ -42,8 +42,8 @@
   molecule-aware \SMILES next-token targets obtained from \GRIMACE.
   %
   Its spectral encoder uses unassigned experimental \IH and \IC peak
-  annotations and a supplied atom inventory; a separate graph encoder
-  provides structural reconstruction supervision.
+  annotations and counts of atoms by element, isotope and formal charge;
+  a separate graph encoder provides structural reconstruction supervision.
   %
   With ten sampled candidates per molecule, at least one candidate exactly
   matched 64/128 references (\SI{50.0}{\percent}) in the \NMRexp test panel
@@ -103,8 +103,12 @@ This separation allows researchers to inspect multiple methods without
 treating their outputs as interchangeable evidence.
 
 We also present Magnet-CHF, a molecular generator conditioned on
-unassigned experimental \IH and \IC \NMR peak lists and a supplied atom
-inventory.
+unassigned experimental \IH and \IC \NMR peak lists and a specified
+atom inventory.
+%
+Its name identifies carbon-13 (C), proton (H) and formula-related (F)
+inputs; in the evaluation, the inventory is obtained from the reference
+structure and contains information not necessarily supplied by a formula.
 %
 Its training uses molecule-aware next-token alternatives derived from the
 \GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}, rather than only the
@@ -210,8 +214,8 @@ all are continuously online.
     Magnet E01 & Molecular formula and unassigned \IH peak list &
       Ranked candidate \SMILES &
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Implementation} \\
-    Magnet-CHF (E02) & Molecular formula and unassigned \IH/\IC
-      peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} \\
+    Magnet-CHF (E02) & Formula or atom-count statement with unassigned
+      \IH/\IC peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} \\
     NMRPeak HF & Molecular formula and \IH peak annotations &
       Candidate \SMILES & \cite{Xu2026NMRPeak} \\
     NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
@@ -224,7 +228,9 @@ all are continuously online.
   \caption{%
     Current \NMR Hub scientific offerings, grouped by inference direction.
     G01 is in development; SECS requires dense spectral samples rather
-    than peak annotations.
+    than peak annotations. For Magnet-CHF, the service converts supplied
+    formula information into an atom inventory, while the reported evaluation
+    uses reference-derived identities by element, isotope and formal charge.
     Availability depends on Project access and operating providers.
   }
   \label{t:platform-analyses}
@@ -342,9 +348,14 @@ not another structure-elucidation model.%
 Provider-specific instructions determine how text and files become
 scientific model inputs.
 %
-For Magnet-CHF, a language-model interpreter extracts the formula-derived
-atom inventory and both peak lists from submitted text, preserving
-unreported values as missing rather than inferring measurements.%
+For Magnet-CHF, a language-model interpreter constructs an atom
+inventory and two peak lists from submitted text, preserving unreported
+measurements as missing.
+%
+The input policy uses zero formal charge where no atom charge was
+reported; it does not infer the internal distribution of formal charges
+from a molecular formula.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
 The deployed textual interpretation step is absent from the
@@ -560,8 +571,18 @@ The atom inventory is derived from the reference structure during training and
 evaluation: it specifies counts by element, isotope and formal charge,
 without connectivity or attached ordinary-hydrogen counts.
 %
-For an unknown sample, this inventory must be supplied alongside the spectra;
-it is not inferred by the model.%
+A molecular formula and net charge do not generally determine these
+atom-wise formal-charge identities.
+%
+In the archived evaluation panels, 8/128 \NMRexp and 10/128 NMRBank
+reference inventories contain at least one nonzero formal-charge identity.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/2e2be6832e3e90190e401860df491a6b4be97650/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+%
+For an unknown sample, the inventory must be supplied or constructed from
+reported composition and charge facts; the model does not infer it.
+%
+The effect of replacing reference-derived identities with only the
+information available from an ordinary molecular formula has not been evaluated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
 \subsubsection{Peak features and numerical preprocessing}
@@ -1105,12 +1126,18 @@ Likewise, the defined completion-gated per-draw self-recovery statistic
 ten-candidate recovery: repeated draws and unfinished candidates
 contribute differently to these measures.
 
-The spectral evaluations receive an atom inventory calculated from the
-reference molecule.
+The spectral evaluations receive an inventory of element, isotope and
+formal-charge identities calculated from the reference molecule.
 %
-Consequently, the reported recovery includes formula-derived atomic
-composition as input; obtaining that inventory for an unknown sample
-is outside the evaluated task.
+This is not always derivable from a reported molecular formula or total charge:
+8/128 \NMRexp and 10/128 NMRBank references contain nonzero
+formal-charge identities, including internally charge-separated structures.
+%
+The deployed text interpreter does not infer unreported atomic charges,
+and its resulting input need not match the reference-derived inventory.
+%
+The recovery effect of this difference is unknown, rather than a
+measured formula-only performance result.
 %
 Each evaluation panel contains 128 molecules, but the external NMRBank
 screen applies different eligibility criteria from the \NMRexp test
