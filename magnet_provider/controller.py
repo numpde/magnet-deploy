@@ -29,6 +29,7 @@ from provider_core.task_boundary import contain_task_exit
 from magnet_provider.analysis_contract import AnalysisOutcomeUnresolved
 from magnet_provider.analysis_lane import RunningAnalysisLane
 from magnet_provider.analysis_lane_control import SelectedJobControl
+from magnet_provider.interpreter import InterpretingSession, InterpreterRetirementError
 from magnet_provider.analysis_processor_readiness import wait_for_processor_ready
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_progress import AttemptProgressPhase
@@ -36,7 +37,7 @@ from magnet_provider.diagnostic_text import core_failure_diagnostic, exception_d
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as events
 from magnet_provider.provider_pacing import ProviderPace, call_provider_pace
-from magnet_provider.provider_status import AnalysisLaneStatusBoard
+from magnet_provider.provider_status import AnalysisLaneStatusBoard, ProviderHoldStatus
 from magnet_provider.run_generation import run_generation_admits, run_generation_fingerprint
 from magnet_provider.run_outcome import FatalRunError
 
@@ -217,6 +218,54 @@ async def _run_selected_job(
         authority=lane.authority, report_availability=control.report_analysis_availability,
         wait_before_retry=control.wait_before_analysis_retry,
     )
+    interpreter_held = False
+
+    async def observe_original_interpreter_retirement(acknowledged, retirement):
+        nonlocal interpreter_held
+        if (status_board.stop_event.is_set() or control.operation_control_error is not None
+                or type(retirement) is not InterpreterRetirementError
+                or not isinstance(session, InterpretingSession)):
+            return False
+        executor = controller.operation
+        if (type(executor) is not AttemptExecutor or executor.session is not session
+                or acknowledged is not executor._acknowledged):
+            raise RuntimeError("Cannot wait for interpreter retirement: the original Attempt executor is absent.")
+        claim = executor.claim
+        controller.require_execution_ready(claim, executor, acknowledged)
+        claim.require_start(pending)
+        claim.require(pending.scope, acknowledged.admission.execution_attempt_ref)
+        if not interpreter_held:
+            status_board.set_hold(
+                implementation_ref=identity.implementation_ref,
+                status=ProviderHoldStatus.INTERPRETER_RETIREMENT,
+            )
+            interpreter_held = True
+            logging.emit(events.AnalysisAttemptHeld(
+                provider_attempt_key=key,
+                execution_attempt_ref=acknowledged.admission.execution_attempt_ref,
+                failure_kind="interpreter_retirement_unconfirmed",
+                detail=(
+                    f"Implementation {identity.implementation_ref} retains its original Attempt "
+                    "while the supervised interpreter child has not retired. "
+                    "Other analysis lanes remain independently available."
+                ),
+            ))
+
+        # The SDK owns its child and the original exit observer. This waiter
+        # observes only its public retirement fact; it creates no new HTTP
+        # exchange, replacement child, deadline or scientific computation.
+        while not retirement.owner.retirement_confirmed:
+            if status_board.stop_event.is_set():
+                return False
+            try:
+                await asyncio.wait_for(status_board.stop_event.wait(), timeout=0.1)
+            except TimeoutError:
+                pass
+        if status_board.stop_event.is_set():
+            return False
+        await retirement.settle()
+        controller.require_execution_ready(claim, executor, acknowledged)
+        return True
     api, delivery = new_attempt_api(), new_delivery_client()
     controller = AttemptController.live(
         api, claims, session, scope=scope, stopping=forced_shutdown,
@@ -242,6 +291,8 @@ async def _run_selected_job(
             on_recovered=condition_recovered,
         ),
     )
+    if isinstance(session, InterpretingSession):
+        session.observe_interpreter_retirement = observe_original_interpreter_retirement
     retain_controller(controller)
     pending = StartPending(scope, generation.analysis_kind_ref, selection.input,
                            start_body(selection.input.job_ref, key))
@@ -262,6 +313,8 @@ async def _run_selected_job(
             cancellation = interruption
             raise
     finally:
+        if isinstance(session, InterpretingSession):
+            session.observe_interpreter_retirement = None
         held_unresolved = (
             failure is not None
             and isinstance(failure.cause, ExecutionFailed)
@@ -292,6 +345,8 @@ async def _run_selected_job(
             if control.operation_control_error is not None:
                 raise cancellation from control.operation_control_error
 
+    if interpreter_held and controller.shutdown_ready:
+        status_board.clear_interpreter_hold(identity.implementation_ref)
     _report_interpreter_diagnostic(session, logging)
     _raise_control_failure(control, failure)
     if settled_revocation is not None:
