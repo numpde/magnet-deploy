@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+from types import SimpleNamespace
 import unittest
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
@@ -123,6 +124,38 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
             for name in reports:
                 self.assertEqual(len(reports[name]['install']), 1)
             self.assertTrue(reports['science']['install'][0]['download_info']['url'].endswith('antlr4-python3-runtime-4.9.3.tar.gz'))
+            def expected_offline_rejection(label, accepted_diagnostics):
+                """A negative pip run is evidence only if it fails for the expected reason.
+
+                Capture the child's actual stdout/stderr rather than allowing
+                intentional pip errors to look like unhandled test failures.
+                """
+                failures = []
+                def observed_run(command, **kwargs):
+                    result = subprocess.run(command, capture_output=True, **kwargs)
+                    if result.returncode:
+                        failures.append((result.returncode,
+                                         (result.stdout + result.stderr).decode('utf-8', errors='replace')))
+                    return result
+
+                descriptor = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with patch.dict(helper['offline_native'].__globals__, {
+                        'POOL': pool, 'subprocess': SimpleNamespace(run=observed_run),
+                    }):
+                        status = helper['offline_native'](inputs, descriptor)
+                finally:
+                    os.close(descriptor)
+                self.assertEqual(len(failures), 1,
+                    f"{label}: expected exactly one failing pip command; failures={failures!r}")
+                code, diagnostic = failures[0]
+                self.assertEqual(status, code, f"{label}: offline-native status disagrees with pip")
+                self.assertNotEqual(code, 0)
+                self.assertTrue(any(token in diagnostic for token in accepted_diagnostics),
+                    f"{label}: pip failed for an unexpected reason:\n{diagnostic}")
+                print(f"EXPECTED REJECTION [offline pip / {label}]: "
+                      f"verified diagnostic, exit {code}", flush=True)
+
             issued_source = source.read_bytes()
             source.write_bytes(issued_source + b'corrupt')
             conflicting = source.read_bytes()
@@ -130,12 +163,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 with self.assertRaisesRegex(SystemExit, 'does not match'):
                     helper['verify_cached_antlr'](inputs)
             self.assertEqual(source.read_bytes(), conflicting)
-            directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                with patch.dict(helper['offline_native'].__globals__, {'POOL': pool}):
-                    self.assertNotEqual(helper['offline_native'](inputs, directory), 0)
-            finally:
-                os.close(directory)
+            expected_offline_rejection(
+                'tampered ANTLR source archive',
+                ('THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE',),
+            )
             self.assertEqual(source.read_bytes(), conflicting)
             source.write_bytes(issued_source)
             alternative = wheel('antlr4_python3_runtime', '4.9.3')
@@ -145,12 +176,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 f'    --hash=sha256:{sha256(alternative.read_bytes()).hexdigest()}\n'
             )
             source.unlink()
-            directory = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                with patch.dict(helper['offline_native'].__globals__, {'POOL': pool}):
-                    self.assertNotEqual(helper['offline_native'](inputs, directory), 0)
-            finally:
-                os.close(directory)
+            expected_offline_rejection(
+                'source-only requirement with only a wheel available',
+                ('No matching distribution found', 'Could not find a version that satisfies'),
+            )
             self.assertTrue(alternative.is_file())
 
     def test_declared_torch_sources_match_each_target_lock(self):
