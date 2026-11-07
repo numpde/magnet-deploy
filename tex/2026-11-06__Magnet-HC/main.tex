@@ -516,15 +516,17 @@ The training and inference routes are summarized in \Fig{f:architecture}
 \clearpage
 \begin{figure}[p!]
   \centering
-  \includesvg[width=\linewidth]{figures/architecture}
+  \includesvg[width=\linewidth]{figures/architecture-training}
+  \par\bigskip
+  \includesvg[width=\linewidth]{figures/architecture-inference}
   \caption{%
     Magnet-HC training and \NMR-conditioned generation.
-    \textbf{A.} The graph and spectral routes train one shared decoder in
+    \textbf{Top: training.} The graph and spectral routes train one shared decoder in
     separate passes, using the same reference prefixes and next-token target
     distributions. Repeated dashed boxes denote these shared inputs;
     the arrowless bracket denotes shared parameters, not feature exchange.
     \SIGReg acts separately on each encoder's features.
-    \textbf{B.} Inference uses peak lists and a supplied atom inventory,
+    \textbf{Bottom: inference.} Generation uses peak lists and a supplied atom inventory,
     without a reference graph or \GRIMACE targets.
     ``Conditioning + decoder'' includes the conditioning modules of
     \S\ref{s:decoder}; ``slot refinement'' comprises slot self-attention,
