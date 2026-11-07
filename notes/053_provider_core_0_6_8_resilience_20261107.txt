@@ -10,7 +10,7 @@ Changes
 1. The complete released SDK record, both issuer locks, pinned acquisition bootstrap and pyproject dependency are committed. The existing Make acquisition and image-build commands remain authoritative; no importer, local SDK checkout, alternate build target or deployment restart is necessary.
 2. Model endpoints reuse shared ProseService objects across Jobs. E01, E02 and G01 retain the previous lane-local admission check so a known service backoff delays only dependent work. No new backoff algorithm, scientific retry or duplicate result delivery is introduced.
 3. An eligible server cancellation or expiry uses the original SDK controller's settle_revocation. It waits for original resources and claim settlement; a new Job is eligible only after existing readiness checks. Cancellation during this wait retains its independent diagnostic and ownership facts.
-4. Interpreter deadline and fallback fixtures now exercise the installed SDK's supervised child over real local TLS instead of intercepting the old in-process httpcore transport. An additional two-lane fixture proves a blocked response does not prevent a healthy lane from making scientific progress and acknowledging its original result.
+4. Interpreter deadline and fallback fixtures now exercise the installed SDK's supervised child over real local TLS instead of intercepting the old in-process httpcore transport. An additional two-lane fixture checks that a blocked response does not prevent a healthy lane from making scientific progress and acknowledging its original result.
 
 Predecessors
 ------------
