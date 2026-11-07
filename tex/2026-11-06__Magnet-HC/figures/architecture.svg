@@ -2,26 +2,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="140mm"
      viewBox="0 0 1280 1400" role="img" aria-labelledby="title description">
   <title id="title">Magnet-HC: separate training passes and NMR-conditioned generation</title>
-  <desc id="description">The reference molecule M supplies the graph, atom inventory,
-    and GRIMACE training examples. For each sampled reference prefix u, the writer
-    supplies a target distribution q over next tokens that preserve the molecule.
-    Repeated u and q tags denote the same training examples, not new inputs.
+  <desc id="description">The reference molecule supplies the graph, atom inventory, and GRIMACE
+    training examples. For each sampled reference prefix, the writer supplies a
+    next-token target distribution. Repeated prefix and target labels denote
+    the same reference-derived values used in both passes, not new inputs.
     Both encoders are trained jointly with one shared set of conditioning-adapter
     and decoder parameters, evaluated in separate passes. Prefixes enter only
     the decoders; targets enter only the decoder losses. SIGReg reads each
     branch's encoder feature table. Atom inventory initializes slots, bypassing
     the peak encoder. Slot refinement includes slot self-attention, peak
     cross-attention and feed-forward updates; it is not a peak-atom assignment.
-    At inference the supplied inventory and peaks are encoded once. Beginning
-    with BOS, each decoder prediction is sampled and appended to the prefix
-    buffer. The accumulated sequence, not an individual sample, becomes the
+    At inference the supplied inventory and peaks are encoded once. Starting
+    with the beginning marker, each decoder prediction is sampled and appended
+    to the current prefix. The accumulated sequence, not an individual sample, becomes the
     output when generation stops. Only visible SMILES tokens are concatenated;
     sequence markers are removed. A length-limited sequence is flagged as
     unfinished. Generated text is not guaranteed to be a valid molecule.</desc>
   <!--
     Editable vector source. Text remains text; there are no embedded images,
     scripts, external fonts, or linked drawing assets.
-    Dashed u/q boxes are aliases of the reference supervision above. The dashed
+    Dashed prefix/target boxes repeat the reference supervision above. The dashed
     arrowless bracket is parameter identity, never activation flow or alignment.
     Decoder boxes include the learned feature-to-conditioning adapters. Feature
     tables include branch-specific normalization/centering. Graph padding/support
@@ -68,7 +68,7 @@
     <g id="reference-molecule">
       <rect id="reference-molecule-box" x="40" y="110" width="160" height="84" class="box teacher"/>
     <text id="reference-molecule-label-1" x="120.0" y="144.1" class="center" style="font-size: 26px">Reference</text>
-    <text id="reference-molecule-label-2" x="120.0" y="178.1" class="center" style="font-size: 26px">molecule M</text>
+    <text id="reference-molecule-label-2" x="120.0" y="178.1" class="center" style="font-size: 26px">molecule</text>
     </g>
     <g id="grimace-writer">
       <rect id="grimace-writer-box" x="280" y="110" width="180" height="84" class="box teacher"/>
@@ -77,18 +77,19 @@
     </g>
     <g id="common-prefix">
       <rect id="common-prefix-box" x="610" y="110" width="200" height="84" class="box teacher"/>
-    <text id="common-prefix-label-1" x="710.0" y="161.8" class="center">Prefix u</text>
+    <text id="common-prefix-label-1" x="710.0" y="144.8" class="center">Reference</text>
+    <text id="common-prefix-label-2" x="710.0" y="178.8" class="center">prefix</text>
     </g>
     <g id="common-target">
       <rect id="common-target-box" x="1000" y="110" width="240" height="84" class="box teacher"/>
     <text id="common-target-label-1" x="1120.0" y="144.1" class="center" style="font-size: 26px">Next-token target</text>
-    <text id="common-target-label-2" x="1120.0" y="178.1" class="center" style="font-size: 26px">q(· | u, M)</text>
+    <text id="common-target-label-2" x="1120.0" y="178.1" class="center" style="font-size: 26px">distribution</text>
     </g>
     <path id="molecule-to-grimace" d="M 200 152 H 280" class="flow" data-from="reference-molecule" data-to="grimace-writer"/>
     <path id="grimace-to-prefix" d="M 460 152 H 610" class="flow" data-from="grimace-writer" data-to="common-prefix"/>
     <path id="grimace-to-target" d="M 520 152 V 78 H 1120 V 110" class="flow" data-from="grimace-writer" data-to="common-target"/>
     <circle cx="520" cy="152" r="4" fill="#263747"/>
-    <text id="teacher-alias-note" x="280" y="222" class="note">Repeated u / q tags denote the same reference prefix / target pair.</text>
+    <text id="teacher-alias-note" x="280" y="218" class="note">Both passes use the same reference prefixes and target distributions.</text>
     <text id="graph-route-heading" x="440" y="285" class="route-label">Graph-conditioned pass</text>
     <path id="molecule-to-inventory" d="M 120 194 V 530" class="flow" data-from="reference-molecule" data-to="training-inventory"/>
     <path id="molecule-to-graph-encoder" d="M 120 374 H 440" class="flow" data-from="reference-molecule" data-to="graph-encoder"/>
@@ -105,12 +106,14 @@
     <text id="graph-features-label-2" x="727.5" y="400.8" class="center">features</text>
     </g>
     <g id="graph-prefix-port">
-      <rect id="graph-prefix-port-box" x="840" y="244" width="200" height="50" class="box port"/>
-    <text id="graph-prefix-port-label-1" x="940.0" y="278.8" class="center">Prefix u</text>
+      <rect id="graph-prefix-port-box" x="840" y="230" width="200" height="64" class="box port"/>
+    <text id="graph-prefix-port-label-1" x="940.0" y="256.0" class="center" style="font-size: 26px">Reference</text>
+    <text id="graph-prefix-port-label-2" x="940.0" y="284.0" class="center" style="font-size: 26px">prefix</text>
     </g>
     <g id="graph-target-port">
-      <rect id="graph-target-port-box" x="1080" y="244" width="160" height="50" class="box port"/>
-    <text id="graph-target-port-label-1" x="1160.0" y="278.8" class="center">Target q</text>
+      <rect id="graph-target-port-box" x="1080" y="230" width="160" height="64" class="box port"/>
+    <text id="graph-target-port-label-1" x="1160.0" y="256.0" class="center" style="font-size: 26px">Target</text>
+    <text id="graph-target-port-label-2" x="1160.0" y="284.0" class="center" style="font-size: 26px">distribution</text>
     </g>
     <g id="graph-decoder">
       <rect id="graph-decoder-box" x="840" y="326" width="200" height="96" class="box shared"/>
@@ -119,7 +122,7 @@
     </g>
     <g id="graph-decoder-loss">
       <rect id="graph-decoder-loss-box" x="1080" y="326" width="160" height="96" class="box "/>
-    <text id="graph-decoder-loss-label-1" x="1160.0" y="366.8" class="center">GRIMACE</text>
+    <text id="graph-decoder-loss-label-1" x="1160.0" y="366.8" class="center">Decoder</text>
     <text id="graph-decoder-loss-label-2" x="1160.0" y="400.8" class="center">loss</text>
     </g>
     <path id="graph-encoder-to-features" d="M 620 374 H 650" class="flow" data-from="graph-encoder" data-to="graph-features"/>
@@ -165,12 +168,14 @@
     <text id="spectral-features-label-2" x="727.5" y="732.8" class="center">features</text>
     </g>
     <g id="spectral-prefix-port">
-      <rect id="spectral-prefix-port-box" x="840" y="576" width="200" height="50" class="box port"/>
-    <text id="spectral-prefix-port-label-1" x="940.0" y="610.8" class="center">Prefix u</text>
+      <rect id="spectral-prefix-port-box" x="840" y="562" width="200" height="64" class="box port"/>
+    <text id="spectral-prefix-port-label-1" x="940.0" y="588.0" class="center" style="font-size: 26px">Reference</text>
+    <text id="spectral-prefix-port-label-2" x="940.0" y="616.0" class="center" style="font-size: 26px">prefix</text>
     </g>
     <g id="spectral-target-port">
-      <rect id="spectral-target-port-box" x="1080" y="576" width="160" height="50" class="box port"/>
-    <text id="spectral-target-port-label-1" x="1160.0" y="610.8" class="center">Target q</text>
+      <rect id="spectral-target-port-box" x="1080" y="562" width="160" height="64" class="box port"/>
+    <text id="spectral-target-port-label-1" x="1160.0" y="588.0" class="center" style="font-size: 26px">Target</text>
+    <text id="spectral-target-port-label-2" x="1160.0" y="616.0" class="center" style="font-size: 26px">distribution</text>
     </g>
     <g id="spectral-decoder">
       <rect id="spectral-decoder-box" x="840" y="658" width="200" height="96" class="box shared"/>
@@ -179,7 +184,7 @@
     </g>
     <g id="spectral-decoder-loss">
       <rect id="spectral-decoder-loss-box" x="1080" y="658" width="160" height="96" class="box "/>
-    <text id="spectral-decoder-loss-label-1" x="1160.0" y="698.8" class="center">GRIMACE</text>
+    <text id="spectral-decoder-loss-label-1" x="1160.0" y="698.8" class="center">Decoder</text>
     <text id="spectral-decoder-loss-label-2" x="1160.0" y="732.8" class="center">loss</text>
     </g>
     <path id="training-peaks-to-encoder" d="M 200 706 H 240" class="flow" data-from="training-peaks" data-to="training-peak-encoder"/>
@@ -198,7 +203,7 @@
     <path id="decoder-parameter-sharing" d="M 1040 408 H 1058 V 672 H 1040" class="sharing"/>
     <text id="sharing-label-1" x="1080" y="505" class="note">Shared</text>
     <text id="sharing-label-2" x="1080" y="537" class="note">weights</text>
-    <text id="decoder-loss-note" x="40" y="879" class="note">GRIMACE loss: target-to-prediction KL + off-support probability.</text>
+    <text id="decoder-loss-note" x="40" y="879" class="note">Decoder loss: target-to-prediction KL + off-support mass.</text>
     <text id="joint-training-note" x="40" y="913" class="note">Both encoders, the conditioning adapters and the decoder are trained jointly.</text>
   </g>
   <line id="panel-divider" x1="40" y1="942" x2="1240" y2="942" class="separator"/>
@@ -217,8 +222,8 @@
     <path id="inference-inventory-to-slots" d="M 200 1100 H 440" class="flow" data-from="inference-inventory" data-to="inference-slot-init"/>
     <g id="inference-prefix">
       <rect id="inference-prefix-box" x="840" y="1060" width="180" height="80" class="box shared"/>
-    <text id="inference-prefix-label-1" x="930.0" y="1092.1" class="center" style="font-size: 26px">Prefix buffer</text>
-    <text id="inference-prefix-label-2" x="930.0" y="1126.1" class="center" style="font-size: 26px">starts at BOS</text>
+    <text id="inference-prefix-label-1" x="930.0" y="1092.1" class="center" style="font-size: 26px">Current</text>
+    <text id="inference-prefix-label-2" x="930.0" y="1126.1" class="center" style="font-size: 26px">prefix</text>
     </g>
     <g id="candidate-smiles">
       <rect id="candidate-smiles-box" x="1080" y="1060" width="160" height="80" class="box "/>
@@ -266,7 +271,7 @@
     <text id="append-token-label" x="1080" y="1021" class="edge-label">append token</text>
     <path id="accumulated-sequence-to-smiles" d="M 1020 1100 H 1080" class="flow" data-from="inference-prefix" data-to="candidate-smiles"/>
     <text id="stop-edge-label" x="1050" y="1087" class="edge-label center">stop</text>
-    <text id="generation-stop-note" x="40" y="1320" class="note">BOS: beginning marker. Stop at end-token or length limit; flag truncated output.</text>
+    <text id="generation-stop-note" x="40" y="1320" class="note">Initially: beginning marker. Stop at end-token or length limit; flag unfinished output.</text>
     <text id="inventory-note" x="40" y="1354" class="note">Inventory gives element, isotope and formal-charge counts, not ordinary-hydrogen counts.</text>
     <text id="output-note" x="40" y="1388" class="note">Output joins visible SMILES tokens; molecular validity is not guaranteed.</text>
   </g>
