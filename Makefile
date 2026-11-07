@@ -20,6 +20,12 @@ override SELECTED_TEST_INPUT := $(value TEST)
 override SELECTED_TEST_ORIGIN := $(origin TEST)
 unexport TEST
 export SELECTED_TEST_INPUT SELECTED_TEST_ORIGIN
+# Aggregate make test must not silently become a partial run, even with -j.
+ifneq ($(filter test,$(MAKECMDGOALS)),)
+ifneq ($(SELECTED_TEST_ORIGIN),undefined)
+$(error Cannot select a test: aggregate make test always runs every module; use one installed suite target with TEST=test_<module>.py)
+endif
+endif
 export TEST_BASE_IMAGE IMAGE_PLATFORM
 
 # Command-line inputs are untrusted Make syntax. Capture their literal values
@@ -688,6 +694,13 @@ check/test-selection:
 			printf '%s\n' "Cannot select a test: $$SELECTED_TEST_INPUT does not belong to $$directory." >&2; exit 2; \
 		}; \
 	fi
+
+# Enforce the same validation-before-image ordering under parallel Make.
+# Only top-level suite/aggregate goals need this edge; an inherited TEST
+# must not invalidate recursive check/test-image operations.
+ifneq ($(filter $(INSTALLED_TEST_TARGETS) test,$(MAKECMDGOALS)),)
+check/test-image: check/test-selection
+endif
 
 # Validation runs before Docker-backed selection; the runner itself rejects
 # empty discovery. Without TEST no pattern is sent, preserving full suites.
