@@ -102,8 +102,11 @@ class _Factory:
 
 class _Delivery(_DeliveryTransport):
     async def exchange(self, request, *, maximum_bytes, owner):
-        response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
         scenario = self.scenario
+        if scenario.pause_first_handoff and "/fail/" in request.url.path:
+            scenario.report_entered.set()
+            await scenario.report_release.wait()
+        response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
         if sum(item.startswith("ack:") for item in scenario.order) == len(scenario.inputs):
             scenario.completed.set()
         return response
@@ -114,6 +117,9 @@ class _Lane(LaneScenario):
         super().__init__(directory, endpoints, len(jobs), drain_all=True)
         self.inputs = {job: b"Reviewed proton and carbon spectra." for job in jobs}
         self.completed = asyncio.Event()
+        self.pause_first_handoff = False
+        self.report_entered = asyncio.Event()
+        self.report_release = asyncio.Event()
 
     def delivery(self):
         delivery = DeliveryClient(
@@ -154,6 +160,7 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             faulted = _Lane(root / "faulted", faulted_endpoints, ("job:fault", "job:resumed"))
             healthy = _Lane(root / "healthy", healthy_endpoints,
                             ("job:healthy-first", "job:healthy-next"))
+            faulted.pause_first_handoff = True
             # The provider's real live registry is shared across lanes. A
             # retained fault must still consume its slot while healthy Jobs
             # use the remaining explicitly admitted capacity.
@@ -197,6 +204,16 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([], faulted.backend.generated)
                 self.assertEqual("unready:interpreter_retirement\n", (root / "status").read_text())
                 state.exited.set()
+                await asyncio.wait_for(faulted.report_entered.wait(), 6)
+                self.assertEqual(1, len(faulted.controllers))
+                self.assertEqual(["start:job:fault"],
+                    [item for item in faulted.order if item.startswith("start:")],
+                    "A new Job started before the first failed Attempt's report acknowledgement")
+                self.assertEqual("unready:interpreter_retirement\\n",
+                    (root / "status").read_text(),
+                    "Original report custody was not yet transferred")
+                self.assertEqual(0, len(faulted.backend.generated))
+                faulted.report_release.set()
                 await asyncio.wait_for(faulted.completed.wait(), 6)
                 self.assertEqual(
                     [item for item in faulted.order if item.startswith(("start:", "ack:"))],
@@ -216,6 +233,7 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 stop.set()
                 state.exited.set()
+                faulted.report_release.set()
                 await asyncio.wait_for(asyncio.gather(group, return_exceptions=True), 12)
                 await faulted_endpoints.retire()
                 await healthy_endpoints.retire()
