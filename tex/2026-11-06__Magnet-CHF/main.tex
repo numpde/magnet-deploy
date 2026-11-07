@@ -1189,6 +1189,13 @@ features under the same candidate budget.
 %
 It does not isolate the contribution of spectral information, encoder
 capacity, supervision or decoding.
+%
+No inventory-only control, matched one-hot versus full-distribution
+experiment, or spectral-only training ablation is reported.
+%
+The observed recovery therefore does not establish the performance
+gain attributable to molecule-aware supervision or joint
+graph/spectral training.
 
 The teacher-forced validation metrics assess prediction along
 reference-derived \GRIMACE prefixes.
@@ -1223,6 +1230,22 @@ to the spectral source.
 Possible overlap between training and held-out molecules after removing
 stereochemistry was not evaluated, which also limits conclusions about
 stereochemistry-independent transfer.
+
+In an achiral environment, ordinary \IH/\IC spectra do not distinguish
+enantiomers.
+%
+Stereo-sensitive recovery therefore does not by itself demonstrate
+absolute-stereochemistry determination; stereo-ignored recovery measures
+a different target.
+%
+Reference structures may also contain extraction errors.
+%
+In the NMRexp authors' 300-entry manual audit, 98\% of molecular
+skeletons were correct, while stereochemistry was correct for 72/87
+single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang2025NMRexp}.
+%
+These figures are properties of that separate audit, not error-rate
+estimates for the two evaluation panels used here.
 
 \subsection{The Hub and end-to-end analysis}
 
