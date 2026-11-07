@@ -247,6 +247,7 @@ async def _run_selected_job(
                            start_body(selection.input.job_ref, key))
     result = None
     failure = None
+    settled_revocation = None
     cancellation = None
     try:
         result = await controller.run(pending)
@@ -255,6 +256,11 @@ async def _run_selected_job(
         raise
     except ControllerFailed as error:
         failure = error
+        try:
+            settled_revocation = await controller.settle_revocation(error)
+        except asyncio.CancelledError as interruption:
+            cancellation = interruption
+            raise
     finally:
         held_unresolved = (
             failure is not None
@@ -288,7 +294,10 @@ async def _run_selected_job(
 
     _report_interpreter_diagnostic(session, logging)
     _raise_control_failure(control, failure)
-    if failure is not None:
+    if settled_revocation is not None:
+        event = events.JobCancelled if settled_revocation.job_state == "cancelled" else events.AttemptExpired
+        logging.emit(event(provider_attempt_key=key, execution_attempt_ref=settled_revocation.execution_attempt_ref))
+    elif failure is not None:
         cause = failure.cause
         if isinstance(cause, LiveCapacityFull):
             if await call_provider_pace(pace, status_board.stop_event, policy.operational_poll_interval_seconds):
@@ -299,16 +308,17 @@ async def _run_selected_job(
                 observed = cause.cause.observation
                 if observed.job_state != "cancelled" and observed.state != "expired":
                     raise FatalRunError("attempt_state_contradiction") from failure
-                if cause.outcome is not None:
-                    executor = controller.operation
-                    if not isinstance(executor, AttemptExecutor):
-                        raise FatalRunError("attempt_suppression_owner") from failure
-                    await executor.retain_suppressed_disposition()
-                    try:
-                        await controller.settle()
-                    except ControllerFailed:
-                        if not controller.shutdown_ready:
-                            raise
+                if cause.outcome is None:
+                    raise failure
+                executor = controller.operation
+                if not isinstance(executor, AttemptExecutor):
+                    raise FatalRunError("attempt_suppression_owner") from failure
+                await executor.retain_suppressed_disposition()
+                try:
+                    await controller.settle()
+                except ControllerFailed:
+                    if not controller.shutdown_ready:
+                        raise
                 event = events.JobCancelled if observed.job_state == "cancelled" else events.AttemptExpired
                 logging.emit(event(provider_attempt_key=key, execution_attempt_ref=observed.execution_attempt_ref))
             elif isinstance(cause.cause, (AnalysisOutcomeUnresolved, ObservationGapExpired)):
