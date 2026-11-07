@@ -1660,6 +1660,14 @@ FAKE_RUNNER_CHECK_LOG="$work/runnerless-runner-check.log" \
 [[ ! -s "$work/runnerless-runner-check.log" ]] ||
     fail 'product runner-input check invoked a runner for a runnerless implementation'
 commit_fixture 'exercise provider-only replacement' >/dev/null
+# A newly declared product is admitted by its manifest, not a code-maintained
+# list of products. Deliberately withhold the wheelhouse after admission so the
+# check can prove no source capture or Docker effect began.
+run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=runnerless_fixture \
+    WHEELHOUSE_INPUT_ORIGIN=undefined WHEELHOUSE_INPUT=''
+[[ "$build_status" == 2 && ! -s "$docker_log" && \
+    "$(<"$build_stderr")" == *'WHEELHOUSE must be set on the make command line'* ]] ||
+    fail 'declared runnerless product was rejected before ordinary build input admission'
 runnerless_provider_inventory='{"implementations":['"$embedded_record"'],"product_id":"runnerless_fixture"}'
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$runnerless_provider_inventory" \
