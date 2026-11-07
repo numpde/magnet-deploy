@@ -371,10 +371,6 @@ The neural decoder learns these prefix--target pairs; its predictions do not
 select the training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L136}%
 
-Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
-including the end-token, separately from the writer's \SMILES tokens.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L65}%
-
 For ethanol (\Fig{f:ethanol}), three of the four strings start with \tokenbox{\smiles{C}}
 and one with \tokenbox{\smiles{O}}.
 %
@@ -672,6 +668,11 @@ markers; softmax then gives the next-token distribution.%
 \subsection{Training objective and procedure}
 \label{s:training}
 \subsubsection{GRIMACE-supervised objective}
+
+Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
+including the end-token, separately from the writer's \SMILES tokens.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L65}%
+
 
 Training uses teacher forcing: the decoder receives reference-derived prefixes,
 with the prediction at each position compared against the following token's
