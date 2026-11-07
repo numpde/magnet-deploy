@@ -1,7 +1,7 @@
 % !TEX program = xelatex
 % !TEX encoding = UTF-8 Unicode
 %
-% Magnet-HC manuscript skeleton.
+% Magnet-CHF manuscript skeleton.
 % Build from this directory: latexmk -xelatex -outdir=out main.tex
 % Tracked vector PDFs accompany the editable SVGs; no shell escape is needed.
 % After editing an SVG, re-export the corresponding PDF with Inkscape.
@@ -12,7 +12,7 @@
 \input{preamble}
 
 % ---------- Manuscript ----------
-\title{\Large Magnet-HC: molecule-aware structure generation\\
+\title{\Large Magnet-CHF: molecule-aware structure generation\\
   from experimental \IH and \IC \NMR peak lists}
 % Match protein-pharm: put the dynamic date in the right-aligned author footnote,
 % not as a separate line below the title.
@@ -130,7 +130,7 @@ The continuation graph determines the next-token alternatives, not their probabi
 %
 The original construction normalized sampled outgoing-edge counts.
 %
-Magnet-HC assigns equal target probability to each distinct next token
+Magnet-CHF assigns equal target probability to each distinct next token
 and zero to the remaining vocabulary tokens, without using suffix frequencies
 or writer-branch counts.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
@@ -145,7 +145,7 @@ The neural decoder learns these prefix--target pairs; its predictions do not
 select the training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L136}%
 
-Magnet-HC maps token strings to fixed integer IDs and adds sequence markers,
+Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
 including the end-token, separately from the writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L65}%
 
@@ -201,7 +201,7 @@ At inference, the neural decoder predicts an unknown structure from
 \section{A \GRIMACE-supervised molecular decoder}
 \label{s:decoder}
 
-Magnet-HC uses a shared neural decoder to predict the next \SMILES token from
+Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
 a prefix and encoder features.
 %
 One encoder processes the reference molecular graph; the other processes
@@ -535,7 +535,7 @@ The training and inference routes are summarized in \Fig{f:architecture}
   \end{subfigure}
 
   \caption{%
-    Magnet-HC architecture.
+    Magnet-CHF architecture.
     The graph and spectral routes train one shared decoder in separate
     passes, using identical reference prefixes and next-token target
     distributions. Repeated dashed input boxes denote the same supervision;
@@ -720,7 +720,7 @@ defined in \S\ref{s:graph}.
 \section{\NMR analysis workflows for agents and human users}
 \label{s:platform}
 
-The evaluated Magnet-HC model is also exposed through an \NMR analysis
+The evaluated Magnet-CHF model is also exposed through an \NMR analysis
 service with a programmatic HTTP application programming interface (API)
 and a browser graphical user interface (GUI).
 %
@@ -843,7 +843,7 @@ all are continuously online.
     Magnet G01 & \SMILES and solvent & Shifts, \IH multiplicities and
       candidate $J$ values \\
     Magnet E01 & Formula and an \IH peak list & Ranked candidate \SMILES \\
-    Magnet-HC (E02) & Formula and \IH/\IC peak lists &
+    Magnet-CHF (E02) & Formula and \IH/\IC peak lists &
       Ranked candidate \SMILES \\
     NMRPeak HF & Formula and \IH peak annotations &
       Candidate \SMILES \\
@@ -864,7 +864,7 @@ all are continuously online.
 \end{table}
 
 Magnet E01 uses an unassigned \IH peak list and an atom inventory
-derived from the supplied formula; Magnet-HC (E02) requires both
+derived from the supplied formula; Magnet-CHF (E02) requires both
 \IH and \IC peak lists (\S\ref{s:nmr}).
 %
 The Magnet G01 forward predictor instead takes \SMILES and solvent
@@ -908,7 +908,7 @@ modality described by the original method.%
 Provider-specific instructions determine how text and files become
 scientific model inputs.
 %
-For Magnet-HC, a language-model interpreter extracts the formula-derived
+For Magnet-CHF, a language-model interpreter extracts the formula-derived
 atom inventory and both peak lists from submitted text, preserving
 unreported values as missing rather than inferring measurements.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
@@ -969,7 +969,7 @@ affect recovery?
 
 \section*{Reproducibility and availability}
 
-The evaluated Magnet-HC checkpoint is \texttt{checkpoint.pt} in the pinned release;
+The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the pinned release;
 its SHA-256 is
 \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
 %

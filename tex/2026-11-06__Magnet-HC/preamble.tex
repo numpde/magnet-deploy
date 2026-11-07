@@ -1,4 +1,4 @@
-% Magnet-HC preamble. Included by main.tex; compile with XeLaTeX.
+% Magnet-CHF preamble. Included by main.tex; compile with XeLaTeX.
 % Style and macros follow numpde/protein-pharm/tex.
 
 % ---------- Fonts / page geometry (from protein-pharm) ----------
@@ -145,16 +145,16 @@
 % be written literally before its next atom (e.g. \C).
 % In moving arguments such as captions, write \# instead of raw #.
 \ExplSyntaxOn
-\msg_new:nnn {magnet-hc} {bad-smiles}
+\msg_new:nnn {magnet-chf} {bad-smiles}
   {SMILES~URL~requires~printable~ASCII;~found~character~code~#1.}
-\msg_new:nnn {magnet-hc} {space-smiles}
+\msg_new:nnn {magnet-chf} {space-smiles}
   {SMILES~links~cannot~contain~spaces;~check~the~molecule~text.}
 \cs_new_protected:Npn \magnet_smiles_normalize:nN #1#2
   {
     % Token-map helpers can discard TeX spaces; never silently change a
     % molecule by removing them.
     \tl_if_in:nnT {#1} { ~ }
-      {\msg_error:nn {magnet-hc} {space-smiles}}
+      {\msg_error:nn {magnet-chf} {space-smiles}}
     \tl_clear:N #2
     \tl_map_inline:nn {#1}
       {
@@ -178,9 +178,9 @@
     \str_map_inline:Nn \l_tmpa_str
       {
         \int_compare:nNnT {`##1} < {33}
-          {\msg_error:nnx {magnet-hc} {bad-smiles} {\int_eval:n {`##1}}}
+          {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
         \int_compare:nNnT {`##1} > {126}
-          {\msg_error:nnx {magnet-hc} {bad-smiles} {\int_eval:n {`##1}}}
+          {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
         % Query-parameter percent encoding, not path or fragment escaping.
         \str_if_in:nnTF
           {ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._} {##1}
@@ -240,7 +240,7 @@
 \newcommand{\Eq}[1]{Eq.~\eqref{#1}}
 
 \hypersetup{
-  pdftitle={Magnet-HC: molecule-aware structure generation from experimental NMR},
+  pdftitle={Magnet-CHF: molecule-aware structure generation from experimental NMR},
   pdfauthor={Authors to be confirmed},
   pdfsubject={GRIMACE-supervised molecular structure inference from 1H and 13C NMR peak annotations},
   pdfkeywords={NMR, molecular structure elucidation, SMILES, GRIMACE, graph encoder, set encoder}

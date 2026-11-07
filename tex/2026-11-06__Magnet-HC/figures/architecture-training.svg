@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="80mm" viewBox="0 58 1280 800" role="img" aria-label="Magnet-HC training architecture">
+<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="80mm" viewBox="0 58 1280 800" role="img" aria-label="Magnet-CHF training architecture">
   <defs>
     <style>
       text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
