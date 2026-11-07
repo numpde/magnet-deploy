@@ -194,12 +194,14 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
         await self._run_outage(8, drain_all=True)
 
     async def test_known_prose_service_wait_keeps_the_next_job_unstarted(self):
-        """The parent has accepted the 503 before the admission assertion."""
+        """Require a live SDK cooldown after the parent reports the 503."""
         restored, received_status = asyncio.Event(), asyncio.Event()
 
         def reply(_body):
             if not restored.is_set():
-                return 503, ((b"retry-after", b"1"),), b'{"error":"Temporarily unavailable"}'
+                # Leave an observable cooldown after the original Job's
+                # three-second interpretation deadline has expired.
+                return 503, ((b"retry-after", b"5"),), b'{"error":"Temporarily unavailable"}'
             return 200, (), interpretation_reply()
 
         async with ProseServicePeer(reply) as peer:
@@ -228,6 +230,9 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                     try:
                         await _require_observation(received_status, run, timeout=6,
                             describe=lambda: f"HTTP 503 not classified; requests={len(peer.requests)}, events={events!r}")
+                        remaining = endpoints.retry_seconds
+                        self.assertGreater(remaining, 0.3,
+                            "The parent reported a refused prose service, but its SDK cooldown already expired")
                         await asyncio.sleep(0.2)
                         starts_while_waiting = [item for item in scenario.order if item.startswith("start:")]
                         restored.set()
@@ -315,9 +320,9 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                     await healthy_endpoints.retire()
 
     async def _run_outage(self, backlog, *, drain_all=False):
-        # Leave room to observe a second original Job after two permitted HTTP
-        # attempts on the first; stay below three Retry-After intervals so the
-        # existing three-request ceiling remains unchanged.
+        # A refused Job may end before its second HTTP attempt. Count distinct
+        # STARTs and actual request spacing; do not demand a second refusal
+        # while the SDK is correctly waiting to send it.
         retry_after_seconds, outage_seconds = 1, 2.8
         restored, restored_at = asyncio.Event(), None
 
@@ -383,7 +388,8 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                          "START occurred while a previously refused prose service still asked to wait: " + evidence)
                         self.assertGreaterEqual(outage_starts, 2,
                             "The outage must reach more than one original Job, not only retry within one Job: " + evidence)
-                        self.assertGreaterEqual(outage_requests, 2, "The outage must produce multiple HTTP refusals")
+                        self.assertGreaterEqual(outage_requests, 1,
+                            "The outage must reach the real HTTPS service before restoration")
                         self.assertLessEqual(outage_requests, 1 + int(outage_seconds / retry_after_seconds), evidence)
                         if drain_all:
                             self.assertEqual(backlog, len(scenario.controllers))
