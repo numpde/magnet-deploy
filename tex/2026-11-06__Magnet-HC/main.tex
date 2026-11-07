@@ -664,6 +664,13 @@ Reference-trajectory construction is disabled for this audit: inclusion does not
 require a successful \GRIMACE traversal.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 
+The \NMRexp split keys retain specified stereochemistry, whereas
+stereo-ignored scoring identifies additional structures as equivalent.
+%
+Disjointness of the test panel from training under that coarser identity was
+not established, and its overlap rate has not been measured.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
+
 The external NMRBank panel is selected by shuffling records with seed 12345
 and accepting eligible records without replacement.
 %
