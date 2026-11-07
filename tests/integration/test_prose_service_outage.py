@@ -30,6 +30,7 @@ from magnet_provider.analysis_implementation import AnalysisImplementationIdenti
 from magnet_provider.analysis_lane_service import _admit_serially
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec, bind_openai_chat_endpoints
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_status import ProviderStatusBoard
 from magnet_provider.provider_events import PROVIDER_EVENT_TYPES
 from magnet_provider.provider_pacing import paced_wait
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
@@ -91,13 +92,25 @@ class LaneAPITransport(_ApiTransport):
         return response
 
 
+class _PostTerminalStatusBoard(ProviderStatusBoard):
+    """Test-only observation after a settled SDK Attempt, never at relay ACK."""
+
+    __slots__ = ("_on_terminal",)
+
+    def __init__(self, path, implementation_refs, stop_event, *, on_terminal):
+        super().__init__(path, implementation_refs, stop_event)
+        self._on_terminal = on_terminal
+
+    def revalidate_processor_after_terminal(self, implementation_ref, /):
+        super().revalidate_processor_after_terminal(implementation_ref)
+        self._on_terminal(implementation_ref)
+
+
 class LocalReportTransport(_DeliveryTransport):
     async def exchange(self, request, *, maximum_bytes, owner):
         response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
-        finished = (sum(item.startswith("ack:") for item in self.scenario.order) == len(self.scenario.inputs)
-                    if self.scenario.drain_all else "/complete/" in request.url.path)
-        if finished:
-            self.scenario.status.stop_event.set()
+        if response.status == 200:
+            self.scenario.accepted_terminal_operations.append(request.url.path.split("/")[-2])
         return response
 
 
@@ -105,6 +118,30 @@ class LaneScenario(_Scenario):
     def __init__(self, directory, endpoints, backlog, *, drain_all=False):
         super().__init__(directory, claims=AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152)))
         self.drain_all = drain_all
+        self.accepted_terminal_operations = []
+        self.settled_reports = 0
+        # The SDK accepts relay delivery before the controller releases the
+        # original claim. Stop a test lane only after that actual settlement.
+        previous_status = self.status
+
+        def after_terminal(implementation_ref):
+            if implementation_ref != self.lane.identity.implementation_ref:
+                raise AssertionError("Post-terminal observer received a foreign lane.")
+            index = self.settled_reports
+            if len(self.accepted_terminal_operations) != index + 1 or len(self.controllers) <= index:
+                raise AssertionError("Terminal revalidation did not match one acknowledged original Attempt.")
+            controller = self.controllers[index]
+            if not controller.shutdown_ready or controller in self.claims.live_owners():
+                raise AssertionError("Terminal revalidation occurred before the SDK claim settled.")
+            self.settled_reports += 1
+            if (self.drain_all and self.settled_reports == len(self.inputs)
+                    or not self.drain_all and self.accepted_terminal_operations[index] == "complete"):
+                self.status.stop_event.set()
+
+        self.status = _PostTerminalStatusBoard(
+            previous_status.path, previous_status.implementation_refs,
+            previous_status.stop_event, on_terminal=after_terminal,
+        )
         self.start_times = []
         self.start_retry_seconds = []
         self.backend = RecordingGeneration()
