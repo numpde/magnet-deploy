@@ -184,38 +184,53 @@ Availability is conditional on the selected Project and running
 providers; the table describes implemented offerings, not a claim that
 all are continuously online.
 
-\begin{table}[htbp]
+% A dedicated landscape float page, including its PDF page rotation.
+\clearpage
+\begin{landscape}
+\begin{table}[p!]
   \centering
   \footnotesize
   \setlength{\tabcolsep}{3pt}
-  \begin{tabular}{@{}p{0.22\linewidth}p{0.42\linewidth}p{0.26\linewidth}@{}}
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{@{}p{0.18\linewidth}p{0.33\linewidth}p{0.27\linewidth}p{0.13\linewidth}@{}}
     \toprule
-    Provider & Required scientific input & Reported output \\
+    Method & Scientific input & Reported output & Reference \\
     \midrule
-    NMRNet++ & Molecular 3D coordinates, a structure file, or \SMILES
-      with generated conformers & Per-atom \IH/\IC shifts \\
-    Magnet G01 & \SMILES and solvent & Shifts, \IH multiplicities and
-      candidate $J$ values \\
-    Magnet E01 & Formula and an \IH peak list & Ranked candidate \SMILES \\
-    Magnet-CHF (E02) & Formula and \IH/\IC peak lists &
-      Ranked candidate \SMILES \\
-    NMRPeak HF & Formula and \IH peak annotations &
-      Candidate \SMILES \\
-    NMRPeak CHF & Formula and \IH/\IC peak annotations &
-      Candidate \SMILES \\
-    SECS & Dense \IH spectrum and formula &
-      Ranked \SMILES and search evidence \\
+    \multicolumn{4}{@{}l}{\textbf{Forward models}: molecular structure $\rightarrow$ \NMR features} \\
+    \addlinespace[3pt]
+    NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
+      conformers & Atom-resolved \IH/\IC chemical shifts &
+      \cite{Jin2026NMRNet} \\
+    Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
+      \IH multiplicities and candidate $J$ values &
+      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Implementation} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Inverse models}: \NMR observations $\rightarrow$ molecular candidates} \\
+    \addlinespace[3pt]
+    Magnet E01 & Molecular formula and unassigned \IH peak list &
+      Ranked candidate \SMILES &
+      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Implementation} \\
+    Magnet-CHF (E02) & Molecular formula and unassigned \IH/\IC
+      peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} \\
+    NMRPeak HF & Molecular formula and \IH peak annotations &
+      Candidate \SMILES & \cite{Xu2026NMRPeak} \\
+    NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
+      Candidate \SMILES & \cite{Xu2026NMRPeak} \\
+    SECS & Dense \IH spectrum and molecular formula &
+      Ranked candidate \SMILES and search evidence &
+      \cite{Mirza2026SECS} \\
     \bottomrule
   \end{tabular}
   \caption{%
-    Current provider input--output workflows.
-    G01 is labelled in development.
-    The peak-list routes use annotations; the SECS route requires dense
-    spectral samples. Inputs and results follow the individual provider
-    contracts, not one shared model representation.
+    Current \NMR Hub scientific offerings, grouped by inference direction.
+    G01 is in development; SECS requires dense spectral samples rather
+    than peak annotations.
+    Availability depends on Project access and operating providers.
   }
   \label{t:platform-analyses}
 \end{table}
+\end{landscape}
+\clearpage
 
 Magnet E01 uses an unassigned \IH peak list and an atom inventory
 derived from the supplied formula; Magnet-CHF (E02) requires both
