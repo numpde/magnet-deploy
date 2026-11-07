@@ -544,6 +544,10 @@ optimizer, rather than restoring its accumulated state.%
 %
 The final continuation ran for one epoch on 16 August 2026.
 %
+Its selected training spectra used effective selection epoch 42, combining
+local epoch 1 with offset 41; validation fixed selection epoch zero.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L326-L332}
+%
 Its four data workers emitted \num{414232} training examples after 64 traversal
 failures; the endpoint validation emitted \num{104056} after 12 such failures.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L78-L94}
@@ -584,7 +588,8 @@ $\beta=(0.9,0.95)$ and $\epsilon=10^{-10}$.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 %
 The final run has no learning-rate scheduler or mixed-precision training;
-gradients are clipped to norm 1.%
+gradients are clipped to norm 1. The trainer seed is 42, with deterministic
+algorithm enforcement disabled.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L551-L589}
 %
 Dropout is zero in the spectral encoder and peak-to-slot blocks, and 0.03125
