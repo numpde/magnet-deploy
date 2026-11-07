@@ -76,9 +76,15 @@ class LaneAPITransport(_ApiTransport):
                 } for job, content in self.scenario.inputs.items() if job not in started][:10],
                 "next_cursor": None,
             })
+        if request.url.path.endswith("/start"):
+            # Observe the SDK's service wait at the actual START mutation,
+            # before the authored server accepts the request.
+            self.scenario.start_times.append(monotonic())
+            self.scenario.start_retry_seconds.append(
+                self.scenario.processor._interpreter_endpoints.retry_seconds
+            )
         response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
         if request.url.path.endswith("/start"):
-            self.scenario.start_times.append(monotonic())
             document = json.loads(response.body)
             document["analysis_kind_ref"] = e02.ANALYSIS_KIND_REF
             return _response(document)
@@ -100,6 +106,7 @@ class LaneScenario(_Scenario):
         super().__init__(directory, claims=AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152)))
         self.drain_all = drain_all
         self.start_times = []
+        self.start_retry_seconds = []
         self.backend = RecordingGeneration()
         self.processor = e02.AnalysisProcessor(interpreter_endpoints=endpoints,
             # A Job must have time to start the real supervised HTTPS child and
@@ -228,6 +235,9 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(["start:job:outage-0000"], starts_while_waiting,
                             "Magnet started another prose-dependent Job after receiving the service's one-second wait")
                         self.assertEqual(2, len(scenario.controllers))
+                        self.assertEqual([0.0] * len(scenario.start_retry_seconds),
+                                         scenario.start_retry_seconds,
+                                         "START occurred while the SDK still retained a prose-service wait")
                         self.assertEqual(1, len(scenario.backend.generated))
                         self.assertFalse(scenario.backend.closed)
                         self.assertEqual((), scenario.claims.live_owners())
@@ -368,6 +378,9 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                     "A later Magnet Job bypassed the prose service's Retry-After: " + evidence)
                         outage_requests = sum(request.received_at < restored_at for request in peer.requests)
                         outage_starts = sum(started < restored_at for started in scenario.start_times)
+                        self.assertEqual([0.0] * len(scenario.start_retry_seconds),
+                                         scenario.start_retry_seconds,
+                                         "START occurred while a previously refused prose service still asked to wait: " + evidence)
                         self.assertGreaterEqual(outage_starts, 2,
                             "The outage must reach more than one original Job, not only retry within one Job: " + evidence)
                         self.assertGreaterEqual(outage_requests, 2, "The outage must produce multiple HTTP refusals")
