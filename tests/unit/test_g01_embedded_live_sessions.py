@@ -104,7 +104,7 @@ class EmbeddedLiveSessionTests(unittest.IsolatedAsyncioTestCase):
 class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_interpreter_cleanup_cannot_confirm_session_retirement(self):
         failure = InterpreterRetirementError("protected cleanup detail")
-        with patch.object(g01, "interpret", new=AsyncMock(side_effect=failure)):
+        with patch.object(g01, "interpret", autospec=True, side_effect=failure):
             with self.assertRaises(InterpreterRetirementError) as primary:
                 await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
         self.assertIs(primary.exception, failure)
@@ -120,7 +120,7 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
         run_task = asyncio.create_task(asyncio.sleep(0))
         await run_task
         failure = InterpreterRetirementError('cleanup', owner=owner, run_task=run_task, endpoints=None)
-        with patch.object(g01, 'interpret', new=AsyncMock(side_effect=failure)):
+        with patch.object(g01, 'interpret', autospec=True, side_effect=failure):
             with self.assertRaises(InterpreterRetirementError):
                 await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
         native = asyncio.get_running_loop().create_future()
@@ -208,7 +208,7 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
         self.acknowledged, self.instructions = _admission("g01_fixture")
 
     async def prepare(self, interpretation=None):
-        with patch.object(g01, "interpret", new=AsyncMock(return_value=self.interpretation if interpretation is None else interpretation)):
+        with patch.object(g01, "interpret", autospec=True, return_value=self.interpretation if interpretation is None else interpretation):
             return await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
 
     async def test_interpretation_prepares_exact_typed_candidate_without_predicting(self):
@@ -237,7 +237,7 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_safe_preparation_reports_condition_then_recovers(self):
         condition = AsyncMock()
         unavailable = InterpreterUnavailable(InterpreterUnavailableReason.PROMPT_UNAVAILABLE, ("fixture",))
-        with patch.object(g01, "interpret", new=AsyncMock(side_effect=(unavailable, self.interpretation))) as interpret:
+        with patch.object(g01, "interpret", autospec=True, side_effect=(unavailable, self.interpretation)) as interpret:
             prepared = await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
         self.assertIs(type(prepared), PreparedAnalysis)
         self.assertEqual([call.args[0] for call in condition.await_args_list], ["interpreter_prompt_unavailable", None])

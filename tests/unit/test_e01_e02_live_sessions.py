@@ -99,7 +99,7 @@ class _SessionContract:
         )
 
     async def prepare(self):
-        with patch.object(self.module, 'interpret', new=AsyncMock(return_value=self.interpretation)):
+        with patch.object(self.module, 'interpret', autospec=True, return_value=self.interpretation):
             return await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
 
     async def test_preparation_retains_exact_candidate_without_generation(self):
@@ -139,7 +139,7 @@ class _SessionContract:
     async def test_preparation_retries_unavailability_then_clears_condition(self):
         condition = AsyncMock()
         unavailable = InterpreterUnavailable(InterpreterUnavailableReason.PROMPT_UNAVAILABLE, ('primary',))
-        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=(unavailable, self.interpretation))) as interpret:
+        with patch.object(self.module, 'interpret', autospec=True, side_effect=(unavailable, self.interpretation)) as interpret:
             await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
         self.assertEqual(interpret.await_count, 2)
         self.assertEqual([call.args[0] for call in condition.await_args_list], ['interpreter_prompt_unavailable', None])
@@ -151,7 +151,7 @@ class _SessionContract:
     async def test_exhausted_interpretation_finishes_without_restarting(self):
         failure = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ('primary',))
         failure.__cause__ = RuntimeError('private interpreter response')
-        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=failure)) as interpret:
+        with patch.object(self.module, 'interpret', autospec=True, side_effect=failure) as interpret:
             result = await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
         self.assertEqual(result.code, 'interpretation_failed')
         evidence = json.loads(result.evidence.content)
@@ -260,7 +260,7 @@ class _SessionContract:
         carrier = NativeWorkerExited(object(), EOFError('private preparation evidence'))
         carrier.cleanup = asyncio.get_running_loop().create_future()
         carrier.cleanup.set_result(None)
-        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=carrier)), patch.object(
+        with patch.object(self.module, 'interpret', autospec=True, side_effect=carrier), patch.object(
             self.module.ObservedWorkerCrash, 'from_session', side_effect=RuntimeError('promoted'),
         ) as promote:
             with self.assertRaises(RuntimeError):
@@ -293,7 +293,7 @@ class _SessionContract:
 
     async def test_unconfirmed_interpreter_cleanup_cannot_retire_successfully(self):
         failure = InterpreterRetirementError('private cleanup evidence')
-        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=failure)):
+        with patch.object(self.module, 'interpret', autospec=True, side_effect=failure):
             with self.assertRaises(InterpreterRetirementError) as caught:
                 await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
         self.assertIs(caught.exception, failure)
@@ -310,7 +310,7 @@ class _SessionContract:
         run_task = asyncio.create_task(asyncio.sleep(0))
         await run_task
         failure = InterpreterRetirementError('cleanup', owner=owner, run_task=run_task, endpoints=None)
-        with patch.object(self.module, 'interpret', new=AsyncMock(side_effect=failure)):
+        with patch.object(self.module, 'interpret', autospec=True, side_effect=failure):
             with self.assertRaises(InterpreterRetirementError):
                 await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
         native = asyncio.get_running_loop().create_future()
@@ -414,7 +414,7 @@ class _SessionContract:
         with self.assertRaises(asyncio.CancelledError):
             await execution
         next_session = self.new_session()
-        with patch.object(self.module, 'interpret', new=AsyncMock(return_value=self.interpretation)):
+        with patch.object(self.module, 'interpret', autospec=True, return_value=self.interpretation):
             next_prepared = await next_session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
         await self.session.retire()
         self.backend.generate.side_effect = None

@@ -332,7 +332,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         for reason, kind in (
             (InterpreterUnavailableReason.PROMPT_UNAVAILABLE, "interpreter_prompt_unavailable"),
         ):
-            with patch.object(processor, "interpret", side_effect=InterpreterUnavailable(
+            with patch.object(processor, "interpret", autospec=True, side_effect=InterpreterUnavailable(
                 reason, attempted_configuration_ids=("g01-test",),
             )):
                 with self.assertRaises(AnalysisOutcomeUnresolved):
@@ -343,7 +343,7 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exhausted_interpretation_fails_without_prediction(self):
         for reason in (InterpreterUnavailableReason.DEADLINE_EXCEEDED, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED):
-            with patch.object(processor, "interpret", side_effect=InterpreterUnavailable(reason, ("g01-test",))) as interpret:
+            with patch.object(processor, "interpret", autospec=True, side_effect=InterpreterUnavailable(reason, ("g01-test",))) as interpret:
                 result = await self._process()
             self.assertEqual(result.code, "interpretation_failed")
             interpret.assert_awaited_once()
