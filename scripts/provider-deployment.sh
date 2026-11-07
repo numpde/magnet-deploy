@@ -27,10 +27,11 @@ if [[ -n "${PRODUCT_INPUT_ORIGIN:-}" && "${PRODUCT_INPUT_ORIGIN}" != undefined ]
         'Cannot use PRODUCT: select provider/image/build, provider/test/runtime or provider/deployment/init. Existing deployment operations use the saved product_id.'
     [[ "${PRODUCT_INPUT_ORIGIN}" == 'command line' ]] || fail \
         'Cannot select the provider product from ambient or file-based configuration: supply PRODUCT explicitly on the make command line.'
-    case "${PRODUCT_INPUT:-}" in
-        default|g01_local|proart) provider_product_selection=$PRODUCT_INPUT ;;
-        *) fail 'Cannot select a provider product: PRODUCT must be default, g01_local or proart. No input capture or Docker operation was started.' ;;
-    esac
+    [[ -n "${PRODUCT_INPUT:-}" ]] || fail \
+        'Cannot select a provider product: supply a declared product_id as PRODUCT on the Make command line.'
+    # The existing load_provider_product_declaration authorizes the selected ID
+    # against products/<id>/provider-deployment.toml before any build/proof effect.
+    provider_product_selection=$PRODUCT_INPUT
 fi
 readonly provider_product_selection
 
