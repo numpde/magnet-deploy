@@ -100,11 +100,10 @@ class LaneScenario(_Scenario):
         self.drain_all = drain_all
         self.backend = RecordingGeneration()
         self.processor = e02.AnalysisProcessor(interpreter_endpoints=endpoints,
-            # The finite-drain guard allows the existing two HTTP attempts. The
-            # 80/800 guards retain their original 0.4-second allowance. A peer
-            # sending Retry-After does not prove the parent received it before
-            # a very short Job deadline expired.
-            interpretation_timeout_seconds=2 if drain_all else 0.4, generation_backend=self.backend)
+            # A Job must have time to start the real supervised HTTPS child and
+            # receive the first 503. The peer, not a sub-second Job timeout,
+            # defines the outage; request timestamps still verify backoff.
+            interpretation_timeout_seconds=3, generation_backend=self.backend)
         failure_policy = AnalysisFailurePolicy((AnalysisFailureRule("interpretation_exhausted",
             AnalysisFailed("interpretation_failed", "Interpretation could not be completed.")),))
         authority = replace(self.lane.authority,
@@ -159,6 +158,23 @@ def interpretation_reply():
     }]}, "finish_reason": "tool_calls"}]}).encode()
 
 
+async def _require_observation(signal, lane, *, timeout, describe):
+    """Fail at the missing boundary, not later at an unrelated recovery wait."""
+    observing = asyncio.create_task(signal.wait())
+    try:
+        done, _ = await asyncio.wait(
+            (observing, lane), timeout=timeout, return_when=asyncio.FIRST_COMPLETED,
+        )
+        if observing in done:
+            return
+        if lane in done:
+            raise AssertionError(f"{describe()}; lane exited before the observation: {lane.result()!r}")
+        raise AssertionError(f"{describe()}; lane is still running after {timeout} seconds")
+    finally:
+        observing.cancel()
+        await asyncio.gather(observing, return_exceptions=True)
+
+
 class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
     async def test_lane_retains_retry_after_across_jobs_and_resumes_without_a_command(self):
         for backlog in (80, 800):
@@ -201,11 +217,12 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                event: report for event in PROVIDER_EVENT_TYPES})):
                     run = asyncio.create_task(scenario.run_lane())
                     try:
-                        await asyncio.wait_for(received_status.wait(), 2)
+                        await _require_observation(received_status, run, timeout=6,
+                            describe=lambda: f"HTTP 503 not classified; requests={len(peer.requests)}, events={events!r}")
                         await asyncio.sleep(0.2)
                         starts_while_waiting = [item for item in scenario.order if item.startswith("start:")]
                         restored.set()
-                        self.assertEqual(0, await asyncio.wait_for(asyncio.shield(run), 4), repr(events))
+                        self.assertEqual(0, await asyncio.wait_for(asyncio.shield(run), 12), repr(events))
                         self.assertEqual(["start:job:outage-0000"], starts_while_waiting,
                             "Magnet started another prose-dependent Job after receiving the service's one-second wait")
                         self.assertEqual(2, len(scenario.controllers))
@@ -308,7 +325,8 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
 
                 async def restore():
                     nonlocal restored_at
-                    await peer.received.wait()
+                    await _require_observation(peer.received, run, timeout=6,
+                        describe=lambda: f"No HTTPS request reached the local service; events={events!r}")
                     await asyncio.sleep(outage_seconds)
                     restored_at = monotonic()
                     restored.set()
@@ -316,12 +334,19 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 with patch("magnet_provider.provider_event_logging.ProviderEventLogging.load",
                            return_value=ProviderEventLogging(_destinations={
                                event: events.append for event in PROVIDER_EVENT_TYPES})):
-                    restoration = asyncio.create_task(restore())
                     run = asyncio.create_task(scenario.run_lane())
+                    restoration = asyncio.create_task(restore())
                     try:
-                        outcome = await asyncio.wait_for(asyncio.shield(run), 6)
+                        await asyncio.wait_for(restoration, 10)
+                        try:
+                            outcome = await asyncio.wait_for(asyncio.shield(run), 15)
+                        except TimeoutError:
+                            self.fail(
+                                f"Lane did not resume after HTTPS restoration: backlog={backlog}, "
+                                f"requests={len(peer.requests)}, starts={len(scenario.controllers)}, "
+                                f"events={events!r}"
+                            )
                         self.assertEqual(0, outcome, repr(events))
-                        await restoration
                         evidence = json.dumps({
                             "backlog": backlog,
                             "started_jobs": len(scenario.controllers),
@@ -372,7 +397,8 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(set(scenario.inputs), {item.removeprefix("start:") for item in starts})
                         self.assertEqual((), scenario.claims.live_owners())
                         self.assertTrue(all(controller.shutdown_ready for controller in scenario.controllers))
-                        self.assertTrue(any("endpoint_failed" in event for event in events))
+                        self.assertTrue(any("failure_reason='http_status'" in event for event in events),
+                                        "The outage must include a parent-classified HTTP refusal: " + repr(events))
                     finally:
                         scenario.status.stop_event.set()
                         await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 3)
