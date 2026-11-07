@@ -182,9 +182,11 @@ _PHASE_PROGRAM = textwrap.dedent('''
             authority=object(), report_availability=AsyncMock(),
             wait_before_retry=AsyncMock(),
         )
-        shared_interpretation = AsyncMock(side_effect=fatal)
         try:
-            with patch.object(processor, 'interpret', new=shared_interpretation):
+            # Autospec the actual shared interpreter, not a hand-written
+            # duplicate of either the SDK or product-private call signature.
+            with patch.object(processor, 'interpret', autospec=True,
+                              side_effect=fatal) as shared_interpretation:
                 await session.prepare(acknowledged, instructions, report_condition=AsyncMock())
         finally:
             await session.retire()
