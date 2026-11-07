@@ -144,6 +144,11 @@ def _endpoints(label):
     )
 
 
+async def _wait_for_status(path, expected):
+    while not path.exists() or path.read_text() != expected:
+        await asyncio.sleep(0.02)
+
+
 class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
     async def test_late_child_exit_recovers_original_attempt_without_blocking_sibling(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -191,6 +196,9 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             ))
             try:
                 await asyncio.wait_for(state.entered.wait(), 6)
+                await asyncio.wait_for(
+                    _wait_for_status(root / "status", "unready:interpreter_retirement\n"), 6,
+                )
                 await asyncio.wait_for(healthy.completed.wait(), 6)
                 self.assertFalse(group.done(), "Unretired interpreter stopped sibling service")
                 self.assertFalse(stop.is_set())
