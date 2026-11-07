@@ -11,13 +11,13 @@ from dataclasses import replace
 from pathlib import Path
 import ssl
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from provider_core.chat import ChatEndpoint, ChatEndpointSpec
 from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
+from provider_core.transport import HttpResponse
 from provider_core.transport_errors import ExchangeFailed
 
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
@@ -56,7 +56,7 @@ class _ScriptedChildTransport:
             raise AssertionError("One SDK HTTP child attempted a second exchange")
         self.owner = owner
         if not self.delayed_exit:
-            return SimpleNamespace(status=200, headers=(), body=interpretation_reply())
+            return HttpResponse(200, (), interpretation_reply())
         self.last_failure = ExchangeFailed(
             "The scripted model child exceeded its original deadline.",
             primary=TimeoutError("The original model request timed out."),
