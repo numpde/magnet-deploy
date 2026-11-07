@@ -557,106 +557,72 @@ resolved release configuration.%
 
 \subsection{Evaluation protocol}
 
-\paragraph*{Teacher forcing.}
-Validation evaluates both encoder routes on reference-derived prefixes, recording
-\KL divergence and off-support mass separately, with padding excluded as in
-\S\ref{s:decoder}.
-%
-The epoch summaries average the batch-level position means with weights equal
-to the number of molecules in each batch, rather than pooling all token positions.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
-%
-Spectral selections are fixed at selection epoch zero, but \GRIMACE trajectories
-are sampled anew; fixing the spectra does not fix the decoder prefixes.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L232-L266}
-%
-These measurements assess next-token prediction, not free-generation recovery.
-
-\paragraph*{Free generation.}
-The two retained audits, produced on 19 August 2026, each evaluate 128 molecules
-with ten draws per molecule and encoder route.
-%
-Sampling uses temperature 1, top-$p$ sampling with $p=0.95$, no top-$k$
-cutoff, one beam and at most 96 new tokens, including any end-token.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
-%
-The graph and spectral routes use the same seed, 12345 plus the zero-based
-sample index, and the same decoding settings.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L246-L289}
-%
-The spectral route receives the reference-derived inventory but no reference
-connectivity; the graph route receives the reference graph.
-%
-The sampled outputs are ranked by mean next-token log-probability.
-%
-Repeated structures retain their draw slots; no deduplication or replacement
-sampling is used.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L123-L184}
-
-\paragraph*{Molecular identity and recovery.}
-Generated strings are parsed with RDKit and compared using registration hashes
-after hydrogen expansion.
-%
-Exact recovery uses all registration layers; stereo-ignored recovery uses the
-stereochemistry-insensitive layers.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
-%
-Candidate-set recovery is the fraction of panel molecules with at least one
-matching draw among the ten, not the fraction of successful draws or of valid
-outputs.
-%
-Invalid strings are misses; molecules with no matching draw remain in the
-denominator.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/evaluation.py\#L123-L148}
-%
-The archived match test compares the decoded molecule without requiring an
-end-token.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/evaluation.py\#L54-L98}
-%
-These any-hit figures differ from the completion-gated, per-draw self-recovery
-in \S\ref{s:graph}.
-%
-All recorded matching draws did terminate, so adding an end-token requirement
-would not change the observed any-hit counts.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
-
 \paragraph*{Evaluation panels.}
-The \NMRexp panel is a reservoir sample from the eligible test partition, using
-seed 12345 and fixed spectral selections.
+The two archived audits each contain 128 molecules.
 %
-Reference-trajectory construction is disabled for this audit: inclusion does not
-require a successful \GRIMACE traversal.%
+The \NMRexp panel was reservoir-sampled from the eligible test partition,
+with fixed source-spectrum selections and without requiring successful
+\GRIMACE traversal for admission.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
-
-The \NMRexp split keys retain specified stereochemistry, whereas
-stereo-ignored scoring identifies additional structures as equivalent.
 %
-Disjointness of the test panel from training under that coarser identity was
-not established, and its overlap rate has not been measured.%
+The split preserves specified stereochemistry in its molecule keys;
+possible training--test overlap after ignoring stereochemistry has not
+been measured.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
-The external NMRBank panel is selected by shuffling records with seed 12345
-and accepting eligible records without replacement.
+The external NMRBank panel was selected without replacement from records
+reporting both nuclei, with no retractions, distinct articles and
+structures, and at most 32 graph atoms.
 %
-It requires paired \HNMR and \CNMR records, at most 32 graph atoms, distinct
-articles and structures, and no retraction flag.
+Disconnected structures, explicit stereochemical markers, records not
+accepted by the NMR input parser, and structures in the retained
+\NMRexp catalogue (ignoring stereochemistry) were excluded.
 %
-Disconnected structures and \SMILES with explicit stereochemical markers are
-excluded, as are structures present in the retained \NMRexp catalogue after
-ignoring stereochemistry.%
-\codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L229-L287}
-%
-The parser requires complete, integrated proton annotations, comma-separated
-carbon shifts and parseable frequency/solvent conditions; unsupported records
-are rejected.%
-\codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L107-L168}
-%
-Of \num{1027} examined records, 128 were accepted; the source archive,
-selected record identifiers and sampling settings are retained with the report.%
+Of \num{1027} examined records, 128 met these criteria.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 %
-The two panels consequently describe differently selected populations, not a
-matched comparison differing only in spectral source.
+The two panels therefore differ in selection criteria as well as source.
+
+\paragraph*{Teacher-forced prediction.}
+Validation measures \KL divergence and off-support mass separately for
+the graph and spectral routes on reference-derived prefixes.
+%
+Epoch summaries average batch-level position means weighted by the number
+of molecules, rather than pooling all token positions.%
+\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
+%
+The source spectra are fixed for evaluation, while writer trajectories
+are resampled; these metrics are not free-generation recovery.
+
+\paragraph*{Free generation and recovery.}
+For each molecule, both routes generate ten candidates with matched
+per-molecule seeds and decoding settings.
+%
+Sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
+or beam search, and a limit of 96 generated tokens.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
+%
+The spectral route receives the measured peaks and a reference-derived
+atom inventory, but no reference connectivity; the graph route receives
+the reference molecular graph.
+
+Candidate-set recovery is the fraction of panel molecules with at least
+one matching candidate among ten draws, not the fraction of matching draws.
+%
+The candidate string must parse as a molecule; exact identity uses RDKit
+registration hashes with stereochemistry, and stereo-ignored identity
+uses stereochemistry-insensitive hashes.%
+\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
+%
+Repeated structures consume draw slots; duplicate or invalid outputs are
+not replaced.
+%
+The archived match rule did not require end-token termination, although
+all matching draws in these reports did terminate.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
+%
+This per-molecule any-hit measure is distinct from the completion-gated
+per-draw self-recovery defined in \S\ref{s:graph}.
 
 \section{Preliminary results}
 \label{s:results}
