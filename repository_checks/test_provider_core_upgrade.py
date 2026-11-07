@@ -1,13 +1,16 @@
 """Import an issued SDK bundle without hand-editing coupled release inputs."""
 
+import fcntl
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
 import tarfile
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -151,3 +154,39 @@ class ProviderCoreUpgradeTests(unittest.TestCase):
             self.run_upgrade()
         self.assertEqual([], list(outside.iterdir()))
         self.assertEqual(b'old pin\n', (self.root / 'provider-core-release.json').read_bytes())
+
+    def test_import_waits_for_existing_image_work_before_changing_source(self):
+        descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        real_flock = fcntl.flock
+        real_flock(descriptor, fcntl.LOCK_SH)
+        entered, finished = threading.Event(), threading.Event()
+        failures = []
+        before = self.tree_bytes()
+
+        def observed_lock(fd, operation):
+            if operation == fcntl.LOCK_EX:
+                entered.set()
+            return real_flock(fd, operation)
+
+        def import_release():
+            try:
+                self.run_upgrade()
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                finished.set()
+
+        worker = threading.Thread(target=import_release)
+        try:
+            with patch.object(fcntl, 'flock', side_effect=observed_lock):
+                worker.start()
+                self.assertTrue(entered.wait(2), msg='SDK import never acquired the existing checkout lock')
+                self.assertFalse(finished.is_set())
+                self.assertEqual(before, self.tree_bytes())
+        finally:
+            real_flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
+            worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([], failures)
+        self.assert_imported()
