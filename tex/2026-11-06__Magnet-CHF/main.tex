@@ -417,10 +417,7 @@ At inference, the neural decoder predicts an unknown structure from
 
 \section{Magnet-CHF}
 \label{s:magnet-chf}
-
-\subsection{A \GRIMACE-supervised molecular decoder}
-\label{s:decoder}
-
+ 
 Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
 a prefix and encoder features.
 %
@@ -434,177 +431,10 @@ table, using identical reference-derived prefixes and \GRIMACE targets.
 The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
 
-\subsubsection{Architecture and conditioning}
 
-The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani2017Attention} with
-96-dimensional token embeddings and four attention heads per layer.
-%
-Causal self-attention combines representations across the entire prefix,
-including its last token, without accessing the token being predicted.
-%
-Cross-attention reads encoder-derived conditioning vectors.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
 
-Two attention-pooling modules read the same encoder feature table, each mapping
-its 64-dimensional rows to six 96-dimensional vectors.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
-
-One set is reused at every decoder layer.
-%
-A separate six-layer transformer refines the other set; its output after
-layer $j$ supplies decoder layer $j$.
-%
-Each decoder layer thus receives twelve conditioning vectors from one encoder,
-not a mixture of graph and spectral features.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%
-
-The output projection uses the token-embedding matrix to score all 306 vocabulary
-entries, including sequence markers.
-%
-A fixed mask suppresses input-only markers, such as the beginning and padding
-markers; softmax then gives the next-token distribution.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
-
-\subsubsection{Training objective}
-
-Training uses teacher forcing: the decoder receives reference-derived prefixes,
-with the prediction at each position compared against the following token's
-\GRIMACE target.
-%
-A beginning marker supplies the context for the first prediction.
-%
-Completed writer sequences receive an end-token target with probability one;
-truncated sequences retain their recorded targets but receive no end-token target.
-%
-Padding positions are excluded from the loss.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
-
-The decoder loss is the sum of target-to-prediction \KL divergence and
-\emph{off-support mass}, the predicted probability assigned to tokens absent
-from the target.
-%
-For the initial ethanol target, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
-each have probability 0.5.
-%
-Predictions of 0.4 and 0.4 leave off-support mass 0.2; predictions of 0.9 and 0.1
-have zero off-support mass but nonzero \KL divergence.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
-%
-\KL already penalizes off-support probability; the additional term strengthens
-this penalty.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
-%
-For each encoder pass, both terms are averaged over supervised positions
-in the batch and added with equal weights.
-%
-The graph-conditioned and \NMR-conditioned decoder losses also enter training
-with equal weights.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
-
-\subsubsection{Generating candidates}
-
-Inference uses the \NMR encoder's features and generates tokens autoregressively:
-each selected token extends the prefix for the next prediction.
-%
-Generation starts with the beginning marker and stops at the end-token or
-length limit; sequences reaching the limit without an end-token are recorded
-as unfinished.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
-%
-The vocabulary mask is independent of the molecule and prefix and does not
-enforce the reference writer's next-token choices.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
-%
-Neither this mask nor end-token termination establishes \SMILES validity
-or agreement with the atom inventory.
-
-\subsection{Molecular reconstruction as a structural reference}
-\label{s:graph}
-
-The graph branch has two roles: it supplies a structural reference for training
-and tests which molecules the trained encoder--decoder can reconstruct.
-
-\subsubsection{Graph encoder}
-
-The \GNN updates each atom's representation from its bonded neighbours and
-bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
-%
-Atom and bond inputs are projected to 64 dimensions.
-%
-A learned softmax-weighted sum of the four layer outputs produces one
-64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
-%
-The node feature table supplies the decoder-conditioning path in \S\ref{s:decoder}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
-
-\subsubsection{A structural reference for spectral learning}
-
-Graph-conditioned reconstruction trains a representation from which the decoder
-can reproduce a known molecule.
-%
-The \NMR encoder must produce features that the same decoder can use to recover
-that molecule from spectra.
-%
-The intended benefit is to guide spectral learning towards representations useful
-for molecular reconstruction, rather than learning the spectral route in isolation.
-
-This design is \JEPA-inspired~\cite[\S3]{Assran2023IJEPA}, but couples the two views
-through a shared decoding task rather than direct prediction of one embedding
-from the other.
-%
-Both encoders and the decoder are optimized jointly; no active loss requires
-paired graph and spectral feature vectors to coincide.
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
-%
-\SIGReg~\cite[\S4]{Balestriero2025LeJEPA} is applied separately to each branch's node
-features, encouraging an isotropic Gaussian distribution.
-%
-This distributional regularization does not align individual molecule--spectrum pairs.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
-%
-A related structural-reference strategy appears in DiffNMR, which contrastively
-aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang2025DiffNMR}.
-
-\subsubsection{Molecular self-recovery}
-
-The second role is to test reconstruction independently of the spectral input.
-%
-We encode a reference graph and sample the decoder without teacher forcing or
-molecule-specific next-token restrictions.
-%
-We define \emph{molecular self-recovery} as the fraction of draws that terminate
-and parse to the input molecule, for a fixed checkpoint, decoding policy and
-molecular identity convention.
-%
-Repeated draws count separately; invalid or unfinished outputs count as failures.
-%
-The comparison concerns molecular identity, not string equality:
-\smiles{CCO} reconstructed as \smiles{OCC} is a success.
-%
-Stereochemistry-sensitive and stereochemistry-ignored recovery are distinct measurements.
-
-We use self-recovery to characterize the model's \emph{reconstructible domain},
-the molecules it reproduces reliably.
-%
-Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg2026ChemicalSpace};
-our diagnostic instead tests molecular identity during free generation.
-%
-Whether this predicts \NMR recovery or membership in the training distribution
-remains an empirical question.
-%
-A molecule recovered from its graph but missed from its spectra establishes that
-the decoder can generate the answer with graph-derived conditioning;
-it does not identify a unique cause of the spectral failure.
-%
-The paired-generation audit enables this comparison using the same reference
-molecules, decoder settings and per-molecule seeds for both encoder routes.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
-
-\subsection{Experimental \NMR inputs and encoder}
+\subsection{Experimental data and preprocessing}
 \label{s:nmr}
-
 \subsubsection{\NMRexp and example selection}
 
 We use \NMRexp, a collection of 3.37 million experimental \NMR records
@@ -680,7 +510,33 @@ Missing and invalid fields use separate learned vectors. Absent coupling
 positions contribute zero.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L257}
 
-\subsubsection{From peak sets to decoder features}
+
+
+\subsection{Model architecture and conditioning}
+\label{s:decoder}
+
+\subsubsection{Graph encoder}
+\label{s:graph}
+
+The graph branch has two roles: it supplies a structural reference for training
+and tests which molecules the trained encoder--decoder can reconstruct.
+
+The \GNN updates each atom's representation from its bonded neighbours and
+bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
+%
+Atom and bond inputs are projected to 64 dimensions.
+%
+A learned softmax-weighted sum of the four layer outputs produces one
+64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
+%
+The node feature table supplies the decoder-conditioning path in \S\ref{s:decoder}.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
+
+\subsubsection{Spectral encoder}
+\label{s:encoder-nmr}
+
 
 The two peak lists form one set, with nucleus labels retained.
 %
@@ -734,6 +590,37 @@ weights are not themselves an assignment result.
 The training and inference routes are summarized in \Fig{f:architecture}
 (p.~\pageref{f:architecture}).
 
+\subsubsection{Shared decoder}
+
+The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani2017Attention} with
+96-dimensional token embeddings and four attention heads per layer.
+%
+Causal self-attention combines representations across the entire prefix,
+including its last token, without accessing the token being predicted.
+%
+Cross-attention reads encoder-derived conditioning vectors.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
+
+Two attention-pooling modules read the same encoder feature table, each mapping
+its 64-dimensional rows to six 96-dimensional vectors.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
+
+One set is reused at every decoder layer.
+%
+A separate six-layer transformer refines the other set; its output after
+layer $j$ supplies decoder layer $j$.
+%
+Each decoder layer thus receives twelve conditioning vectors from one encoder,
+not a mixture of graph and spectral features.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%
+
+The output projection uses the token-embedding matrix to score all 306 vocabulary
+entries, including sequence markers.
+%
+A fixed mask suppresses input-only markers, such as the beginning and padding
+markers; softmax then gives the next-token distribution.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
+
 % A dedicated float page keeps the diagram and caption together at reading size.
 \clearpage
 \begin{figure}[p!]
@@ -765,15 +652,82 @@ The training and inference routes are summarized in \Fig{f:architecture}
     a reference graph or \GRIMACE targets.
     \enquote{Conditioning + decoder} includes the conditioning modules of
     \S\ref{s:decoder}; \enquote{slot refinement} comprises slot self-attention,
-    peak cross-attention and feed-forward updates (\S\ref{s:nmr}).
+    peak cross-attention and feed-forward updates (\S\ref{s:encoder-nmr}).
   }
   \label{f:architecture}
 \end{figure}
 \clearpage
 
-\subsection{Training and evaluation protocol}
+
+
+\subsection{Training objective and procedure}
 \label{s:training}
-\subsubsection{Training}
+\subsubsection{GRIMACE-supervised objective}
+
+Training uses teacher forcing: the decoder receives reference-derived prefixes,
+with the prediction at each position compared against the following token's
+\GRIMACE target.
+%
+A beginning marker supplies the context for the first prediction.
+%
+Completed writer sequences receive an end-token target with probability one;
+truncated sequences retain their recorded targets but receive no end-token target.
+%
+Padding positions are excluded from the loss.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
+
+The decoder loss is the sum of target-to-prediction \KL divergence and
+\emph{off-support mass}, the predicted probability assigned to tokens absent
+from the target.
+%
+For the initial ethanol target, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
+each have probability 0.5.
+%
+Predictions of 0.4 and 0.4 leave off-support mass 0.2; predictions of 0.9 and 0.1
+have zero off-support mass but nonzero \KL divergence.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
+%
+\KL already penalizes off-support probability; the additional term strengthens
+this penalty.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
+%
+For each encoder pass, both terms are averaged over supervised positions
+in the batch and added with equal weights.
+%
+The graph-conditioned and \NMR-conditioned decoder losses also enter training
+with equal weights.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
+
+\subsubsection{Structural reference and regularization}
+
+
+Graph-conditioned reconstruction trains a representation from which the decoder
+can reproduce a known molecule.
+%
+The \NMR encoder must produce features that the same decoder can use to recover
+that molecule from spectra.
+%
+The intended benefit is to guide spectral learning towards representations useful
+for molecular reconstruction, rather than learning the spectral route in isolation.
+
+This design is \JEPA-inspired~\cite[\S3]{Assran2023IJEPA}, but couples the two views
+through a shared decoding task rather than direct prediction of one embedding
+from the other.
+%
+Both encoders and the decoder are optimized jointly; no active loss requires
+paired graph and spectral feature vectors to coincide.
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
+%
+\SIGReg~\cite[\S4]{Balestriero2025LeJEPA} is applied separately to each branch's node
+features, encouraging an isotropic Gaussian distribution.
+%
+This distributional regularization does not align individual molecule--spectrum pairs.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
+%
+A related structural-reference strategy appears in DiffNMR, which contrastively
+aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang2025DiffNMR}.
+
+\subsubsection{Training procedure}
 
 Training used the 80\% \NMRexp molecule-key partition described in
 \S\ref{s:nmr}, requiring both nuclei and at most 32 graph atoms.
@@ -811,7 +765,65 @@ AdamW for the remainder; exact optimizer settings are retained in the
 resolved release configuration.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
-\subsubsection{Evaluation protocol}
+
+
+\subsection{Generation and evaluation protocol}
+\label{s:evaluation}
+\subsubsection{Candidate generation}
+
+Inference uses the \NMR encoder's features and generates tokens autoregressively:
+each selected token extends the prefix for the next prediction.
+%
+Generation starts with the beginning marker and stops at the end-token or
+length limit; sequences reaching the limit without an end-token are recorded
+as unfinished.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
+%
+The vocabulary mask is independent of the molecule and prefix and does not
+enforce the reference writer's next-token choices.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
+%
+Neither this mask nor end-token termination establishes \SMILES validity
+or agreement with the atom inventory.
+
+\subsubsection{Molecular self-recovery}
+\label{s:self-recovery}
+
+
+The second role is to test reconstruction independently of the spectral input.
+%
+We encode a reference graph and sample the decoder without teacher forcing or
+molecule-specific next-token restrictions.
+%
+We define \emph{molecular self-recovery} as the fraction of draws that terminate
+and parse to the input molecule, for a fixed checkpoint, decoding policy and
+molecular identity convention.
+%
+Repeated draws count separately; invalid or unfinished outputs count as failures.
+%
+The comparison concerns molecular identity, not string equality:
+\smiles{CCO} reconstructed as \smiles{OCC} is a success.
+%
+Stereochemistry-sensitive and stereochemistry-ignored recovery are distinct measurements.
+
+We use self-recovery to characterize the model's \emph{reconstructible domain},
+the molecules it reproduces reliably.
+%
+Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg2026ChemicalSpace};
+our diagnostic instead tests molecular identity during free generation.
+%
+Whether this predicts \NMR recovery or membership in the training distribution
+remains an empirical question.
+%
+A molecule recovered from its graph but missed from its spectra establishes that
+the decoder can generate the answer with graph-derived conditioning;
+it does not identify a unique cause of the spectral failure.
+%
+The paired-generation audit enables this comparison using the same reference
+molecules, decoder settings and per-molecule seeds for both encoder routes.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
+
+\subsubsection{Evaluation panels and metrics}
 
 \paragraph*{Evaluation panels.}
 The two archived audits each contain 128 molecules.
@@ -878,9 +890,11 @@ all matching draws in these reports did terminate.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
 %
 This per-molecule any-hit measure is distinct from the completion-gated
-per-draw self-recovery defined in \S\ref{s:graph}.
+per-draw self-recovery defined in \S\ref{s:self-recovery}.
 
-\subsection{Preliminary results}
+
+
+\subsection{Results}
 \label{s:results}
 \subsubsection{Teacher-forced continuation prediction}
 
@@ -938,6 +952,8 @@ defined in \S\ref{s:graph}.
 
 
 
+
+
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
 One-hot supervision treats only the sampled next token as the training label.
@@ -966,6 +982,8 @@ How does independently selecting spectra from different sources or solvents
 affect recovery?
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
 \placeholder{Question only.}
+
+
 
 
 \section{Discussion}
