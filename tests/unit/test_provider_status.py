@@ -313,6 +313,41 @@ class ProviderStatusTests(unittest.TestCase):
                 board.set_hold(implementation_ref="e01", status=status)
             publish.assert_called_once_with(Path("/unused"), status.value)
 
+    def test_interpreter_hold_requires_its_original_owner_to_clear(self) -> None:
+        board = _ready_status_board()
+        with patch("magnet_provider.provider_status._replace_status") as publish:
+            board.set_hold(
+                implementation_ref="e01",
+                status=ProviderHoldStatus.INTERPRETER_RETIREMENT,
+            )
+            board.clear_interpreter_hold("e01")
+            with self.assertRaisesRegex(RuntimeError, "does not own"):
+                board.clear_interpreter_hold("e01")
+            board.set_hold(
+                implementation_ref="e01",
+                status=ProviderHoldStatus.FEED_CAPACITY,
+            )
+            with self.assertRaisesRegex(RuntimeError, "does not own"):
+                board.clear_interpreter_hold("e01")
+
+        self.assertEqual([call.args[1] for call in publish.call_args_list],
+                         ["unready:interpreter_retirement", "ready", "unready:feed_capacity"])
+
+    def test_sibling_readiness_does_not_hide_interpreter_hold(self) -> None:
+        board = ProviderStatusBoard(Path("/unused"), ("faulted", "healthy"), asyncio.Event())
+        with patch("magnet_provider.provider_status._replace_status") as publish:
+            for implementation in ("faulted", "healthy"):
+                board.set_processor_ready(implementation, True)
+                board.set_feed_available(implementation, True)
+            board.set_hold(
+                implementation_ref="faulted",
+                status=ProviderHoldStatus.INTERPRETER_RETIREMENT,
+            )
+            board.revalidate_processor_after_terminal("healthy")
+            self.assertEqual(publish.call_args.args[1], "unready:interpreter_retirement")
+            board.clear_interpreter_hold("faulted")
+            self.assertEqual(publish.call_args.args[1], "unready:processor")
+
     def test_status_board_requires_every_lane_to_be_ready(self) -> None:
         board = ProviderStatusBoard(
             Path("/unused"), ("first", "second"), asyncio.Event()
