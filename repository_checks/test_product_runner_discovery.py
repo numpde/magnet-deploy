@@ -61,28 +61,53 @@ class ProductRunnerDiscoveryTests(unittest.TestCase):
                     f'"models/{runner}/provider/deployment.toml"' for runner in members
                 )
                 (directory / "provider-deployment.toml").write_text(
+                    f'product_id = "{product}"\n'
                     f'implementation_manifests = [{manifests}]\n'
                 )
 
             log = root / "called.txt"
             environment = os.environ.copy()
             environment["RUNNER_CHECK_LOG"] = str(log)
-            result = subprocess.run(
-                ["bash", str(root / "scripts/check-product-runner-inputs.sh")],
-                env=environment,
-                cwd=root,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                start_new_session=True,
-                timeout=10,
-                check=False,
-            )
+
+            def check(*selection):
+                log.write_text("")
+                return subprocess.run(
+                    ["bash", str(root / "scripts/check-product-runner-inputs.sh"), *selection],
+                    env=environment,
+                    cwd=root,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    start_new_session=True,
+                    timeout=10,
+                    check=False,
+                )
+
+            result = check()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 sorted(runner for _, runner in implementations),
                 sorted(log.read_text().splitlines()),
             )
+
+            # The repository inventory and a particular product are distinct
+            # scopes. A fixture/consumer checking runnerless (or one scientific
+            # product) must not accidentally check unrelated products.
+            result = check("--product", "g01_local")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(["g_01_nmr_forward"], log.read_text().splitlines())
+            result = check("--product", "missing")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual("", log.read_text())
+            self.assertIn("missing", result.stderr)
+            (root / "products/g01_local/provider-deployment.toml").write_text(
+                'product_id = "wrong_product"\n'
+                'implementation_manifests = ["models/g_01_nmr_forward/provider/deployment.toml"]\n'
+            )
+            result = check("--product", "g01_local")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual("", log.read_text())
+            self.assertIn("different product_id", result.stderr)
 
 
 if __name__ == "__main__":
