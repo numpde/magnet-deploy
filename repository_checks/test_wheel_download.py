@@ -141,7 +141,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 descriptor = os.open(pool, os.O_RDONLY | os.O_DIRECTORY)
                 try:
                     with patch.dict(helper['offline_native'].__globals__, {
-                        'POOL': pool, 'subprocess': SimpleNamespace(run=observed_run),
+                        'POOL': pool, 'subprocess': SimpleNamespace(
+                            run=observed_run,
+                            CalledProcessError=subprocess.CalledProcessError,
+                        ),
                     }):
                         status = helper['offline_native'](inputs, descriptor)
                 finally:
