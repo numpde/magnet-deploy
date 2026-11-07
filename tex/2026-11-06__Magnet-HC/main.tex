@@ -673,7 +673,27 @@ respectively.%
 Both measurements use prefixes drawn from reference \GRIMACE trajectories,
 not freely generated continuations.
 \subsection{Free generation and molecular recovery}
-\placeholder{Report \NMRexp and NMRBank candidate-set recovery. Keep graph self-recovery separate unless explicitly measured for the same panel.}
+
+In the ten-candidate generation audits, the \NMR-conditioned route recovered
+half the \NMRexp test panel by exact molecular identity, compared with about
+one quarter of the selected external NMRBank panel (\Tab{t:recovery}).
+%
+Ignoring stereochemistry increased the recovered counts by eight and one,
+respectively.
+%
+The panels have different inclusion criteria (\S\ref{s:training}); their
+difference does not isolate an effect of spectral source. In both panels,
+the model was supplied the reference-derived atom inventory.
+
+For comparison, the graph-conditioned route, which receives the reference
+connectivity, recovered 114/128 molecules exactly and 118/128 with
+stereochemistry ignored on \NMRexp; on NMRBank it recovered 111/128 by
+either criterion.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L22-L44}
+%
+These are graph-conditioned candidate-set outcomes, not independent \NMR
+structure elucidation and not the completion-gated per-draw self-recovery
+defined in \S\ref{s:graph}.
 
 \begin{table}[tbp]
   \centering
@@ -682,11 +702,15 @@ not freely generated continuations.
     \toprule
     Evaluation panel & Exact recovery & Stereo-ignored recovery \\
     \midrule
-    \NMRexp test & --- & --- \\
-    NMRBank external & --- & --- \\
+    \NMRexp test & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+    NMRBank external & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
     \bottomrule
   \end{tabular}
-  \caption{\emph{Placeholder.} Molecular recovery within a fixed number of generated candidates; insert values and sample-selection criteria.}
+  \caption{%
+    \NMR-conditioned candidate-set recovery: molecules matched by at least
+    one of ten sampled outputs (count and percentage; 128 molecules per panel).
+    Exact matching retains stereochemistry; stereo-ignored matching does not.
+  }
   \label{t:recovery}
 \end{table}
 
