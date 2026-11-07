@@ -175,7 +175,6 @@ The two entry points and the provider boundary are shown in
   \label{f:platform}
 \end{figure}
 
-
 \subsection{Available scientific methods}
 
 The provider implementations cover both directions of the
@@ -258,7 +257,6 @@ Its current \NMR API offering does not expose every spectroscopy
 modality described by the original method.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
-
 \subsection{API for agents}
 
 A software agent can discover the API's resource groups and individual
@@ -297,7 +295,6 @@ attempts, their failures, and accepted results rather than assuming that
 request acceptance means scientific completion.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/__init__.py}
 
-
 \subsection{GUI for human users}
 
 The web workspace supports importing, selecting, retaining and forgetting
@@ -324,7 +321,6 @@ depictions and structure-browsing tools; these are presentation aids,
 not another structure-elucidation model.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx}
-
 
 \subsection{Interpretation and combined workflows}
 
@@ -501,7 +497,7 @@ At inference, the neural decoder predicts an unknown structure from
 
 \section{Magnet-CHF}
 \label{s:magnet-chf}
- 
+
 Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
 a prefix and encoder features.
 %
@@ -514,8 +510,6 @@ table, using identical reference-derived prefixes and \GRIMACE targets.
 %
 The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
-
-
 
 \subsection{Experimental data and preprocessing}
 \label{s:nmr}
@@ -594,8 +588,6 @@ Missing and invalid fields use separate learned vectors. Absent coupling
 positions contribute zero.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L257}
 
-
-
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
 
@@ -620,7 +612,6 @@ The node feature table supplies the decoder-conditioning path in \S\ref{s:decode
 
 \subsubsection{Spectral encoder}
 \label{s:encoder-nmr}
-
 
 The two peak lists form one set, with nucleus labels retained.
 %
@@ -742,8 +733,6 @@ markers; softmax then gives the next-token distribution.%
 \end{figure}
 \clearpage
 
-
-
 \subsection{Training objective and procedure}
 \label{s:training}
 \subsubsection{GRIMACE-supervised objective}
@@ -751,7 +740,6 @@ markers; softmax then gives the next-token distribution.%
 Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
 including the end-token, separately from the writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L65}%
-
 
 Training uses teacher forcing: the decoder receives reference-derived prefixes,
 with the prediction at each position compared against the following token's
@@ -788,7 +776,6 @@ with equal weights.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
 \subsubsection{Structural reference and regularization}
-
 
 Graph-conditioned reconstruction trains a representation from which the decoder
 can reproduce a known molecule.
@@ -854,8 +841,6 @@ AdamW for the remainder; exact optimizer settings are retained in the
 resolved release configuration.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
-
-
 \subsection{Generation and evaluation protocol}
 \label{s:evaluation}
 \subsubsection{Candidate generation}
@@ -877,7 +862,6 @@ or agreement with the atom inventory.
 
 \subsubsection{Molecular self-recovery}
 \label{s:self-recovery}
-
 
 The second role is to test reconstruction independently of the spectral input.
 %
@@ -981,8 +965,6 @@ all matching draws in these reports did terminate.%
 This per-molecule any-hit measure is distinct from the completion-gated
 per-draw self-recovery defined in \S\ref{s:self-recovery}.
 
-
-
 \subsection{Results}
 \label{s:results}
 \subsubsection{Teacher-forced continuation prediction}
@@ -1039,10 +1021,6 @@ defined in \S\ref{s:graph}.
   \label{t:recovery}
 \end{table}
 
-
-
-
-
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
 One-hot supervision treats only the sampled next token as the training label.
@@ -1078,9 +1056,6 @@ coverage reduce the difference between the \NMRexp and NMRBank panels?
 %
 At a fixed candidate budget, how does recovery compare with formula-only
 selection or other methods evaluated on those same samples?
-
-
-
 
 \section{Discussion}
 \label{s:discussion}
