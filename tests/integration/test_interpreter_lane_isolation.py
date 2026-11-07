@@ -163,10 +163,16 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             healthy = _Lane(root / "healthy", healthy_endpoints,
                             ("job:healthy-first", "job:healthy-next"))
             faulted.pause_first_handoff = True
-            # The provider's real live registry is shared across lanes. A
-            # retained fault must still consume its slot while healthy Jobs
-            # use the remaining explicitly admitted capacity.
-            claims = AttemptClaims.live(limits=LiveAttemptLimits(3, 131072, 2097152))
+            # Match provider_process.py: each lane has two live reservations,
+            # and each reservation consumes both 128 KiB of control capacity
+            # and up to 2 MiB of pending terminal-report capacity.
+            # A held first lane must not exhaust the healthy sibling's budget.
+            maximum_attempts = 2 * len((faulted, healthy))
+            claims = AttemptClaims.live(limits=LiveAttemptLimits(
+                maximum_attempts=maximum_attempts,
+                maximum_control_bytes=maximum_attempts * 131072,
+                maximum_pending_terminal_bytes=maximum_attempts * 2097152,
+            ))
             faulted.claims = healthy.claims = claims
             stop = asyncio.Event()
             board = ProviderStatusBoard(root / "status", ("faulted", "healthy"), stop)
