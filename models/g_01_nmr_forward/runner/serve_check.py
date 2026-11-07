@@ -82,7 +82,9 @@ async def _main() -> None:
             interpretation_timeout_seconds=config.interpretation_timeout_seconds,
             runner_backend=owner,
         )
-        if not await processor.ensure_ready():
+        # This is a native-runner proof with an authored interpreter, not a
+        # live prose-service admission check. Probe the scientific owner itself.
+        if not await owner.ensure_ready():
             raise AssertionError(
                 "Cannot complete G01 runner check: runner attachment timed out "
                 f"with a {config.startup_timeout_seconds:g}-second startup budget."
