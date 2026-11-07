@@ -643,7 +643,11 @@ A learned softmax-weighted sum of the four layer outputs produces one
 64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
 %
-The node feature table supplies the decoder-conditioning path in \S\ref{s:decoder}.%
+The dense graph-node table is centered by subtracting 1.01 times
+the mean over the reference graph's present atoms; padding rows
+are excluded from that mean. The resulting table supplies
+the decoder-conditioning path in \S\ref{s:decoder}.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
 
 \subsubsection{Spectral encoder}
@@ -688,7 +692,10 @@ training limit.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
 The slot outputs are projected to 64 dimensions and root-mean-square normalized;
-then 1.01 times their within-molecule mean vector is subtracted from each row.%
+then 1.01 times their within-molecule mean vector is subtracted from each row.
+%
+Unlike the graph centering step, this mean includes all 80 learned slots,
+which remain active even beyond the supplied atom inventory.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
 %
 The resulting $80\times64$ table supplies the decoder-conditioning modules
@@ -899,7 +906,7 @@ or agreement with the atom inventory.
 \subsubsection{Molecular self-recovery}
 \label{s:self-recovery}
 
-The second role is to test reconstruction independently of the spectral input.
+The graph branch also tests reconstruction independently of the spectral input.
 %
 We encode a reference graph and sample the decoder without teacher forcing or
 molecule-specific next-token restrictions.
@@ -915,8 +922,9 @@ The comparison concerns molecular identity, not string equality:
 %
 Stereochemistry-sensitive and stereochemistry-ignored recovery are distinct measurements.
 
-We use self-recovery to characterize the model's \emph{reconstructible domain},
-the molecules it reproduces reliably.
+Per-draw self-recovery characterizes the model's \emph{reconstructible domain}
+under a fixed sampling policy: it measures how often a reference is reproduced,
+rather than merely whether one of several attempts succeeds.
 %
 Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg2026ChemicalSpace};
 our diagnostic instead tests molecular identity during free generation.
@@ -1061,8 +1069,14 @@ defined in \S\ref{s:graph}.
 \paragraph*{What does molecule-aware supervision contribute?}
 One-hot supervision treats only the sampled next token as the training label.
 %
-Does supervision on the full next-token distribution improve molecular recovery
-relative to one-hot supervision on the same sampled trajectories?
+The full-distribution and sampled one-hot cross-entropy objectives have
+the same expected gradient when the one-hot token is sampled from the
+same next-token target distribution; the full distribution instead
+eliminates this source of gradient-sampling variance.
+%
+Does supervising all alternatives improve learning efficiency or recovery
+at a controlled training budget, relative to one-hot supervision on the
+same sampled prefixes?
 %
 Does the additional off-support penalty improve recovery beyond \KL supervision alone?
 \paragraph*{Does the graph reconstruction route help the \NMR encoder?}
