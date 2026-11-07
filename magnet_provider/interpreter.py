@@ -75,6 +75,22 @@ class InterpreterRetirementError(RuntimeError):
         self.endpoints.release_interpretation(self.owner, self.run_task)
 
 
+class InterpretingSession:
+    """Retain a delayed interpreter close on its original preparation task."""
+
+    observe_interpreter_retirement = None
+
+    async def _wait_for_interpreter_retirement(self, retirement):
+        observe = self.observe_interpreter_retirement
+        if observe is None:
+            return False
+        if (self._phase_task is not asyncio.current_task() or self._retired
+                or self._interpretation is not None or self._prepared is not None
+                or self._interpreter_work != (retirement.owner, retirement.run_task)):
+            raise RuntimeError("Cannot observe interpreter cleanup: this session does not own the original preparation.")
+        return await observe(self._acknowledged, retirement)
+
+
 class InterpreterUnavailableReason(StrEnum):
     """The factual cause known at the interpreter boundary."""
 

@@ -68,6 +68,7 @@ from magnet_provider.interpreter import (
     InterpretationCandidateRejected,
     InterpreterProtocolError,
     InterpreterRetirementError,
+    InterpretingSession,
     InterpreterUnavailable,
     InterpreterUnavailableReason,
     interpret,
@@ -271,7 +272,7 @@ class E01AnalysisProcessor:
     ) -> AnalysisSession:
         return _E01Session(self, authority, report_availability, wait_before_retry)
 
-    async def _interpret_request(self, request: AnalysisRequest, report_condition, *, retain_interpretation=None, retain_diagnostic_failure=None):
+    async def _interpret_request(self, request: AnalysisRequest, report_condition, *, retain_interpretation=None, retain_diagnostic_failure=None, wait_for_interpreter_retirement=None):
         event_logging = ProviderEventLogging.load()
         try:
             source_text = admit_provider_input(
@@ -295,6 +296,7 @@ class E01AnalysisProcessor:
                 provider_attempt_key=request.provider_attempt_key,
                 retain_interpretation=retain_interpretation,
                 retain_diagnostic_failure=retain_diagnostic_failure,
+                wait_for_interpreter_retirement=wait_for_interpreter_retirement,
                 admit_interpretation=partial(self._admit_model_input, report_condition=report_condition),
             )
         except E01GenerationUnavailable:
@@ -394,7 +396,7 @@ class E01AnalysisProcessor:
                 raise RuntimeError("unexpected model-input validation result")
 
 
-class _E01Session:
+class _E01Session(InterpretingSession):
     """Retain one admitted interpretation and consume its generation handle once."""
 
     def __init__(self, processor, authority, report_availability, wait_before_retry):
@@ -421,6 +423,7 @@ class _E01Session:
             interpretation = await self._processor._interpret_request(
                 self._request, report_condition, retain_interpretation=self._retain_interpretation,
                 retain_diagnostic_failure=self._retain_interpreter_diagnostic_failure,
+                wait_for_interpreter_retirement=self._wait_for_interpreter_retirement,
             )
             if type(interpretation) is not AnalysisUnavailable:
                 break

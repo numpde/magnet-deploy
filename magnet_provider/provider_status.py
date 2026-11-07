@@ -22,6 +22,7 @@ STATUS_PATH = Path("/run/magnet-provider/status")
 
 class ProviderHoldStatus(StrEnum):
     FEED_CAPACITY = "unready:feed_capacity"
+    INTERPRETER_RETIREMENT = "unready:interpreter_retirement"
 
 
 _HOLD_STATUS_PRECEDENCE = tuple(status.value for status in ProviderHoldStatus)
@@ -124,6 +125,8 @@ class AnalysisLaneStatusBoard(
         self, implementation_ref: str, /
     ) -> None: ...
 
+    def clear_interpreter_hold(self, implementation_ref: str, /) -> None: ...
+
     def publish_fatal(self) -> None: ...
 
 
@@ -137,6 +140,7 @@ def require_analysis_lane_status_board(
         "set_processor_ready",
         "set_feed_available",
         "revalidate_processor_after_terminal",
+        "clear_interpreter_hold",
         "publish_fatal",
     ):
         if not callable(getattr(value, port, None)):
@@ -228,6 +232,13 @@ class ProviderStatusBoard:
         if type(status) is not ProviderHoldStatus:
             raise TypeError("provider hold status type is invalid")
         self._lane(implementation_ref).hold_status = status
+        self._publish_projection()
+
+    def clear_interpreter_hold(self, implementation_ref: str, /) -> None:
+        facts = self._lane(implementation_ref)
+        if facts.hold_status is not ProviderHoldStatus.INTERPRETER_RETIREMENT:
+            raise RuntimeError("Cannot clear an interpreter hold that this lane does not own.")
+        facts.hold_status = None
         self._publish_projection()
 
     def publish_fatal(self) -> None:

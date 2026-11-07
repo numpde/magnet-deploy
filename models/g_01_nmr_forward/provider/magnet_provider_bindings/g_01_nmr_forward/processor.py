@@ -42,7 +42,7 @@ from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.interpreter import (
-    InterpreterProtocolError, InterpreterRetirementError, InterpreterUnavailable,
+    InterpreterProtocolError, InterpreterRetirementError, InterpretingSession, InterpreterUnavailable,
     InterpreterUnavailableReason, interpret,
 )
 import magnet_provider.provider_events as _events
@@ -172,7 +172,7 @@ class AnalysisProcessor:
     ) -> AnalysisSession:
         return _G01Session(self, authority, report_availability, wait_before_retry)
 
-    async def _interpret_request(self, request, *, retain_interpretation=None, retain_diagnostic_failure=None):
+    async def _interpret_request(self, request, *, retain_interpretation=None, retain_diagnostic_failure=None, wait_for_interpreter_retirement=None):
         try:
             source_text = admit_source_text(request.job_input.specification_text)
         except SourceTextError as error:
@@ -190,6 +190,7 @@ class AnalysisProcessor:
                 provider_attempt_key=request.provider_attempt_key,
                 retain_interpretation=retain_interpretation,
                 retain_diagnostic_failure=retain_diagnostic_failure,
+                wait_for_interpreter_retirement=wait_for_interpreter_retirement,
             )
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
@@ -273,7 +274,7 @@ class AnalysisProcessor:
         raise AssertionError("Cannot classify G01 prediction: the runner outcome is not closed.")
 
 
-class _G01Session:
+class _G01Session(InterpretingSession):
     """Retain one interpretation and consume its exact prediction handle once."""
 
     def __init__(self, processor, authority, report_availability, wait_before_retry):
@@ -300,6 +301,7 @@ class _G01Session:
             interpretation = await self._processor._interpret_request(
                 self._request, retain_interpretation=self._retain_interpretation,
                 retain_diagnostic_failure=self._retain_interpreter_diagnostic_failure,
+                wait_for_interpreter_retirement=self._wait_for_interpreter_retirement,
             )
             if type(interpretation) is not AnalysisUnavailable:
                 break
