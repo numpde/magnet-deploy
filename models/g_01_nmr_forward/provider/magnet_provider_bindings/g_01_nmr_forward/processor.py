@@ -161,6 +161,8 @@ class AnalysisProcessor:
         return self._analysis_kind_ref
 
     async def ensure_ready(self) -> bool:
+        if self._interpreter_endpoints.retry_seconds > 0:
+            return False
         return await self._runner_backend.ensure_ready()
 
     def create_session(

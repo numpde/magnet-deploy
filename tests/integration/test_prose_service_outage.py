@@ -1,0 +1,316 @@
+"""Run Magnet's actual E02 lane through a local prose-service outage.
+
+Discovery, START, progress and report acknowledgement use authored HTTP peers;
+the language-model service is real local TLS. The E02 processor and session are
+unchanged. A recording generation backend qualifies invocation and ownership,
+not model weights, native worker processes or central Jobs API publication.
+"""
+
+import asyncio
+from dataclasses import replace
+from hashlib import sha256
+import json
+from pathlib import Path
+import tempfile
+from time import monotonic
+import unittest
+from unittest.mock import patch
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from provider_core.api import ProviderAPI
+from provider_core.api_config import https_trust
+from provider_core.chat import ChatEndpointSpec
+from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
+from provider_core.job_input import INPUT_SCHEMA
+from provider_core.ownership import AttemptClaims, LiveAttemptLimits
+from provider_core.signing import SigningIdentity
+
+from magnet_provider.analysis_contract import AnalysisFailed, AnalysisFailurePolicy, AnalysisFailureRule
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.analysis_lane_service import _admit_serially
+from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec, bind_openai_chat_endpoints
+from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import PROVIDER_EVENT_TYPES
+from magnet_provider.provider_pacing import paced_wait
+from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
+from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import GenerationSucceeded
+
+from prose_service_peer import ProseServicePeer
+from test_live_attempt_controller import ORIGIN, PROVIDER, _ApiTransport, _DeliveryTransport, _Scenario, _response
+
+
+class RecordingGeneration:
+    def __init__(self):
+        self.validated, self.generated = [], []
+        self.closed = False
+
+    async def ensure_ready(self):
+        pass
+
+    async def validate_model_input(self, *, client_input, report_condition):
+        self.validated.append(client_input)
+        return None
+
+    async def generate(self, **request):
+        self.generated.append(request)
+        return GenerationSucceeded(b'{"candidates":[]}')
+
+    async def aclose(self):
+        self.closed = True
+
+
+class LaneAPITransport(_ApiTransport):
+    async def exchange(self, request, *, maximum_bytes, owner):
+        if self.intake and request.url.path.endswith("/jobs"):
+            self.requests.append(request)
+            started = {item.removeprefix("start:") for item in self.scenario.order if item.startswith("start:")}
+            return _response({
+                "schema_id": "nmr.provider.jobs.list.response.v1",
+                "analysis_kind_ref": e02.ANALYSIS_KIND_REF,
+                "has_provider_execution_attempt": False,
+                "jobs": [{
+                    "job_ref": job, "analysis_kind_ref": e02.ANALYSIS_KIND_REF,
+                    "input_schema_id": INPUT_SCHEMA,
+                    "input_fingerprint": "sha256:" + sha256(content).hexdigest(),
+                    "input_byte_length": len(content), "created_at": "2026-10-27T00:00:00Z",
+                } for job, content in self.scenario.inputs.items() if job not in started][:10],
+                "next_cursor": None,
+            })
+        response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
+        if request.url.path.endswith("/start"):
+            document = json.loads(response.body)
+            document["analysis_kind_ref"] = e02.ANALYSIS_KIND_REF
+            return _response(document)
+        return response
+
+
+class LocalReportTransport(_DeliveryTransport):
+    async def exchange(self, request, *, maximum_bytes, owner):
+        response = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
+        finished = (sum(item.startswith("ack:") for item in self.scenario.order) == len(self.scenario.inputs)
+                    if self.scenario.drain_all else "/complete/" in request.url.path)
+        if finished:
+            self.scenario.status.stop_event.set()
+        return response
+
+
+class LaneScenario(_Scenario):
+    def __init__(self, directory, endpoints, backlog, *, drain_all=False):
+        super().__init__(directory, claims=AttemptClaims.live(limits=LiveAttemptLimits(1, 131072, 2097152)))
+        self.drain_all = drain_all
+        self.backend = RecordingGeneration()
+        self.processor = e02.AnalysisProcessor(interpreter_endpoints=endpoints,
+            # The finite-drain guard allows the existing two HTTP attempts. The
+            # 80/800 guards retain their original 0.4-second allowance. A peer
+            # sending Retry-After does not prove the parent received it before
+            # a very short Job deadline expired.
+            interpretation_timeout_seconds=2 if drain_all else 0.4, generation_backend=self.backend)
+        failure_policy = AnalysisFailurePolicy((AnalysisFailureRule("interpretation_exhausted",
+            AnalysisFailed("interpretation_failed", "Interpretation could not be completed.")),))
+        authority = replace(self.lane.authority,
+            generation=replace(self.lane.authority.generation, analysis_kind_ref=e02.ANALYSIS_KIND_REF),
+            result_schema_id=e02.RESULT_SCHEMA_ID, maximum_result_bytes=e02.MAX_RESULT_BYTES,
+            failure_policy=failure_policy)
+        implementation = replace(self.lane.configured.implementation,
+            identity=AnalysisImplementationIdentity("fixture", e02.ANALYSIS_KIND_REF),
+            result_schema_id=e02.RESULT_SCHEMA_ID, maximum_result_bytes=e02.MAX_RESULT_BYTES,
+            parse_failure_policy=lambda _: failure_policy)
+        self.lane = replace(self.lane, authority=authority, processor=self.processor,
+            configured=replace(self.lane.configured, implementation=implementation,
+                policy=replace(self.lane.configured.policy, operational_poll_interval_seconds=0.02)))
+        self.inputs.update({f"job:outage-{number:04d}": b"Ethanol formula and proton and carbon spectra."
+                            for number in range(backlog)})
+
+    def api(self, *, intake=False):
+        transport = LaneAPITransport(self, intake=intake)
+        api = ProviderAPI(SigningIdentity(ORIGIN, "credential:fixture", Ed25519PrivateKey.generate()),
+            transport, expected_topology="dev-local")
+        if not intake:
+            self.apis.append(api)
+        return api
+
+    def delivery(self):
+        delivery = DeliveryClient(DeliveryEndpoint(ORIGIN, PROVIDER, Path("/tmp/fixture.sock")),
+            exchange_seconds=1, retirement_seconds=1)
+        delivery._transport = LocalReportTransport(self)
+        self.deliveries.append(delivery)
+        return delivery
+
+    async def run_lane(self):
+        return await _admit_serially(lane=self.lane, intake_api=self.intake,
+            new_attempt_api=self.api, new_delivery_client=self.delivery, claims=self.claims,
+            retain_controller=self.controllers.append, status_board=self.status,
+            forced_shutdown=self.forced, pace=paced_wait)
+
+
+def interpretation_reply():
+    peak = {"integral": 1.0, "j_vals": [], "multiplicity": "s", "shift_hi": 1.0, "shift_lo": 1.0}
+    spectrum = {"mhz": 400.0, "peaks": [peak], "solvent": "CDCl3"}
+    value = {
+        "atom_inventory": [
+            {"atomic_number": 6, "isotope": 0, "formal_charge": 0, "count": 2},
+            {"atomic_number": 8, "isotope": 0, "formal_charge": 0, "count": 1},
+        ],
+        "nmr": {"1H": spectrum, "13C": {**spectrum, "mhz": 100.0}},
+    }
+    return json.dumps({"choices": [{"message": {"role": "assistant", "tool_calls": [{
+        "id": "interpretation", "type": "function", "function": {"name": "submit_interpretation",
+            "arguments": json.dumps({"value": value, "verbosity": "medium"})},
+    }]}, "finish_reason": "tool_calls"}]}).encode()
+
+
+class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lane_retains_retry_after_across_jobs_and_resumes_without_a_command(self):
+        for backlog in (80, 800):
+            with self.subTest(backlog=backlog):
+                await self._run_outage(backlog)
+
+    async def test_restored_service_drains_every_original_job_in_a_finite_backlog(self):
+        await self._run_outage(8, drain_all=True)
+
+    async def test_known_prose_service_wait_keeps_the_next_job_unstarted(self):
+        """The parent has accepted the 503 before the admission assertion."""
+        restored, received_status = asyncio.Event(), asyncio.Event()
+
+        def reply(_body):
+            if not restored.is_set():
+                return 503, ((b"retry-after", b"1"),), b'{"error":"Temporarily unavailable"}'
+            return 200, (), interpretation_reply()
+
+        async with ProseServicePeer(reply) as peer:
+            endpoints = bind_openai_chat_endpoints((OpenAIChatEndpointSpec(
+                endpoint=ChatEndpointSpec(configuration_id="prose-test", model="local-prose-test-model",
+                    url=peer.url, api_key="fixture-key", reasoning_effort=None),
+                trust=https_trust(peer.ca, label="Magnet prose test service")),),
+                submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
+                submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
+            with tempfile.TemporaryDirectory() as directory:
+                scenario = LaneScenario(directory, endpoints, 8)
+                events = []
+
+                def report(message):
+                    events.append(message)
+                    # This is the parent's classified HTTP status event, not
+                    # merely the test service having written an HTTP response.
+                    if "failure_reason='http_status'" in message:
+                        received_status.set()
+
+                with patch("magnet_provider.provider_event_logging.ProviderEventLogging.load",
+                           return_value=ProviderEventLogging(_destinations={
+                               event: report for event in PROVIDER_EVENT_TYPES})):
+                    run = asyncio.create_task(scenario.run_lane())
+                    try:
+                        await asyncio.wait_for(received_status.wait(), 2)
+                        await asyncio.sleep(0.2)
+                        starts_while_waiting = [item for item in scenario.order if item.startswith("start:")]
+                        restored.set()
+                        self.assertEqual(0, await asyncio.wait_for(asyncio.shield(run), 4), repr(events))
+                        self.assertEqual(["start:job:outage-0000"], starts_while_waiting,
+                            "Magnet started another prose-dependent Job after receiving the service's one-second wait")
+                        self.assertEqual(2, len(scenario.controllers))
+                        self.assertEqual(1, len(scenario.backend.generated))
+                        self.assertFalse(scenario.backend.closed)
+                        self.assertEqual((), scenario.claims.live_owners())
+                        self.assertTrue(all(controller.shutdown_ready for controller in scenario.controllers))
+                    finally:
+                        restored.set()
+                        scenario.status.stop_event.set()
+                        await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 3)
+                        await endpoints.retire()
+
+    async def _run_outage(self, backlog, *, drain_all=False):
+        retry_after_seconds, outage_seconds = 1, 2.2
+        restored, restored_at = asyncio.Event(), None
+
+        def reply(body):
+            self.assertEqual("local-prose-test-model", json.loads(body)["model"])
+            if not restored.is_set():
+                return 503, ((b"retry-after", b"1"),), b'{"error":"Temporarily unavailable"}'
+            return 200, (), interpretation_reply()
+
+        async with ProseServicePeer(reply) as peer:
+            endpoints = bind_openai_chat_endpoints((OpenAIChatEndpointSpec(
+                endpoint=ChatEndpointSpec(configuration_id="prose-test", model="local-prose-test-model",
+                    url=peer.url, api_key="fixture-key", reasoning_effort=None),
+                trust=https_trust(peer.ca, label="Magnet prose test service")),),
+                submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
+                submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
+            with tempfile.TemporaryDirectory() as directory:
+                scenario = LaneScenario(directory, endpoints, backlog, drain_all=drain_all)
+                events = []
+
+                async def restore():
+                    nonlocal restored_at
+                    await peer.received.wait()
+                    await asyncio.sleep(outage_seconds)
+                    restored_at = monotonic()
+                    restored.set()
+
+                with patch("magnet_provider.provider_event_logging.ProviderEventLogging.load",
+                           return_value=ProviderEventLogging(_destinations={
+                               event: events.append for event in PROVIDER_EVENT_TYPES})):
+                    restoration = asyncio.create_task(restore())
+                    run = asyncio.create_task(scenario.run_lane())
+                    try:
+                        outcome = await asyncio.wait_for(asyncio.shield(run), 6)
+                        self.assertEqual(0, outcome, repr(events))
+                        await restoration
+                        evidence = json.dumps({
+                            "backlog": backlog,
+                            "started_jobs": len(scenario.controllers),
+                            "request_seconds": [request.received_at - peer.requests[0].received_at
+                                                for request in peer.requests],
+                            "restored_seconds": restored_at - peer.requests[0].received_at,
+                        })
+                        self.assertGreater(len(peer.requests), 1)
+                        for earlier, later in zip(peer.requests, peer.requests[1:]):
+                            if earlier.received_at < restored_at:
+                                self.assertGreaterEqual(later.received_at - earlier.received_at,
+                                    retry_after_seconds - 0.02,
+                                    "A later Magnet Job bypassed the prose service's Retry-After: " + evidence)
+                        outage_requests = sum(request.received_at < restored_at for request in peer.requests)
+                        self.assertGreaterEqual(outage_requests, 2, "The outage must affect more Jobs than the one slot")
+                        self.assertLessEqual(outage_requests, 1 + int(outage_seconds / retry_after_seconds), evidence)
+                        if drain_all:
+                            self.assertEqual(backlog, len(scenario.controllers))
+                            reports = [request for delivery in scenario.deliveries
+                                       for request in delivery._transport.requests]
+                            self.assertEqual(backlog, len(reports))
+                            self.assertEqual(set(scenario.inputs),
+                                             {request.headers["NMR-Job-Ref"] for request in reports})
+                            successful = [request for request in reports if "/complete/" in request.url.path]
+                            self.assertGreater(len(successful), 1)
+                            self.assertLess(len(successful), backlog, "Keep the original failed Job reports too")
+                            self.assertEqual(len(successful), len(scenario.backend.validated))
+                            self.assertEqual(len(successful), len(scenario.backend.generated))
+                            self.assertEqual(len(successful), len({request["provider_attempt_key"]
+                                                                  for request in scenario.backend.generated}))
+                            for admitted, generated in zip(scenario.backend.validated,
+                                                           scenario.backend.generated, strict=True):
+                                self.assertIs(admitted, generated["client_input"])
+                        else:
+                            self.assertLess(peer.requests[-1].received_at - restored_at, retry_after_seconds + 1)
+                            self.assertLess(len(scenario.controllers), backlog)
+                            self.assertEqual(1, len(scenario.backend.validated))
+                            self.assertEqual(1, len(scenario.backend.generated))
+                            self.assertIs(scenario.backend.validated[0], scenario.backend.generated[0]["client_input"])
+                        self.assertFalse(scenario.backend.closed)
+                        starts = [item for item in scenario.order if item.startswith("start:")]
+                        acknowledgements = [item for item in scenario.order if item.startswith("ack:")]
+                        self.assertEqual(len(starts), len(acknowledgements))
+                        self.assertEqual({item.removeprefix("start:") for item in starts},
+                                         {item.removeprefix("ack:") for item in acknowledgements})
+                        self.assertEqual(len(starts), len(set(starts)))
+                        if drain_all:
+                            self.assertEqual(set(scenario.inputs), {item.removeprefix("start:") for item in starts})
+                        self.assertEqual((), scenario.claims.live_owners())
+                        self.assertTrue(all(controller.shutdown_ready for controller in scenario.controllers))
+                        self.assertTrue(any("endpoint_failed" in event for event in events))
+                    finally:
+                        scenario.status.stop_event.set()
+                        await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 3)
+                        restoration.cancel()
+                        await asyncio.gather(restoration, return_exceptions=True)
+                        await endpoints.retire()

@@ -253,6 +253,8 @@ class E01AnalysisProcessor:
         return ANALYSIS_KIND_REF
 
     async def ensure_ready(self) -> bool:
+        if self._interpreter_endpoints.retry_seconds > 0:
+            return False
         try:
             await self._generation_backend.ensure_ready()
         except E01GenerationUnavailable:

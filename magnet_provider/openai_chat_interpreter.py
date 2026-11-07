@@ -48,7 +48,15 @@ class OpenAIChatEndpoints:
     """Retain each independent SDK exchange owner for runtime retirement."""
 
     def __init__(self, specs, tools, secrets):
+        from provider_core.chat import ChatEndpointFactory
+        from provider_core.interpreter import ProseService
+
         self._specs = tuple(specs)
+        self._prose_services = tuple(ProseService(ChatEndpointFactory(
+            spec=spec.endpoint, trust=spec.trust,
+            retirement_seconds=_RETIREMENT_SECONDS,
+            request_bytes=_MAX_REQUEST_BYTES, response_bytes=_MAX_RESPONSE_BYTES,
+        )) for spec in self._specs)
         self.tools = tools
         self.secrets = secrets
         self._interpretations = set()
@@ -58,21 +66,20 @@ class OpenAIChatEndpoints:
     def identities(self):
         return tuple((spec.endpoint.configuration_id, spec.endpoint.model) for spec in self._specs)
 
+    @property
+    def retry_seconds(self):
+        """Keep prose-dependent Jobs unstarted while every service asks to wait."""
+        return min(service.retry_seconds for service in self._prose_services)
+
     def new_interpretation(self, *, timeout_seconds):
-        from provider_core.chat import ChatEndpointFactory
         from provider_core.interpreter import Interpreter
 
         if self._stopping:
             raise RuntimeError("Cannot start interpretation: the analysis runtime is stopping.")
 
-        factories = tuple(ChatEndpointFactory(
-            spec=spec.endpoint, trust=spec.trust,
-            retirement_seconds=_RETIREMENT_SECONDS,
-            request_bytes=_MAX_REQUEST_BYTES, response_bytes=_MAX_RESPONSE_BYTES,
-        ) for spec in self._specs)
-        owner = Interpreter(factories,
+        owner = Interpreter(self._prose_services,
                             timeout_seconds=timeout_seconds,
-                            context_bytes=min(factory.context_bytes for factory in factories),
+                            context_bytes=min(service.context_bytes for service in self._prose_services),
                             secrets=self.secrets)
         self._interpretations.add(owner)
         return owner

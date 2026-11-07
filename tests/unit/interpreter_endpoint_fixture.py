@@ -40,6 +40,7 @@ def authored_endpoints(configuration_id, model, complete, *, tool_owner):
         return await complete(messages, tools)
 
     class Endpoints:
+        retry_seconds = 0
         identities = ((configuration_id, model),)
         tools = context.tools
         secrets = ()
