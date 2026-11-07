@@ -209,7 +209,7 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(["start:job:fault"],
                     [item for item in faulted.order if item.startswith("start:")],
                     "A new Job started before the first failed Attempt's report acknowledgement")
-                self.assertEqual("unready:interpreter_retirement\\n",
+                self.assertEqual("unready:interpreter_retirement\n",
                     (root / "status").read_text(),
                     "Original report custody was not yet transferred")
                 self.assertEqual(0, len(faulted.backend.generated))
