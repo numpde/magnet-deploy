@@ -680,7 +680,7 @@ check/test-selection:
 		}; \
 		if [[ '$(words $(filter $(INSTALLED_TEST_TARGETS),$(MAKECMDGOALS)))' != 1 || \
 		      -n '$(filter-out $(INSTALLED_TEST_TARGETS),$(MAKECMDGOALS))' ]]; then \
-			printf '%s\n' 'Cannot select a test: use exactly one of test/unit, test/contract, test/integration, or check/container-posture. Aggregate make test always runs all suites.' >&2; exit 2; \
+			printf '%s\n' 'Cannot select a test: use exactly one of $(INSTALLED_TEST_TARGETS). Aggregate make test always runs all suites.' >&2; exit 2; \
 		fi; \
 		[[ "$$SELECTED_TEST_INPUT" =~ ^test_[A-Za-z0-9_]+\.py$$ ]] || { \
 			printf '%s\n' 'Cannot select a test: TEST must be exactly one test_<module>.py filename, without a path or glob.' >&2; exit 2; \
