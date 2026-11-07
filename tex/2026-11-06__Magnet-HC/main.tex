@@ -758,7 +758,29 @@ affect recovery?
 \placeholder{Question only.}
 
 \section*{Reproducibility and availability}
-\placeholder{Pin code revisions, \GRIMACE release and writer flags, \NMRexp version, checkpoint SHA-256, evaluation scripts and fixed sampling settings. No local machine paths.}
+
+The evaluated Magnet-HC checkpoint is the released E02 \texttt{checkpoint.pt};
+its SHA-256 is
+\par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
+%
+The release manifest identifies the resolved configuration, the
+\texttt{grimace-py} v0.1.10 token inventory and the fitted numerical normalizer.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
+
+The source is \NMRexp v2~\cite[Files, v2]{Wang2025NMRexpData}.
+%
+Training continuation records and the retained source/configuration audit
+document the model's ancestry, although some intermediate checkpoints
+are unavailable and cumulative exposure cannot be independently reconstructed.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
+
+The paired-evaluation scripts and original per-sample reports are preserved
+at pinned revisions; a checked index gives the two report blob identities,
+sampling policies and independently recounted outcomes.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
+%
+The recorded seeds and settings describe the historical runs; bit-exact
+reproduction has not been established.
 
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
