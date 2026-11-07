@@ -212,3 +212,53 @@ empty-checkpoint check before retiring only obsolete empty SQLite files.
 This extends qualification to CPU build, startup, registration and ownership.
 No scientific Job, live failure-injection campaign, numerical comparison or
 GPU campaign was added to the rollout.
+
+
+Supervised interpreter-child retirement isolation — 7 November 2026
+------------------------------------------------------------------
+The historical fix/lane-interpreter-retirement-isolation prototype used
+provider-core 0.6.6 and intercepted in-process httpcore streams to disconnect
+a socket. That mechanism is not carried forward. Provider-core 0.6.8 runs
+model HTTPS in a supervised child, retains its original process and exit
+observation, and already owns the bounded TERM/KILL policy.
+
+Only a timeout of the original model request can enter the new lane-local
+hold. Magnet requires the exact Interpreter and completed run task, the
+original ChatFailed/ExchangeFailed request, a TimeoutError primary, no caller
+interruption or accepted interpretation, and the current controller's
+acknowledged pre-science Attempt, claim and execution permission. A foreign
+request, transport error, independent cleanup failure or prior science
+cannot be turned into a reviewed interpretation failure by this mechanism.
+A status-write failure remains a provider-wide failure.
+
+While the original supervised child remains unretired, its original
+preparation task and controller stay active. The affected implementation
+reports unready:interpreter_retirement, with one retained-Attempt event.
+Other lanes may use only their remaining capacity in the shared live claim
+registry. The held lane starts no successor Job or model child, does not
+retry its model request, and does not repeat native science. Observation
+samples the SDK Interpreter's public retirement fact and is interruptible
+by normal provider stopping; it never reissues child termination or creates
+a new deadline.
+
+After positive retirement, the SDK owner is settled again and the
+controller rechecks its original START and execution permission. An
+unaccepted timeout can then produce the existing interpretation_exhausted
+classification, followed by one original FAIL report. The lane hold is
+cleared only after the controller and its original report/revocation have
+settled; another Job is never started before that boundary. Server
+revocation or provider stopping suppresses a late scientific/publication
+decision. If retirement or other work cannot be confirmed, the original
+claim remains held and normal shutdown's drain limits still apply.
+
+The maintained fixture keeps real provider-core Interpreter, AttemptController,
+feed, two-lane supervision and intake acknowledgements while replacing the
+supervised model-child exit with a controlled port. It verifies a retained
+Attempt alongside two healthy sibling Jobs and recovery of the same failed
+Attempt after late retirement, with one subsequent successful Job and
+no scientific replay. Pure guard tests reject foreign and independent
+failure evidence; status tests preserve the cross-lane health projection.
+The existing real-TLS deadline test separately covers ordinary bounded
+retirement. These are source and controlled-port checks until rerun against
+the current 0.6.8 test image; they do not qualify an actual hung HTTP child,
+a complete three-native-runner deployment or operator restart recovery.
