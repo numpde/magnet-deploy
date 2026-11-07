@@ -15,6 +15,19 @@ import unittest
 from unittest.mock import patch
 
 
+def _release_record(archive_sha256, entries):
+    return {
+        'source_revision': 'a' * 40,
+        'files': {
+            'provider_core-1.2.3-py3-none-any.whl': '0' * 64,
+            'provider_core-1.2.3-install.lock': '1' * 64,
+            'provider_core-1.2.3-native-install.lock': '2' * 64,
+            'acquisition-owner-1.2.3.tar.gz': archive_sha256,
+        },
+        'acquisition_source_files': entries,
+    }
+
+
 class AcquisitionBootstrapTests(unittest.TestCase):
     def test_checked_in_owner_matches_the_pinned_release_offline(self):
         helper = runpy.run_path('/reviewed-root/scripts/acquisition-bootstrap.py')
@@ -33,11 +46,11 @@ class AcquisitionBootstrapTests(unittest.TestCase):
             (root / 'dependencies').mkdir()
             script = root / 'scripts/acquisition-bootstrap.py'
             shutil.copyfile('/reviewed-root/scripts/acquisition-bootstrap.py', script)
-            pin = root / 'provider-core-release.json'
-            (root / 'dependencies/provider-core-release.json').write_text('{}')
-            for content, expected in (('{', 'not valid JSON'), ('{}', 'required release pin')):
+            shutil.copyfile('/reviewed-root/scripts/stage-wheels.py', root / 'scripts/stage-wheels.py')
+            record = root / 'dependencies/provider-core-release.json'
+            for content, expected in (('{', 'not valid JSON'), ('{}', 'no artifact mapping')):
                 with self.subTest(content=content):
-                    pin.write_text(content)
+                    record.write_text(content)
                     result = subprocess.run([sys.executable, '-B', str(script)], capture_output=True, text=True, check=False)
                     self.assertEqual(result.returncode, 2)
                     self.assertIn(expected, result.stderr)
@@ -50,6 +63,7 @@ class AcquisitionBootstrapTests(unittest.TestCase):
             (root / 'dependencies').mkdir()
             script = root / 'scripts/acquisition-bootstrap.py'
             shutil.copyfile('/reviewed-root/scripts/acquisition-bootstrap.py', script)
+            shutil.copyfile('/reviewed-root/scripts/stage-wheels.py', root / 'scripts/stage-wheels.py')
             archive = root / 'acquisition-owner-1.2.3.tar.gz'
             with tarfile.open(archive, 'w:gz') as stream:
                 member = tarfile.TarInfo('acquisition_tool/owner.sh')
@@ -60,15 +74,11 @@ class AcquisitionBootstrapTests(unittest.TestCase):
                 with self.subTest(content=content[:8]):
                     archive.write_bytes(content)
                     digest = hashlib.sha256(content).hexdigest()
-                    (root / 'provider-core-release.json').write_text(json.dumps({
-                        'version': '1.2.3', 'source_revision': 'revision', 'wheel_sha256': '0' * 64,
-                        'acquisition_bundle_sha256': digest,
-                    }))
-                    (root / 'dependencies/provider-core-release.json').write_text(json.dumps({
-                        'source_revision': 'revision',
-                        'files': {'provider_core-1.2.3-py3-none-any.whl': '0' * 64, archive.name: digest},
-                        'acquisition_source_files': {'acquisition_tool/owner.sh': {'size': 0, 'sha256': hashlib.sha256(b'').hexdigest(), 'mode': 0o644}},
-                    }))
+                    (root / 'dependencies/provider-core-release.json').write_text(json.dumps(_release_record(
+                        digest, {'acquisition_tool/owner.sh': {
+                            'size': 0, 'sha256': hashlib.sha256(b'').hexdigest(), 'mode': 0o644,
+                        }},
+                    )))
                     result = subprocess.run([sys.executable, '-B', str(script), '--archive', str(archive)],
                                             capture_output=True, text=True, check=False)
                     self.assertEqual(result.returncode, 2)
@@ -111,19 +121,14 @@ class AcquisitionBootstrapTests(unittest.TestCase):
                     member.mode = 0o644
                     stream.addfile(member, io.BytesIO(data))
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-            pin = root / 'pin.json'
             record = root / 'record.json'
             snapshot = root / 'bootstrap/acquisition'
-            pin.write_text(json.dumps({'version': '1.2.3', 'source_revision': 'revision',
-                                       'wheel_sha256': '0' * 64, 'acquisition_bundle_sha256': digest}))
-            record.write_text(json.dumps({
-                'source_revision': 'revision',
-                'files': {'provider_core-1.2.3-py3-none-any.whl': '0' * 64, archive.name: digest},
-                'acquisition_source_files': {name: {
+            record.write_text(json.dumps(_release_record(
+                digest, {name: {
                     'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'mode': 0o644,
                 } for name, data in files.items()},
-            }))
-            with patch.dict(main.__globals__, {'PIN': pin, 'RECORD': record, 'SNAPSHOT': snapshot}):
+            )))
+            with patch.dict(main.__globals__, {'RECORD': record, 'SNAPSHOT': snapshot}):
                 with patch.object(sys, 'argv', ['acquisition-bootstrap', '--archive', str(archive)]):
                     main()
                     (snapshot / 'acquisition_tool/owner.sh').write_bytes(b'old version')
@@ -160,14 +165,12 @@ class AcquisitionBootstrapTests(unittest.TestCase):
             root = Path(temporary)
             archive = root / 'acquisition-owner-1.2.3.tar.gz'
             archive.write_bytes(b'wrong')
-            pin, record = root / 'pin.json', root / 'record.json'
+            record = root / 'record.json'
             snapshot = root / 'bootstrap/acquisition'
-            pin.write_text(json.dumps({'version': '1.2.3', 'source_revision': 'revision',
-                                       'wheel_sha256': '0' * 64, 'acquisition_bundle_sha256': '1' * 64}))
-            record.write_text(json.dumps({'source_revision': 'revision',
-                'files': {'provider_core-1.2.3-py3-none-any.whl': '0' * 64, archive.name: '1' * 64},
-                'acquisition_source_files': {'acquisition_tool/owner.sh': {'size': 0, 'sha256': '2' * 64, 'mode': 0o644}}}))
-            with patch.dict(main.__globals__, {'PIN': pin, 'RECORD': record, 'SNAPSHOT': snapshot}), \
+            record.write_text(json.dumps(_release_record(
+                '1' * 64, {'acquisition_tool/owner.sh': {'size': 0, 'sha256': '2' * 64, 'mode': 0o644}},
+            )))
+            with patch.dict(main.__globals__, {'RECORD': record, 'SNAPSHOT': snapshot}), \
                     patch.object(sys, 'argv', ['acquisition-bootstrap', '--archive', str(archive)]):
                 with self.assertRaisesRegex(ValueError, 'does not match the pinned SDK release'):
                     main()
@@ -185,16 +188,14 @@ class AcquisitionBootstrapTests(unittest.TestCase):
                 member.mode = 0o755
                 stream.addfile(member, io.BytesIO())
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-            pin, record = root / 'pin.json', root / 'record.json'
+            record = root / 'record.json'
             snapshot = root / 'bootstrap/acquisition'
-            pin.write_text(json.dumps({'version': '1.2.3', 'source_revision': 'revision',
-                                       'wheel_sha256': '0' * 64, 'acquisition_bundle_sha256': digest}))
-            record.write_text(json.dumps({'source_revision': 'revision',
-                'files': {'provider_core-1.2.3-py3-none-any.whl': '0' * 64, archive.name: digest},
-                'acquisition_source_files': {'acquisition_tool/owner.sh': {
+            record.write_text(json.dumps(_release_record(
+                digest, {'acquisition_tool/owner.sh': {
                     'size': 0, 'sha256': hashlib.sha256(b'').hexdigest(), 'mode': 0o644,
-                }}}))
-            with patch.dict(main.__globals__, {'PIN': pin, 'RECORD': record, 'SNAPSHOT': snapshot}), \
+                }},
+            )))
+            with patch.dict(main.__globals__, {'RECORD': record, 'SNAPSHOT': snapshot}), \
                     patch.object(sys, 'argv', ['acquisition-bootstrap', '--archive', str(archive)]):
                 with self.assertRaisesRegex(ValueError, 'archive differs from the release inventory'):
                     main()

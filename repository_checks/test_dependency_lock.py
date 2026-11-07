@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import os
-import json
-from hashlib import sha256
 from pathlib import Path
+import runpy
 import shutil
 import stat
 import subprocess
@@ -65,19 +64,15 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
         REVIEWED_ROOT / "scripts/toml-to-bash.py",
         root / "scripts/toml-to-bash.py",
     )
-    for filename in ("provider-core-release.json", "dependencies/provider-core-api.lock"):
+    for filename in ("dependencies/provider-core-release.json", "dependencies/provider-core-api.lock",
+                     "dependencies/provider-core-native.lock"):
         shutil.copy2(REVIEWED_ROOT / filename, root / filename)
     shutil.copy2(REVIEWED_ROOT / "scripts/stage-wheels.py", root / "scripts/stage-wheels.py")
     shutil.copy2(REVIEWED_ROOT / "containers/lock/seed-and-compile.sh", root / "containers/lock/seed-and-compile.sh")
-    release_file = root / "provider-core-release.json"
-    release = json.loads(release_file.read_bytes())
+    release = runpy.run_path(str(root / "scripts/stage-wheels.py"))["read_release"](
+        root / "dependencies/provider-core-release.json",
+    )
     version = release["version"]
-    native_lock = (
-        f"provider-core=={version} \\\n    --hash=sha256:{release['wheel_sha256']}\n"
-    ).encode()
-    (root / "dependencies/provider-core-native.lock").write_bytes(native_lock)
-    release["native_install_lock_sha256"] = sha256(native_lock).hexdigest()
-    release_file.write_text(json.dumps(release))
     project = root / "pyproject.toml"
     project.write_text(project.read_text().replace(
         'dependencies = ["core-only==1"]',

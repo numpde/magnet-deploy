@@ -63,8 +63,8 @@ class AcquisitionAdapterTests(unittest.TestCase):
                      'provider-wheel-report.py', 'stage-wheels.py'):
             shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
         (root / 'scripts/list-runner-targets.sh').chmod(0o755)
-        for name in ('requirements.lock', 'dependencies/provider-core-api.lock',
-                     'dependencies/provider-core-native.lock', 'provider-core-release.json',
+        for name in ('pyproject.toml', 'requirements.lock', 'dependencies/provider-core-api.lock',
+                     'dependencies/provider-core-native.lock', 'dependencies/provider-core-release.json',
                      'wheelhouse-tool-release.json', 'containers/provider/Dockerfile',
                      'containers/runner-lock/torch-sources.json'):
             shutil.copyfile(ROOT / name, root / name)

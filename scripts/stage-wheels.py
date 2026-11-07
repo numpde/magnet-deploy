@@ -61,16 +61,43 @@ def requirements(raw: bytes) -> dict[tuple[str, str], set[str]]:
     return packages
 
 
+def read_release(path: Path):
+    """Derive installation identities from the one issued SDK release record."""
+    record = json.loads(path.read_bytes())
+    if not isinstance(record, dict) or not isinstance(record.get("files"), dict):
+        raise WheelStagingRefused("the SDK release record has no artifact mapping")
+    files = record["files"]
+    wheels = [name for name in files if name.startswith("provider_core-") and name.endswith(".whl")]
+    if len(wheels) != 1:
+        raise WheelStagingRefused("the SDK release record must identify exactly one provider-core wheel")
+    match = re.fullmatch(r"provider_core-([0-9]+(?:\.[0-9]+){2})-py3-none-any\.whl", wheels[0])
+    if match is None:
+        raise WheelStagingRefused("the SDK release record must name a universal wheel with a three-part numeric version")
+    version = match[1]
+    artifacts = {
+        "wheel_sha256": wheels[0],
+        "install_lock_sha256": f"provider_core-{version}-install.lock",
+        "native_install_lock_sha256": f"provider_core-{version}-native-install.lock",
+        "acquisition_bundle_sha256": f"acquisition-owner-{version}.tar.gz",
+    }
+    hashes = {key: files[name] for key, name in artifacts.items()}
+    if any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes.values()):
+        raise WheelStagingRefused("the SDK release record has an invalid artifact SHA-256")
+    return dict(record, version=version, **hashes)
+
+
 def verify_release(context: Path, *, native: bool = False):
-    release = json.loads((context / "provider-core-release.json").read_bytes())
+    release = read_release(context / "dependencies/provider-core-release.json")
     version = release["version"]
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
-        raise WheelStagingRefused("the core release version must be a three-part numeric version")
     lock_name = "dependencies/provider-core-native.lock" if native else "dependencies/provider-core-api.lock"
     hash_name = "native_install_lock_sha256" if native else "install_lock_sha256"
     core_lock = (context / lock_name).read_bytes()
     if hashlib.sha256(core_lock).hexdigest() != release[hash_name]:
-        raise WheelStagingRefused("the selected SDK install lock does not match the release pin")
+        raise WheelStagingRefused("the selected SDK install lock does not match the issued release record")
+    locked = requirements(core_lock)
+    if (locked.get(("provider-core", version)) != {release["wheel_sha256"]}
+            or sum(name == "provider-core" for name, _ in locked) != 1):
+        raise WheelStagingRefused("the install lock does not select exactly the released SDK wheel")
     if not native:
         project = tomllib.loads((context / "pyproject.toml").read_text())
         if f"provider-core[api]=={version}" not in project["project"]["dependencies"]:

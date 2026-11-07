@@ -147,7 +147,7 @@ write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixt
 # deployment locks. The retirement algorithm has separate Engine-port tests.
 write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\npaths=[root]\nif not os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n paths.extend((root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"))\nfor path in paths:\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nif os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n pathlib.Path(os.environ["FAKE_BUILD_RETIRE_LOG"]).write_text("retired\\n")\nelse:\n with open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
-    $'containers/provider/Dockerfile\ndependencies/provider-core-api.lock\ndependencies/provider-core-release.json\nprovider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'containers/provider/Dockerfile\ndependencies/provider-core-api.lock\ndependencies/provider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 
 mkdir "$work/wheelhouse"
@@ -172,10 +172,7 @@ write_fixture dependencies/provider-core-api.lock $'provider-core==0.2.0 \\\n   
 write_fixture dependencies/provider-core-native.lock $'provider-core==0.2.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 lock_digest="$(sha256sum < "$fixture/dependencies/provider-core-api.lock")"
 native_lock_digest="$(sha256sum < "$fixture/dependencies/provider-core-native.lock")"
-write_fixture provider-core-release.json \
-    "{\"version\":\"0.2.0\",\"wheel_sha256\":\"${core_digest%% *}\",\"install_lock_sha256\":\"${lock_digest%% *}\",\"native_install_lock_sha256\":\"${native_lock_digest%% *}\"}"
-# The compact fixture remains valid while refusal cases change only the issued
-# record. Successful capture must follow the issued artifact identities.
+# The issued record supplies every SDK installation identity.
 cat > "$fixture/dependencies/provider-core-release.json" <<RELEASE
 {
   "source_revision": "0000000000000000000000000000000000000000",
@@ -205,7 +202,7 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'dependencies/provider-core-native.lock\ndependencies/provider-core-release.json\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nprovider-core-release.json\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'dependencies/provider-core-native.lock\ndependencies/provider-core-release.json\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
@@ -357,7 +354,6 @@ assert_context_paths "$work/provider-initial" \
     products/default/provider-deployment.toml \
     products/default/provider/product.py \
     products/default/provider/pyproject.toml \
-    provider-core-release.json \
     provider/process.py \
     pyproject.toml \
     requirements.lock \
@@ -440,7 +436,6 @@ assert_context_paths "$work/provider-g01" 'G01 provider context differs from its
     products/g01_local/provider/magnet_provider_products/g01_local/__init__.py \
     products/g01_local/provider/magnet_provider_products/g01_local/command.py \
     products/g01_local/provider/pyproject.toml \
-    provider-core-release.json \
     provider/process.py \
     pyproject.toml \
     requirements.lock \
@@ -818,8 +813,8 @@ mapfile -t build_commands < "$docker_log"
 [[ -f "$build_retire_log" ]] || fail 'runner build did not retire images after releasing its lock'
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'runner stream capture was not removed'
 
-# Two declared SDK wheels cannot silently select whichever artifact the
-# compact fixture happens to name. Recovery uses the same native build command.
+# Two declared SDK wheels cannot silently select an arbitrary artifact.
+# Recovery uses the same native build command.
 python3 -I -B - "$fixture/dependencies/provider-core-release.json" <<'PY'
 import json, pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -2066,7 +2061,6 @@ printf '%s\n' \
     models/test_runner/runner/build-requirements.lock \
     models/test_runner/runner/common.py \
     models/test_runner/runner/targets/cpu/requirements.lock \
-    provider-core-release.json \
     scripts/provider-wheel-report.py \
     scripts/runner-wheel-report.py \
     scripts/stage-wheels.py \

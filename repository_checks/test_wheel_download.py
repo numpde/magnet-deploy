@@ -206,15 +206,21 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                 for directory in (inputs, pool):
                     directory.mkdir()
                 lock_name = 'dependencies/provider-core-api.lock' if mode == 'common' else 'dependencies/provider-core-native.lock'
-                hash_name = 'install_lock_sha256' if mode == 'common' else 'native_install_lock_sha256'
+                hash_name = 'provider_core-0.5.0-install.lock' if mode == 'common' else 'provider_core-0.5.0-native-install.lock'
                 lock = inputs / lock_name
                 lock.parent.mkdir()
                 lock.write_bytes(b'provider-core==0.5.0 \\\n    --hash=sha256:' + b'1' * 64 + b'\n')
                 shutil.copy('/reviewed-root/scripts/stage-wheels.py', inputs / 'stage-wheels.py')
-                (inputs / 'provider-core-release.json').write_text(json.dumps({
-                    'version': '0.5.0', 'wheel_sha256': '1' * 64,
-                    hash_name: sha256(lock.read_bytes()).hexdigest(),
+                (inputs / 'dependencies/provider-core-release.json').write_text(json.dumps({
+                    'files': {
+                        'provider_core-0.5.0-py3-none-any.whl': '1' * 64,
+                        'provider_core-0.5.0-install.lock': sha256(lock.read_bytes()).hexdigest(),
+                        'provider_core-0.5.0-native-install.lock': sha256(lock.read_bytes()).hexdigest(),
+                        'acquisition-owner-0.5.0.tar.gz': 'c' * 64,
+                    },
                 }))
+                if mode == 'common':
+                    (inputs / 'pyproject.toml').write_text('[project]\ndependencies=["provider-core[api]==0.5.0"]\n')
                 (inputs / 'Dockerfile.lock').write_text(
                     'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
                     '"--index-url", "https://example.invalid/simple"]\n'
@@ -297,8 +303,17 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                             main()
                         self.assertEqual(shared, [])
                         source_path.write_text(declared_sources)
-                    release_path = inputs / 'provider-core-release.json'
+                    release_path = inputs / 'dependencies/provider-core-release.json'
                     release = json.loads(release_path.read_text())
+                    release['files']['provider_core-0.4.0-py3-none-any.whl'] = '4' * 64
+                    release_path.write_text(json.dumps(release))
+                    worker.reset_mock()
+                    with self.assertRaises(SystemExit):
+                        main()
+                    worker.assert_not_called()
+                    self.assertEqual(shared, [])
+                    del release['files']['provider_core-0.4.0-py3-none-any.whl']
+                    release_path.write_text(json.dumps(release))
                     if mode == 'common':
                         worker.reset_mock()
                         worker.side_effect = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0)]
@@ -333,7 +348,7 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                         self.assertEqual(shared, [])
                     original_lock = lock.read_bytes()
                     lock.write_bytes(original_lock + b'provider-core==0.4.0 \\\n    --hash=sha256:' + b'3' * 64 + b'\n')
-                    release[hash_name] = sha256(lock.read_bytes()).hexdigest()
+                    release['files'][hash_name] = sha256(lock.read_bytes()).hexdigest()
                     release_path.write_text(json.dumps(release))
                     worker.reset_mock()
                     with self.assertRaises(SystemExit):
@@ -341,15 +356,21 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                     worker.assert_not_called()
                     self.assertEqual(shared, [])
                     lock.write_bytes(original_lock)
-                    release[hash_name] = sha256(original_lock).hexdigest()
-                    release['wheel_sha256'] = '2' * 64
+                    release['files'][hash_name] = sha256(original_lock).hexdigest()
+                    release['files']['provider_core-0.5.0-py3-none-any.whl'] = '2' * 64
                     release_path.write_text(json.dumps(release))
                     with self.assertRaises(SystemExit):
                         main()
                     self.assertEqual(shared, [])
-                    release['wheel_sha256'] = '1' * 64
+                    release['files']['provider_core-0.5.0-py3-none-any.whl'] = '1' * 64
                     release_path.write_text(json.dumps(release))
                     lock.write_bytes(b'tampered')
                     with self.assertRaises(SystemExit):
                         main()
+                    self.assertEqual(shared, [])
+                    lock.write_bytes(original_lock)
+                    worker.return_value = subprocess.CompletedProcess([], 0)
+                    with patch.dict(namespace, {'offline_native': lambda *args: 0,
+                                                'verify_cached_antlr': lambda _inputs: True}):
+                        main(check_only=True)
                     self.assertEqual(shared, [])

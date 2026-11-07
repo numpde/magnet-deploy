@@ -2080,7 +2080,6 @@ exit 7
         allowed_roots = {
             ".dockerignore",
             ".wheelhouse",
-            "provider-core-release.json",
             "wheelhouse-tool-release.json",
             "Makefile",
             "compose",

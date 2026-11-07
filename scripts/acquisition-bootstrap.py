@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path, PurePosixPath
+import runpy
 import stat
 import sys
 import tarfile
@@ -14,7 +15,6 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = ROOT / 'provider-core-release.json'
 RECORD = ROOT / 'dependencies/provider-core-release.json'
 SNAPSHOT = ROOT / 'bootstrap/acquisition'
 
@@ -73,21 +73,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path, help='refresh from the pinned acquisition source archive')
     args = parser.parse_args()
-    pin = json.loads(PIN.read_text())
-    record = json.loads(RECORD.read_text())
-    version = pin['version']
-    wheel_name = f'provider_core-{version}-py3-none-any.whl'
+    reader = runpy.run_path(str(ROOT / 'scripts/stage-wheels.py'))
+    try:
+        record = reader['read_release'](RECORD)
+    except reader['WheelStagingRefused'] as error:
+        raise ValueError(f'Cannot prepare acquisition bootstrap: {error}.') from error
+    version = record['version']
     archive_name = f'acquisition-owner-{version}.tar.gz'
-    if (record['source_revision'] != pin['source_revision']
-            or record['files'].get(wheel_name) != pin['wheel_sha256']
-            or record['files'].get(archive_name) != pin['acquisition_bundle_sha256']):
-        raise ValueError('Cannot verify acquisition bootstrap: the SDK release record differs from the runtime pin.')
     entries = inventory(record)
     if args.archive is None:
         verify_snapshot(SNAPSHOT, entries)
         return
     archive_bytes = args.archive.read_bytes()
-    if args.archive.name != archive_name or hashlib.sha256(archive_bytes).hexdigest() != pin['acquisition_bundle_sha256']:
+    if args.archive.name != archive_name or hashlib.sha256(archive_bytes).hexdigest() != record['acquisition_bundle_sha256']:
         raise ValueError('Cannot refresh acquisition bootstrap: the archive does not match the pinned SDK release.')
     sources = {}
     with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode='r:gz') as archive:
@@ -142,13 +140,13 @@ if __name__ == '__main__':
     try:
         main()
     except json.JSONDecodeError:
-        print('Cannot prepare acquisition bootstrap: the release pin or record is not valid JSON.', file=sys.stderr)
+        print('Cannot prepare acquisition bootstrap: the release record is not valid JSON.', file=sys.stderr)
         raise SystemExit(2) from None
     except KeyError:
-        print('Cannot prepare acquisition bootstrap: a required release pin or inventory field is missing.', file=sys.stderr)
+        print('Cannot prepare acquisition bootstrap: a required release record or inventory field is missing.', file=sys.stderr)
         raise SystemExit(2) from None
     except TypeError:
-        print('Cannot prepare acquisition bootstrap: a release pin or inventory field has the wrong type.', file=sys.stderr)
+        print('Cannot prepare acquisition bootstrap: a release record or inventory field has the wrong type.', file=sys.stderr)
         raise SystemExit(2) from None
     except (tarfile.TarError, EOFError):
         print('Cannot refresh acquisition bootstrap: the pinned archive is not a readable gzip archive.', file=sys.stderr)

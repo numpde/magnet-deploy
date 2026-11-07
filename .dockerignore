@@ -6,7 +6,6 @@
 !Makefile
 !pyproject.toml
 !requirements.lock
-!provider-core-release.json
 !dependencies/
 dependencies/*
 !dependencies/provider-core-api.lock

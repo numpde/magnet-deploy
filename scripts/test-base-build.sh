@@ -58,23 +58,23 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$work/source/scripts" "$work/source/dependencies"
-cp pyproject.toml requirements.lock provider-core-release.json "$work/source/"
-cp dependencies/provider-core-api.lock "$work/source/dependencies/"
+cp pyproject.toml requirements.lock "$work/source/"
+cp dependencies/provider-core-api.lock dependencies/provider-core-release.json "$work/source/dependencies/"
 cp wheelhouse-tool-release.json "$work/source/"
 cp scripts/stage-wheels.py scripts/provider-wheel-report.py "$work/source/scripts/"
 cp containers/test/Dockerfile.base "$work/source/Dockerfile"
 [[ "$(scripts/test-base-image.sh)" == "$TEST_BASE_IMAGE" ]] && \
     cmp -s requirements.lock "$work/source/requirements.lock" && \
     cmp -s dependencies/provider-core-api.lock "$work/source/dependencies/provider-core-api.lock" && \
-    cmp -s provider-core-release.json "$work/source/provider-core-release.json" && \
+    cmp -s dependencies/provider-core-release.json "$work/source/dependencies/provider-core-release.json" && \
     cmp -s containers/test/Dockerfile.base "$work/source/Dockerfile" || {
         printf '%s\n' 'Cannot build the test base: its inputs changed during capture; retry from a stable checkout.' >&2
         exit 2
     }
 python3 -I -B "$work/source/scripts/stage-wheels.py" verify "$work/source" >/dev/null
-pin=$(python3 -I -B - "$work/source/provider-core-release.json" 2>/dev/null <<'PY'
-import json, sys
-pin = json.load(open(sys.argv[1]))
+pin=$(python3 -I -B - "$work/source/scripts/stage-wheels.py" "$work/source/dependencies/provider-core-release.json" 2>/dev/null <<'PY'
+import pathlib, runpy, sys
+pin = runpy.run_path(sys.argv[1])['read_release'](pathlib.Path(sys.argv[2]))
 print(pin['version'], pin['wheel_sha256'])
 PY
 ) || { printf '%s\n' 'Cannot build the test base: the captured SDK release pin is invalid.' >&2; exit 2; }

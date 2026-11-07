@@ -65,9 +65,13 @@ class ProviderWheelReportTests(unittest.TestCase):
         shutil.copy('/reviewed-root/scripts/stage-wheels.py', self.context / 'scripts/stage-wheels.py')
         self.lock = b'provider-core==0.5.4 \\\n    --hash=sha256:' + b'a' * 64 + b'\n'
         (self.context / 'dependencies/provider-core-api.lock').write_bytes(self.lock)
-        (self.context / 'provider-core-release.json').write_text(json.dumps({
-            'version': '0.5.4', 'wheel_sha256': 'a' * 64,
-            'install_lock_sha256': sha256(self.lock).hexdigest(),
+        (self.context / 'dependencies/provider-core-release.json').write_text(json.dumps({
+            'files': {
+                'provider_core-0.5.4-py3-none-any.whl': 'a' * 64,
+                'provider_core-0.5.4-install.lock': sha256(self.lock).hexdigest(),
+                'provider_core-0.5.4-native-install.lock': sha256(self.lock).hexdigest(),
+                'acquisition-owner-0.5.4.tar.gz': 'b' * 64,
+            },
         }))
         (self.context / 'pyproject.toml').write_text('[project]\ndependencies = ["provider-core[api]==0.5.4"]\n')
         self.selection = self.root / 'selection.json'
@@ -80,25 +84,27 @@ class ProviderWheelReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection)
         (self.context / 'dependencies/provider-core-api.lock').write_bytes(self.lock)
+        helper['verify_selection'](self.context, self.selection)
         self.selection.write_text(json.dumps([self.entry | {'sha256': 'b' * 64}]))
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection)
+        self.selection.write_text(json.dumps([self.entry]))
+        helper['verify_selection'](self.context, self.selection)
 
     def test_native_selection_requires_native_release_lock_and_exact_wheel(self):
         native_lock = self.context / 'dependencies/provider-core-native.lock'
         native_lock.write_bytes(self.lock)
-        release_path = self.context / 'provider-core-release.json'
-        release = json.loads(release_path.read_text())
-        release['native_install_lock_sha256'] = sha256(self.lock).hexdigest()
-        release_path.write_text(json.dumps(release))
         helper['verify_selection'](self.context, self.selection, native=True)
         native_lock.write_bytes(b'changed')
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection, native=True)
         native_lock.write_bytes(self.lock)
+        helper['verify_selection'](self.context, self.selection, native=True)
         self.selection.write_text(json.dumps([self.entry | {'sha256': 'b' * 64}]))
         with self.assertRaises(ValueError):
             helper['verify_selection'](self.context, self.selection, native=True)
+        self.selection.write_text(json.dumps([self.entry]))
+        helper['verify_selection'](self.context, self.selection, native=True)
 
     def test_tool_copy_is_the_verified_pinned_bytes(self):
         pool = self.root / 'pool'

@@ -147,19 +147,15 @@ def ensure_tool(inputs):
 
 def main(check_only=False):
     inputs = Path("/input")
-    release = json.loads((inputs / "provider-core-release.json").read_text())
     native = sys.argv[2] == "native"
     lock_name = "dependencies/provider-core-native.lock" if native else "dependencies/provider-core-api.lock"
-    hash_name = "native_install_lock_sha256" if native else "install_lock_sha256"
-    if hashlib.sha256((inputs / lock_name).read_bytes()).hexdigest() != release.get(hash_name):
-        raise SystemExit("Cannot download SDK dependencies: the captured install lock does not match the release pin.")
+    staging = runpy.run_path(str(inputs / 'stage-wheels.py'))
     try:
-        locked = runpy.run_path(str(inputs / 'stage-wheels.py'))['requirements']((inputs / lock_name).read_bytes())
-        expected = locked.get(('provider-core', release['version']))
-        if expected != {release['wheel_sha256']} or sum(name == 'provider-core' for name, _ in locked) != 1:
-            raise ValueError('SDK wheel pin differs')
+        release, _ = staging['verify_release'](inputs, native=native)
+    except staging['WheelStagingRefused'] as error:
+        raise SystemExit(f'Cannot download SDK dependencies: {error}.') from None
     except (OSError, ValueError, KeyError, TypeError):
-        raise SystemExit('Cannot download SDK dependencies: the install lock does not select exactly the pinned SDK wheel.') from None
+        raise SystemExit('Cannot download SDK dependencies: the captured release record or installation inputs could not be read or are malformed.') from None
     if native:
         try:
             declaration = (inputs / 'Dockerfile.lock').read_text().splitlines()

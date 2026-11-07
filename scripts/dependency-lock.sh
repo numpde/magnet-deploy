@@ -17,7 +17,7 @@ readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly toml_adapter="$repo_root/scripts/toml-to-bash.py"
 readonly product_declaration="$repo_root/products/default/provider-deployment.toml"
 readonly lock="$repo_root/requirements.lock"
-readonly core_release="$repo_root/provider-core-release.json"
+readonly core_release="$repo_root/dependencies/provider-core-release.json"
 readonly core_lock="$repo_root/dependencies/provider-core-api.lock"
 readonly compose_file="$repo_root/compose/lock.yml"
 readonly dockerfile="$repo_root/containers/lock/Dockerfile"
@@ -109,11 +109,11 @@ readonly snapshot_product="$repository_snapshot/products/default/provider-deploy
 select_package_intents "$snapshot_adapter" "$snapshot_product"
 validate_checkout_inputs
 transaction_inputs+=("${package_intents[@]}")
-transaction_inputs+=(provider-core-release.json dependencies/provider-core-api.lock)
+transaction_inputs+=(dependencies/provider-core-release.json dependencies/provider-core-api.lock)
 
 snapshot_transaction_inputs() {
     local path
-    for path in "${package_intents[@]}" provider-core-release.json dependencies/provider-core-api.lock; do
+    for path in "${package_intents[@]}" dependencies/provider-core-release.json dependencies/provider-core-api.lock; do
         mkdir -p -- "$repository_snapshot/$(dirname -- "$path")"
         cp -- "$repo_root/$path" "$repository_snapshot/$path"
     done
@@ -219,7 +219,7 @@ collect_project_identities
 # The separately released core wheel is installed from its immutable asset,
 # while its dependency constraints participate in this resolver transaction.
 core_version="$(python3 -B -P "$repository_snapshot/scripts/stage-wheels.py" verify "$repository_snapshot")"
-require_exact_pin "provider-core==$core_version" provider-core-release.json
+require_exact_pin "provider-core==$core_version" dependencies/provider-core-release.json
 local_requirements+=("provider-core==$core_version")
 render_requirements_intent
 # These public lock inputs are mounted as individual files into the resolver.

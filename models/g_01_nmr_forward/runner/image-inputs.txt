@@ -1,4 +1,5 @@
 dependencies/provider-core-native.lock
+dependencies/provider-core-release.json
 magnet_provider/__init__.py
 magnet_provider/canonical_json.py
 magnet_provider/diagnostic_text.py
@@ -22,7 +23,6 @@ models/g_01_nmr_forward/runner/serving_worker.py
 models/g_01_nmr_forward/runner/test_checkpoint_check.py
 models/g_01_nmr_forward/runner/test_projection_failure_check.py
 models/g_01_nmr_forward/runner/test_serving_worker.py
-provider-core-release.json
 scripts/install-native-sdk.py
 scripts/provider-wheel-report.py
 scripts/runner-wheel-report.py

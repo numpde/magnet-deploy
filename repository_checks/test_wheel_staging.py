@@ -41,11 +41,13 @@ class WheelStagingTests(unittest.TestCase):
         (self.context / "pyproject.toml").write_text(
             '[project]\ndependencies = ["provider-core[api]==0.2.0"]\n'
         )
-        (self.context / "provider-core-release.json").write_text(json.dumps({
-            "version": "0.2.0",
-            "wheel_sha256": sha256(self.core.read_bytes()).hexdigest(),
-            "install_lock_sha256": sha256(lock).hexdigest(),
-            "native_install_lock_sha256": sha256(native_lock).hexdigest(),
+        (self.context / "dependencies/provider-core-release.json").write_text(json.dumps({
+            "files": {
+                "provider_core-0.2.0-py3-none-any.whl": sha256(self.core.read_bytes()).hexdigest(),
+                "provider_core-0.2.0-install.lock": sha256(lock).hexdigest(),
+                "provider_core-0.2.0-native-install.lock": sha256(native_lock).hexdigest(),
+                "acquisition-owner-0.2.0.tar.gz": "a" * 64,
+            },
         }))
 
     def test_api_staging_requires_explicit_shared_api_profile(self):
@@ -110,10 +112,14 @@ class WheelStagingTests(unittest.TestCase):
             )
 
     def test_rejects_changed_shared_lock_before_constraint_resolution(self):
-        (self.context / "dependencies/provider-core-api.lock").write_bytes(b"changed")
+        lock = self.context / "dependencies/provider-core-api.lock"
+        issued = lock.read_bytes()
+        lock.write_bytes(b"changed")
         with self.assertRaisesRegex(_HELPER["WheelStagingRefused"], "install lock"):
             _HELPER["verify_release"](self.context)
         self.assertFalse((self.context / ".wheelhouse").exists())
+        lock.write_bytes(issued)
+        self.assertEqual(_HELPER["verify_release"](self.context)[1], issued)
 
     def _native_inputs(self):
         (self.context / "pyproject.toml").unlink()
@@ -156,12 +162,16 @@ class WheelStagingTests(unittest.TestCase):
 
     def test_native_rejects_changed_native_lock_before_staging(self):
         self._native_inputs()
-        (self.context / "dependencies/provider-core-native.lock").write_bytes(b"changed")
+        lock = self.context / "dependencies/provider-core-native.lock"
+        issued = lock.read_bytes()
+        lock.write_bytes(b"changed")
         with self.assertRaises(_HELPER["WheelStagingRefused"]):
             _HELPER["stage"](
                 self.context, self.cache, runner="selected_runner", target="cpu-x86_64",
             )
         self.assertFalse((self.context / ".wheelhouse").exists())
+        lock.write_bytes(issued)
+        self.assertEqual(_HELPER["verify_release"](self.context, native=True)[1], issued)
 
     def test_native_source_must_match_its_captured_pin(self):
         self._native_inputs()

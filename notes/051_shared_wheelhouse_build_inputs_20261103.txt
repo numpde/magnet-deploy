@@ -1,5 +1,34 @@
 Shared wheelhouse build inputs — 3 November 2026
 
+SDK release ownership — 7 November 2026
+
+dependencies/provider-core-release.json is the unchanged issued SDK release
+record. Beside it, provider-core-api.lock and provider-core-native.lock retain
+the exact issued installation profiles. The API profile supplies provider HTTP
+dependencies; the native profile avoids adding those dependencies to scientific
+environments. Magnet's requirements.lock still owns its product/build closure,
+constrained by the issued API profile. pyproject.toml declares the SDK dependency
+needed in installed package metadata and is checked against the selected release.
+
+scripts/stage-wheels.py derives the version and artifact hashes from the record
+in memory. Acquisition, image preparation and bootstrap verification reuse that
+reader. The selected lock must match its issued bytes
+and name exactly the issued SDK wheel. The root compact release JSON is retired;
+there is no generated replacement. Exact image grants include the record and
+the relevant profile, rather than the whole dependencies directory.
+
+NMRNet, NMRPeak and SECS already keep the full issued record without Magnet's
+extra compact pin. NMRPeak's dependencies layout fits this repository. Its
+separate wheel-source constraint and NMRNet's artifact URLs are unnecessary here:
+the acquisition URL follows from the record's wheel identity. Keeping or
+generating a compact pin would preserve another representation and check path.
+Removing the issued profiles would lose directly consumable, qualified pip inputs.
+
+An SDK update replaces the issued record and both profiles together, updates
+the package dependency, and refreshes bootstrap/acquisition through the existing
+packages/acquisition-bootstrap/refresh target. Its check target remains read-only.
+The bootstrap snapshot is still verified against the issued source inventory.
+
 Acquisition network boundary — 3 November 2026
 
 The shared acquisition owner runs the offline pool check without a network.
@@ -16,7 +45,7 @@ private inputs. Magnet keeps its own runner selections, locks and pool policy.
 
 The provider image build is being moved to the shared wheelhouse tool. The
 existing provider and SDK requirements locks remain the dependency authority;
-the SDK release pin separately identifies the issued provider-core wheel.
+the SDK release record identifies the issued provider-core wheel and profiles.
 Offline pip runs in the provider's target Python environment and reports the
 wheel files it selected. The shared tool streams exactly those files alongside
 the captured source. Its wheel-selection digest is recorded on the image.
@@ -45,7 +74,7 @@ for a network interface. If locked files or the pinned tool are missing, the
 operator selects the route and the shared tool projects the existing
 requirements locks using package metadata and acquires the selected files. The
 projection is checked against the original lock when used. The SDK wheel also
-has to match its separately issued release pin. A conflicting cached file is
+has to match the issued release record. A conflicting cached file is
 preserved rather than replaced by the shared publisher; compatible verified
 cached wheels are preferred during a partial-pool lookup. Native runner
 acquisition uses the same shared publisher after an offline target-interpreter

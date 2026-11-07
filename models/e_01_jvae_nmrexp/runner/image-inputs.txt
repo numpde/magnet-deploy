@@ -1,4 +1,5 @@
 dependencies/provider-core-native.lock
+dependencies/provider-core-release.json
 magnet_provider/__init__.py
 magnet_provider/canonical_json.py
 magnet_provider/failure_message.py
@@ -20,7 +21,6 @@ models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh
 models/e_01_jvae_nmrexp/runner/serve.sh
 models/e_01_jvae_nmrexp/runner/serving_worker.py
 models/e_01_jvae_nmrexp/runner/test_serving_worker.py
-provider-core-release.json
 scripts/install-native-sdk.py
 scripts/provider-wheel-report.py
 scripts/runner-wheel-report.py

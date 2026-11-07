@@ -115,6 +115,7 @@ acquire_selections() {
             mode=common
             label='common provider/test dependencies'
             cp requirements.lock "$inputs/requirements.lock" || return $?
+            cp pyproject.toml "$inputs/pyproject.toml" || return $?
             cp containers/provider/Dockerfile "$inputs/Dockerfile" || return $?
             python_declaration="$inputs/Dockerfile"
         else
@@ -135,7 +136,7 @@ acquire_selections() {
         else
             cp dependencies/provider-core-api.lock "$inputs/dependencies/" || return $?
         fi
-        cp provider-core-release.json "$inputs/" || return $?
+        cp dependencies/provider-core-release.json "$inputs/dependencies/" || return $?
         cp scripts/acquire-wheelhouse-tool.py scripts/provider-wheel-report.py wheelhouse-tool-release.json "$inputs/" || return $?
         cp scripts/stage-wheels.py scripts/download-wheels.py "$inputs/" || return $?
         image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$python_declaration") || return $?

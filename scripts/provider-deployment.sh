@@ -968,7 +968,7 @@ build_captured_image() {
 import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 for name in ('scripts/provider-wheel-report.py', 'scripts/stage-wheels.py',
-             'wheelhouse-tool-release.json', 'provider-core-release.json',
+             'wheelhouse-tool-release.json', 'dependencies/provider-core-release.json',
              'dependencies/provider-core-api.lock', 'requirements.lock', 'pyproject.toml',
              'containers/provider/Dockerfile'):
     item = entries['source/' + name]
@@ -1031,7 +1031,7 @@ import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 runner, target = sys.argv[2:]
 for name in ('scripts/provider-wheel-report.py', 'scripts/runner-wheel-report.py', 'scripts/stage-wheels.py',
-             'wheelhouse-tool-release.json', 'provider-core-release.json', 'dependencies/provider-core-native.lock',
+             'wheelhouse-tool-release.json', 'dependencies/provider-core-release.json', 'dependencies/provider-core-native.lock',
              f'models/{runner}/runner/Dockerfile.runner', f'models/{runner}/runner/build-requirements.lock',
              f'models/{runner}/runner/targets/{target}/requirements.lock'):
     item = entries[name]

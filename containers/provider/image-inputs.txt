@@ -1,7 +1,7 @@
 containers/provider/Dockerfile
 dependencies/provider-core-api.lock
+dependencies/provider-core-release.json
 magnet_provider/
-provider-core-release.json
 pyproject.toml
 requirements.lock
 scripts/provider-wheel-report.py
