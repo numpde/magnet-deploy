@@ -556,23 +556,22 @@ The training and inference routes are summarized in \Fig{f:architecture}
 Training used the 80\% \NMRexp molecule-key partition described in
 \S\ref{s:nmr}, requiring both nuclei and at most 32 graph atoms.
 %
-Fresh training on the full eligible paired-spectrum population emitted
-\num{828842} examples in its first epoch; further full-data updates preceded
+The first epoch on the full eligible paired-spectrum population emitted
+\(\approx\SI{830}{\k}\) examples. Further full-data updates preceded
 continuations on fixed, nested 20\% and 50\% subsets of the training partition.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
-Subset membership was determined before spectral-availability and graph-size
-filtering; the percentages do not denote fractions of the final eligible cohort.
+Subset membership was determined before eligibility filtering; the percentages
+do not denote fractions of the final eligible cohort.
 
 The recorded lineage passes full-population weights through the subset stages,
 with each continuation loading model weights into a fresh optimizer.
 %
-The final 50\% run emitted \num{414232} training and \num{104056}
-validation examples after decoder-traversal failures.%
+The final continuation emitted \(\approx\SI{410}{\k}\) training and
+\(\approx\SI{100}{\k}\) validation examples in one epoch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L309-L317}
 %
-These are single-epoch example counts, not distinct molecules or cumulative
-training exposure across the recorded history.
+These counts are per epoch, not distinct molecules or cumulative exposure.
 
 The evaluated checkpoint uses equally weighted graph- and
 \NMR-conditioned \GRIMACE decoder losses.%
