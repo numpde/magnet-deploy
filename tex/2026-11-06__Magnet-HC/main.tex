@@ -2,7 +2,9 @@
 % !TEX encoding = UTF-8 Unicode
 %
 % Magnet-HC manuscript skeleton.
-% Build from this directory with: latexmk -xelatex -outdir=/path/to/output main.tex
+% Build from this directory (requires Inkscape on PATH):
+% latexmk -xelatex -shell-escape -outdir=out main.tex
+% Shell escape runs Inkscape for the trusted SVG; generated PDFs stay in out/.
 % Preamble: preamble.tex; bibliography: references.bib (Biber).
 %
 \documentclass[10pt,notitlepage,oneside,dvipsnames]{article}
@@ -507,12 +509,32 @@ in \S\ref{s:decoder}.%
 Peak-to-slot attention is not supervised with peak--atom assignments, and these
 weights are not themselves an assignment result.
 
-\begin{figure}[H]
+The training and inference routes are summarized in \Fig{f:architecture}
+(p.~\pageref{f:architecture}).
+
+% A dedicated float page keeps the diagram and caption together at reading size.
+\clearpage
+\begin{figure}[p!]
   \centering
-  \figureplaceholder{Figure 2 placeholder: graph and \NMR routes meeting at the shared decoder; clearly mark training-only edges.}
-  \caption{\emph{Placeholder.} Active Magnet-HC architecture (\GNN and \NMR routes) and training/inference boundaries.}
+  \includesvg[width=\linewidth]{figures/architecture-training}
+  \par\bigskip
+  \includesvg[width=\linewidth]{figures/architecture-inference}
+  \caption{%
+    Magnet-HC training and \NMR-conditioned generation.
+    \textbf{Top: training.} The graph and spectral routes train one shared decoder in
+    separate passes, using the same reference prefixes and next-token target
+    distributions. Repeated dashed boxes denote these shared inputs;
+    the arrowless bracket denotes shared parameters, not feature exchange.
+    \SIGReg acts separately on each encoder's features.
+    \textbf{Bottom: inference.} Generation uses peak lists and a supplied atom inventory,
+    without a reference graph or \GRIMACE targets.
+    ``Conditioning + decoder'' includes the conditioning modules of
+    \S\ref{s:decoder}; ``slot refinement'' comprises slot self-attention,
+    peak cross-attention and feed-forward updates (\S\ref{s:nmr}).
+  }
   \label{f:architecture}
 \end{figure}
+\clearpage
 
 \section{Training and evaluation protocol}
 \label{s:training}
