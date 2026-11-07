@@ -164,7 +164,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
         for stage, stage_name in zip(_STAGES, ("e_01_jvae_nmrexp", "e_02_ch_nmrexp"), strict=True):
             with self.subTest(stage=stage.name), tempfile.TemporaryDirectory(prefix="retry-controller-") as directory:
                 async with _native_backend(stage, stage_name) as (root, backend):
-                    processor = stage.processor_type(interpreter_endpoints=(object(),),
+                    processor = stage.processor_type(interpreter_endpoints=SimpleNamespace(retry_seconds=0),
                         interpretation_timeout_seconds=1, generation_backend=backend)
                     import test_live_attempt_controller as live_fixture
                     scenario = _Scenario(directory)
@@ -225,7 +225,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
         for stage, stage_name in zip(_STAGES, ("e_01_jvae_nmrexp", "e_02_ch_nmrexp"), strict=True):
             with self.subTest(stage=stage.name), tempfile.TemporaryDirectory(prefix="retry-controller-success-") as directory:
                 async with _native_backend(stage, stage_name) as (root, backend):
-                    processor = stage.processor_type(interpreter_endpoints=(object(),),
+                    processor = stage.processor_type(interpreter_endpoints=SimpleNamespace(retry_seconds=0),
                         interpretation_timeout_seconds=1, generation_backend=backend)
                     import test_live_attempt_controller as live_fixture
                     scenario = _Scenario(directory)
@@ -262,7 +262,7 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
         for stage, stage_name in zip(_STAGES, ("e_01_jvae_nmrexp", "e_02_ch_nmrexp"), strict=True):
             with self.subTest(stage=stage.name), tempfile.TemporaryDirectory(prefix="validation-controller-") as directory:
                 async with _native_backend(stage, stage_name) as (root, backend):
-                    processor = stage.processor_type(interpreter_endpoints=(object(),),
+                    processor = stage.processor_type(interpreter_endpoints=SimpleNamespace(retry_seconds=0),
                         interpretation_timeout_seconds=1, generation_backend=backend)
                     scenario = _Scenario(directory)
                     scenario.processor = processor

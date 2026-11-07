@@ -77,7 +77,7 @@ class _SessionContract:
             generate=AsyncMock(return_value=self.success(b'{"candidates":[]}')), aclose=AsyncMock(),
         )
         self.processor = self.processor_type(
-            interpreter_endpoints=(object(),), interpretation_timeout_seconds=1,
+            interpreter_endpoints=SimpleNamespace(retry_seconds=0), interpretation_timeout_seconds=1,
             generation_backend=self.backend,
         )
         kind = self.processor.analysis_kind_ref
