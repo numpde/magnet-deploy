@@ -28,6 +28,12 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
   or the Docker socket inside a container.
 - Generated artifacts require deterministic write and no-write check lanes.
 - Use focused checks while iterating and widen only at capability boundaries.
+- In a deliberately failing external-command test, capture the child diagnostic,
+  prove the specific expected refusal (not merely a nonzero exit), and emit a
+  concise `EXPECTED REJECTION` marker. Unexpected errors must remain diagnosable.
+- Exercise real product adapters in fault-injection tests; replace the smallest
+  stable external port and autospec its interface. Do not duplicate evolving
+  private processor method signatures in fixtures.
 
 ## Error messages
 
