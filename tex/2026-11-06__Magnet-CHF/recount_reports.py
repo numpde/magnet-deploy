@@ -5,9 +5,6 @@ Usage: python3 recount_reports.py nmrexp.v1.json nmrbank.v1.json
 No third-party packages or network access are required.
 
 Only order-invariant, complete ten-candidate pool statistics are reported.
-Per-molecule completion-gated exact-match histograms are indexed by the
-number of matching terminated draws (0 through 10). Atom-count strata
-use candidate_atom_count from the original reports, not inferred SMILES.
 The original files retain ranking by a historical transition-score helper
 whose post-EOS padding treatment is not validated. The reports do not store
 the transition scores needed to correct ranking. Truncating candidate lists
@@ -88,20 +85,9 @@ def count(samples: list[dict], branch: str) -> dict:
             for candidate in sample["branches"][branch]["candidates"])
         for sample in samples
     )
-    # Histogram index i counts references reconstructed in exactly i of ten
-    # draws. Count only terminated, exact-matching draws.
-    per_reference_draw_histogram = [0] * 11
-    for sample in samples:
-        completed_hits = sum(
-            candidate["match"] and eos(candidate)
-            for candidate in sample["branches"][branch]["candidates"]
-        )
-        per_reference_draw_histogram[completed_hits] += 1
     return {
         "exact_any_hit_10": full_pool_exact,
         "stereo_ignored_any_hit_10": full_pool_stereo_ignored,
-        "completion_gated_exact_draws_per_reference_histogram":
-            per_reference_draw_histogram,
         "valid_draws": sum(c["valid"] for c in candidates),
         "eos_draws": sum(eos(c) for c in candidates),
         "exact_matching_draws": sum(c["match"] for c in candidates),
@@ -119,32 +105,11 @@ def count(samples: list[dict], branch: str) -> dict:
 def recount(samples: list[dict]) -> dict:
     nmr = count(samples, "nmr")
     gnn = count(samples, "gnn")
-    def has_charged_atom(sample: dict) -> bool:
-        return any(entry["formal_charge"] != 0
-                   for entry in sample["nmr_input"]["atom_inventory"]["entries"])
-
-    charged_samples = [sample for sample in samples if has_charged_atom(sample)]
-    neutral_identity_samples = [
-        sample for sample in samples if not has_charged_atom(sample)
-    ]
-    charged = len(charged_samples)
-
-    def subset_exact_any_hit_10(subset: list[dict], branch: str) -> int:
-        return sum(any(candidate["match"]
-                       for candidate in sample["branches"][branch]["candidates"])
-                   for sample in subset)
-
-    small = [sample for sample in samples if sample["candidate_atom_count"] <= 20]
-    large = [sample for sample in samples if 21 <= sample["candidate_atom_count"] <= 32]
-    require(len(small) + len(large) == len(samples),
-            "reference atom counts outside 1--32 evaluation limits")
-
-    def size_stratum(subset: list[dict]) -> dict:
-        return {
-            "molecules": len(subset),
-            "nmr_exact_any_hit_10": subset_exact_any_hit_10(subset, "nmr"),
-            "gnn_exact_any_hit_10": subset_exact_any_hit_10(subset, "gnn"),
-        }
+    charged = sum(
+        any(entry["formal_charge"] != 0
+            for entry in sample["nmr_input"]["atom_inventory"]["entries"])
+        for sample in samples
+    )
     isotopic = sum(any(e["isotope"] != 0
                        for e in s["nmr_input"]["atom_inventory"]["entries"])
                    for s in samples)
@@ -157,21 +122,7 @@ def recount(samples: list[dict]) -> dict:
         "molecules": 128,
         "candidate_slots_per_branch": 1280,
         "reference_inventories_with_nonzero_atom_formal_charge": charged,
-        "nmr_exact_any_hit_10_by_reference_charge": {
-            "has_nonzero_atom_formal_charge": {
-                "matching": subset_exact_any_hit_10(charged_samples, "nmr"),
-                "total": charged,
-            },
-            "all_atom_formal_charges_zero": {
-                "matching": subset_exact_any_hit_10(neutral_identity_samples, "nmr"),
-                "total": len(neutral_identity_samples),
-            },
-        },
         "reference_inventories_with_nonzero_isotope": isotopic,
-        "reference_atom_count_strata": {
-            "at_most_20": size_stratum(small),
-            "21_to_32": size_stratum(large),
-        },
         "reference_strings_with_stereo_notation": sum(
             any(mark in s["reference"]["smiles"] for mark in ("@", "/", "\\"))
             for s in samples),
