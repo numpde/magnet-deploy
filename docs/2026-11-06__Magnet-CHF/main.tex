@@ -663,9 +663,9 @@ The source is the October 2025 v2 release~\cite[Files, v2]{Wang2025NMRexpData}; 
 reported peak annotations, not raw acquisitions or sampled spectral traces.
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L264-L292}
 %
-Parsed records are grouped by canonical isomeric \SMILES, retaining specified
-stereochemistry, and assigned by a fixed molecular-key hash to training,
-validation and test partitions in proportions 80:10:10.
+We group parsed records by canonical isomeric \SMILES, retaining specified
+stereochemistry, and assign each group to training, validation and test
+partitions in proportions 80:10:10 using a fixed molecular-key hash.
 %
 All records with the same key remain in one partition.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L109}
@@ -674,15 +674,15 @@ We require both \HNMR and \CNMR records, at most 32 graph atoms with ordinary
 hydrogens implicit, and successful molecular preparation.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}
 
-One record per nucleus is selected by a reproducible hash ranking that changes
-with the training epoch; evaluation uses fixed selections.
+We select one record per nucleus using a reproducible hash ranking that
+changes with the training epoch; at evaluation, we keep selections fixed.
 %
-The two records are selected independently within the molecular group and need
-not share a source document or solvent.%
+We select the two records independently within each molecular group;
+they need not share a source document or solvent.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
-The atom inventory is derived from the reference structure during training and
-evaluation: it specifies counts by element, isotope and formal charge,
+During training and evaluation, we derive the atom inventory from the
+reference structure. It specifies counts by element, isotope and formal charge,
 without connectivity or attached ordinary-hydrogen counts.
 %
 A molecular formula and net charge do not generally determine these
@@ -695,8 +695,8 @@ reference inventories contain at least one nonzero formal-charge identity.%
 For an unknown sample, the inventory must be supplied or constructed from
 reported composition and charge facts; the model does not infer it.
 %
-The effect of replacing reference-derived identities with only the
-information available from an ordinary molecular formula has not been evaluated.%
+We have not evaluated the effect of replacing reference-derived identities
+with only the information available from an ordinary molecular formula.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
 % TODO (input fidelity): Re-evaluate both panels using atom inventories
@@ -713,8 +713,8 @@ eight $J$ couplings, together with nucleus, solvent and spectrometer frequency.
 %
 The numeric encoder uses the interval midpoint and width rather than its endpoints.
 %
-Every parsed peak is retained; missing measurements and values failing the
-numerical checks are marked separately, not used to delete peaks.
+We retain every parsed peak. We mark missing measurements and values
+failing numerical checks separately rather than deleting those peaks.
 %
 The shift bounds are $[-30,30]$ ppm for \IH and $[-200,400]$ ppm for \IC,
 with a maximum interval width of 5 ppm.
@@ -726,13 +726,13 @@ bounds on $|J|$ are 1000 and 500 Hz.%
 Unreported values are missing; infinities, inverted intervals and measurements
 outside these bounds are invalid.
 %
-Zero-filled unused coupling positions are marked absent.
+We mark unused, zero-filled coupling positions as absent.
 %
 There is no requirement that summed proton integrals match the molecular
 hydrogen count.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
 
-Observed values are normalized separately by nucleus using fixed statistics
+We normalize observed values separately by nucleus using fixed statistics
 fitted on a 10\% hash subset of the training partition, including molecules
 reporting only one of the two nuclei.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
@@ -758,16 +758,16 @@ The \GNN updates each atom's representation from its bonded neighbours and
 bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
 %
-Atom and bond inputs are projected to 64 dimensions.
+We project atom and bond inputs to 64 dimensions.
 %
 A learned softmax-weighted sum of the four layer outputs produces one
 64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
 %
-The dense graph-node table is centered by subtracting 1.01 times
-the mean over the reference graph's present atoms; padding rows
-are excluded from that mean. The resulting table supplies
-the decoder-conditioning path in \S\ref{s:decoder}.%
+We center the dense graph-node table by subtracting 1.01 times the
+mean over the reference graph's present atoms, excluding padding rows.
+The resulting table supplies the decoder-conditioning path in
+\S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
 
@@ -776,8 +776,8 @@ the decoder-conditioning path in \S\ref{s:decoder}.%
 
 The two peak lists form one set, with nucleus labels retained.
 %
-Projected numeric fields are summed and concatenated with multiplicity, nucleus
-and solvent embeddings, then projected and normalized to 64 dimensions.
+We sum projected numeric fields, concatenate them with multiplicity, nucleus
+and solvent embeddings, then project and normalize the result to 64 dimensions.
 %
 Eight self-attention layers with eight heads contextualize these peak vectors.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
@@ -785,7 +785,7 @@ Eight self-attention layers with eight heads contextualize these peak vectors.%
 There is no peak-index positional encoding: permuting peaks permutes the
 corresponding feature rows, while their chemical shifts remain explicit inputs.
 %
-Padding rows are masked in attention.%
+The encoder masks padding rows in attention.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
 %
 This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{Lee2019SetTransformer}.
@@ -793,11 +793,11 @@ This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{L
 NMRTrans also encodes experimental peaks as sets, but processes the two nuclei
 in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang2026NMRTrans}.
 
-The contextual peak table is read by 80 candidate slots, each initialized from
-learned element, isotope, formal-charge and slot embeddings.%
+Eighty candidate slots read the contextual peak table. We initialize
+each slot from learned element, isotope, formal-charge and slot embeddings.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
 %
-Inventory atoms are randomly ordered during training and sorted by identity
+We randomly order inventory atoms during training and sort them by identity
 at evaluation; slots beyond the inventory retain learned slot embeddings.
 %
 Four transformer blocks apply slot self-attention, cross-attention to the peak
@@ -812,8 +812,8 @@ All 80 slots remain active; slot capacity is distinct from the 32-atom
 training limit.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
-The slot outputs are projected to 64 dimensions and root-mean-square normalized;
-then 1.01 times their within-molecule mean vector is subtracted from each row.
+We project the slot outputs to 64 dimensions and apply root-mean-square
+normalization, then subtract 1.01 times their within-molecule mean from each row.
 %
 Unlike the graph centering step, this mean includes all 80 learned slots,
 which remain active even beyond the supplied atom inventory.%
@@ -823,8 +823,8 @@ The resulting $80\times64$ table supplies the decoder-conditioning modules
 in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
 %
-Peak-to-slot attention is not supervised with peak--atom assignments, and these
-weights are not themselves an assignment result.
+We do not supervise peak-to-slot attention with peak--atom assignments;
+its attention weights are not themselves atom assignments.
 
 The training and inference routes are summarized in \Fig{f:architecture}
 (p.~\pageref{f:architecture}).
@@ -844,7 +844,7 @@ Two attention-pooling modules read the same encoder feature table, each mapping
 its 64-dimensional rows to six 96-dimensional vectors.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
 
-One set is reused at every decoder layer.
+The decoder reuses one set at every layer.
 %
 A separate six-layer transformer refines the other set; its output after
 layer $j$ supplies decoder layer $j$.
@@ -905,16 +905,17 @@ Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
 including the end-token, separately from the writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
-Training uses teacher forcing: the decoder receives reference-derived prefixes,
-with the prediction at each position compared against the following token's
-\GRIMACE target.
+We train with teacher forcing: the decoder receives reference-derived prefixes,
+and we compare its prediction at each position with the \GRIMACE target
+for the following token.
 %
 A beginning marker supplies the context for the first prediction.
 %
-Completed writer sequences receive an end-token target with probability one;
-truncated sequences retain their recorded targets but receive no end-token target.
+For completed writer sequences, we add an end-token target with probability one;
+for truncated sequences, we retain their recorded targets without adding an
+end-token target.
 %
-Padding positions are excluded from the loss.%
+We exclude padding positions from the loss.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
 
 The decoder loss is the sum of target-to-prediction \KL divergence and
@@ -932,11 +933,10 @@ have zero off-support mass but nonzero \KL divergence.%
 this penalty.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
 %
-For each encoder pass, both terms are averaged over supervised positions
-in the batch and added with equal weights.
+For each encoder pass, we average both terms over supervised positions
+in the batch and add them with equal weights.
 %
-The graph-conditioned and \NMR-conditioned decoder losses also enter training
-with equal weights.%
+We also weight graph-conditioned and \NMR-conditioned decoder losses equally.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
 % TODO (GRIMACE control): Under matched prefixes, molecule splits,
@@ -962,12 +962,12 @@ This design is \JEPA-inspired~\cite[\S3]{Assran2023IJEPA}, but couples the two v
 through a shared decoding task rather than direct prediction of one embedding
 from the other.
 %
-Both encoders and the decoder are optimized jointly; no active loss requires
+We jointly optimize both encoders and the decoder; no active loss requires
 paired graph and spectral feature vectors to coincide.
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
 %
-\SIGReg~\cite[\S4]{Balestriero2025LeJEPA} is applied separately to each branch's node
-features, encouraging an isotropic Gaussian distribution.
+We apply \SIGReg~\cite[\S4]{Balestriero2025LeJEPA} separately to each branch's
+node features to encourage an isotropic Gaussian distribution.
 %
 This distributional regularization does not align individual molecule--spectrum pairs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
@@ -982,7 +982,7 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 
 \subsubsection{Training procedure}
 
-Training used the 80\% \NMRexp molecule-key partition described in
+We trained on the 80\% \NMRexp molecule-key partition described in
 \S\ref{s:nmr}, requiring both nuclei and at most 32 graph atoms.
 %
 The first epoch on the full eligible paired-spectrum population emitted
@@ -990,11 +990,11 @@ The first epoch on the full eligible paired-spectrum population emitted
 continuations on fixed, nested 20\% and 50\% subsets of the training partition.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
-Subset membership was determined before eligibility filtering; the percentages
+We determined subset membership before eligibility filtering; the percentages
 do not denote fractions of the final eligible cohort.
 
-The recorded lineage passes full-population weights through the subset stages,
-with each continuation loading model weights into a fresh optimizer.
+We carried the full-population model weights into the subset stages;
+at each continuation, we loaded the current model weights into a fresh optimizer.
 %
 The final continuation emitted \about{\SI{410}{\k}} training and
 \about{\SI{100}{\k}} validation examples in one epoch.%
