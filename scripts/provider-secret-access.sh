@@ -5,8 +5,6 @@
 # Callers retain ownership of path selection and transactions.
 
 readonly provider_secret_uid=65532
-readonly provider_fixture_directory_acl="user::rwx,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
-readonly provider_fixture_file_acl="user::rw-,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
 
 provider_secret_lock_directory() {
     [[ $# -eq 2 ]] || return 2

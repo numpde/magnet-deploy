@@ -1,188 +1,148 @@
-"""The host maps IDs only from the exact live process created for the probe."""
+"""Consumer tests for the release-pinned linux-idmap adapter used by Magnet.
 
-from contextlib import redirect_stderr
-from importlib.util import module_from_spec, spec_from_file_location
-import io
+The actual shell function and shared IdMap core are exercised. Only the Docker
+probe is substituted; its results are controlled, including uncertain retirement.
+"""
+
+import json
 import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import tempfile
-from types import SimpleNamespace
 import unittest
-from unittest.mock import call, patch
 
 
-_CHECKOUT_ROOT = Path("/reviewed-root") if Path("/reviewed-root/scripts/provider-container-id-map.py").is_file() else Path(__file__).resolve().parents[2]
-_MODULE_PATH = _CHECKOUT_ROOT / "scripts/provider-container-id-map.py"
-_SPEC = spec_from_file_location("provider_container_id_map", _MODULE_PATH)
-assert _SPEC is not None and _SPEC.loader is not None
-ID_MAP = module_from_spec(_SPEC)
-_SPEC.loader.exec_module(ID_MAP)
+ROOT = (Path("/reviewed-root") if Path("/reviewed-root/scripts/provider-deployment.sh").is_file()
+        else Path(__file__).resolve().parents[2])
+SOURCE = (ROOT / "scripts/provider-deployment.sh").read_text()
+FUNCTION = re.search(r"(?ms)^selected_engine_identity_map\(\) \(\n.*?^\)\n", SOURCE)
+assert FUNCTION is not None, "The provider lost its shared idmap adapter"
+
+FAKE_PROBE = """
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from .core import IdMap, IdRange
 
 
-class ProviderContainerIdMapTests(unittest.TestCase):
-    def test_initial_namespace_guard_accepts_nsfs_descriptors_with_kernel_initial_inodes(self):
-        with (
-            patch.object(ID_MAP.os, "open", side_effect=(11, 12)) as open_namespace,
-            patch.object(ID_MAP.fcntl, "ioctl", side_effect=(os.CLONE_NEWUSER, os.CLONE_NEWPID)) as namespace_type,
-            patch.object(ID_MAP.os, "fstat", side_effect=(
-                SimpleNamespace(st_ino=ID_MAP._INITIAL_USER_NAMESPACE_INODE),
-                SimpleNamespace(st_ino=ID_MAP._INITIAL_PID_NAMESPACE_INODE),
-            )),
-            patch.object(ID_MAP.os, "close") as close_namespace,
-        ):
-            ID_MAP.require_initial_user_and_pid_namespaces()
+class ResourceState:
+    UNRESOLVED = 'uncertain-outcome'
 
-        self.assertEqual([
-            call("/proc/self/ns/user", os.O_RDONLY | os.O_CLOEXEC),
-            call("/proc/self/ns/pid", os.O_RDONLY | os.O_CLOEXEC),
-        ], open_namespace.call_args_list)
-        namespace_type.assert_has_calls([
-            call(11, ID_MAP._NS_GET_NSTYPE),
-            call(12, ID_MAP._NS_GET_NSTYPE),
-        ])
-        close_namespace.assert_has_calls([call(11), call(12)])
 
-    def test_initial_namespace_guard_rejects_nested_namespace_inode(self):
-        cases = (
-            ((os.CLONE_NEWUSER,), (1234,), "not in the initial user namespace"),
-            (
-                (os.CLONE_NEWUSER, os.CLONE_NEWUSER),
-                (ID_MAP._INITIAL_USER_NAMESPACE_INODE, ID_MAP._INITIAL_PID_NAMESPACE_INODE),
-                "not in the initial PID namespace",
-            ),
+class StepError(Exception):
+    pass
+
+
+class ProbeFailure(Exception):
+    def __init__(self):
+        super().__init__('probe retirement unconfirmed')
+        self.retirement = SimpleNamespace(state=ResourceState.UNRESOLVED)
+        self.problem = SimpleNamespace(category='timeout')
+
+    def as_dict(self):
+        return {'ok': False, 'state': ResourceState.UNRESOLVED,
+                'problem': {'category': 'timeout', 'message': 'probe retirement unconfirmed'},
+                'handle': {'endpoint': 'unix:///selected.sock', 'operation_token': 'fixture-token'}}
+
+
+class ProbeRequest:
+    def __init__(self, *, endpoint, image, interpreter, user_uid, user_gid):
+        self.endpoint, self.image, self.interpreter = endpoint, image, interpreter
+        self.user_uid, self.user_gid = user_uid, user_gid
+
+
+def probe_identity(request, *, cancel):
+    Path(os.environ['IDMAP_REQUEST_LOG']).write_text(json.dumps(vars(request)))
+    mode = os.environ['IDMAP_MODE']
+    if mode == 'uncertain':
+        raise ProbeFailure()
+    if mode == 'rootful':
+        rows = [IdRange(0, 0, 1000000)]
+    elif mode == 'unmapped':
+        rows = [IdRange(0, 2000, 1), IdRange(1, 100000, 65536)]
+    else:
+        rows = [IdRange(0, 1000, 1), IdRange(1, 100000, 65536)]
+    return SimpleNamespace(uid_map=IdMap(rows), gid_map=IdMap(rows))
+"""
+
+
+class SharedIdentityMappingTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        package = self.root / "bootstrap/acquisition/linux_idmap"
+        package.mkdir(parents=True)
+        for name in ("__init__.py", "core.py"):
+            shutil.copyfile(ROOT / "bootstrap/acquisition/linux_idmap" / name, package / name)
+        (package / "probe.py").write_text(FAKE_PROBE)
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        (scripts / "acquisition-bootstrap.py").write_text(
+            "import os, sys\nsys.exit(1 if os.getenv('IDMAP_BAD_RELEASE') else 0)\n"
         )
-        for namespace_types, inodes, message in cases:
-            with (
-                self.subTest(namespace_types=namespace_types, inodes=inodes),
-                patch.object(ID_MAP.os, "open", side_effect=(11, 12)),
-                patch.object(ID_MAP.fcntl, "ioctl", side_effect=namespace_types),
-                patch.object(ID_MAP.os, "fstat", side_effect=(
-                    SimpleNamespace(st_ino=inodes[0]),
-                    *([SimpleNamespace(st_ino=inodes[1])] if len(inodes) > 1 else []),
-                )),
-                patch.object(ID_MAP.os, "close") as close_namespace,
-                self.assertRaisesRegex(ID_MAP.IdentityMapRejected, message),
-            ):
-                ID_MAP.require_initial_user_and_pid_namespaces()
+        self.request_log = self.root / "probe-request.json"
 
-            close_namespace.assert_has_calls([call(11)] if len(inodes) == 1 else [call(11), call(12)])
+    def run_map(self, mode="rootless", *, endpoint="unix:///selected.sock", bad_release=False):
+        program = "\n".join((
+            "set -euo pipefail",
+            "repo_root=$1",
+            "operator_uid=1000; operator_gid=1000; provider_secret_uid=65532",
+            "MAGNET_DOCKER_ENDPOINT=$2",
+            FUNCTION.group(),
+            'selected_engine_identity_map "$3" "provider proof"',
+        ))
+        environment = os.environ.copy()
+        environment.update(IDMAP_REQUEST_LOG=str(self.request_log), IDMAP_MODE=mode)
+        if bad_release:
+            environment["IDMAP_BAD_RELEASE"] = "1"
+        return subprocess.run(
+            ["bash", "-c", program, "bash", str(self.root), endpoint,
+             "sha256:" + "a" * 64],
+            env=environment, capture_output=True, text=True, timeout=9, check=False,
+        )
 
-    def test_initial_namespace_guard_reports_unreadable_namespace_as_unverified(self):
-        with (
-            patch.object(ID_MAP.os, "open", side_effect=PermissionError),
-            self.assertRaisesRegex(ID_MAP.IdentityMapRejected, "could not be verified"),
-        ):
-            ID_MAP.require_initial_user_and_pid_namespaces()
+    def test_rootless_maps_fixture_writer_and_provider_acl_separately(self):
+        result = self.run_map()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("0\t0\t165531\t165531", result.stdout.strip())
+        request = json.loads(self.request_log.read_text())
+        self.assertEqual(request["endpoint"], "unix:///selected.sock")
+        self.assertEqual(request["image"], "sha256:" + "a" * 64)
+        self.assertEqual(request["interpreter"], "/usr/local/bin/python3")
+        self.assertEqual((request["user_uid"], request["user_gid"]), (0, 0))
 
-    def test_initial_namespace_cli_reports_refusal_without_private_details(self):
-        error = io.StringIO()
-        with patch.object(
-            ID_MAP, "require_initial_user_and_pid_namespaces",
-            side_effect=ID_MAP.IdentityMapRejected("the map reader is not in the initial user namespace"),
-        ), redirect_stderr(error):
-            status = ID_MAP.main(["require-initial-namespaces"])
+    def test_rootful_preserves_ordinary_host_ids(self):
+        result = self.run_map("rootful")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("1000\t1000\t65532\t65532", result.stdout.strip())
 
-        self.assertEqual(status, 2)
-        self.assertIn("Cannot verify the selected-engine map reader's host namespaces", error.getvalue())
-        self.assertIn("not in the initial user namespace", error.getvalue())
+    def test_unmapped_operator_is_refused_without_authorizing_an_id(self):
+        result = self.run_map("unmapped")
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertIn("not mapped", result.stderr)
 
-    def test_map_reader_refuses_unverified_caller_before_reading_probe(self):
-        with (
-            patch.object(
-                ID_MAP, "require_initial_user_and_pid_namespaces",
-                side_effect=ID_MAP.IdentityMapRejected("the map reader is not in the initial user namespace"),
-            ),
-            patch.object(ID_MAP, "_read_process_argument") as read_process,
-            self.assertRaisesRegex(ID_MAP.IdentityMapRejected, "not in the initial user namespace"),
-        ):
-            ID_MAP.resolve_process_identity_map(
-                Path("/unused"), 4242, "a" * 48,
-                provider_uid=65532, provider_gid=65532,
-                operator_uid=1000, operator_gid=1000,
-            )
+    def test_unconfirmed_probe_retirement_is_never_admitted(self):
+        result = self.run_map("uncertain")
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertIn("uncertain-outcome", result.stderr)
+        self.assertIn("fixture-token", result.stderr)
 
-        read_process.assert_not_called()
+    def test_invalid_selected_endpoint_never_starts_probe(self):
+        result = self.run_map(endpoint="tcp://remote.invalid:2376")
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertFalse(self.request_log.exists())
 
-    def test_reads_start_time_from_bounded_proc_stat_with_parenthesized_name(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            process = Path(temporary) / "4242"
-            process.mkdir()
-            fields = ["0"] * 18 + ["987654"]
-            (process / "stat").write_text(
-                f"4242 (python (identity probe)) S {' '.join(fields)}\n",
-                encoding="ascii",
-            )
-
-            self.assertEqual(ID_MAP.process_start_time(Path(temporary), 4242), (987654, b"S"))
-
-    def test_process_retirement_accepts_disappearance_pid_reuse_and_zombie(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            missing = ID_MAP.IdentityMapRejected("gone")
-            missing.__cause__ = FileNotFoundError()
-            with patch.object(ID_MAP, "process_start_time", side_effect=missing):
-                ID_MAP.require_process_retired(root, 4242, 7)
-            with patch.object(ID_MAP, "process_start_time", return_value=(8, b"R")):
-                ID_MAP.require_process_retired(root, 4242, 7)
-            with patch.object(ID_MAP, "process_start_time", return_value=(7, b"Z")):
-                ID_MAP.require_process_retired(root, 4242, 7)
-
-    def test_process_retirement_refuses_same_live_pid_after_bound(self):
-        with (
-            patch.object(ID_MAP, "process_start_time", return_value=(7, b"S")),
-            patch.object(ID_MAP.time, "monotonic", side_effect=(0.0, 6.0)),
-            patch.object(ID_MAP.time, "sleep") as sleep,
-        ):
-            with self.assertRaisesRegex(ID_MAP.IdentityMapRejected, "remains after container removal"):
-                ID_MAP.require_process_retired(Path("/unused"), 4242, 7)
-        sleep.assert_not_called()
-
-    def test_resolves_runtime_ids_and_host_operator_for_rootless_map(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            process = Path(temporary) / "4242"
-            process.mkdir()
-            token = "a" * 48
-            (process / "cmdline").write_bytes(f"python3\0-c\0import time; time.sleep(60)\0{token}\0".encode())
-            mapping = b"0 1000 1\n1 100000 65536\n"
-            (process / "uid_map").write_bytes(mapping)
-            (process / "gid_map").write_bytes(mapping)
-
-            with patch.object(ID_MAP, "require_initial_user_and_pid_namespaces"):
-                identities = ID_MAP.resolve_process_identity_map(
-                    Path(temporary), 4242, token,
-                    provider_uid=65532, provider_gid=65532,
-                    operator_uid=1000, operator_gid=1000,
-                )
-
-        self.assertEqual({
-            "provider_host_uid": 165531,
-            "provider_host_gid": 165531,
-            "operator_container_uid": 0,
-            "operator_container_gid": 0,
-        }, identities)
-
-    def test_rejects_missing_or_ambiguous_identity_mappings(self):
-        mapping = ID_MAP.parse_id_map(b"0 1000 1\n1 100000 65536\n")
-        for identity in (65537,):
-            with self.subTest(identity=identity), self.assertRaises(ID_MAP.IdentityMapRejected):
-                ID_MAP.namespace_to_host(mapping, identity)
-        with self.assertRaises(ID_MAP.IdentityMapRejected):
-            ID_MAP.parse_id_map(b"0 1000 2\n1 100001 2\n")
-
-    def test_rejects_process_that_does_not_carry_probe_token(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            process = Path(temporary) / "4242"
-            process.mkdir()
-            (process / "cmdline").write_bytes(b"python3\0unrelated\0")
-            (process / "uid_map").write_bytes(b"0 1000 1\n1 100000 65536\n")
-            (process / "gid_map").write_bytes(b"0 1000 1\n1 100000 65536\n")
-            with (patch.object(ID_MAP, "require_initial_user_and_pid_namespaces"),
-                  self.assertRaisesRegex(ID_MAP.IdentityMapRejected, "not the provider identity probe")):
-                ID_MAP.resolve_process_identity_map(
-                    Path(temporary), 4242, "b" * 48,
-                    provider_uid=65532, provider_gid=65532,
-                    operator_uid=1000, operator_gid=1000,
-                )
+    def test_release_verification_failure_precedes_probe(self):
+        result = self.run_map(bad_release=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertIn("release snapshot failed verification", result.stderr)
+        self.assertFalse(self.request_log.exists())
 
 
 if __name__ == "__main__":

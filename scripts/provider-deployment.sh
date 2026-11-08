@@ -83,8 +83,10 @@ readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly deployment_project_prefix=magnet-deploy-provider
 readonly provider_stop_grace_seconds=600
 readonly operator_uid="$(id -u)"
-[[ "$operator_uid" =~ ^(0|[1-9][0-9]*)$ ]] ||
-    fail 'operator UID must be a non-negative integer'
+readonly operator_gid="$(id -g)"
+[[ "$operator_uid" =~ ^(0|[1-9][0-9]*)$ &&
+   "$operator_gid" =~ ^(0|[1-9][0-9]*)$ ]] ||
+    fail 'operator UID/GID must be non-negative integers'
 
 require_controlled_entry() {
     local path=$1 description=$2 control=$3 facts permissions status=0
@@ -2252,10 +2254,20 @@ except (AttributeError, KeyError, TypeError, ValueError):
     fixture_directory="$(mktemp -d)" || fail \
         'Cannot begin provider proof: a private fixture directory could not be created. No disposable service was started.'
 
-    local operator_gid
-    operator_gid="$(id -g)"
-    [[ "$operator_gid" =~ ^(0|[1-9][0-9]*)$ ]] || fail \
-        'Cannot begin provider proof: operator GID is not a non-negative integer. No disposable service was started.'
+    # One engine probe supplies both private-fixture and provider host identities.
+    local fixture_identity_map fixture_helper_uid fixture_helper_gid
+    local provider_host_uid provider_host_gid
+    local secret_access="$repo_root/scripts/provider-secret-access.sh"
+    require_source_file "$secret_access"
+    source "$secret_access"
+    fixture_identity_map="$(selected_engine_identity_map "$fixture_image_id" 'provider proof')" || return
+    IFS=$'\t' read -r fixture_helper_uid fixture_helper_gid provider_host_uid provider_host_gid <<< "$fixture_identity_map"
+    for id in "$fixture_helper_uid" "$fixture_helper_gid" "$provider_host_uid" "$provider_host_gid"; do
+        [[ "$id" =~ ^(0|[1-9][0-9]*)$ ]] || fail \
+            'Cannot begin provider proof: the shared identity probe returned an invalid ID. No disposable service was started.'
+    done
+    local provider_fixture_directory_acl="user::rwx,user:$provider_host_uid:r-x,group::---,mask::r-x,other::---"
+    local provider_fixture_file_acl="user::rw-,user:$provider_host_uid:r--,group::---,mask::r--,other::---"
     status=0
     reconcile_owned_provider_fixture_init_container \
         "$project" "$fixture_init_container" || status=$?
@@ -2272,7 +2284,7 @@ except (AttributeError, KeyError, TypeError, ValueError):
         --label "io.magnet.proof-project=$project" \
         --label "io.magnet.operation=$provider_fixture_init_operation" \
         --network none \
-        --user "$operator_uid:$operator_gid" \
+        --user "$fixture_helper_uid:$fixture_helper_gid" \
         --volume "$fixture_directory:/out" \
         --entrypoint python "$fixture_image_id" \
         -P "$proof_fixture" init /out || status=$?
@@ -2287,15 +2299,16 @@ except (AttributeError, KeyError, TypeError, ValueError):
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: fixture material was initialized, but the exact init container could not be reconciled.'
     fixture_init_effect_possible=0
+    for path in "$fixture_directory/provider" "$fixture_directory/peer"; do
+        [[ -d "$path" && ! -L "$path" && \
+           "$(stat -Lc '%u:%g' -- "$path")" == "$operator_uid:$operator_gid" ]] || fail \
+            "Cannot begin provider proof: the container-created fixture $path is not owned by the host operator. The selected user mapping was not verified."
+    done
 
     local provider_fixture="$fixture_directory/provider"
     local peer_fixture="$fixture_directory/peer"
     local implementation_fixture="$provider_fixture/implementations"
     local secret_fixture="$provider_fixture/secrets"
-    local secret_access="$repo_root/scripts/provider-secret-access.sh"
-    require_source_file "$secret_access"
-    # shellcheck source=scripts/provider-secret-access.sh
-    source "$secret_access"
     command -v setfacl >/dev/null || fail \
         'Cannot begin provider proof: host command setfacl is required to grant the fixed provider UID access to ephemeral fixture material.'
     local -a fixture_directories=(
@@ -2359,7 +2372,7 @@ except (AttributeError, KeyError, TypeError, ValueError):
     setfacl --remove-all -- "$fixture_directory" \
         "${fixture_directories[@]}" "${fixture_files[@]}" || fail \
         'Cannot begin provider proof: inherited ACLs could not be removed from the private fixture.'
-    setfacl -m "u::rwx,u:$provider_secret_uid:--x,g::---,m::--x,o::---" \
+    setfacl -m "u::rwx,u:$provider_host_uid:--x,g::---,m::--x,o::---" \
         "$fixture_directory" || fail \
         'Cannot begin provider proof: provider traversal access could not be granted to the private fixture.'
     setfacl -m "$provider_fixture_directory_acl" \
@@ -2479,7 +2492,7 @@ except (AttributeError, KeyError, TypeError, ValueError):
     run_bounded 60s docker run --name "$fixture_init_container" \
         --label "io.magnet.checkout=$repo_root" --label "io.magnet.proof-project=$project" \
         --label "io.magnet.operation=$provider_fixture_init_operation" --network none \
-        --user "$operator_uid:$operator_gid" --volume "$fixture_directory:/out" \
+        --user "$fixture_helper_uid:$fixture_helper_gid" --volume "$fixture_directory:/out" \
         --entrypoint python "$fixture_image_id" -I -B /test-suites/integration/provider_route_fixture.py \
         --policy /out/provider/provider.toml --policy-output /out/provider/provider.route.toml \
         --compose-output /out/route.compose.json --network-id "$bootstrap_network" \
@@ -3055,19 +3068,72 @@ freeze_implementation_input_bundle() {
         "$stage/secrets/implementations/$key" "$provider_host_uid"
 }
 
-provider_container_identity_map() (
-    [[ $# -eq 3 ]] || return 2
-    local deployment=$1 project=$2 image=$3
-    local probe="$project-input-identity" operation=provider-input-identity
-    source "$repo_root/scripts/container-identity-probe.sh"
-    selected_engine_container_identity_map \
-        "$image" "$probe" "$project" provider "$deployment" "$operation" \
-        "$repo_root" "$operator_uid" "$(id -g)" \
-        "$provider_secret_uid" "$provider_secret_uid" \
-        "$repo_root/scripts/provider-container-id-map.py" \
-        'provider identity probe' 'No deployment inputs were staged.' \
-        'Rerun the same provider deployment operation to reconcile it.' \
-        reconcile_owned_provider_validation_container
+# The checked-in provider-core 0.6.8 acquisition release carries linux-idmap
+# 0.3.0. Use its positively retired selected-engine probe for proof and deploy.
+selected_engine_identity_map() (
+    [[ $# -eq 2 ]] || return 2
+    local image=$1 operation=$2
+    [[ "${MAGNET_DOCKER_ENDPOINT:-}" == unix:///* ]] || {
+        printf 'Cannot determine %s identities: no local Docker endpoint was selected by Make.\n' "$operation" >&2
+        return 2
+    }
+    python3 -B -P "$repo_root/scripts/acquisition-bootstrap.py" || {
+        printf 'Cannot determine %s identities: the pinned linux-idmap release snapshot failed verification; no probe was started.\n' "$operation" >&2
+        return 2
+    }
+    python3 -I -B - "$repo_root/bootstrap/acquisition" "$MAGNET_DOCKER_ENDPOINT" \
+        "$image" "$operator_uid" "$operator_gid" "$provider_secret_uid" "$operation" <<'PY'
+import json
+import signal
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from linux_idmap.probe import ProbeFailure, ProbeRequest, ResourceState, StepError, probe_identity
+
+_, source, endpoint, image, uid, gid, provider_uid, operation = sys.argv
+host_uid, host_gid, provider_uid = map(int, (uid, gid, provider_uid))
+
+
+class Cancellation:
+    requested = False
+
+    def request(self, _signal, _frame):
+        self.requested = True
+
+    def is_set(self):
+        return self.requested
+
+
+cancellation = Cancellation()
+handlers = {number: signal.signal(number, cancellation.request)
+            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+try:
+    request = ProbeRequest(endpoint=endpoint, image=image,
+                           interpreter="/usr/local/bin/python3", user_uid=0, user_gid=0)
+    observation = probe_identity(request, cancel=cancellation)
+    # The shared IdMap owns all translation; no custom /proc or offset parser.
+    identities = (observation.uid_map.translate_inverse(host_uid),
+                  observation.gid_map.translate_inverse(host_gid),
+                  observation.uid_map.translate(provider_uid),
+                  observation.gid_map.translate(provider_uid))
+except ProbeFailure as failure:
+    print(f"Cannot determine {operation} identities: "
+          + json.dumps(failure.as_dict(), sort_keys=True), file=sys.stderr)
+    raise SystemExit(3 if failure.retirement.state == ResourceState.UNRESOLVED
+                     else 130 if failure.problem.category == "cancelled" else 2) from None
+except (StepError, ValueError, TypeError, OSError) as failure:
+    print(f"Cannot determine {operation} identities: {failure}. "
+          "No host ownership policy was changed.", file=sys.stderr)
+    raise SystemExit(2) from None
+finally:
+    for number, handler in handlers.items():
+        signal.signal(number, handler)
+if cancellation.is_set():
+    print(f"Cannot determine {operation} identities: cancelled after probe retirement.",
+          file=sys.stderr)
+    raise SystemExit(130)
+print("\t".join(str(value) for value in identities))
+PY
 )
 
 run_provider_input_helper() {
@@ -3172,8 +3238,7 @@ stage_deployment_input_bundle() {
     [[ "$(stat -Lc '%u %a' -- "$bundle_root")" == "$operator_uid 700" ]] ||
         fail "provider input bundle root must be operator-owned mode 0700: $bundle_root"
 
-    identity_map="$(provider_container_identity_map \
-        "$deployment" "$deployment_project_prefix-$deployment" "$provider_image")" || return
+    identity_map="$(selected_engine_identity_map "$provider_image" 'provider input staging')" || return
     IFS=$'\t' read -r helper_uid helper_gid provider_host_uid provider_host_gid <<< "$identity_map"
     [[ "$helper_uid" =~ ^(0|[1-9][0-9]*)$ && \
         "$helper_gid" =~ ^(0|[1-9][0-9]*)$ && \

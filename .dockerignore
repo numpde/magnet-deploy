@@ -89,8 +89,6 @@ scripts/*
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
-!scripts/container-identity-probe.sh
-!scripts/provider-container-id-map.py
 !scripts/provider-product-admission.sh
 !scripts/acquisition-bootstrap.py
 !scripts/provider-implementation-manifest.py
