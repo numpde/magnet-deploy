@@ -33,9 +33,9 @@
 \thispagestyle{empty}
 
 \begin{abstract}
-  We present the NMR Hub, a common interface for computational nuclear
-  magnetic resonance (\NMR) analyses, including structure elucidation and
-  chemical-shift prediction by independently implemented providers.
+  We present the NMR Hub, which provides common interfaces for computational
+  nuclear magnetic resonance (\NMR) analyses, including structure elucidation
+  and chemical-shift prediction by independently implemented providers.
   %
   A web interface supports human researchers, while a signed HTTP API
   supports programmatic agents.
@@ -492,8 +492,8 @@ graph, including branches and ring closures.
 Changing the starting atom or branch order can change the string without
 changing the molecule: \smiles{CCO} and \smiles{OCC} both represent ethanol.
 %
-We group alternative strings by shared prefixes and identical
-possible continuations, avoiding duplicate storage.
+In a compressed representation, alternative strings can share prefixes and
+identical continuation states without storing duplicate subgraphs.
 %
 This representation is called \GRIMACE
 (graph representation integrating multiple alternate chemical equivalents).
@@ -1135,8 +1135,8 @@ Epoch summaries average batch-level position means weighted by the number
 of molecules, rather than pooling all token positions.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-At validation, we fix the source spectra but resample writer trajectories;
-these metrics do not measure free-generation recovery.
+For validation, we fix the source spectra but resample writer trajectories;
+these metrics measure continuation prediction, not free-generation recovery.
 
 \paragraph*{Free generation and recovery.}
 For each molecule, both routes generate ten candidates with matched
