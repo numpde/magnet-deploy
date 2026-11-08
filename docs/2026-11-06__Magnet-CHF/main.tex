@@ -376,7 +376,7 @@ A software agent can discover the API's resource groups and individual
 operation contracts from the catalog at
 \texttt{/.well-known/api-catalog}; complete OpenAPI descriptions and
 operation-specific schema views are linked from this discovery surface.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py}
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
 %
 An operator-issued signing credential identifies the caller, while
 Project permissions determine which resources it may access.
@@ -384,15 +384,15 @@ Project permissions determine which resources it may access.
 The public operations list accessible Projects, analysis kinds and
 provider offerings; read Project usage; create and inspect Jobs;
 and read execution attempts and analysis results.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py}
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
 
 A new Job specifies a Project, an analysis kind, a scientific
 \texttt{specification}, and a separate human-readable description.
 %
 The specification is fixed after creation; editing the description
 does not modify the scientific input.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py}
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
 %
 Further operations select the provider set, manage the attached Uploads,
 open or close the Job, and request cancellation or deletion.
@@ -406,7 +406,8 @@ the separate Upload store rather than through the API process.
 After submission, an agent can inspect the Job, its provider execution
 attempts, their failures, and accepted results rather than assuming that
 request acceptance means scientific completion.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/__init__.py}
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L686-L768}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
 \subsection{GUI for human users}
 
@@ -415,7 +416,8 @@ signing credentials.
 %
 A user selects an accessible Project, chooses an enabled analysis kind,
 reads the listed providers' input descriptions and creates a Job.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
 %
 The workspace also supports file upload and download, editing Upload
@@ -424,7 +426,8 @@ provider selection and state, and requesting cancellation or deletion.
 %
 It displays the Job history, individual execution attempts and returned
 results, including failure details.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx}
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
 
 Results can be inspected as text or formatted JSON and downloaded as
 the original result bytes.
@@ -432,8 +435,9 @@ the original result bytes.
 When candidate \SMILES are present, the browser also supplies molecular
 depictions and structure-browsing tools; these are presentation aids,
 not another structure-elucidation model.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx}
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L440-L467}
 
 \subsection{Interpretation and combined workflows}
 
@@ -580,7 +584,7 @@ to the sampled token.
 %
 The neural decoder learns these prefix--target pairs; its predictions do not
 select the training prefixes.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L136}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
 
 For ethanol (\Fig{f:ethanol}), three of the four strings start with \tokenbox{\smiles{C}}
 and one with \tokenbox{\smiles{O}}.
@@ -739,7 +743,7 @@ Interval widths use root-mean-square scaling without centering.%
 %
 Missing and invalid fields use separate learned vectors. Absent coupling
 positions contribute zero.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L257}
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
@@ -899,7 +903,7 @@ markers; softmax then gives the next-token distribution.%
 
 Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
 including the end-token, separately from the writer's \SMILES tokens.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L65}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
 Training uses teacher forcing: the decoder receives reference-derived prefixes,
 with the prediction at each position compared against the following token's
