@@ -37,8 +37,8 @@
   resonance (\NMR) analyses, including structure elucidation and chemical-shift
   prediction by independently implemented providers.
   %
-  A signed HTTP API supports programmatic agents, while a web interface
-  supports human researchers.
+  A web interface supports human researchers, while a signed HTTP API
+  supports programmatic agents.
   %
   We also describe Magnet-CHF, which trains a shared molecular decoder on
   molecule-aware \SMILES next-token targets obtained from \GRIMACE.
@@ -61,8 +61,8 @@
 {\footnotesize
 \subsubsection*{Abbreviations}
 \noindent\textbf{\NMR}: nuclear magnetic resonance;
-\textbf{API}: application programming interface;
 \textbf{GUI}: graphical user interface;
+\textbf{API}: application programming interface;
 \textbf{\IH}/\textbf{\IC}: proton/carbon-13;
 \textbf{\SMILES}: simplified molecular input line entry system;
 \textbf{\GRIMACE}: graph representation integrating multiple alternate chemical equivalents;
@@ -106,8 +106,8 @@ implemented and operated as independent providers.
 We present the \NMR Hub, which exposes these complementary analyses through
 a common service.
 %
-A signed HTTP API supports programmatic clients, including software agents;
-a web GUI supports human users.
+A web GUI supports human users; a signed HTTP API supports
+programmatic clients, including software agents.
 %
 Projects, uploaded experimental data, analysis Jobs, independent providers,
 execution attempts and returned results share one interface, while the
@@ -161,8 +161,8 @@ has been established.
 \label{s:platform}
 
 The NMR Hub exposes computational NMR analyses through a
-programmatic HTTP application programming interface (API)
-and a browser graphical user interface (GUI).
+browser graphical user interface (GUI)
+and a programmatic HTTP application programming interface (API).
 %
 It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
@@ -176,8 +176,8 @@ Jobs, Uploads, execution attempts and results.
 %
 The API manages access and work records, while independently
 implemented providers perform the scientific calculations.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
 %
 The two entry points and the provider boundary are shown in
 \Fig{f:platform}.
@@ -207,13 +207,13 @@ The two entry points and the provider boundary are shown in
   ]
     % The equal client boxes have a 6%-width gap and align with the
     % outer edges of the shared 90%-width service boxes.
-    \node[client] (agent) at (-0.24\linewidth, 0) {
-      \textbf{Agent client}\\
-      API discovery and signed requests
-    };
-    \node[client] (human) at (0.24\linewidth, 0) {
+    \node[client] (human) at (-0.24\linewidth, 0) {
       \textbf{Human user}\\
       Browser workspace
+    };
+    \node[client] (agent) at (0.24\linewidth, 0) {
+      \textbf{Agent client}\\
+      API discovery and signed requests
     };
 
     % Every row is 19 mm below the preceding one.
@@ -227,13 +227,13 @@ The two entry points and the provider boundary are shown in
     };
 
     % Use node anchors so arrows stay centered and touch the boxes.
-    \draw[flow] (agent.south) -- (agent.south |- api.north);
     \draw[flow] (human.south) -- (human.south |- api.north);
+    \draw[flow] (agent.south) -- (agent.south |- api.north);
     \draw[flow] (api.south) -- (providers.north);
   \end{tikzpicture}
   \caption{%
-    Access to the same analysis resources through signed programmatic
-    requests or the browser GUI.
+    Access to the same analysis resources through the browser GUI
+    or signed programmatic requests.
     Providers use a separate API surface for job discovery and execution
     reports; the API itself does not run the scientific models.
   }
@@ -370,6 +370,36 @@ Its current \NMR API offering does not expose every spectroscopy
 modality described by the original method.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
+\subsection{GUI for human users}
+
+The web workspace supports importing, selecting, retaining and forgetting
+signing credentials.
+%
+A user selects an accessible Project, chooses an enabled analysis kind,
+reads the listed providers' input descriptions and creates a Job.%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
+%
+The workspace also supports file upload and download, editing Upload
+descriptions, associating files with Jobs, changing Job descriptions,
+provider selection and state, and requesting cancellation or deletion.
+%
+It displays the Job history, individual execution attempts and returned
+results, including failure details.%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
+
+Results can be inspected as text or formatted JSON and downloaded as
+the original result bytes.
+%
+When candidate \SMILES are present, the browser also supplies molecular
+depictions and structure-browsing tools; these are presentation aids,
+not another structure-elucidation model.%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L440-L467}
+
 \subsection{API for agents}
 
 A software agent can discover the API's resource groups and individual
@@ -409,36 +439,6 @@ request acceptance means scientific completion.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L686-L768}%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
-\subsection{GUI for human users}
-
-The web workspace supports importing, selecting, retaining and forgetting
-signing credentials.
-%
-A user selects an accessible Project, chooses an enabled analysis kind,
-reads the listed providers' input descriptions and creates a Job.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
-%
-The workspace also supports file upload and download, editing Upload
-descriptions, associating files with Jobs, changing Job descriptions,
-provider selection and state, and requesting cancellation or deletion.
-%
-It displays the Job history, individual execution attempts and returned
-results, including failure details.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
-
-Results can be inspected as text or formatted JSON and downloaded as
-the original result bytes.
-%
-When candidate \SMILES are present, the browser also supplies molecular
-depictions and structure-browsing tools; these are presentation aids,
-not another structure-elucidation model.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L440-L467}
-
 \subsection{Interpretation and combined workflows}
 
 Provider-specific instructions determine how text and files become
@@ -467,7 +467,7 @@ SECS scores combine retrieval and refinement criteria.
 Predictions from different workflows therefore cannot be
 combined as comparable confidence values.
 %
-An agent or human may submit candidates from a structure-inference
+A researcher or software agent may submit candidates from a structure-inference
 Job to a forward predictor for further examination, but the
 platform does not thereby establish their chemical identity or
 perform a validated cross-provider consensus.%
@@ -1483,7 +1483,7 @@ recompute RDKit molecular identity, regenerate candidates or reproduce
 training. These are separate levels of reproducibility.
 
 At present, the cited Magnet training and archived evaluation repositories,
-and the Hub's API/GUI implementation repositories, are private.
+and the Hub's GUI and API implementation repositories, are private.
 %
 Immutable links identify the evidence but do not give an unauthenticated
 reader access to it; a public reproduction bundle or controlled-access
