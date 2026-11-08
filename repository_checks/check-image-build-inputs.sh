@@ -14,12 +14,6 @@ readonly source_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 bash "$source_root/repository_checks/check-runner-proof-cleanup.sh"
 work=$(mktemp -d)
 cleanup_work() {
-    if [[ -d "$work/fake-docker-state" ]]; then
-        while IFS= read -r fake_pid; do
-            [[ "$fake_pid" =~ ^[1-9][0-9]*$ ]] || continue
-            kill "$fake_pid" 2>/dev/null || true
-        done < <(find "$work/fake-docker-state" -name pid -type f -exec cat {} \;)
-    fi
     chmod -R u+w "$work" 2>/dev/null || true
     rm -rf "$work"
 }
@@ -27,8 +21,7 @@ trap cleanup_work EXIT
 readonly fixture="$work/repo"
 readonly git_template="$work/git-template"
 readonly test_tools="$work/test-tools"
-mkdir -p "$fixture/scripts" "$git_template" "$test_tools" "$work/fake-docker-state"
-export FAKE_DOCKER_STATE_DIR="$work/fake-docker-state"
+mkdir -p "$fixture/scripts" "$git_template" "$test_tools"
 export FAKE_ACL_STATE="$work/fake-acl-state.json"
 # This lane models host calls and Engine responses. Real ACL enforcement is
 # exercised by host runtime proofs and deployment input staging.

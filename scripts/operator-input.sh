@@ -9,7 +9,8 @@ operator_input_error() {
 }
 
 # The checked-in provider-core 0.6.8 acquisition release carries linux-idmap
-# 0.3.0. Use its positively retired selected-engine probe for proof and deploy.
+# 0.3.0. Use its positively retired selected-engine probe for wheel selection,
+# composition proofs and deployment input capture.
 selected_engine_identity_map() (
     [[ $# -eq 6 ]] || return 2
     local image=$1 operation=$2 host_uid=$3 host_gid=$4 target_uid=$5 target_gid=$6

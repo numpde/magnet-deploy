@@ -94,7 +94,8 @@ The provider owns Hello, START, progress and reads; the outbox owns terminal
 HTTP delivery after its durable acknowledgement. Both use the shared API proxy.
 Freezing inputs does not establish API reachability.
 
-Production input freezing and disposable provider proofs both use the pinned
+Test-base wheel selection, production input freezing and disposable provider
+proofs all use the pinned
 `linux-idmap` implementation carried by the verified provider-core acquisition
 release. The selected Docker engine is probed before any private bind-mount
 access is granted; container helper IDs and provider ACL IDs are translated
