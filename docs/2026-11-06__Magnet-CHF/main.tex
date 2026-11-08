@@ -133,8 +133,9 @@ A molecular-graph encoder provides a structural reconstruction reference;
 a spectral encoder provides the information available for structure
 generation from measured peaks.
 %
-Both train one decoder on reference-derived prefixes, without requiring
-their feature tables to coincide (\S\ref{s:magnet-chf}).
+Both encoder routes condition the same decoder during training on
+reference-derived prefixes; their feature tables need not coincide
+(\S\ref{s:magnet-chf}).
 
 We evaluated the retained checkpoint on separate 128-molecule
 \NMRexp test and external NMRBank panels.
@@ -143,8 +144,8 @@ Among ten sampled candidates per molecule, the model recovered
 64/128 and 33/128 references exactly, respectively; the panels have
 different selection rules.
 %
-The evaluations use reference-derived atom inventories and prepared
-peak annotations, and do not measure the Hub's free-text interpretation
+The evaluations used reference-derived atom inventories and prepared
+peak annotations; they did not measure the Hub's free-text interpretation
 or end-to-end service accuracy.
 %
 The contributions are distinct: the Hub exposes independently implemented
@@ -161,9 +162,9 @@ accuracy of the Hub.
 \section{NMR Hub}
 \label{s:platform}
 
-The NMR Hub exposes computational NMR analyses through a
-browser graphical user interface (GUI)
-and a programmatic HTTP application programming interface (API).
+Researchers access computational \NMR analyses through the Hub's
+browser-based graphical user interface (GUI); programmatic clients
+use its signed HTTP application programming interface (API).
 %
 It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
@@ -453,10 +454,9 @@ reported; it does not infer the internal distribution of formal charges
 from a molecular formula.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
-The deployed textual interpretation step is absent from the
-reference-derived inputs used for the recovery results in
-\S\ref{s:results}; those results do not measure end-to-end
-service accuracy.
+The recovery experiments in \S\ref{s:results} bypassed the deployed
+text-interpretation step and used reference-derived model inputs;
+they therefore do not measure end-to-end service accuracy.
 
 Different providers also return different kinds of evidence.
 %
@@ -531,8 +531,8 @@ A prefix consists of the tokens already emitted; a continuation completes it.
 
 \subsection{Graph representation and traversal}
 
-The graph's nodes represent serialization states, not atoms, and its edges
-carry tokens.
+In the \GRIMACE representation, nodes denote serialization states
+rather than atoms; edges carry tokens.
 %
 Each path from the initial state to a terminal state spells a complete
 \SMILES string for the reference molecule.
@@ -750,8 +750,9 @@ positions contribute zero.%
 \subsubsection{Graph encoder}
 \label{s:graph}
 
-The graph branch has two roles: it supplies a structural reference for training
-and tests which molecules the trained encoder--decoder can reconstruct.
+The graph branch provides a structural reference during training and
+supports a separate test of which molecules the trained encoder--decoder
+can reconstruct.
 
 The \GNN updates each atom's representation from its bonded neighbours and
 bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
@@ -792,8 +793,9 @@ This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{L
 NMRTrans also encodes experimental peaks as sets, but processes the two nuclei
 in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang2026NMRTrans}.
 
-Eighty candidate slots read the contextual peak table. We initialize
-each slot from learned element, isotope, formal-charge and slot embeddings.%
+We initialize 80 candidate slots from learned element, isotope,
+formal-charge and slot embeddings; the slots attend to the contextual
+peak table.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
 %
 We randomly order inventory atoms during training and sort them by identity
@@ -1001,12 +1003,13 @@ The final continuation emitted \about{\SI{410}{\k}} training and
 %
 These counts are per epoch, not distinct molecules or cumulative exposure.
 
-The evaluated checkpoint uses equally weighted graph- and
-\NMR-conditioned \GRIMACE decoder losses.%
+In the final training stage, we weighted the graph- and
+\NMR-conditioned \GRIMACE decoder losses equally.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
-Separate \SIGReg penalties have weights 3 and 5, respectively, without an
-active loss aligning the two encoders' features molecule by molecule.%
+The \SIGReg penalties for the graph and spectral branches had weights
+3 and 5, respectively; no active loss aligned the two encoders' features
+molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 %
 Each example contributes one writer trajectory capped at 255 tokens,
@@ -1039,10 +1042,9 @@ or agreement with the atom inventory.
 \subsubsection{Molecular self-recovery}
 \label{s:self-recovery}
 
-The graph branch also tests reconstruction independently of the spectral input.
-%
-We encode a reference graph and sample the decoder without teacher forcing or
-molecule-specific next-token restrictions.
+To test graph-conditioned reconstruction independently of the spectral
+input, we encode each reference graph and sample the decoder without teacher
+forcing or molecule-specific next-token restrictions.
 %
 We define \emph{molecular self-recovery} as the fraction of draws that terminate
 and parse to the input molecule, for a fixed checkpoint, decoding policy and
@@ -1090,18 +1092,18 @@ We have not measured possible training--test overlap after ignoring
 stereochemistry.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
-The external NMRBank panel used the dataset produced by
-NMRExtractor~\cite{Wang2025NMRExtractor}, from the
-156621-SMILES-record source archive at the pinned dataset revision.%
+We derived the external NMRBank panel from the NMRExtractor
+dataset~\cite{Wang2025NMRExtractor}, using the pinned source archive
+of 156621 \SMILES records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
 We selected this panel without replacement from records reporting both nuclei
 and at most 32 graph atoms, requiring distinct articles and structures
 and excluding retracted records.
 %
-We excluded disconnected structures, explicit stereochemical markers,
-records rejected by the NMR input parser, and structures in the retained
-\NMRexp catalogue (ignoring stereochemistry).
+We excluded disconnected structures, records with explicit
+stereochemical notation, records rejected by the NMR input parser,
+and structures in the retained \NMRexp catalogue (ignoring stereochemistry).
 %
 Of \num{1027} examined records, 128 met these criteria.
 %
@@ -1355,7 +1357,7 @@ structural reconstruction reference, not independent \NMR elucidation.
 This comparison does not isolate spectral information, encoder capacity,
 supervision or decoding.
 %
-The first decisive control is a separately trained, matched inventory-only
+A key missing control is a separately trained, matched inventory-only
 comparator. If it achieves similar recovery, the present results do not
 establish that the peaks improve identification beyond the inventory.
 %
@@ -1374,7 +1376,7 @@ termination rules (\S\ref{s:self-recovery}; \S\ref{s:evaluation}).
 All archived matching candidates happened to terminate, although the
 any-hit rule did not require termination.
 
-The spectral evaluations use reference-derived identities by element,
+The spectral evaluations used reference-derived identities by element,
 isotope and formal charge (\S\ref{s:nmr}), not merely a molecular formula.
 %
 Nonzero atomic charge identities occur in 8/128 \NMRexp and 10/128
@@ -1477,9 +1479,9 @@ uncertainty statistics.%
 %
 It can be run without model weights or a GPU once the reports have been obtained.
 %
-It authenticates and aggregates stored results; it does not independently
-recompute RDKit molecular identity, regenerate candidates or reproduce
-training. These are separate levels of reproducibility.
+It verifies the input report blobs and aggregates their recorded results;
+it does not independently recompute RDKit molecular identity, regenerate
+candidates or reproduce training. These are separate levels of reproducibility.
 
 At present, the cited Magnet training and archived evaluation repositories,
 and the Hub's GUI and API implementation repositories, are private.
