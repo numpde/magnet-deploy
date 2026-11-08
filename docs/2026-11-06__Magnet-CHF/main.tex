@@ -256,8 +256,10 @@ Availability is conditional on the selected Project and running
 providers; the table describes implemented offerings, not a claim that
 all are continuously online.
 
-% Float this wide table independently; text need not wait for its page.
+% Float this wide table independently and rotate its PDF page for reading.
+% XeLaTeX/dvipdfmx: the special travels with the float to its eventual page.
 \begin{sidewaystable}[p]
+  \special{pdf:put @thispage <</Rotate 90>>}
   \centering
   \footnotesize
   \setlength{\tabcolsep}{3pt}
