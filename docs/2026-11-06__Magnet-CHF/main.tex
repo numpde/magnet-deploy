@@ -256,10 +256,8 @@ Availability is conditional on the selected Project and running
 providers; the table describes implemented offerings, not a claim that
 all are continuously online.
 
-% A dedicated landscape float page, including its PDF page rotation.
-\clearpage
-\begin{landscape}
-\begin{table}[p!]
+% Float this wide table independently; text need not wait for its page.
+\begin{sidewaystable}[p]
   \centering
   \footnotesize
   \setlength{\tabcolsep}{3pt}
@@ -316,9 +314,7 @@ all are continuously online.
     integrations or permission to access the service.
   }
   \label{t:platform-analyses}
-\end{table}
-\end{landscape}
-\clearpage
+\end{sidewaystable}
 
 The listed licences describe different materials, not one licence for each
 entire provider. NMRNet++'s source carries MIT terms, while its retained
@@ -867,9 +863,8 @@ A fixed mask suppresses input-only markers, such as the beginning and padding
 markers; softmax then gives the next-token distribution.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
 
-% A dedicated float page keeps the diagram and caption together at reading size.
-\clearpage
-\begin{figure}[p!]
+% Keep both architecture panels together, but allow surrounding text to flow.
+\begin{figure}[tbp]
   \centering
   \begin{subfigure}{0.95\linewidth}
     \centering
@@ -902,7 +897,6 @@ markers; softmax then gives the next-token distribution.%
   }
   \label{f:architecture}
 \end{figure}
-\clearpage
 
 \subsection{Training objective and procedure}
 \label{s:training}
