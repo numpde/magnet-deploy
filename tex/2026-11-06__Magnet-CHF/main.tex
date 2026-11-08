@@ -234,8 +234,8 @@ all are continuously online.
     NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
       conformers & Atom-resolved \IH/\IC chemical shifts &
       \cite{Jin2026NMRNet} &
-      \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{MIT} (code);
-      \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{not established} (checkpoints) \\
+      \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Code: MIT};
+      \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoints: not established} \\
     Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
       \IH multiplicities and candidate $J$ values &
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Implementation} &
@@ -252,17 +252,17 @@ all are continuously online.
       Not stated in inspected sources \\
     NMRPeak HF & Molecular formula and \IH peak annotations &
       Candidate \SMILES & \cite{Xu2026NMRPeak} &
-      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{CC BY-NC-SA 4.0} (code);
-      \href{https://zenodo.org/records/19122815}{CC BY 4.0} (deposit) \\
+      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
+      \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
     NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
       Candidate \SMILES & \cite{Xu2026NMRPeak} &
-      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{CC BY-NC-SA 4.0} (code);
-      \href{https://zenodo.org/records/19122815}{CC BY 4.0} (deposit) \\
+      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
+      \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
     SECS & Dense \IH spectrum and molecular formula &
       Ranked candidate \SMILES and search evidence &
       \cite{Mirza2026SECS} &
-      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{AGPLv3} (file);
-      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{MIT} (metadata): conflict \\
+      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{File: AGPLv3};
+      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{metadata: MIT} (conflict) \\
     \bottomrule
   \end{tabular}
   \caption{%
@@ -282,15 +282,21 @@ all are continuously online.
 \clearpage
 
 The listed licences describe different materials, not one licence for each
-entire provider. NMRNet++'s source carries MIT terms, while the retained
+entire provider. NMRNet++'s source carries MIT terms, while its retained
 checkpoint provenance does not establish an artifact-specific licence.
-NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial); its Zenodo deposit
-separately declares CC BY 4.0. SECS has an unresolved conflict between
-AGPLv3 in its \texttt{LICENSE} and MIT in its package metadata; no licence
-for its external model artifacts was verified here. The inspected Magnet
-implementation sources do not state licences for the provider code or
-trained models. Licensing of training data, including the CC BY 4.0
-NMRexp data used by E01 and E02, does not itself license model parameters.
+NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial); the provider
+documentation records CC BY 4.0 for its Zenodo model deposit.%
+\codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html\#L66-L68}
+%
+SECS has an unresolved conflict between AGPLv3 in its \texttt{LICENSE}
+and MIT in its package metadata; no licence for its external model
+artifacts was verified here. The inspected Magnet implementation sources
+do not state licences for the provider code or trained models.
+The deployed E01/E02 descriptions identify their \NMRexp training
+data as CC BY 4.0~\cite[Files, v2]{Wang2025NMRexpData}; this does not
+establish a licence for trained model parameters.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
 
 Magnet E01 uses an unassigned \IH peak list and an atom inventory
 derived from the supplied formula; Magnet-CHF (E02) requires both
@@ -648,7 +654,7 @@ atom-wise formal-charge identities.
 %
 In the archived evaluation panels, 8/128 \NMRexp and 10/128 NMRBank
 reference inventories contain at least one nonzero formal-charge identity.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 For an unknown sample, the inventory must be supplied or constructed from
 reported composition and charge facts; the model does not infer it.
@@ -1076,7 +1082,7 @@ Of the \num{128} selected \NMRexp references, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
 structures with such notation, which does not imply that all accepted
 NMRBank molecules are achiral.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 % TODO (generalization and benchmarking): Audit training--evaluation
 % molecular overlap under both stereochemistry-sensitive and stereo-ignored
@@ -1203,7 +1209,7 @@ on \NMRexp and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
 %
 This differs from the per-molecule ten-candidate any-hit measure
 (\S\ref{s:self-recovery}).%
-\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \begin{table}[htbp]
   \centering
@@ -1250,7 +1256,7 @@ recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
 These intervals describe nominal finite-panel precision, not
 uncertainty from training variation, reference errors or unmatched
 panel selection.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
