@@ -14,9 +14,9 @@ import tempfile
 import unittest
 
 
-ROOT = (Path("/reviewed-root") if Path("/reviewed-root/scripts/provider-deployment.sh").is_file()
+ROOT = (Path("/reviewed-root") if Path("/reviewed-root/scripts/operator-input.sh").is_file()
         else Path(__file__).resolve().parents[2])
-SOURCE = (ROOT / "scripts/provider-deployment.sh").read_text()
+SOURCE = (ROOT / "scripts/operator-input.sh").read_text()
 FUNCTION = re.search(r"(?ms)^selected_engine_identity_map\(\) \(\n.*?^\)\n", SOURCE)
 assert FUNCTION is not None, "The provider lost its shared idmap adapter"
 
@@ -84,14 +84,15 @@ class SharedIdentityMappingTests(unittest.TestCase):
         )
         self.request_log = self.root / "probe-request.json"
 
-    def run_map(self, mode="rootless", *, endpoint="unix:///selected.sock", bad_release=False):
+    def run_map(self, mode="rootless", *, endpoint="unix:///selected.sock", bad_release=False,
+                target_uid=65532, target_gid=65532):
         program = "\n".join((
             "set -euo pipefail",
             "repo_root=$1",
             "operator_uid=1000; operator_gid=1000; provider_secret_uid=65532",
             "MAGNET_DOCKER_ENDPOINT=$2",
             FUNCTION.group(),
-            'selected_engine_identity_map "$3" "provider proof"',
+            'selected_engine_identity_map "$3" "provider proof" "$operator_uid" "$operator_gid" "$4" "$5"',
         ))
         environment = os.environ.copy()
         environment.update(IDMAP_REQUEST_LOG=str(self.request_log), IDMAP_MODE=mode)
@@ -99,7 +100,7 @@ class SharedIdentityMappingTests(unittest.TestCase):
             environment["IDMAP_BAD_RELEASE"] = "1"
         return subprocess.run(
             ["bash", "-c", program, "bash", str(self.root), endpoint,
-             "sha256:" + "a" * 64],
+             "sha256:" + "a" * 64, str(target_uid), str(target_gid)],
             env=environment, capture_output=True, text=True, timeout=9, check=False,
         )
 
@@ -112,6 +113,11 @@ class SharedIdentityMappingTests(unittest.TestCase):
         self.assertEqual(request["image"], "sha256:" + "a" * 64)
         self.assertEqual(request["interpreter"], "/usr/local/bin/python3")
         self.assertEqual((request["user_uid"], request["user_gid"]), (0, 0))
+
+    def test_test_base_uses_the_same_inverse_mapping(self):
+        result = self.run_map(target_uid=0, target_gid=0)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("0\t0\t1000\t1000", result.stdout.strip())
 
     def test_rootful_preserves_ordinary_host_ids(self):
         result = self.run_map("rootful")

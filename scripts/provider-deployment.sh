@@ -2260,7 +2260,8 @@ except (AttributeError, KeyError, TypeError, ValueError):
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
     source "$secret_access"
-    fixture_identity_map="$(selected_engine_identity_map "$fixture_image_id" 'provider proof')" || return
+    fixture_identity_map="$(selected_engine_identity_map "$fixture_image_id" 'provider proof' \
+        "$operator_uid" "$operator_gid" "$provider_secret_uid" "$provider_secret_uid")" || return
     IFS=$'\t' read -r fixture_helper_uid fixture_helper_gid provider_host_uid provider_host_gid <<< "$fixture_identity_map"
     for id in "$fixture_helper_uid" "$fixture_helper_gid" "$provider_host_uid" "$provider_host_gid"; do
         [[ "$id" =~ ^(0|[1-9][0-9]*)$ ]] || fail \
@@ -3069,73 +3070,6 @@ freeze_implementation_input_bundle() {
         "$stage/secrets/implementations/$key" "$provider_host_uid"
 }
 
-# The checked-in provider-core 0.6.8 acquisition release carries linux-idmap
-# 0.3.0. Use its positively retired selected-engine probe for proof and deploy.
-selected_engine_identity_map() (
-    [[ $# -eq 2 ]] || return 2
-    local image=$1 operation=$2
-    [[ "${MAGNET_DOCKER_ENDPOINT:-}" == unix:///* ]] || {
-        printf 'Cannot determine %s identities: no local Docker endpoint was selected by Make.\n' "$operation" >&2
-        return 2
-    }
-    python3 -B -P "$repo_root/scripts/acquisition-bootstrap.py" || {
-        printf 'Cannot determine %s identities: the pinned linux-idmap release snapshot failed verification; no probe was started.\n' "$operation" >&2
-        return 2
-    }
-    python3 -I -B - "$repo_root/bootstrap/acquisition" "$MAGNET_DOCKER_ENDPOINT" \
-        "$image" "$operator_uid" "$operator_gid" "$provider_secret_uid" "$operation" <<'PY'
-import json
-import signal
-import sys
-
-_, source, endpoint, image, uid, gid, provider_uid, operation = sys.argv
-sys.path.insert(0, source)
-from linux_idmap.probe import ProbeFailure, ProbeRequest, ResourceState, StepError, probe_identity
-host_uid, host_gid, provider_uid = map(int, (uid, gid, provider_uid))
-
-
-class Cancellation:
-    requested = False
-
-    def request(self, _signal, _frame):
-        self.requested = True
-
-    def is_set(self):
-        return self.requested
-
-
-cancellation = Cancellation()
-handlers = {number: signal.signal(number, cancellation.request)
-            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-try:
-    request = ProbeRequest(endpoint=endpoint, image=image,
-                           interpreter="/usr/local/bin/python3", user_uid=0, user_gid=0)
-    observation = probe_identity(request, cancel=cancellation)
-    # The shared IdMap owns all translation; no custom /proc or offset parser.
-    identities = (observation.uid_map.translate_inverse(host_uid),
-                  observation.gid_map.translate_inverse(host_gid),
-                  observation.uid_map.translate(provider_uid),
-                  observation.gid_map.translate(provider_uid))
-except ProbeFailure as failure:
-    print(f"Cannot determine {operation} identities: "
-          + json.dumps(failure.as_dict(), sort_keys=True), file=sys.stderr)
-    raise SystemExit(3 if failure.retirement.state == ResourceState.UNRESOLVED
-                     else 130 if failure.problem.category == "cancelled" else 2) from None
-except (StepError, ValueError, TypeError, OSError) as failure:
-    print(f"Cannot determine {operation} identities: {failure}. "
-          "No host ownership policy was changed.", file=sys.stderr)
-    raise SystemExit(2) from None
-finally:
-    for number, handler in handlers.items():
-        signal.signal(number, handler)
-if cancellation.is_set():
-    print(f"Cannot determine {operation} identities: cancelled after probe retirement.",
-          file=sys.stderr)
-    raise SystemExit(130)
-print("\t".join(str(value) for value in identities))
-PY
-)
-
 run_provider_input_helper() {
     local deployment=$1 project=$2 image=$3 stage=$4 mode=$5 runtime_bundle=$6
     local helper_uid=${7:-0} helper_gid=${8:-0}
@@ -3238,7 +3172,8 @@ stage_deployment_input_bundle() {
     [[ "$(stat -Lc '%u %a' -- "$bundle_root")" == "$operator_uid 700" ]] ||
         fail "provider input bundle root must be operator-owned mode 0700: $bundle_root"
 
-    identity_map="$(selected_engine_identity_map "$provider_image" 'provider input staging')" || return
+    identity_map="$(selected_engine_identity_map "$provider_image" 'provider input staging' \
+        "$operator_uid" "$operator_gid" "$provider_secret_uid" "$provider_secret_uid")" || return
     IFS=$'\t' read -r helper_uid helper_gid provider_host_uid provider_host_gid <<< "$identity_map"
     [[ "$helper_uid" =~ ^(0|[1-9][0-9]*)$ && \
         "$helper_gid" =~ ^(0|[1-9][0-9]*)$ && \

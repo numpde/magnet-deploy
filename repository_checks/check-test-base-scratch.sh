@@ -8,9 +8,11 @@ mkdir -p "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin
 cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py "$repo/scripts/"
 cat > "$repo/scripts/operator-input.sh" <<'EOF'
 resolve_wheelhouse_input() { printf -v "$1" '%s' "$WHEELHOUSE_INPUT"; }
-EOF
-cat > "$repo/scripts/container-identity-probe.sh" <<'EOF'
-selected_engine_container_identity_map() { printf '1000\t1000\t0\t0\n'; }
+# Scratch cleanup only: the shared map has separate contract coverage.
+selected_engine_identity_map() {
+    [[ $# -eq 6 && "$5" == 0 && "$6" == 0 ]] || return 2
+    printf '%s\t%s\t0\t0\n' "$3" "$4"
+}
 EOF
 cat > "$repo/scripts/test-base-image.sh" <<'EOF'
 #!/usr/bin/env bash

@@ -51,9 +51,7 @@ for script in \
     operator-input.sh \
     provider-deployment.sh \
     provider-product-admission.sh \
-    container-identity-probe.sh \
     provider-implementation-manifest.py \
-    provider-container-id-map.py \
     provider-secret-access.sh \
     local-image-reference.sh \
     resolve-image-identity.sh; do
@@ -72,29 +70,30 @@ import os
 import sys
 
 arguments = sys.argv[1:]
-helper_index = next((i for i, value in enumerate(arguments)
-                     if value.endswith("/provider-container-id-map.py")), None)
-if helper_index is not None:
-    helper_arguments = arguments[helper_index + 1:]
-    operation = helper_arguments[0] if helper_arguments else ""
-    if operation == "require-initial-namespaces":
-        status = int(os.environ.get("FAKE_INITIAL_NAMESPACE_STATUS", "0"))
-        if status:
-            print("Cannot verify the selected-engine map reader's host namespaces: test refusal.", file=sys.stderr)
-        raise SystemExit(status)
-    if operation == "process-start-time":
-        print("12345")
-        raise SystemExit(0)
-    if operation == "require-process-retired":
-        raise SystemExit(int(os.environ.get("FAKE_IDENTITY_RETIREMENT_STATUS", "0")))
-    if len(helper_arguments) == 6 and operation.isdecimal():
-        print(json.dumps({
-            "operator_container_uid": 1000,
-            "operator_container_gid": 1000,
-            "provider_host_uid": 1000,
-            "provider_host_gid": 1000,
-        }))
-        raise SystemExit(0)
+# Host integration tests stub the shared probe's result, never its retired
+# Docker or procfs implementation. The SDK itself owns process retirement.
+if (arguments[:3] == ["-I", "-B", "-"] and len(arguments) == 11
+        and arguments[3].endswith("/bootstrap/acquisition")):
+    outcome = os.environ.get("FAKE_IDMAP_OUTCOME", "confirmed")
+    operation = arguments[10]
+    if outcome == "host-precondition":
+        print(f"Cannot determine {operation} identities: host-precondition: "
+              "initial host namespaces are unverified; no identity was admitted.",
+              file=sys.stderr)
+        raise SystemExit(2)
+    if outcome in ("uncertain-create", "uncertain-retirement"):
+        print(json.dumps({"ok": False, "state": "uncertain-outcome",
+            "problem": {"category": "retirement" if outcome.endswith("retirement")
+                        else "command-timeout",
+                        "message": "identity probe retirement was not confirmed"},
+            "handle": {"endpoint": arguments[4],
+                       "operation_token": "fixture-identity-token"}}), file=sys.stderr)
+        raise SystemExit(3)
+    if outcome != "confirmed":
+        raise SystemExit(90)
+    host_uid, host_gid = arguments[6:8]
+    print(f"{host_uid}\t{host_gid}\t{host_uid}\t{host_gid}")
+    raise SystemExit(0)
 
 os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 PY
@@ -142,6 +141,7 @@ assert_context_paths() {
     diff -u "$work/expected-paths" "$work/actual-paths" || fail "$message"
 }
 
+write_fixture scripts/acquisition-bootstrap.py $'import sys\nraise SystemExit(0)\n'
 write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and
 # deployment locks. The retirement algorithm has separate Engine-port tests.
@@ -987,16 +987,16 @@ mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
     fail "deployment config did not atomically project its exact committed inputs: $(<"$config_stderr")"
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
     fail 'successful preview retained its private input staging'
-run_deployment_config FAKE_DOCKER_IDENTITY_RUN_STATUS=23
-[[ "$config_status" == 2 && ! -s "$config_stdout" && \
-    "$(<"$config_stderr")" == *'creation of probe magnet-deploy-provider-test-input-identity may still be pending'* && \
-    "$(<"$config_stderr")" == *'Rerun the same provider deployment operation to reconcile it.'* ]] ||
-    fail "ambiguous identity-probe failure was not preserved (status=$config_status; stderr=$(<"$config_stderr"))"
-run_deployment_config FAKE_IDENTITY_RETIREMENT_STATUS=2
-[[ "$config_status" == 2 && ! -s "$config_stdout" && \
-    "$(<"$config_stderr")" == *'host process did not retire'* && \
-    "$(<"$config_stderr")" == *'No deployment inputs were staged'* ]] ||
-    fail 'unconfirmed identity-probe process retirement allowed input staging'
+run_deployment_config FAKE_IDMAP_OUTCOME=uncertain-create
+[[ "$config_status" == 3 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'"state": "uncertain-outcome"'* && \
+    "$(<"$config_stderr")" == *'fixture-identity-token'* ]] ||
+    fail "uncertain shared identity-probe creation did not block input staging (status=$config_status; stderr=$(<"$config_stderr"))"
+run_deployment_config FAKE_IDMAP_OUTCOME=uncertain-retirement
+[[ "$config_status" == 3 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'"state": "uncertain-outcome"'* && \
+    "$(<"$config_stderr")" == *'retirement'* ]] ||
+    fail 'unconfirmed shared identity-probe retirement allowed input staging'
 run_deployment_config FAKE_DELIVERY_MUTATE_DEFINITION=1
 [[ "$config_status" == 0 && "$(<"$fixture/secrets/deployments/test/api.toml")" == 'definition = "changed"' ]] ||
     fail 'preview did not freeze the captured definition across source mutation'
@@ -1262,14 +1262,13 @@ run_deployment_up() {
     up_status=$deployment_action_status
 }
 
-run_deployment_up FAKE_INITIAL_NAMESPACE_STATUS=1
+run_deployment_up FAKE_IDMAP_OUTCOME=host-precondition
 [[ "$up_status" == 2 && \
-    "$(<"$up_stderr")" == *'Cannot determine provider identity probe identities'* && \
-    "$(<"$up_stderr")" == *'before the identity probe was created'* && \
-    "$(<"$up_stderr")" == *'No deployment inputs were staged.'* ]] ||
-    fail 'an unqualified map-reader namespace created or admitted a provider identity probe'
-assert_file_excludes "$docker_log" 'run --detach' \
-    'an unqualified map-reader namespace created an identity probe'
+    "$(<"$up_stderr")" == *'host-precondition'* && \
+    "$(<"$up_stderr")" == *'initial host namespaces are unverified'* ]] ||
+    fail 'an unverified host namespace admitted an identity mapping'
+assert_file_excludes "$docker_log" ' stop provider' \
+    'an unverified host namespace stopped the incumbent provider'
 
 run_deployment_up FAKE_DELIVERY_FREEZE_STATUS=7
 [[ "$up_status" == 7 && ! -s "$up_stdout" && \

@@ -4,7 +4,6 @@ set -euo pipefail
 source scripts/image-operation-lock.sh
 hold_image_operation_lock "$(pwd -P)"
 source scripts/operator-input.sh
-source scripts/container-identity-probe.sh
 repo_root=$(pwd -P)
 exec {test_base_lock}< containers/test/Dockerfile.base
 flock --exclusive --wait 60 "$test_base_lock" || {
@@ -110,18 +109,8 @@ image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$w
     printf '%s\n' 'Cannot build the test base: its Python base is not pinned by digest.' >&2
     exit 2
 }
-probe_scope=$(printf '%s' "$repo_root" | sha256sum)
-probe_scope=${probe_scope:0:24}
-project="magnet-test-base-$probe_scope"
-identity="$(
-    docker() { timeout 30s "$(type -P docker)" --host "$DOCKER_HOST" "$@"; }
-    selected_engine_container_identity_map \
-        "$image" "$project-input-identity" "$project" wheelhouse \
-        "test-base-$probe_scope" test-base-identity "$repo_root" \
-        "$(id -u)" "$(id -g)" 0 0 scripts/provider-container-id-map.py \
-        'test-base identity probe' 'No image build was started.' \
-        'Rerun the same test-base build to reconcile the named probe.' reconcile_wheelhouse_identity_probe
-)"
+identity="$(selected_engine_identity_map "$image" 'test-base wheel selection' \
+    "$(id -u)" "$(id -g)" 0 0)" || exit $?
 IFS=$'\t' read -r worker_uid worker_gid _provider_uid _provider_gid <<< "$identity"
 [[ "$worker_uid" =~ ^(0|[1-9][0-9]*)$ && "$worker_gid" =~ ^(0|[1-9][0-9]*)$ ]] || {
     printf '%s\n' 'Cannot select test-base wheels: the selected engine returned an invalid operator identity.' >&2

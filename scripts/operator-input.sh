@@ -1,12 +1,79 @@
 #!/usr/bin/env bash
 
-# Shared operator interaction and repository-owned inventory selection. Callers
-# retain authority for action-specific path validation and effects.
+# Shared operator interaction, inventory selection and selected-engine identity
+# admission. Callers retain authority for action-specific paths and effects.
 
 operator_input_error() {
     printf '%s\n' "$@" >&2
     return 2
 }
+
+# The checked-in provider-core 0.6.8 acquisition release carries linux-idmap
+# 0.3.0. Use its positively retired selected-engine probe for proof and deploy.
+selected_engine_identity_map() (
+    [[ $# -eq 6 ]] || return 2
+    local image=$1 operation=$2 host_uid=$3 host_gid=$4 target_uid=$5 target_gid=$6
+    [[ "${MAGNET_DOCKER_ENDPOINT:-}" == unix:///* ]] || {
+        printf 'Cannot determine %s identities: no local Docker endpoint was selected by Make.\n' "$operation" >&2
+        return 2
+    }
+    python3 -B -P "$repo_root/scripts/acquisition-bootstrap.py" || {
+        printf 'Cannot determine %s identities: the pinned linux-idmap release snapshot failed verification; no probe was started.\n' "$operation" >&2
+        return 2
+    }
+    python3 -I -B - "$repo_root/bootstrap/acquisition" "$MAGNET_DOCKER_ENDPOINT" \
+        "$image" "$host_uid" "$host_gid" "$target_uid" "$target_gid" "$operation" <<'PY'
+import json
+import signal
+import sys
+
+_, source, endpoint, image, uid, gid, target_uid, target_gid, operation = sys.argv
+sys.path.insert(0, source)
+from linux_idmap.probe import ProbeFailure, ProbeRequest, ResourceState, StepError, probe_identity
+host_uid, host_gid, target_uid, target_gid = map(int, (uid, gid, target_uid, target_gid))
+
+
+class Cancellation:
+    requested = False
+
+    def request(self, _signal, _frame):
+        self.requested = True
+
+    def is_set(self):
+        return self.requested
+
+
+cancellation = Cancellation()
+handlers = {number: signal.signal(number, cancellation.request)
+            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+try:
+    request = ProbeRequest(endpoint=endpoint, image=image,
+                           interpreter="/usr/local/bin/python3", user_uid=0, user_gid=0)
+    observation = probe_identity(request, cancel=cancellation)
+    # The shared IdMap owns all translation; no custom /proc or offset parser.
+    identities = (observation.uid_map.translate_inverse(host_uid),
+                  observation.gid_map.translate_inverse(host_gid),
+                  observation.uid_map.translate(target_uid),
+                  observation.gid_map.translate(target_gid))
+except ProbeFailure as failure:
+    print(f"Cannot determine {operation} identities: "
+          + json.dumps(failure.as_dict(), sort_keys=True), file=sys.stderr)
+    raise SystemExit(3 if failure.retirement.state == ResourceState.UNRESOLVED
+                     else 130 if failure.problem.category == "cancelled" else 2) from None
+except (StepError, ValueError, TypeError, OSError) as failure:
+    print(f"Cannot determine {operation} identities: {failure}. "
+          "No host ownership policy was changed.", file=sys.stderr)
+    raise SystemExit(2) from None
+finally:
+    for number, handler in handlers.items():
+        signal.signal(number, handler)
+if cancellation.is_set():
+    print(f"Cannot determine {operation} identities: cancelled after probe retirement.",
+          file=sys.stderr)
+    raise SystemExit(130)
+print("\t".join(str(value) for value in identities))
+PY
+)
 
 resolve_wheelhouse_input() {
     local -n wheelhouse_output=$1
