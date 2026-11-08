@@ -2283,7 +2283,7 @@ except (AttributeError, KeyError, TypeError, ValueError):
         --label "io.magnet.checkout=$repo_root" \
         --label "io.magnet.proof-project=$project" \
         --label "io.magnet.operation=$provider_fixture_init_operation" \
-        --network none \
+        --network none --cap-drop ALL --security-opt no-new-privileges:true \
         --user "$fixture_helper_uid:$fixture_helper_gid" \
         --volume "$fixture_directory:/out" \
         --entrypoint python "$fixture_image_id" \
@@ -2492,6 +2492,7 @@ except (AttributeError, KeyError, TypeError, ValueError):
     run_bounded 60s docker run --name "$fixture_init_container" \
         --label "io.magnet.checkout=$repo_root" --label "io.magnet.proof-project=$project" \
         --label "io.magnet.operation=$provider_fixture_init_operation" --network none \
+        --cap-drop ALL --security-opt no-new-privileges:true \
         --user "$fixture_helper_uid:$fixture_helper_gid" --volume "$fixture_directory:/out" \
         --entrypoint python "$fixture_image_id" -I -B /test-suites/integration/provider_route_fixture.py \
         --policy /out/provider/provider.toml --policy-output /out/provider/provider.route.toml \
@@ -3087,10 +3088,9 @@ import json
 import signal
 import sys
 
-sys.path.insert(0, sys.argv[1])
-from linux_idmap.probe import ProbeFailure, ProbeRequest, ResourceState, StepError, probe_identity
-
 _, source, endpoint, image, uid, gid, provider_uid, operation = sys.argv
+sys.path.insert(0, source)
+from linux_idmap.probe import ProbeFailure, ProbeRequest, ResourceState, StepError, probe_identity
 host_uid, host_gid, provider_uid = map(int, (uid, gid, provider_uid))
 
 
