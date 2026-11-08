@@ -674,11 +674,10 @@ We require both \HNMR and \CNMR records, at most 32 graph atoms with ordinary
 hydrogens implicit, and successful molecular preparation.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}
 
-We select one record per nucleus using a reproducible hash ranking that
-changes with the training epoch; at evaluation, we keep selections fixed.
+For each molecule, a reproducible hash ranking selects one record per nucleus;
+the ranking changes with the training epoch, while evaluation uses fixed choices.
 %
-We select the two records independently within each molecular group;
-they need not share a source document or solvent.%
+The independent selections need not share a source document or solvent.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
 During training and evaluation, we derive the atom inventory from the
@@ -826,8 +825,8 @@ in \S\ref{s:decoder}.%
 We do not supervise peak-to-slot attention with peak--atom assignments;
 its attention weights are not themselves atom assignments.
 
-The training and inference routes are summarized in \Fig{f:architecture}
-(p.~\pageref{f:architecture}).
+\Fig{f:architecture} (p.~\pageref{f:architecture}) summarizes the
+training and inference routes.
 
 \subsubsection{Shared decoder}
 
@@ -1096,9 +1095,9 @@ NMRExtractor~\cite{Wang2025NMRExtractor}, from the
 156621-SMILES-record source archive at the pinned dataset revision.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
-We selected this panel without replacement from records reporting both nuclei,
-with no retractions, distinct articles and structures,
-and at most 32 graph atoms.
+We selected this panel without replacement from records reporting both nuclei
+and at most 32 graph atoms, requiring distinct articles and structures
+and excluding retracted records.
 %
 We excluded disconnected structures, explicit stereochemical markers,
 records rejected by the NMR input parser, and structures in the retained
