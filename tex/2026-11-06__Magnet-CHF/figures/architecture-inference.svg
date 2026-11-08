@@ -20,59 +20,90 @@
       <path d="M 0 0 L 12 5 L 0 10 Z" fill="#263747"/>
     </marker>
   </defs>
+  <!-- Implementation links pin E02 source at e73e55b9908183a054ff9490098728ceaa2ac628. -->
   <rect id="background" x="0" y="990" width="1280" height="307" fill="#ffffff"/>
   <g id="inference">
-    <g id="inference-inventory">
-      <rect id="inference-inventory-box" x="40" y="1060" width="160" height="80" class="box spectral"/>
-      <text id="inference-inventory-label-1" x="120.0" y="1092.8" class="center">Supplied</text>
-      <text id="inference-inventory-label-2" x="120.0" y="1126.8" class="center">inventory</text>
-    </g>
-    <g id="inference-slot-init">
-      <rect id="inference-slot-init-box" x="440" y="1060" width="180" height="80" class="box spectral"/>
-      <text id="inference-slot-init-label-1" x="530.0" y="1092.8" class="center">Initialize</text>
-      <text id="inference-slot-init-label-2" x="530.0" y="1126.8" class="center">slots</text>
-    </g>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py#L202-L247" target="_blank" rel="noopener noreferrer">
+      <title>Supplied inventory: validate and convert atom identities to model tensors</title>
+      <g id="inference-inventory">
+        <rect id="inference-inventory-box" x="40" y="1060" width="160" height="80" class="box spectral"/>
+        <text id="inference-inventory-label-1" x="120.0" y="1092.8" class="center">Supplied</text>
+        <text id="inference-inventory-label-2" x="120.0" y="1126.8" class="center">inventory</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L195-L230" target="_blank" rel="noopener noreferrer">
+      <title>Initialize candidate slots from atom and slot embeddings</title>
+      <g id="inference-slot-init">
+        <rect id="inference-slot-init-box" x="440" y="1060" width="180" height="80" class="box spectral"/>
+        <text id="inference-slot-init-label-1" x="530.0" y="1092.8" class="center">Initialize</text>
+        <text id="inference-slot-init-label-2" x="530.0" y="1126.8" class="center">slots</text>
+      </g>
+    </a>
     <path id="inference-inventory-to-slots" d="M 200 1100 H 440" class="flow" data-from="inference-inventory" data-to="inference-slot-init"/>
-    <g id="inference-prefix">
-      <rect id="inference-prefix-box" x="840" y="1060" width="180" height="80" class="box shared"/>
-      <text id="inference-prefix-label-1" x="930.0" y="1092.1" class="center" style="font-size: 26px">Current</text>
-      <text id="inference-prefix-label-2" x="930.0" y="1126.1" class="center" style="font-size: 26px">prefix</text>
-    </g>
-    <g id="candidate-smiles">
-      <rect id="candidate-smiles-box" x="1080" y="1060" width="160" height="80" class="box "/>
-      <text id="candidate-smiles-label-1" x="1160.0" y="1092.8" class="center">Candidate</text>
-      <text id="candidate-smiles-label-2" x="1160.0" y="1126.8" class="center">SMILES</text>
-    </g>
-    <g id="inference-peaks">
-      <rect id="inference-peaks-box" x="40" y="1185" width="160" height="92" class="box spectral"/>
-      <text id="inference-peaks-label-1" x="120.0" y="1223.8" class="center">¹H / ¹³C</text>
-      <text id="inference-peaks-label-2" x="120.0" y="1257.8" class="center">peak lists</text>
-    </g>
-    <g id="inference-peak-encoder">
-      <rect id="inference-peak-encoder-box" x="240" y="1185" width="160" height="92" class="box spectral"/>
-      <text id="inference-peak-encoder-label-1" x="320.0" y="1223.8" class="center">Peak</text>
-      <text id="inference-peak-encoder-label-2" x="320.0" y="1257.8" class="center">encoder</text>
-    </g>
-    <g id="inference-slot-refinement">
-      <rect id="inference-slot-refinement-box" x="440" y="1185" width="180" height="92" class="box spectral"/>
-      <text id="inference-slot-refinement-label-1" x="530.0" y="1223.8" class="center">Slot</text>
-      <text id="inference-slot-refinement-label-2" x="530.0" y="1257.8" class="center">refinement</text>
-    </g>
-    <g id="inference-features">
-      <rect id="inference-features-box" x="650" y="1185" width="155" height="92" class="box spectral feature"/>
-      <text id="inference-features-label-1" x="727.5" y="1223.8" class="center">Slot</text>
-      <text id="inference-features-label-2" x="727.5" y="1257.8" class="center">features</text>
-    </g>
-    <g id="inference-decoder">
-      <rect id="inference-decoder-box" x="840" y="1185" width="200" height="92" class="box shared"/>
-      <text id="inference-decoder-label-1" x="940.0" y="1223.8" class="center">Conditioning</text>
-      <text id="inference-decoder-label-2" x="940.0" y="1257.8" class="center">+ decoder</text>
-    </g>
-    <g id="token-sampler">
-      <rect id="token-sampler-box" x="1080" y="1185" width="160" height="92" class="box "/>
-      <text id="token-sampler-label-1" x="1160.0" y="1223.8" class="center">Sample</text>
-      <text id="token-sampler-label-2" x="1160.0" y="1257.8" class="center">token</text>
-    </g>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L979-L1103" target="_blank" rel="noopener noreferrer">
+      <title>Current prefix: prepare autoregressive input and token cache</title>
+      <g id="inference-prefix">
+        <rect id="inference-prefix-box" x="840" y="1060" width="180" height="80" class="box shared"/>
+        <text id="inference-prefix-label-1" x="930.0" y="1092.1" class="center" style="font-size: 26px">Current</text>
+        <text id="inference-prefix-label-2" x="930.0" y="1126.1" class="center" style="font-size: 26px">prefix</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/generation.py#L161-L204" target="_blank" rel="noopener noreferrer">
+      <title>Candidate SMILES: decode visible token strings and retain generated candidates</title>
+      <g id="candidate-smiles">
+        <rect id="candidate-smiles-box" x="1080" y="1060" width="160" height="80" class="box "/>
+        <text id="candidate-smiles-label-1" x="1160.0" y="1092.8" class="center">Candidate</text>
+        <text id="candidate-smiles-label-2" x="1160.0" y="1126.8" class="center">SMILES</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py#L133-L201" target="_blank" rel="noopener noreferrer">
+      <title>Supplied proton and carbon peak lists: convert client input to model data</title>
+      <g id="inference-peaks">
+        <rect id="inference-peaks-box" x="40" y="1185" width="160" height="92" class="box spectral"/>
+        <text id="inference-peaks-label-1" x="120.0" y="1223.8" class="center">¹H / ¹³C</text>
+        <text id="inference-peaks-label-2" x="120.0" y="1257.8" class="center">peak lists</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py#L317-L373" target="_blank" rel="noopener noreferrer">
+      <title>Peak encoder: embed measured fields and contextualize peak tokens</title>
+      <g id="inference-peak-encoder">
+        <rect id="inference-peak-encoder-box" x="240" y="1185" width="160" height="92" class="box spectral"/>
+        <text id="inference-peak-encoder-label-1" x="320.0" y="1223.8" class="center">Peak</text>
+        <text id="inference-peak-encoder-label-2" x="320.0" y="1257.8" class="center">encoder</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L478-L543" target="_blank" rel="noopener noreferrer">
+      <title>Slot refinement: candidate self-attention and peak cross-attention</title>
+      <g id="inference-slot-refinement">
+        <rect id="inference-slot-refinement-box" x="440" y="1185" width="180" height="92" class="box spectral"/>
+        <text id="inference-slot-refinement-label-1" x="530.0" y="1223.8" class="center">Slot</text>
+        <text id="inference-slot-refinement-label-2" x="530.0" y="1257.8" class="center">refinement</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L210-L241" target="_blank" rel="noopener noreferrer">
+      <title>Spectral slot features: centering, pooling and posterior</title>
+      <g id="inference-features">
+        <rect id="inference-features-box" x="650" y="1185" width="155" height="92" class="box spectral feature"/>
+        <text id="inference-features-label-1" x="727.5" y="1223.8" class="center">Slot</text>
+        <text id="inference-features-label-2" x="727.5" y="1257.8" class="center">features</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L672-L798" target="_blank" rel="noopener noreferrer">
+      <title>Latent-conditioned causal token decoder</title>
+      <g id="inference-decoder">
+        <rect id="inference-decoder-box" x="840" y="1185" width="200" height="92" class="box shared"/>
+        <text id="inference-decoder-label-1" x="940.0" y="1223.8" class="center">Conditioning</text>
+        <text id="inference-decoder-label-2" x="940.0" y="1257.8" class="center">+ decoder</text>
+      </g>
+    </a>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/generation.py#L100-L167" target="_blank" rel="noopener noreferrer">
+      <title>Token sampling: decoding configuration and autoregressive generation</title>
+      <g id="token-sampler">
+        <rect id="token-sampler-box" x="1080" y="1185" width="160" height="92" class="box "/>
+        <text id="token-sampler-label-1" x="1160.0" y="1223.8" class="center">Sample</text>
+        <text id="token-sampler-label-2" x="1160.0" y="1257.8" class="center">token</text>
+      </g>
+    </a>
     <path id="inference-peaks-to-encoder" d="M 200 1231 H 240" class="flow" data-from="inference-peaks" data-to="inference-peak-encoder"/>
     <path id="inference-peak-features-to-slots" d="M 400 1231 H 440" class="flow" data-from="inference-peak-encoder" data-to="inference-slot-refinement"/>
     <path id="inference-initialized-slots-to-refinement" d="M 530 1140 V 1185" class="flow" data-from="inference-slot-init" data-to="inference-slot-refinement"/>
