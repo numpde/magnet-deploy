@@ -101,7 +101,8 @@ implemented and operated as independent providers.
 We present the \NMR Hub, which exposes these complementary analyses through
 a common service.
 %
-A web GUI supports human users; a signed HTTP API supports
+A web graphical user interface (GUI) supports human users;
+a signed HTTP application programming interface (API) supports
 programmatic clients, including software agents.
 %
 Projects, uploaded experimental data, analysis Jobs, independent providers,
@@ -158,8 +159,7 @@ accuracy of the Hub.
 \label{s:platform}
 
 Researchers access computational \NMR analyses through the Hub's
-browser-based graphical user interface (GUI); programmatic clients
-use its signed HTTP application programming interface (API).
+browser-based GUI; programmatic clients use its signed HTTP API.
 %
 It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
@@ -300,7 +300,9 @@ all are continuously online.
   \caption{%
     Current \NMR Hub scientific offerings, grouped by inference direction.
     G01 is in development; SECS requires dense spectral samples rather
-    than peak annotations. For Magnet-CHF, the service converts supplied
+    than peak annotations. For NMRPeak, HF denotes molecular formula
+    and proton (\IH) input; CHF additionally includes carbon-13 (\IC).
+    For Magnet-CHF, the service converts supplied
     formula information into an atom inventory, while the reported evaluation
     uses reference-derived identities by element, isotope and formal charge.
     Availability depends on Project access and operating providers.
@@ -751,8 +753,9 @@ The graph branch provides a structural reference during training and
 supports a separate test of which molecules the trained encoder--decoder
 can reconstruct.
 
-The \GNN updates each atom's representation from its bonded neighbours and
-bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
+The graph neural network (\GNN) updates each atom's representation from
+its bonded neighbours and bond features, using four residual, edge-aware
+graph-isomorphism layers~\cite{Hu2020Pretraining}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
 %
 We project atom and bond inputs to 64 dimensions.
@@ -954,8 +957,9 @@ that molecule from spectra.
 The intended benefit is to guide spectral learning towards representations useful
 for molecular reconstruction, rather than learning the spectral route in isolation.
 
-This design is \JEPA-inspired~\cite[\S3]{Assran2023IJEPA}, but couples the two views
-through a shared decoding task rather than direct prediction of one embedding
+This design draws on the joint-embedding predictive architecture
+(\JEPA)~\cite[\S3]{Assran2023IJEPA}, but couples the two views through
+a shared decoding task rather than direct prediction of one embedding
 from the other.
 %
 We jointly optimize both encoders and the decoder; no active loss requires
@@ -1154,13 +1158,14 @@ We therefore report only order-invariant ten-candidate pool statistics.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
 %
 The separately implemented deployed provider computes scores from masked
-model logits with explicit EOS/PAD handling; it did not produce, and
-does not retrospectively validate, the historical candidate order.%
+model logits with explicit handling of the end-token and padding;
+it did not produce, and does not retrospectively validate, the
+historical candidate order.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 %
 % TODO (clean ranking evaluation): Fix the non-beam transition-score
-% aggregation to ignore post-EOS PAD positions (without multiplying 0 by
+% aggregation to ignore padding positions after the end-token (without multiplying 0 by
 % negative infinity). Verify mixed-length cases against manual scores.
 % Then rerun and archive scored candidate sets, explicitly distinguishing
 % ranking k candidates from a ten-draw pool versus generation with k draws.
@@ -1175,8 +1180,9 @@ does not retrospectively validate, the historical candidate order.%
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
 %
-A candidate string must parse as an RDKit molecule. The archived
-comparator adds explicit hydrogens before computing registration hashes,
+The archived comparator uses RDKit, a cheminformatics toolkit, to parse
+candidate strings into molecules. It adds explicit hydrogens before
+computing registration hashes,
 using \texttt{RegistrationHash.HashScheme} with \texttt{ALL\_LAYERS}
 for exact identity and \texttt{STEREO\_INSENSITIVE\_LAYERS}
 when stereochemistry is ignored.%
