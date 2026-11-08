@@ -1026,7 +1026,7 @@ Inference uses the \NMR encoder's features and generates tokens autoregressively
 each selected token extends the prefix for the next prediction.
 %
 Generation starts with the beginning marker and stops at the end-token or
-length limit; sequences reaching the limit without an end-token are recorded
+length limit. We record sequences that reach the limit without an end-token
 as unfinished.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
 %
@@ -1081,14 +1081,14 @@ molecules, decoder settings and per-molecule seeds for both encoder routes.%
 \paragraph*{Evaluation panels.}
 The two archived audits each contain 128 molecules.
 %
-The \NMRexp panel was reservoir-sampled from the eligible test partition,
-with fixed source-spectrum selections and without requiring successful
+For the \NMRexp panel, we reservoir-sampled molecules from the eligible test
+partition, fixed the source-spectrum selections and did not require successful
 \GRIMACE traversal for admission.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 %
-The split preserves specified stereochemistry in its molecule keys;
-possible training--test overlap after ignoring stereochemistry has not
-been measured.%
+The split preserves specified stereochemistry in its molecule keys.
+We have not measured possible training--test overlap after ignoring
+stereochemistry.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
 The external NMRBank panel used the dataset produced by
@@ -1096,13 +1096,13 @@ NMRExtractor~\cite{Wang2025NMRExtractor}, from the
 156621-SMILES-record source archive at the pinned dataset revision.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
-It was selected without replacement from records reporting both nuclei,
+We selected this panel without replacement from records reporting both nuclei,
 with no retractions, distinct articles and structures,
 and at most 32 graph atoms.
 %
-Disconnected structures, explicit stereochemical markers, records not
-accepted by the NMR input parser, and structures in the retained
-\NMRexp catalogue (ignoring stereochemistry) were excluded.
+We excluded disconnected structures, explicit stereochemical markers,
+records rejected by the NMR input parser, and structures in the retained
+\NMRexp catalogue (ignoring stereochemistry).
 %
 Of \num{1027} examined records, 128 met these criteria.
 %
@@ -1135,8 +1135,8 @@ Epoch summaries average batch-level position means weighted by the number
 of molecules, rather than pooling all token positions.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-The source spectra are fixed for evaluation, while writer trajectories
-are resampled; these metrics are not free-generation recovery.
+At validation, we fix the source spectra but resample writer trajectories;
+these metrics do not measure free-generation recovery.
 
 \paragraph*{Free generation and recovery.}
 For each molecule, both routes generate ten candidates with matched
@@ -1207,9 +1207,9 @@ per-draw self-recovery defined in \S\ref{s:self-recovery}.
 \label{s:results}
 \subsubsection{Teacher-forced continuation prediction}
 
-At the evaluated checkpoint, validation on \about{\SI{100}{\k}} examples
-gave a mean next-token \KL divergence of \num{0.0364} and off-support
-mass of \num{0.0159} for graph-conditioned prediction.
+At the evaluated checkpoint, we measured a mean next-token \KL divergence
+of \num{0.0364} and off-support mass of \num{0.0159} for graph-conditioned
+prediction on \about{\SI{100}{\k}} validation examples.
 %
 The \NMR-conditioned values were \num{0.1489} and \num{0.0617},
 respectively.%
@@ -1228,7 +1228,7 @@ respectively.
 %
 The panels have different inclusion criteria (\S\ref{s:evaluation}); their
 difference does not isolate an effect of spectral source. In both panels,
-the model was supplied the reference-derived atom inventory.
+we supplied the model with the reference-derived atom inventory.
 
 For comparison, the graph-conditioned route, which receives the reference
 connectivity, recovered 114/128 molecules exactly and 118/128 with
@@ -1239,8 +1239,8 @@ either criterion.%
 These graph-conditioned candidate-set outcomes are not independent
 \NMR structure elucidation.
 %
-Three \NMRexp references were recovered by the spectral route but not
-the graph route within ten draws; higher aggregate graph recovery
+Within ten draws, the spectral route recovered three \NMRexp references
+that the graph route missed; higher aggregate graph recovery
 is not a per-molecule upper bound.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
@@ -1279,7 +1279,7 @@ This differs from the per-molecule ten-candidate any-hit measure
 \end{table}
 
 The archived candidate order does not establish a validated top-$k$
-ranking for $k<10$; those order-dependent recovery figures are withheld.
+ranking for $k<10$, so we withhold those order-dependent recovery figures.
 %
 The ten-candidate any-hit rates in \Tab{t:recovery} do not depend on rank.
 %
@@ -1380,13 +1380,13 @@ isotope and formal charge (\S\ref{s:nmr}), not merely a molecular formula.
 %
 Nonzero atomic charge identities occur in 8/128 \NMRexp and 10/128
 NMRBank references, including charge-separated structures. The deployed
-text interpreter does not infer unreported atomic charges, and the
-effect of this input difference on recovery remains unmeasured.
+text interpreter does not infer unreported atomic charges.
+We have not measured the effect of this input difference on recovery.
 %
 The external NMRBank panel has different eligibility criteria, so
 the difference in recovery cannot be attributed solely to spectral
-source. Possible training--test overlap under stereo-ignored molecular
-identity was not measured (\S\ref{s:evaluation}).
+source. We have not measured possible training--test overlap under stereo-ignored
+molecular identity (\S\ref{s:evaluation}).
 
 In an achiral environment, ordinary \IH/\IC spectra do not distinguish
 enantiomers.
@@ -1424,8 +1424,8 @@ scores do not share a calibrated interpretation.
 The deployed Magnet-CHF provider also interprets free-form requests
 before constructing the model input.
 %
-The recovery experiments instead use prepared, reference-derived
-inputs and do not measure interpretation errors, end-to-end service
+By contrast, our recovery experiments used prepared, reference-derived
+inputs and did not measure interpretation errors, end-to-end service
 reliability or user-facing effectiveness.
 %
 Similarly, exposing multiple providers permits comparison of their
@@ -1463,9 +1463,9 @@ at pinned revisions; a checked index gives the two report blob identities,
 sampling policies and independently recounted outcomes.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
 %
-A separate direct-field recount verified both original Git blob SHA-1
-identities and corroborated the stored candidate and panel statistics,
-without recomputing RDKit molecular identities.%
+We separately recounted the stored fields, verified both original Git
+blob SHA-1 identities and corroborated the candidate and panel
+statistics without recomputing RDKit molecular identities.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
@@ -1490,8 +1490,8 @@ reader access to it; a public reproduction bundle or controlled-access
 procedure remains necessary.
 %
 The recorded seeds and settings describe historical evaluation runs;
-bit-exact model inference and retraining of the historical checkpoint
-have not been established.
+we have not established bit-exact model inference or retraining of
+the historical checkpoint.
 
 % TODO (independent reproduction): Make the evaluated checkpoint,
 % inference/training code, numerical normalizer, token inventory, original
