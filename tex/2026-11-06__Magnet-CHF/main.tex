@@ -1203,6 +1203,11 @@ either criterion.%
 These graph-conditioned candidate-set outcomes are not independent
 \NMR structure elucidation.
 %
+Three \NMRexp references were recovered by the spectral route but not
+the graph route within ten draws; higher aggregate graph recovery
+is not a per-molecule upper bound.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+%
 Counting successful, end-token-terminated graph draws instead gives
 completion-gated per-draw self-recovery of 796/1280 (\SI{62.2}{\percent})
 on \NMRexp and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
@@ -1307,68 +1312,45 @@ selection or other methods evaluated on those same samples?
 
 \subsection{Interpretation of molecular recovery}
 
-The experiments compare two forms of conditioning for one shared decoder.
+The paired audit compares graph and spectral conditioning for
+one shared decoder. The graph route receives reference connectivity
+and recovers more molecules overall (\Tab{t:recovery}); it is a
+structural reconstruction reference, not independent \NMR elucidation.
 %
-On the selected \NMRexp test panel, exact ten-candidate recovery was
-114/128 with the reference molecular graph and 64/128 with \NMR inputs;
-on the external NMRBank panel it was 111/128 and 33/128, respectively
-(\S\ref{s:results}).
+This comparison does not isolate spectral information, encoder capacity,
+supervision or decoding.
 %
-The graph route receives the reference connectivity, so its recovery is
-a structural reconstruction reference rather than independent structure
-elucidation.
+The first decisive control is a separately trained, matched inventory-only
+comparator. If it achieves similar recovery, the present results do not
+establish that the peaks improve identification beyond the inventory.
 %
-Its stronger performance shows that the decoder can reproduce more of
-these reference molecules with graph-derived features than with spectral
-features under the same candidate budget.
-%
-It does not isolate the contribution of spectral information, encoder
-capacity, supervision or decoding.
-%
-No inventory-only control, matched one-hot versus full-distribution
-experiment, or spectral-only training ablation is reported.
-%
-The observed recovery therefore does not establish the performance
-gain attributable to molecule-aware supervision or joint
-graph/spectral training.
+Matched one-hot versus distributional-target and spectral-only versus
+joint-training controls would test the respective learning benefits.
+A negligible effect would narrow the corresponding methodological claim
+without changing the saved checkpoint's descriptive recovery.
 
-The teacher-forced validation metrics assess prediction along
-reference-derived \GRIMACE prefixes.
+Teacher-forced validation measures predictions on reference-derived
+\GRIMACE prefixes, not molecular identity in free generation.
 %
-They are distinct from molecular identity in free generation.
+The completion-gated per-draw graph self-recovery and per-reference
+ten-candidate any-hit measures have different denominators and
+termination rules (\S\ref{s:self-recovery}; \S\ref{s:evaluation}).
 %
-Both recovery measures are reported, but they have different
-denominators and termination rules (\S\ref{s:self-recovery}):
-completion-gated self-recovery counts matching, terminated graph draws
-out of \num{1280}, whereas ten-candidate any-hit recovery counts
-references with at least one match out of 128.
-%
-The original any-hit scorer did not require termination, although
-all matching candidates in these reports did terminate.
+All archived matching candidates happened to terminate, although the
+any-hit rule did not require termination.
 
-The spectral evaluations receive an inventory of element, isotope and
-formal-charge identities calculated from the reference molecule.
+The spectral evaluations use reference-derived identities by element,
+isotope and formal charge (\S\ref{s:nmr}), not merely a molecular formula.
 %
-This is not always derivable from a reported molecular formula or total charge:
-8/128 \NMRexp and 10/128 NMRBank references contain nonzero
-formal-charge identities, including internally charge-separated structures.
+Nonzero atomic charge identities occur in 8/128 \NMRexp and 10/128
+NMRBank references, including charge-separated structures. The deployed
+text interpreter does not infer unreported atomic charges, and the
+effect of this input difference on recovery remains unmeasured.
 %
-The deployed text interpreter does not infer unreported atomic charges,
-and its resulting input need not match the reference-derived inventory.
-%
-The recovery effect of this difference is unknown, rather than a
-measured formula-only performance result.
-%
-Each evaluation panel contains 128 molecules, but the external NMRBank
-screen applies different eligibility criteria from the \NMRexp test
-sample.
-%
-The difference in their recovery rates cannot be attributed solely
-to the spectral source.
-%
-Possible overlap between training and held-out molecules after removing
-stereochemistry was not evaluated, which also limits conclusions about
-stereochemistry-independent transfer.
+The external NMRBank panel has different eligibility criteria, so
+the difference in recovery cannot be attributed solely to spectral
+source. Possible training--test overlap under stereo-ignored molecular
+identity was not measured (\S\ref{s:evaluation}).
 
 In an achiral environment, ordinary \IH/\IC spectra do not distinguish
 enantiomers.
@@ -1418,14 +1400,6 @@ and a separately evaluated, inventory-conditioned molecular generator;
 the scientific accuracy of the entire submission-to-result workflow
 remains an independent evaluation task.
 
-The first decisive control for the spectral claim is a trained
-inventory-only comparator: if it matches the current recovery, these
-results do not establish that the observed peaks improved identification.
-%
-Matched one-hot versus distributional-target and spectral-only versus
-joint-training controls separately test the proposed learning benefits.
-A null effect would narrow the corresponding methodological claim without
-changing the descriptive recovery of the saved checkpoint.
 % TODO (end-to-end validation): Test the deployed text-to-inventory and
 % peak-interpretation workflow through the provider on held-out, user-like
 % submissions. Compare interpreted inputs with verified prepared inputs;
