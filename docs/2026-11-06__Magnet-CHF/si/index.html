@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Magnet-CHF interactive architecture diagrams with links to implementation.">
+  <title>Magnet-CHF — Supporting Information</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #202932;
+      background: #f6f8fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.55; }
+    a { color: #215b8b; }
+    a:hover { color: #153e61; }
+    a:focus-visible { outline: 3px solid #215b8b; outline-offset: 3px; }
+    .page { width: min(100% - 2rem, 1160px); margin: 0 auto; padding: clamp(2rem, 5vw, 4rem) 0; }
+    .eyebrow {
+      margin: 0 0 0.5rem;
+      color: #596777;
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 0; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.2; }
+    h2 { margin: 0; font-size: clamp(1.35rem, 2.5vw, 1.75rem); }
+    p { margin: 0.75rem 0 0; }
+    .intro { max-width: 72ch; color: #455362; }
+    nav { display: flex; flex-wrap: wrap; gap: 1.5rem; margin: 1.75rem 0 2rem; }
+    nav a { font-weight: 600; }
+    section { margin-top: 2.75rem; scroll-margin-top: 1.5rem; }
+    .section-heading { margin-bottom: 1rem; }
+    .section-heading p { max-width: 75ch; color: #455362; }
+    figure {
+      margin: 0;
+      padding: clamp(0.5rem, 2vw, 1.25rem);
+      border: 1px solid #d9e0e7;
+      border-radius: 10px;
+      background: white;
+    }
+    /* External SVG objects preserve hyperlinks on diagram components. */
+    .diagram { display: block; width: 100%; height: auto; }
+    .diagram--training { aspect-ratio: 1280 / 800; }
+    .diagram--inference { aspect-ratio: 1280 / 307; }
+    figcaption { padding: 0.75rem 0.25rem 0; color: #455362; font-size: 0.92rem; }
+    .source-note { margin-top: 2rem; color: #596777; font-size: 0.9rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    @media (max-width: 600px) {
+      .page { width: min(100% - 1rem, 1160px); }
+      figure { padding: 0.35rem; }
+      figcaption { padding: 0.75rem 0.4rem; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <p class="eyebrow">Magnet-CHF · Supporting Information</p>
+      <h1>Model architecture</h1>
+      <p class="intro">
+        Interactive diagrams accompanying the manuscript. Select a linked component
+        to open its implementation in <code>magnet-deploy</code> at a fixed revision.
+      </p>
+      <nav aria-label="On this page">
+        <a href="#training">Training architecture</a>
+        <a href="#inference">Inference architecture</a>
+      </nav>
+    </header>
+
+    <section id="training" aria-labelledby="training-title">
+      <div class="section-heading">
+        <h2 id="training-title">Training</h2>
+        <p>
+          The graph and spectral routes train one shared decoder in separate
+          passes. Both use identical reference-derived prefixes and GRIMACE
+          next-token targets; SIGReg acts separately on each encoder.
+        </p>
+      </div>
+      <figure>
+        <object class="diagram diagram--training"
+                data="../figures/architecture-training.svg"
+                type="image/svg+xml"
+                aria-label="Interactive Magnet-CHF training architecture">
+          <p>The diagram could not be displayed.
+            <a href="../figures/architecture-training.svg">Open the training SVG</a>.
+          </p>
+        </object>
+        <figcaption>
+          <a href="../figures/architecture-training.svg">Open standalone SVG</a>.
+          Training-only components without implementations in
+          <code>magnet-deploy</code> remain unlinked and have explanatory tooltips.
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="inference" aria-labelledby="inference-title">
+      <div class="section-heading">
+        <h2 id="inference-title">Inference</h2>
+        <p>
+          Supplied atom identities and ¹H/¹³C peak lists condition
+          autoregressive SMILES generation. The reference graph and
+          training-time GRIMACE targets are absent.
+        </p>
+      </div>
+      <figure>
+        <object class="diagram diagram--inference"
+                data="../figures/architecture-inference.svg"
+                type="image/svg+xml"
+                aria-label="Interactive Magnet-CHF inference architecture">
+          <p>The diagram could not be displayed.
+            <a href="../figures/architecture-inference.svg">Open the inference SVG</a>.
+          </p>
+        </object>
+        <figcaption>
+          <a href="../figures/architecture-inference.svg">Open standalone SVG</a>.
+          Click a component to inspect the pinned inference implementation.
+        </figcaption>
+      </figure>
+    </section>
+
+    <p class="source-note">
+      Code links refer to a fixed
+      <a href="https://github.com/numpde/magnet-deploy/commit/e73e55b9908183a054ff9490098728ceaa2ac628">source revision</a>.
+      SVGs are embedded directly; no JavaScript is required.
+    </p>
+  </main>
+</body>
+</html>

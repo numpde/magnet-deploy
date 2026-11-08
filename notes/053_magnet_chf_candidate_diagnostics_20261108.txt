@@ -134,12 +134,12 @@ and a new verified evaluation that records the scoring evidence.
 Reproduction using locally retrieved original blobs
 ----------------------------------------------------
 The executable Python 3 standard-library recounter is
-  tex/2026-11-06__Magnet-CHF/scripts/recount_reports.py
+  docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py
 With read access to the private original report blobs, retrieve them without
 JSON reserialization (for example, git cat-file blob <sha> > <panel>.json).
 From the magnet-deploy repository root, run the script with paths to the
 original JSON blobs (NMRexp first, NMRBank second):
-  python3 tex/2026-11-06__Magnet-CHF/scripts/recount_reports.py /path/to/nmrexp.v1.json /path/to/nmrbank.v1.json
+  python3 docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py /path/to/nmrexp.v1.json /path/to/nmrbank.v1.json
 The tool checks both original Git blob identities before counting and emits
 a machine-readable JSON summary of order-invariant ten-candidate counts,
 without rank-cutoff claims. It neither re-evaluates molecular identity
