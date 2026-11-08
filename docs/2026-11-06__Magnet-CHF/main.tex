@@ -46,8 +46,8 @@
   %
   Its peak encoder reads unassigned experimental \IH and \IC annotations,
   while an atom inventory specifies element, isotope and formal-charge counts.
-  A separate graph encoder trains the shared decoder on reconstruction
-  from the reference molecular graph.
+  In a separate graph-conditioned pass, we train the same decoder
+  to reconstruct reference molecules.
   %
   With ten sampled candidates per molecule, the peak-and-inventory route
   exactly recovered 64/128 references (\SI{50.0}{\percent}) in the \NMRexp
@@ -965,20 +965,15 @@ We also weight graph-conditioned and \NMR-conditioned decoder losses equally.%
 
 \subsubsection{Structural reference and regularization}
 
-Graph-conditioned reconstruction trains a representation from which the decoder
-can reproduce a known molecule.
+The graph branch trains the shared decoder to reconstruct reference
+molecules from connectivity. The peak-and-inventory branch uses the
+same token targets without that connectivity.
 %
-The peak-and-inventory route must produce features the shared decoder can
-use to recover that molecule without reference connectivity.
-%
-The intended benefit is to guide this route towards molecular reconstruction,
-rather than training it in isolation; we have not measured that benefit
-against a matched single-route model.
+Whether graph-conditioned training improves the latter branch remains
+untested against a matched single-route model.
 
-The routes share a supervised decoder rather than a representation
-prediction objective, as in joint-embedding predictive architectures
-such as I-JEPA~\cite[\S3]{Assran2023IJEPA}. Neither encoder predicts
-the other's features.
+Unlike I-JEPA~\cite[\S3]{Assran2023IJEPA}, the two branches share
+a supervised decoder rather than a representation-prediction objective.
 %
 We jointly optimize both encoders and the decoder; no active loss requires
 paired graph and spectral feature vectors to coincide.
@@ -1380,10 +1375,10 @@ selection or other methods evaluated on those same samples?
 
 \subsection{Interpretation of molecular recovery}
 
-The paired audit compares reference-graph conditioning with
-peak-and-inventory conditioning of the same decoder. The graph route receives reference connectivity
-and recovers more molecules overall (\Tab{t:recovery}); it is a
-structural reconstruction reference, not independent \NMR elucidation.
+The paired audit compares reference-graph and peak-and-inventory
+conditioning of the same decoder. The graph route receives reference
+connectivity and recovers more molecules overall (\Tab{t:recovery});
+it is a reconstruction reference, not independent \NMR elucidation.
 %
 This comparison does not isolate spectral information, encoder capacity,
 supervision or decoding.
