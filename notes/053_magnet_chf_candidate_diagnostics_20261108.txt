@@ -148,7 +148,7 @@ from structures nor reruns model inference.
 Independent field-level audit (performed 2026-11-08):
 A separate in-memory implementation, distinct from the Python recounter,
 retrieved both original report blobs from numpde/magnet and verified the
-raw Git blob SHA-1 over "blob <UTF-8 byte length>\\0" followed by the original
+raw Git blob SHA-1 over "blob <UTF-8 byte length><NUL>" followed by the original
 bytes. The NMRexp blob was 9,424,236 bytes (SHA-1
 b8c042df53e6a25d8f923927cf0f53cc4940a116); the NMRBank blob was
 9,621,548 bytes (SHA-1 6ca9341a7bad54d9501f684d7cfa80f4439ba798).
