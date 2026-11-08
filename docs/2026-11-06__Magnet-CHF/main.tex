@@ -13,7 +13,7 @@
 
 % ---------- Manuscript ----------
 \title{\Large NMR Hub and Magnet-CHF:\\
-  computational \NMR workflows and molecule-aware structure generation}
+  computational \NMR workflows and molecular structure generation}
 % Match protein-pharm: put the dynamic date in the right-aligned author footnote,
 % not as a separate line below the title.
 % TODO (authorship): Confirm authors, affiliations and correspondence with
@@ -40,8 +40,9 @@
   A web interface supports human researchers, while a signed HTTP API
   supports programmatic agents.
   %
-  We also present Magnet-CHF, which trains a shared molecular decoder on
-  molecule-aware \SMILES next-token targets from \GRIMACE.
+  We also present Magnet-CHF, which trains a shared molecular decoder
+  on next-token targets derived by \GRIMACE from the reference molecular
+  graph, rather than from a single \SMILES serialization.
   %
   Its spectral encoder uses unassigned experimental \IH and \IC peak
   annotations and counts of atoms by element, isotope and formal charge;
@@ -121,9 +122,10 @@ Its name identifies carbon-13 (C), proton (H) and formula-related (F)
 inputs; in the evaluation, the inventory is obtained from the reference
 structure and contains information not necessarily supplied by a formula.
 %
-Its training uses molecule-aware next-token alternatives derived from the
-\GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}, rather than only the
-particular serialization sampled at each step (\S\ref{s:grimace}).
+During training, the \GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}
+supplies the distinct next-token choices that preserve the reference
+molecule at each prefix; the target is not limited to the sampled token
+(\S\ref{s:grimace}).
 %
 A molecular-graph encoder provides a structural reconstruction reference;
 a spectral encoder provides the information available for structure
@@ -478,7 +480,7 @@ perform a validated cross-provider consensus.%
 % methods, returned outputs and limits of comparison. Supply an accessible
 % deployment or demonstrator; do not substitute a hypothetical job trace.
 %
-\section{\GRIMACE: molecule-aware \SMILES continuations}
+\section{\GRIMACE: next-token continuations from molecular graphs}
 \label{s:grimace}
 
 Magnet-CHF is one of the Hub's independent providers. Its training
@@ -1302,7 +1304,7 @@ panel selection.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
-\paragraph*{What does molecule-aware supervision contribute?}
+\paragraph*{What does distributional next-token supervision contribute?}
 One-hot supervision treats only the sampled next token as the training label.
 %
 At a fixed reference-derived prefix, full-distribution and sampled
