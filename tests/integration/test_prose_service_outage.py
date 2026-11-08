@@ -292,12 +292,14 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 scenario = LaneScenario(directory, endpoints, 8,
                     on_terminal_settled=lambda _: first_settled.set())
                 events = []
+                cooldowns_at_refusal = []
 
                 def report(message):
                     events.append(message)
-                    # This is the parent's classified HTTP status event, not
-                    # merely the test service having written an HTTP response.
+                    # Sample the SDK cooldown when the parent classifies the
+                    # refusal, not whenever the test coroutine gets scheduled.
                     if "failure_reason='http_status'" in message:
+                        cooldowns_at_refusal.append(endpoints.retry_seconds)
                         received_status.set()
 
                 with patch("magnet_provider.provider_event_logging.ProviderEventLogging.load",
@@ -307,21 +309,18 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                     try:
                         await _require_observation(received_status, run, timeout=6,
                             describe=lambda: f"HTTP 503 not classified; requests={len(peer.requests)}, events={events!r}")
-                        remaining = endpoints.retry_seconds
-                        self.assertGreater(remaining, 0.3,
-                            "The parent reported a refused prose service, but its SDK cooldown already expired")
+                        self.assertGreater(cooldowns_at_refusal[0], 0.3,
+                            "The parent classified HTTP 503 without retaining the service cooldown")
                         await _require_observation(first_settled, run, timeout=8,
                             describe=lambda: (
                                 "Original Attempt did not settle after the classified HTTP 503; "
                                 f"starts={scenario.order!r}, events={events!r}"
                             ))
-                        self.assertGreater(endpoints.retry_seconds, 0,
-                            "The original Attempt settled only after the service cooldown expired")
-                        starts_while_waiting = [item for item in scenario.order if item.startswith("start:")]
+                        # The service cooldown may naturally expire before
+                        # settlement. START-time snapshots, below, prove that
+                        # no subsequent Job bypassed it.
                         restored.set()
                         self.assertEqual(0, await asyncio.wait_for(asyncio.shield(run), 12), repr(events))
-                        self.assertEqual(["start:job:outage-0000"], starts_while_waiting,
-                            "Magnet started another prose-dependent Job during the service's five-second cooldown")
                         self.assertEqual(2, len(scenario.controllers))
                         self.assertEqual([0.0] * len(scenario.start_retry_seconds),
                                          scenario.start_retry_seconds,
