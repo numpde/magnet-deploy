@@ -24,8 +24,8 @@
        Training-only code absent from this repository remains unlinked. -->
   <rect id="background" x="0" y="58" width="1280" height="800" fill="#ffffff"/>
   <g id="training">
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/data/molecule_inputs.py#L19-L54" target="_blank" rel="noopener noreferrer">
-      <title>Reference molecule: construction of PyG graph and atom identity tensors</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/data/molecule_inputs.py#L39-L52" target="_blank" rel="noopener noreferrer">
+      <title>Return reference graph features, connectivity and atom identities as PyG input</title>
       <g id="reference-molecule">
         <rect id="reference-molecule-box" x="40" y="110" width="160" height="84" class="box teacher"/>
         <text id="reference-molecule-label-1" x="120.0" y="144.1" class="center" style="font-size: 26px">Reference</text>
@@ -38,16 +38,16 @@
       <text id="grimace-writer-label-1" x="370.0" y="144.8" class="center">GRIMACE</text>
       <text id="grimace-writer-label-2" x="370.0" y="178.8" class="center">writer</text>
     </g>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L87-L118" target="_blank" rel="noopener noreferrer">
-      <title>Reference prefix: BOS and teacher-forced token framing</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L95-L106" target="_blank" rel="noopener noreferrer">
+      <title>Construct reference token prefix, BOS and optional EOS input IDs</title>
       <g id="common-prefix">
         <rect id="common-prefix-box" x="610" y="110" width="200" height="84" class="box teacher"/>
         <text id="common-prefix-label-1" x="710.0" y="144.8" class="center">Reference</text>
         <text id="common-prefix-label-2" x="710.0" y="178.8" class="center">prefix</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L132-L188" target="_blank" rel="noopener noreferrer">
-      <title>Token targets: collation of writer-provided sparse alternatives and probabilities</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
+      <title>Collate writer-provided next-token probabilities and the terminal EOS target</title>
       <g id="common-target">
         <rect id="common-target-box" x="1000" y="110" width="240" height="84" class="box teacher"/>
         <text id="common-target-label-1" x="1120.0" y="144.1" class="center" style="font-size: 26px">Next-token target</text>
@@ -62,40 +62,40 @@
     <path id="molecule-to-graph-encoder" d="M 120 374 H 440" class="flow" data-from="reference-molecule" data-to="graph-encoder"/>
     <circle cx="120" cy="374" r="4" fill="#263747"/>
     <text id="graph-edge-label" x="270" y="353" class="note">graph</text>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py#L134-L158" target="_blank" rel="noopener noreferrer">
-      <title>Graph encoder: edge-aware message passing and atom-node readout</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py#L142-L157" target="_blank" rel="noopener noreferrer">
+      <title>Project atom/bond inputs, apply graph message passing and return node features</title>
       <g id="graph-encoder">
         <rect id="graph-encoder-box" x="440" y="326" width="180" height="96" class="box graph"/>
         <text id="graph-encoder-label-1" x="530.0" y="366.8" class="center">Graph</text>
         <text id="graph-encoder-label-2" x="530.0" y="400.8" class="center">encoder</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L156-L185" target="_blank" rel="noopener noreferrer">
-      <title>Graph node features: densify, center and retain the support mask</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L159-L172" target="_blank" rel="noopener noreferrer">
+      <title>Convert sparse graph nodes into centered, masked dense node features</title>
       <g id="graph-features">
         <rect id="graph-features-box" x="650" y="326" width="155" height="96" class="box graph feature"/>
         <text id="graph-features-label-1" x="727.5" y="366.8" class="center">Node</text>
         <text id="graph-features-label-2" x="727.5" y="400.8" class="center">features</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L87-L118" target="_blank" rel="noopener noreferrer">
-      <title>Graph-route prefix: teacher-forced input framing</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L95-L106" target="_blank" rel="noopener noreferrer">
+      <title>Graph decoder input: reference tokens with BOS/EOS framing</title>
       <g id="graph-prefix-port">
         <rect id="graph-prefix-port-box" x="840" y="230" width="200" height="64" class="box port"/>
         <text id="graph-prefix-port-label-1" x="940.0" y="256.0" class="center" style="font-size: 26px">Reference</text>
         <text id="graph-prefix-port-label-2" x="940.0" y="284.0" class="center" style="font-size: 26px">prefix</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L132-L188" target="_blank" rel="noopener noreferrer">
-      <title>Graph-route target distribution: sparse supervision and EOS alignment</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
+      <title>Graph training target: sparse token probabilities and EOS supervision</title>
       <g id="graph-target-port">
         <rect id="graph-target-port-box" x="1080" y="230" width="160" height="64" class="box port"/>
         <text id="graph-target-port-label-1" x="1160.0" y="256.0" class="center" style="font-size: 26px">Target</text>
         <text id="graph-target-port-label-2" x="1160.0" y="284.0" class="center" style="font-size: 26px">distribution</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L672-L798" target="_blank" rel="noopener noreferrer">
-      <title>Shared latent-conditioned causal token decoder</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
+      <title>Training decoder: conditioned layer loop and output token logits</title>
       <g id="graph-decoder">
         <rect id="graph-decoder-box" x="840" y="326" width="200" height="96" class="box shared"/>
         <text id="graph-decoder-label-1" x="940.0" y="366.8" class="center">Conditioning</text>
@@ -119,16 +119,16 @@
       <text id="graph-sigreg-label-1" x="727.5" y="486.8" class="center">SIGReg</text>
     </g>
     <path id="graph-features-to-sigreg" d="M 727.5 422 V 450" class="flow" data-from="graph-features" data-to="graph-sigreg"/>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L359-L378" target="_blank" rel="noopener noreferrer">
-      <title>Training atom inventory extracted from graph-derived atomic identities</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L366-L374" target="_blank" rel="noopener noreferrer">
+      <title>Build training atom inventory from aligned reference graph identities</title>
       <g id="training-inventory">
         <rect id="training-inventory-box" x="40" y="530" width="160" height="78" class="box spectral"/>
         <text id="training-inventory-label-1" x="120.0" y="561.8" class="center">Atom</text>
         <text id="training-inventory-label-2" x="120.0" y="595.8" class="center">inventory</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L195-L230" target="_blank" rel="noopener noreferrer">
-      <title>Atom inventory initializes fixed candidate slots via identity and slot embeddings</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L219-L231" target="_blank" rel="noopener noreferrer">
+      <title>Initialize candidate slots from element, isotope, charge and position embeddings</title>
       <g id="training-slot-init">
         <rect id="training-slot-init-box" x="440" y="530" width="180" height="78" class="box spectral"/>
         <text id="training-slot-init-label-1" x="530.0" y="561.8" class="center">Initialize</text>
@@ -136,56 +136,56 @@
       </g>
     </a>
     <path id="training-inventory-to-slots" d="M 200 569 H 440" class="flow" data-from="training-inventory" data-to="training-slot-init"/>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L239-L286" target="_blank" rel="noopener noreferrer">
-      <title>Training peak lists: selected spectra and active-peak masks</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L264-L284" target="_blank" rel="noopener noreferrer">
+      <title>Pad selected NMR peak annotations and construct active-peak mask</title>
       <g id="training-peaks">
         <rect id="training-peaks-box" x="40" y="658" width="160" height="96" class="box spectral"/>
         <text id="training-peaks-label-1" x="120.0" y="698.8" class="center">¹H / ¹³C</text>
         <text id="training-peaks-label-2" x="120.0" y="732.8" class="center">peak lists</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py#L317-L373" target="_blank" rel="noopener noreferrer">
-      <title>Peak encoding: numeric and categorical features with contextualization</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py#L367-L375" target="_blank" rel="noopener noreferrer">
+      <title>NMR encoder forward: project measured peak features and contextualize tokens</title>
       <g id="training-peak-encoder">
         <rect id="training-peak-encoder-box" x="240" y="658" width="160" height="96" class="box spectral"/>
         <text id="training-peak-encoder-label-1" x="320.0" y="698.8" class="center">Peak</text>
         <text id="training-peak-encoder-label-2" x="320.0" y="732.8" class="center">encoder</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L478-L543" target="_blank" rel="noopener noreferrer">
-      <title>Slot refinement: candidate self-attention and cross-attention to peak features</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L362-L384" target="_blank" rel="noopener noreferrer">
+      <title>Refinement block: slot self-attention, masked peak cross-attention and FFN</title>
       <g id="training-slot-refinement">
         <rect id="training-slot-refinement-box" x="440" y="658" width="180" height="96" class="box spectral"/>
         <text id="training-slot-refinement-label-1" x="530.0" y="698.8" class="center">Slot</text>
         <text id="training-slot-refinement-label-2" x="530.0" y="732.8" class="center">refinement</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L210-L241" target="_blank" rel="noopener noreferrer">
-      <title>Spectral slot features: centering, pooling and posterior</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L229-L233" target="_blank" rel="noopener noreferrer">
+      <title>Normalize translated candidate slots into the dense spectral node table</title>
       <g id="spectral-features">
         <rect id="spectral-features-box" x="650" y="658" width="155" height="96" class="box spectral feature"/>
         <text id="spectral-features-label-1" x="727.5" y="698.8" class="center">Slot</text>
         <text id="spectral-features-label-2" x="727.5" y="732.8" class="center">features</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L87-L118" target="_blank" rel="noopener noreferrer">
-      <title>Spectral-route prefix: teacher-forced input framing</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L95-L106" target="_blank" rel="noopener noreferrer">
+      <title>Spectral decoder input: reference tokens with BOS/EOS framing</title>
       <g id="spectral-prefix-port">
         <rect id="spectral-prefix-port-box" x="840" y="562" width="200" height="64" class="box port"/>
         <text id="spectral-prefix-port-label-1" x="940.0" y="588.0" class="center" style="font-size: 26px">Reference</text>
         <text id="spectral-prefix-port-label-2" x="940.0" y="616.0" class="center" style="font-size: 26px">prefix</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L132-L188" target="_blank" rel="noopener noreferrer">
-      <title>Spectral-route target distribution: sparse token supervision alignment</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
+      <title>Spectral training target: sparse token probabilities and EOS supervision</title>
       <g id="spectral-target-port">
         <rect id="spectral-target-port-box" x="1080" y="562" width="160" height="64" class="box port"/>
         <text id="spectral-target-port-label-1" x="1160.0" y="588.0" class="center" style="font-size: 26px">Target</text>
         <text id="spectral-target-port-label-2" x="1160.0" y="616.0" class="center" style="font-size: 26px">distribution</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L672-L798" target="_blank" rel="noopener noreferrer">
-      <title>Shared latent-conditioned causal token decoder</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
+      <title>Training decoder: conditioned layer loop and output token logits</title>
       <g id="spectral-decoder">
         <rect id="spectral-decoder-box" x="840" y="658" width="200" height="96" class="box shared"/>
         <text id="spectral-decoder-label-1" x="940.0" y="698.8" class="center">Conditioning</text>
@@ -213,8 +213,8 @@
     </g>
     <path id="spectral-features-to-sigreg" d="M 727.5 754 V 784" class="flow" data-from="spectral-features" data-to="spectral-sigreg"/>
     <path id="decoder-parameter-sharing" d="M 1040 408 H 1058 V 672 H 1040" class="sharing"/>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L112-L132" target="_blank" rel="noopener noreferrer">
-      <title>Single shared decoder instance used by both encoder routes</title>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L124-L126" target="_blank" rel="noopener noreferrer">
+      <title>Instantiate the single decoder shared by graph and spectral training routes</title>
       <text id="sharing-label-1" x="1080" y="505" class="note">Shared</text>
       <text id="sharing-label-2" x="1080" y="537" class="note">weights</text>
     </a>
