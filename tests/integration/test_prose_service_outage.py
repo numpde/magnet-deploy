@@ -546,6 +546,12 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                         self.assertTrue(any("failure_reason='http_status'" in event for event in events),
                                         "The outage must include a parent-classified HTTP refusal: " + repr(events))
                     finally:
+                        # A failing observation must not leave the peer in its
+                        # outage state or skip SDK retirement if draining fails.
+                        restored.set()
                         scenario.status.stop_event.set()
-                        await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 3)
-                        await endpoints.retire()
+                        try:
+                            await asyncio.wait_for(
+                                asyncio.gather(run, return_exceptions=True), 12)
+                        finally:
+                            await endpoints.retire()
