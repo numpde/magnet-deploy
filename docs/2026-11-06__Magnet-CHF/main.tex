@@ -227,10 +227,16 @@ implemented providers perform the scientific calculations.%
       Structure inference and \NMR prediction
     };
 
-    % Use node anchors so arrows stay centered and touch the boxes.
-    \draw[flow] (human.south) -- (human.south |- api.north);
-    \draw[flow] (agent.south) -- (agent.south |- api.north);
-    \draw[flow] (api.south) -- (providers.north);
+    % Separate arrows for requests (down) and responses (up).
+    % Keep the parallel paths centered below each client.
+    \coordinate (human-api) at (human.south |- api.north);
+    \coordinate (agent-api) at (agent.south |- api.north);
+    \draw[flow] ([xshift=-2mm]human.south) -- ([xshift=-2mm]human-api);
+    \draw[flow] ([xshift=2mm]human-api) -- ([xshift=2mm]human.south);
+    \draw[flow] ([xshift=-2mm]agent.south) -- ([xshift=-2mm]agent-api);
+    \draw[flow] ([xshift=2mm]agent-api) -- ([xshift=2mm]agent.south);
+    \draw[flow] ([xshift=-2mm]api.south) -- ([xshift=-2mm]providers.north);
+    \draw[flow] ([xshift=2mm]providers.north) -- ([xshift=2mm]api.south);
   \end{tikzpicture}
   \caption{%
     Access to the same analysis resources through the browser GUI
