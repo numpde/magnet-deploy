@@ -654,7 +654,7 @@ atom-wise formal-charge identities.
 %
 In the archived evaluation panels, 8/128 \NMRexp and 10/128 NMRBank
 reference inventories contain at least one nonzero formal-charge identity.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 For an unknown sample, the inventory must be supplied or constructed from
 reported composition and charge facts; the model does not infer it.
@@ -1082,7 +1082,7 @@ Of the \num{128} selected \NMRexp references, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
 structures with such notation, which does not imply that all accepted
 NMRBank molecules are achiral.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 % TODO (generalization and benchmarking): Audit training--evaluation
 % molecular overlap under both stereochemistry-sensitive and stereo-ignored
@@ -1206,7 +1206,7 @@ These graph-conditioned candidate-set outcomes are not independent
 Three \NMRexp references were recovered by the spectral route but not
 the graph route within ten draws; higher aggregate graph recovery
 is not a per-molecule upper bound.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 Counting successful, end-token-terminated graph draws instead gives
 completion-gated per-draw self-recovery of 796/1280 (\SI{62.2}{\percent})
@@ -1214,7 +1214,7 @@ on \NMRexp and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
 %
 This differs from the per-molecule ten-candidate any-hit measure
 (\S\ref{s:self-recovery}).%
-\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \begin{table}[htbp]
   \centering
@@ -1261,7 +1261,7 @@ recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
 These intervals describe nominal finite-panel precision, not
 uncertainty from training variation, reference errors or unmatched
 panel selection.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
 \paragraph*{What does molecule-aware supervision contribute?}
@@ -1426,6 +1426,11 @@ The paired-evaluation scripts and original per-sample reports are preserved
 at pinned revisions; a checked index gives the two report blob identities,
 sampling policies and independently recounted outcomes.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
+%
+A separate direct-field recount verified both original Git blob SHA-1
+identities and corroborated the stored candidate and panel statistics,
+without recomputing RDKit molecular identities.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
 the two original JSON report blobs in \NMRexp/NMRBank order,
