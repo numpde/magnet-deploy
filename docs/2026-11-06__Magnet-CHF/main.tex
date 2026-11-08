@@ -120,9 +120,10 @@ unassigned experimental \IH and \IC \NMR peak lists and a specified
 atom inventory.
 %
 The C, H and F in its name refer to carbon-13, proton and formula-derived
-composition. The model itself receives an atom inventory, not just a formula;
-in the evaluation, we derived it from reference structures, including
-atom-level formal charges that a formula does not determine.
+composition. The network receives an atom inventory rather than a
+molecular-formula field; in the evaluation, we derived this inventory
+from reference structures, including formal-charge identities that
+the formula alone does not determine.
 %
 During training, the \GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}
 supplies the distinct next-token choices that preserve the reference
@@ -547,7 +548,9 @@ States with identical sets of remaining token sequences can share the same
 continuation subgraph; agreement on the next token alone is insufficient.
 %
 Outgoing edges give next-token choices that preserve a route to the reference
-molecule, rather than merely valid \SMILES syntax.
+molecule, rather than merely valid \SMILES syntax. These choices are
+relative to the configured writer conventions and token inventory,
+not every conceivable \SMILES spelling.
 
 Randomized \SMILES training is an established way to expose a neural
 model to alternative serializations of the same molecule~\cite{ArusPous2019RandomizedSMILES}.
@@ -896,9 +899,9 @@ markers; softmax then gives the next-token distribution.%
 
   \caption{%
     Magnet-CHF architecture.
-    The graph and spectral routes train one shared decoder in separate
-    passes, using identical reference prefixes and next-token target
-    distributions. Repeated dashed input boxes denote the same supervision;
+    The reference-graph and peak-and-inventory routes train one shared
+    decoder in separate passes, using identical reference prefixes and
+    next-token target distributions. Repeated dashed input boxes denote the same supervision;
     the arrowless bracket denotes shared parameters, not feature exchange.
     \SIGReg acts separately on each encoder's features.
     Inference uses peak lists and a supplied atom inventory, without
@@ -1086,9 +1089,9 @@ our diagnostic instead tests molecular identity during free generation.
 Whether this predicts \NMR recovery or membership in the training distribution
 remains an empirical question.
 %
-A molecule recovered from its graph but missed from its spectra establishes that
-the decoder can generate the answer with graph-derived conditioning;
-it does not identify a unique cause of the spectral failure.
+Recovery from the reference graph but not from the peak-and-inventory
+input shows that the decoder can generate the molecule with graph-derived
+conditioning; it does not identify the cause of failure in the other route.
 %
 The paired-generation audit enables this comparison using the same reference
 molecules, decoder settings and per-molecule seeds for both encoder routes.%
@@ -1148,7 +1151,8 @@ when generated candidates carry stereochemical notation.%
 
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
-the graph and spectral routes on reference-derived prefixes.
+the reference-graph and peak-and-inventory routes on reference-derived
+prefixes.
 %
 Epoch summaries average batch-level position means weighted by the number
 of molecules, rather than pooling all token positions.%
@@ -1241,9 +1245,10 @@ Both measurements use prefixes drawn from reference \GRIMACE trajectories,
 not freely generated continuations.
 \subsubsection{Free generation and molecular recovery}
 
-In the ten-candidate generation audits, the \NMR-conditioned route recovered
-half the \NMRexp test panel by exact molecular identity, compared with about
-one quarter of the selected external NMRBank panel (\Tab{t:recovery}).
+In the ten-candidate generation audits, the peak-and-inventory route
+recovered half the \NMRexp test panel by exact molecular identity,
+compared with about one quarter of the selected external NMRBank panel
+(\Tab{t:recovery}).
 %
 Ignoring stereochemistry increased the recovered counts by eight and one,
 respectively.
