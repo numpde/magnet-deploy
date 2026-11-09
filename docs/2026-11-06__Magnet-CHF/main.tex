@@ -90,12 +90,26 @@ not accept the same evidence or return scores with the same meaning.
 A common execution interface preserves those distinctions, but does
 not by itself establish molecular identity.
 %
-Recent approaches span chemical-shift predictors, neural structure
-generators and spectrum-guided search~\cite{Jin2026NMRNet,Xu2026NMRPeak,Mirza2026SECS}.
+Earlier methods automate spectrum processing for candidate-structure
+verification~\cite{Howarth2020DP4AI}, assemble molecular graphs from
+routine one-dimensional \NMR~\cite{Huang2021NMRFramework}, or annotate
+molecular structures from \NMR data~\cite{Kim2023DeepSAT}.
 %
-NMRTrans already applies set-based spectral encoding to \NMR-conditioned
-\SMILES generation~\cite{Yang2026NMRTrans}, while NMRPeak combines several
-analysis functions within one system~\cite{Xu2026NMRPeak}.
+Transformer models have generated molecular structures from
+\IH/\IC spectra~\cite{Alberts2023TransformerNMR,Hu2024MultitaskNMR};
+generation conditioned on \IC spectra, formulas and fragments
+also predates this work~\cite{Yao2023CMGNet}.
+%
+A recent review covers the wider range of machine-learning applications
+to \NMR spectroscopy~\cite{Klukowski2025MachineLearningNMR}.
+%
+Recent methods span chemical-shift prediction~\cite{Jin2026NMRNet},
+set-based \NMR-conditioned \SMILES generation~\cite{Yang2026NMRTrans},
+multispectral structure generation~\cite{Priessner2026MultiSpectral},
+and spectrum-guided search~\cite{Xu2026NMRPeak,Mirza2026SECS}.
+%
+NMRPeak also combines several analysis functions within one
+system~\cite{Xu2026NMRPeak}.
 %
 The Hub instead provides common job and result interfaces for methods
 implemented and operated as independent providers.
@@ -495,7 +509,7 @@ raises a separate molecular-generation question: how should a decoder
 learn when several next-token choices preserve the same reference molecule?
 %
 \SMILES encode molecular structures by recording traversals of the molecular
-graph, including branches and ring closures.
+graph, including branches and ring closures~\cite{Weininger1988SMILES}.
 %
 Changing the starting atom or branch order can change the string without
 changing the molecule: \smiles{CCO} and \smiles{OCC} both represent ethanol.
@@ -555,7 +569,17 @@ relative to the configured writer conventions and token inventory,
 not every conceivable \SMILES spelling.
 
 Randomized \SMILES training is an established way to expose a neural
-model to alternative serializations of the same molecule~\cite{ArusPous2019RandomizedSMILES}.
+model to alternative serializations of the same molecule~\cite{Bjerrum2017SMILESEnumeration,ArusPous2019RandomizedSMILES}.
+%
+Other approaches learn jointly from multiple equivalent strings
+or by translating between molecular representations~\cite{Alperstein2023AllSMILES,Winter2019MolecularDescriptors}.
+%
+String-level models can nevertheless respond differently to
+identity-preserving changes of serialization~\cite{Ganeeva2024AMORE}.
+%
+Robust representations such as SELFIES address molecular validity
+of decoded strings, a different goal from enumerating valid continuations
+for one fixed reference molecule~\cite{Krenn2020SELFIES}.
 %
 The original \GRIMACE implementation built a prefix tree from sampled
 randomized \SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
@@ -1201,8 +1225,8 @@ historical candidate order.%
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
 %
-The archived comparator uses RDKit, a cheminformatics toolkit, to parse
-candidate strings into molecules. It adds explicit hydrogens before
+The archived comparator uses RDKit, a cheminformatics toolkit~\cite{RDKit},
+to parse candidate strings into molecules. It adds explicit hydrogens before
 computing registration hashes,
 using \texttt{RegistrationHash.HashScheme} with \texttt{ALL\_LAYERS}
 for exact identity and \texttt{STEREO\_INSENSITIVE\_LAYERS}
