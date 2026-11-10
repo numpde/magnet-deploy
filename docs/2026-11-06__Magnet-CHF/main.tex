@@ -156,6 +156,17 @@ Both encoder routes condition the same decoder during training on
 reference-derived prefixes; their feature tables need not coincide
 (\S\ref{s:magnet-chf}).
 
+Magnet-CHF is one implementation of a broader approach: learning
+\NMR-conditioned molecular generation from alternative \SMILES
+continuations that preserve molecular identity.
+%
+Its shared-decoder architecture, reference-derived inventory inputs,
+staged training schedule and vocabulary-masked sampling characterize
+this checkpoint, not an established optimal realization.
+%
+Their individual contributions and performance with evidence available
+for unknown samples require separate evaluation.
+
 We evaluated the retained checkpoint on separate 128-molecule
 \NMRexp test and external NMRBank panels.
 %
