@@ -10,14 +10,14 @@
 \documentclass[10pt,notitlepage,oneside,dvipsnames]{article}
 
 \input{preamble}
+\input{z-todomech}
 
 % ---------- Manuscript ----------
 \title{\Large NMR Hub and Magnet-CHF:\\
   computational \NMR workflows and molecular structure generation}
 % Match protein-pharm: put the dynamic date in the right-aligned author footnote,
 % not as a separate line below the title.
-% TODO (authorship): Confirm authors, affiliations and correspondence with
-% the contributors before submission; do not infer this metadata from code.
+\TODO{Author decision: confirm author list, affiliations and correspondence with each contributor before submission.}
 \author{[Authors to be finalized]%
   \thanks{[Affiliations and correspondence to be finalized]\hfill\textcolor{gray}{\today}}}
 \date{}
@@ -31,6 +31,7 @@
 }
 \maketitle
 \thispagestyle{empty}
+\TODO{Author decision: finalize the author and correspondence placeholders above.}
 
 \begin{abstract}
   We present the NMR Hub, which provides common interfaces for computational
@@ -126,8 +127,12 @@ execution attempts and returned results share one interface, while the
 scientific input requirements and meaning of a result remain
 provider-specific (\S\ref{s:platform}).
 %
-This separation allows researchers to inspect multiple methods without
+The separation of common execution from provider-specific scientific
+requirements is deliberate: it makes different methods accessible without
 treating their outputs as interchangeable evidence.
+%
+Evidence-aware combinations of those methods remain a separate goal,
+not an evaluated capability of this Hub release.
 
 We also present Magnet-CHF, a molecular generator conditioned on
 unassigned experimental \IH and \IC \NMR peak lists and a specified
@@ -269,6 +274,9 @@ molecule--spectrum relationship (\Tab{t:platform-analyses}).
 Availability is conditional on the selected Project and running
 providers; the table describes implemented offerings, not a claim that
 all are continuously online.
+%
+The integrations vary in scientific scope and maturity; inclusion does not
+establish equivalent validation or rights to redistribute model artifacts.
 
 % Float this wide table independently and rotate its PDF page for reading.
 % XeLaTeX/dvipdfmx: the special travels with the float to its eventual page.
@@ -347,7 +355,10 @@ artifacts was verified here. The inspected Magnet implementation sources
 do not state licences for the provider code or trained models.
 The deployed E01/E02 descriptions identify their \NMRexp training
 data as CC BY 4.0~\cite[Files, v2]{Wang2025NMRexpData}; this does not
-establish a licence for trained model parameters.%
+establish a licence for trained model parameters.
+%
+\TODO{Action: resolve the source-code and checkpoint licensing uncertainties
+for integrated providers before making redistribution claims.}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
 
@@ -471,7 +482,11 @@ measurements as missing.
 %
 The input policy uses zero formal charge where no atom charge was
 reported; it does not infer the internal distribution of formal charges
-from a molecular formula.%
+from a molecular formula.
+%
+This is a provisional interpretation rule, not evidence that a charge
+assignment is chemically correct; unknown assignments require explicit
+treatment before they can be used as established input facts.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
 The recovery experiments in \S\ref{s:results} bypassed the deployed
@@ -486,8 +501,15 @@ chemical correctness. Historical candidate ordering has a separate
 scoring limitation (\S\ref{s:evaluation}). SECS combines retrieval and
 refinement criteria in its scores.
 %
+\TODO{Experiment: verify ranking and evaluate uncertainty calibration
+separately from token likelihood and candidate-set recovery.}
+%
 We therefore cannot interpret scores from different workflows
 as comparable confidence values.
+%
+A future evidence-aware workflow would need to preserve input provenance,
+method-specific score semantics and any unresolved ambiguities; the shared
+execution API alone does not provide that validation.
 %
 A researcher or software agent may submit candidates from a structure-inference
 Job to a forward predictor for further examination, but the
@@ -496,11 +518,7 @@ perform a validated cross-provider consensus.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
-% TODO (worked Hub example): Document one complete, reproducible user-like
-% submission and its interpreted scientific inputs, compatible provider
-% methods, returned outputs and limits of comparison. Supply an accessible
-% deployment or demonstrator; do not substitute a hypothetical job trace.
-%
+\TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}
 \section{\GRIMACE: \SMILES continuations from molecular graphs}
 \label{s:grimace}
 
@@ -603,9 +621,16 @@ and earlier training already used its per-prefix probability tables
 as distributional targets.%
 \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
 %
-Magnet-CHF assigns equal target probability to each distinct next token
-and zero to the remaining vocabulary tokens, without using suffix frequencies
-or writer-branch counts.
+Representing alternative continuations that preserve molecular identity
+is the design principle. The probability law used to supervise them is a
+separate modeling choice.
+%
+For this checkpoint, Magnet-CHF assigns equal target probability to each
+distinct next token and zero to the remaining vocabulary tokens, without
+using suffix frequencies or writer-branch counts.
+%
+Uniform local weights have not been established as optimal for molecular
+recovery.
 %
 For a reference molecule $M$ and nonterminal prefix $p$, let $A(M,p)$
 be the distinct next-token choices. The target $q(t\mid M,p)$ equals
@@ -698,6 +723,9 @@ extracted from \about{\SI{200}{\k}} Supporting Information files from
 %
 The source is the October 2025 v2 release~\cite[Files, v2]{Wang2025NMRexpData}; inputs are
 reported peak annotations, not raw acquisitions or sampled spectral traces.
+%
+Using extracted annotations makes this a model of reported experimental
+features, not of the full raw acquisition and processing workflow.
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L264-L292}
 %
 We group parsed records by canonical isomeric \SMILES, retaining specified
@@ -715,12 +743,22 @@ For each molecule, a reproducible hash ranking selects one record per nucleus;
 the ranking changes with the training epoch, while evaluation uses fixed choices.
 %
 The selections are matched by molecular identity, not experimental
-acquisition: they need not share a source document or solvent.%
+acquisition: they need not share a source document or solvent.
+%
+This is a provisional data-construction policy, not an assumption that
+independently recorded spectra form one experimentally coherent measurement.
+%
+\TODO{Experiment: compare independent and experimentally matched \IH/\IC
+record selection, retaining source and solvent provenance, to measure
+effects on recovery and coverage.}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
 During training and evaluation, we derive the atom inventory from the
 reference structure. It specifies counts by element, isotope and formal charge,
 without connectivity or attached ordinary-hydrogen counts.
+%
+This reference-derived inventory is a provisional evaluation input, not a
+verified description of the information available for an unknown sample.
 %
 A molecular formula and net charge do not generally determine these
 atom-wise formal-charge identities.
@@ -736,12 +774,7 @@ We have not evaluated the effect of replacing reference-derived identities
 with only the information available from an ordinary molecular formula.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
-% TODO (input fidelity): Re-evaluate both panels using atom inventories
-% constructible from ordinary molecular formulas and explicitly reported charge
-% evidence, following the deployed interpretation policy. Hold the checkpoint,
-% peaks and decoding fixed; count inventory mismatches/unrepresentable cases
-% and report exact and stereo-ignored recovery, separately for references
-% containing nonzero formal-charge identities.
+\TODO{Experiment: repeat both panels with inventories constructible from reported formulas and charge evidence; hold the model, peaks and decoding fixed, and report failures by charge ambiguity.}
 
 \subsubsection{Peak features and numerical preprocessing}
 
@@ -781,7 +814,14 @@ Interval widths use root-mean-square scaling without centering.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
 %
 Missing and invalid fields use separate learned vectors. Absent coupling
-positions contribute zero.%
+positions contribute zero.
+%
+Keeping missing, invalid and absent measurements distinct is intentional;
+the numerical cutoffs and eight-coupling capacity are choices of the
+evaluated configuration, not established universal limits.
+%
+\TODO{Experiment: quantify annotation and preprocessing errors, including
+the effect of missing, invalid and absent fields and the chosen numeric bounds.}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 
 \subsection{Model architecture and conditioning}
@@ -853,7 +893,10 @@ cross-attention~\cite[\S3.1]{Jaegle2021Perceiver}, but here the slots also recei
 atom-inventory information.
 %
 All 80 slots remain active; slot capacity is distinct from the 32-atom
-training limit.%
+training limit.
+%
+These are capacities of the evaluated checkpoint, not intrinsic size
+limits of graph-informed molecular generation.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
 We project the slot outputs to 64 dimensions and apply root-mean-square
@@ -978,16 +1021,14 @@ this penalty.%
 For each encoder pass, we average both terms over supervised positions
 in the batch and add them with equal weights.
 %
-We also weight graph-conditioned and \NMR-conditioned decoder losses equally.%
+We also weight graph-conditioned and \NMR-conditioned decoder losses equally.
+%
+The uniform target weights, additional off-support penalty and loss
+balance are experimental choices; their independent benefits have not
+been established.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
-% TODO (GRIMACE control): Under matched prefixes, molecule splits,
-% architectures, update and candidate budgets, compare full-distribution
-% targets with one-hot targets sampled from those same distributions. Ablate
-% the additional off-support penalty separately; report recovery, optimization
-% variability over independent seeds and computational cost. Predeclare
-% validation-based checkpoint selection and record the full training schedule
-% so all matched experiments have auditable exposure.
+\TODO{Experiment: compare full-distribution targets with matched sampled one-hot targets and ablate the off-support penalty; control prefixes, training exposure, seeds and candidate budgets.}
 
 \subsubsection{Structural reference and regularization}
 
@@ -995,8 +1036,10 @@ The graph branch trains the shared decoder to reconstruct reference
 molecules from connectivity. The peak-and-inventory branch uses the
 same token targets without that connectivity.
 %
-Whether graph-conditioned training improves the latter branch remains
-untested against a matched single-route model.
+A common decoder is a deliberate means of providing the same generation
+task to both encoders. Whether the auxiliary graph-conditioned route
+improves the spectral route remains untested against a matched single-route
+model.
 
 Unlike I-JEPA~\cite[\S3]{Assran2023IJEPA}, the two branches share
 a supervised decoder rather than a representation-prediction objective.
@@ -1014,10 +1057,7 @@ This distributional regularization does not align individual molecule--spectrum 
 A related structural-reference strategy appears in DiffNMR, which contrastively
 aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang2025DiffNMR}.
 
-% TODO (joint-training control): Compare the joint graph/spectral training
-% route against spectral-only training with matched spectral examples, updates,
-% decoder capacity and evaluation. Isolate the effect of graph-conditioned
-% reconstruction from the effects of regularization and additional compute.
+\TODO{Experiment: compare joint graph/spectral training against spectral-only training at matched spectral exposure, updates, decoder capacity and evaluation budget.}
 
 \subsubsection{Training procedure}
 
@@ -1036,6 +1076,9 @@ do not denote fractions of the final eligible cohort.
 We carried the full-population model weights into the subset stages;
 at each continuation, we loaded the current model weights into a fresh optimizer.
 %
+The changing subsets and optimizer resets describe the training history,
+not a validated or recommended training schedule.
+%
 The final continuation emitted \about{\SI{410}{\k}} training and
 \about{\SI{100}{\k}} validation examples in one epoch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L309-L317}
@@ -1053,6 +1096,12 @@ molecule by molecule.%
 %
 Each example contributes one writer trajectory capped at 255 tokens,
 with truncated sequences lacking an end-token target.
+%
+The length cap limits this training run; it does not establish which
+sequence length is adequate for larger or more complex molecules.
+%
+\TODO{Experiment: characterize recovery and truncation as molecule size and
+sequence length increase; evaluate consistent training and inference limits.}
 %
 The final continuation used Muon for selected matrix parameters and
 AdamW for the remainder; exact optimizer settings are retained in the
@@ -1078,6 +1127,12 @@ enforce the reference writer's next-token choices.%
 %
 Neither this mask nor end-token termination establishes \SMILES validity
 or agreement with the atom inventory.
+%
+Chemically constrained generation would have to use the evidence available
+for an unknown structure, not the reference-specific \GRIMACE writer.
+%
+\TODO{Experiment: compare unconstrained decoding with grammar, valence and
+inventory-aware constraints; measure validity, recovery, diversity and cost.}
 
 \subsubsection{Molecular self-recovery}
 \label{s:self-recovery}
@@ -1156,6 +1211,9 @@ source-row selection checksum identify the material used.%
 %
 The two panels therefore differ in selection criteria as well as source.
 %
+They are descriptive checkpoint audits, not a controlled benchmark of
+source effects or out-of-distribution generalization.
+%
 Of the \num{128} selected \NMRexp references, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
 structures with such notation. This does not establish achirality,
@@ -1163,12 +1221,7 @@ nor does it force exact and stereo-ignored comparisons to agree
 when generated candidates carry stereochemical notation.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
-% TODO (generalization and benchmarking): Audit training--evaluation
-% molecular overlap under both stereochemistry-sensitive and stereo-ignored
-% identities, and repeat recovery on demonstrably disjoint cases. Construct
-% panels with matched eligibility, molecular size and peak-annotation coverage;
-% compare candidate recovery against relevant alternative methods using the
-% same cases, input information, identity rules and candidate budgets.
+\TODO{Experiment: measure leakage under stereo-sensitive and stereo-ignored identities, construct matched test panels, and compare other methods with equal inputs and candidate budgets.}
 
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
@@ -1209,18 +1262,9 @@ historical candidate order.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 %
-% TODO (clean ranking evaluation): Fix the non-beam transition-score
-% aggregation to ignore padding positions after the end-token (without multiplying 0 by
-% negative infinity). Verify mixed-length cases against manual scores.
-% Then rerun and archive scored candidate sets, explicitly distinguishing
-% ranking k candidates from a ten-draw pool versus generation with k draws.
-% Do not restore k<10 figures from the historically ordered JSON reports.
+\TODO{Action: correct historical non-beam transition-score aggregation, verify mixed-length cases, regenerate ranked pools and distinguish reranking ten draws from generating fewer candidates.}
 
-% TODO (spectral information baseline): Train and evaluate a matched
-% inventory-only baseline with peak information withheld, not merely masked
-% at inference in the existing model. Use the same data partitions, candidate
-% budgets and identity criteria to measure the incremental contribution of
-% the reported NMR peaks over the supplied atom inventory.
+\TODO{Experiment: train an inventory-only baseline with the same inventory representation, training exposure and candidate budget to isolate the information contributed by peaks.}
 
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
@@ -1235,11 +1279,7 @@ when stereochemistry is ignored.%
 %
 The report provenance does not record the runtime RDKit version.
 %
-% TODO (identity reproducibility): Determine the historical RDKit runtime
-% version if recoverable. For independent validation, pin the RDKit release,
-% recompute reference/candidate identity from stored structures, and
-% distinguish any new comparisons from the archived match flags.
-%
+\TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
 Repeated structures consume draw slots; duplicate or invalid outputs are
 not replaced.
 %
@@ -1449,6 +1489,13 @@ Stereo-sensitive recovery therefore does not by itself demonstrate
 absolute-stereochemistry determination; stereo-ignored recovery measures
 a different target.
 %
+An evidence-aware result should preserve unresolved stereochemical
+alternatives rather than assert distinctions unsupported by its inputs.
+%
+\TODO{Experiment: evaluate stereochemical identification separately on
+cases with discriminating evidence, and report unresolved alternatives
+where the supplied observations cannot distinguish them.}
+%
 Reference structures may also contain extraction errors.
 %
 In the NMRexp authors' 300-entry manual audit, 98\% of molecular
@@ -1490,11 +1537,43 @@ and a separately evaluated, inventory-conditioned molecular generator;
 the scientific accuracy of the entire submission-to-result workflow
 remains an independent evaluation task.
 
-% TODO (end-to-end validation): Test the deployed text-to-inventory and
-% peak-interpretation workflow through the provider on held-out, user-like
-% submissions. Compare interpreted inputs with verified prepared inputs;
-% report interpretation failures and final molecular recovery separately,
-% without treating model-only recovery as service accuracy.
+\subsection{Toward reliable molecular structure elucidation}
+\label{s:outlook}
+
+Several commitments can be separated from the present implementation.
+A scientific inference input should be traceable to experimental
+observations, with ambiguities kept distinct from known facts.
+Candidate molecular identity must be evaluated independently of the
+particular \SMILES strings generated. Combining methods through one
+interface must preserve their scientific input requirements and
+the meaning of their outputs.
+
+The current checkpoint is one provisional realization of these
+principles. It learns from extracted peak annotations and reference-derived
+atom inventories, pairs spectra by molecular identity, and generates a
+fixed-size pool without molecule-specific validity constraints.
+Its architecture, loss weights and sequence limits have not been shown
+to be optimal. In particular, a molecularly faithful training target
+does not guarantee chemically valid inference.
+
+For structure elucidation of an unknown sample, a desirable workflow
+would use only reported or independently inferred composition information,
+preserve spectral provenance, and distinguish unsupported stereochemical
+choices. Constraints on candidate generation and methods for ranking
+or quantifying uncertainty should be evaluated for recovery, diversity,
+calibration and computational cost, not accepted as improvements in advance.
+
+The Hub offers a common execution boundary today. Scientifically
+meaningful combinations of provider outputs would additionally require
+compatible evidence descriptions, traceable transformations and validation
+of the combined workflow. These goals do not turn the present Hub into
+a validated consensus engine.
+%
+\TODO{Author decision: specify which evidence-aware composition and
+uncertainty capabilities belong to the Hub's planned scope, rather than
+presenting them as currently implemented.}
+
+\TODO{Experiment: evaluate the deployed interpretation and provider workflow on held-out user-like submissions, reporting input parsing, inference accuracy and service failures separately.}
 
 \section*{Reproducibility and availability}
 
@@ -1535,6 +1614,10 @@ It can be run without model weights or a GPU once the reports have been obtained
 It verifies the input report blobs and aggregates their recorded results;
 it does not independently recompute RDKit molecular identity, regenerate
 candidates or reproduce training. These are separate levels of reproducibility.
+%
+A future reproduction package should support independent identity
+comparisons and candidate generation in addition to aggregate recounting;
+a separately repeatable training procedure is a further requirement.
 
 At present, the cited Magnet training and archived evaluation repositories,
 and the Hub's GUI and API implementation repositories, are private.
@@ -1547,36 +1630,26 @@ The recorded seeds and settings describe historical evaluation runs;
 we have not established bit-exact model inference or retraining of
 the historical checkpoint.
 
-% TODO (independent reproduction): Make the evaluated checkpoint,
-% inference/training code, numerical normalizer, token inventory, original
-% per-sample JSON reports, panel selection records, seeds and run instructions
-% accessible publicly or through a documented controlled-access process.
-% Verify the reported candidate statistics and inference outcomes from a
-% clean environment; separately verify RDKit identity computation, record
-% exact dependency versions and the checkpoint-selection rule, and state
-% which historical training artifacts cannot be reconstructed.
+\TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, panel selections, seeds and instructions through a documented access route; validate inference and identity independently.}
 
 \section*{Declarations}
 
 \paragraph*{Acknowledgements}
-\textcolor{gray}{[To be completed after confirming non-author contributions.]}
+\TODO{Author decision: confirm non-author contributions and acknowledgements.}
 
 \paragraph*{Funding}
-\textcolor{gray}{[Funding sources, grant identifiers, and funder roles to be confirmed.]}
+\TODO{Author decision: confirm funding sources, grant numbers and funder
+roles, or state explicitly that no funding applies.}
 
 \paragraph*{Author contributions}
-\textcolor{gray}{[Contributor roles to be agreed after the author list is finalized.]}
+\TODO{Author decision: agree contributor roles after finalizing authorship.}
 
 \paragraph*{Competing interests}
-\textcolor{gray}{[Each author must confirm any competing interests before submission.]}
+\TODO{Author decision: obtain a competing-interests declaration from every author.}
 
 % The reproducibility and availability section above already covers data and
 % code access; do not duplicate it in the declarations.
-% TODO (final production check): Compile the complete manuscript with
-% XeLaTeX/Biber and inspect the rendered PDF, especially the sideways table,
-% float placement, architecture-figure legibility, long digests/URLs,
-% equations, end-matter placeholders, and the references page break.
-% Source-level reference checks do not establish page/layout correctness.
+\TODO{Action: compile with XeLaTeX/Biber and inspect the entire PDF, especially the sideways table, figures, floats, links, declarations and bibliography.}
 \clearpage
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
