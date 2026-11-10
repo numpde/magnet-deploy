@@ -1,2 +1,2 @@
-provider-core==0.6.8 \
-    --hash=sha256:f8427e760da5f8f9c0698e8a339a31dda3fcb3f0934354b6f2e36081ff8d96d4
+provider-core==0.6.9 \
+    --hash=sha256:59ff3a063502bcd629c5fe37512625bd75bcb18c2e714feec83274bcb6f0b673
