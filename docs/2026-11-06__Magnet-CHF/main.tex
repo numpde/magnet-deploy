@@ -90,25 +90,25 @@ A common execution interface preserves those distinctions, but does
 not by itself establish molecular identity.
 %
 Earlier methods automate spectrum processing for candidate-structure
-verification~\cite{Howarth2020DP4AI}, assemble molecular graphs from
-routine one-dimensional \NMR~\cite{Huang2021NMRFramework}, or annotate
-molecular structures from \NMR data~\cite{Kim2023DeepSAT}.
+verification~\cite{Howarth-2020-DP4AI}, assemble molecular graphs from
+routine one-dimensional \NMR~\cite{Huang-2021-NMRFramework}, or annotate
+molecular structures from \NMR data~\cite{Kim-2023-DeepSAT}.
 %
 Transformer models have generated molecular structures from
-\IH/\IC spectra~\cite{Alberts2023TransformerNMR,Hu2024MultitaskNMR};
+\IH/\IC spectra~\cite{Alberts-2023-TransformerNMR,Hu-2024-MultitaskNMR};
 generation conditioned on \IC spectra, formulas and fragments
-also predates this work~\cite{Yao2023CMGNet}.
+also predates this work~\cite{Yao-2023-CMGNet}.
 %
 A recent review covers the wider range of machine-learning applications
-to \NMR spectroscopy~\cite{Klukowski2025MachineLearningNMR}.
+to \NMR spectroscopy~\cite{Klukowski-2025-MachineLearningNMR}.
 %
-Recent methods span chemical-shift prediction~\cite{Jin2026NMRNet},
-set-based \NMR-conditioned \SMILES generation~\cite{Yang2026NMRTrans},
-multispectral structure generation~\cite{Priessner2026MultiSpectral},
-and spectrum-guided search~\cite{Xu2026NMRPeak,Mirza2026SECS}.
+Recent methods span chemical-shift prediction~\cite{Jin-2026-LiteratureShifts},
+set-based \NMR-conditioned \SMILES generation~\cite{Yang-2026-NMRTrans},
+multispectral structure generation~\cite{Priessner-2025-MMST},
+and spectrum-guided search~\cite{Xu-2026-CrossModalNMR,Mirza-2026-SECS}.
 %
 NMRPeak also combines several analysis functions within one
-system~\cite{Xu2026NMRPeak}.
+system~\cite{Xu-2026-CrossModalNMR}.
 %
 The Hub instead provides common job and result interfaces for methods
 implemented and operated as independent providers.
@@ -142,7 +142,7 @@ molecular-formula field; in the evaluation, we derived this inventory
 from reference structures, including formal-charge identities that
 the formula alone does not determine.
 %
-During training, the \GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}
+During training, the \GRIMACE writer~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}
 supplies the distinct next-token choices that preserve the reference
 molecule at each prefix; the target is not limited to the sampled token
 (\S\ref{s:grimace}).
@@ -196,7 +196,7 @@ browser-based GUI; programmatic clients use its signed HTTP API.
 %
 It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
-biomolecular NMR data deposition~\cite{Maciejewski2026NMRhub}.
+biomolecular NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
 %
 The service described here instead connects independently implemented
 computational molecular-analysis providers.
@@ -303,7 +303,7 @@ establish equivalent validation or rights to redistribute model artifacts.
     \addlinespace[3pt]
     NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
       conformers & Atom-resolved \IH/\IC chemical shifts &
-      \cite{Jin2026NMRNet} &
+      \cite{Jin-2026-LiteratureShifts} &
       \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Code: MIT};
       \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoints: not established} \\
     Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
@@ -321,16 +321,16 @@ establish equivalent validation or rights to redistribute model artifacts.
       \IH/\IC peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} &
       Not stated in inspected sources \\
     NMRPeak HF & Molecular formula and \IH peak annotations &
-      Candidate \SMILES & \cite{Xu2026NMRPeak} &
+      Candidate \SMILES & \cite{Xu-2026-CrossModalNMR} &
       \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
       \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
     NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
-      Candidate \SMILES & \cite{Xu2026NMRPeak} &
+      Candidate \SMILES & \cite{Xu-2026-CrossModalNMR} &
       \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
       \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
     SECS & Dense \IH spectrum and molecular formula &
       Ranked candidate \SMILES and search evidence &
-      \cite{Mirza2026SECS} &
+      \cite{Mirza-2026-SECS} &
       \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{File: AGPLv3};
       \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{metadata: MIT} (conflict) \\
     \bottomrule
@@ -363,7 +363,7 @@ and MIT in its package metadata; no licence for its external model
 artifacts was verified here. The inspected Magnet implementation sources
 do not state licences for the provider code or trained models.
 The deployed E01/E02 descriptions identify their \NMRexp training
-data as CC BY 4.0~\cite[Files, v2]{Wang2025NMRexpData}; this does not
+data as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData}; this does not
 establish a licence for trained model parameters.
 %
 \TODO{Action: resolve the source-code and checkpoint licensing uncertainties
@@ -386,7 +386,7 @@ in development.%
 
 The NMRNet++ provider uses released models for atom-resolved
 chemical-shift prediction from supplied three-dimensional structures,
-or from conformers generated from \SMILES~\cite{Jin2026NMRNet}.
+or from conformers generated from \SMILES~\cite{Jin-2026-LiteratureShifts}.
 %
 The NMRNet++ provider predicts each supplied coordinate record
 separately, without averaging over conformers.%
@@ -394,7 +394,7 @@ separately, without averaging over conformers.%
 %
 NMRPeak offers formula-conditioned structure inference with
 \IH peaks alone (HF) or with \IH and \IC peaks (CHF),
-using a distinct trained method~\cite{Xu2026NMRPeak}.
+using a distinct trained method~\cite{Xu-2026-CrossModalNMR}.
 %
 Its provider admits structured inputs and can interpret free-form
 submission text; it does not issue a calibrated identification
@@ -405,7 +405,7 @@ SECS uses a dense proton spectrum from supported processed-spectrum
 or free-induction-decay formats, together with formula evidence.
 %
 It retrieves initial molecular candidates from an index and refines
-them by a graph genetic algorithm~\cite{Mirza2026SECS}.
+them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
 %
 Its current \NMR API offering does not expose every spectroscopy
 modality described by the original method.%
@@ -536,7 +536,7 @@ raises a separate molecular-generation question: how should a decoder
 learn when several next-token choices preserve the same reference molecule?
 %
 \SMILES encode molecular structures by recording traversals of the molecular
-graph, including branches and ring closures~\cite{Weininger1988SMILES}.
+graph, including branches and ring closures~\cite{Weininger-1988-SMILES}.
 %
 Changing the starting atom or branch order can change the string without
 changing the molecule: \smiles{CCO} and \smiles{OCC} both represent ethanol.
@@ -548,14 +548,14 @@ This representation is called \GRIMACE
 (graph representation integrating multiple alternate chemical equivalents).
 %
 Conceptually, a directed acyclic word graph represents the possible
-\SMILES strings of a reference molecule as token-labelled paths~\cite{Andreev2025NMR}.
+\SMILES strings of a reference molecule as token-labelled paths~\cite{Andreev-2025-NMRTransformers}.
 %
 The writer need not materialize this entire graph: we use its allowed
 next-token choices to construct training targets.
 
 \subsection{Tokens and prefixes}
 
-In \texttt{grimace-py}~\cite{GrimacePy}, a token is the text emitted by one
+In \texttt{grimace-py}~\cite{RA-2026-GrimacePy}, a token is the text emitted by one
 writer step; token boundaries follow writer operations rather than learned
 subword segmentation.
 %
@@ -596,24 +596,24 @@ relative to the configured writer conventions and token inventory,
 not every conceivable \SMILES spelling.
 
 Randomized \SMILES training is an established way to expose a neural
-model to alternative serializations of the same molecule~\cite{Bjerrum2017SMILESEnumeration,ArusPous2019RandomizedSMILES}.
+model to alternative serializations of the same molecule~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
 %
 Other approaches learn jointly from multiple equivalent strings
-or by translating between molecular representations~\cite{Alperstein2023AllSMILES,Winter2019MolecularDescriptors}.
+or by translating between molecular representations~\cite{Alperstein-2023-AllSMILES,Winter-2019-MolecularDescriptors}.
 %
 String-level models can nevertheless respond differently to
-identity-preserving changes of serialization~\cite{Ganeeva2024AMORE}.
+identity-preserving changes of serialization~\cite{Ganeeva-2024-AMORE}.
 %
 Robust representations such as SELFIES address molecular validity
 of decoded strings, a different goal from enumerating valid continuations
-for one fixed reference molecule~\cite{Krenn2020SELFIES}.
+for one fixed reference molecule~\cite{Krenn-2020-SELFIES}.
 %
 The original \GRIMACE implementation built a prefix tree from sampled
-randomized \SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
+randomized \SMILES and merged identical suffix subgraphs~\cite{Andreev-2025-NMRTransformers}.
 %
 Here, \texttt{grimace-py} computes next-token choices and successor
 states from the molecular graph on demand, without enumerating complete
-serializations~\cite{GrimacePy}.
+serializations~\cite{RA-2026-GrimacePy}.
 %
 At a given prefix, different atom traversals may emit the same next token.
 %
@@ -691,7 +691,7 @@ Equal next-token probabilities thus do not make complete strings equally likely.
     \end{tabular}
     \caption{%
         Four \texttt{grimace-py} serializations of ethanol, with
-        hydrogens and single bonds implicit~\cite{GrimacePy}.
+        hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
         Each box contains one token.
         Probabilities follow the token order shown.
         The last column weights the four complete strings equally.
@@ -728,9 +728,9 @@ The encoder outputs are not concatenated.%
 
 We use \NMRexp, a collection of 3.37 million experimental \NMR records
 extracted from \about{\SI{200}{\k}} Supporting Information files from
-2010--2024~\cite[Data Records]{Wang2025NMRexp}.
+2010--2024~\cite[Data Records]{Wang-2025-NMRexp}.
 %
-The source is the October 2025 v2 release~\cite[Files, v2]{Wang2025NMRexpData}; inputs are
+The source is the October 2025 v2 release~\cite[Files, v2]{Wang-2025-NMRexpData}; inputs are
 reported peak annotations, not raw acquisitions or sampled spectral traces.
 %
 Using extracted annotations makes this a model of reported experimental
@@ -846,7 +846,7 @@ recovery by the shared decoder, not structure elucidation from \NMR.
 
 The graph neural network (\GNN) updates each atom's representation from
 its bonded neighbours and bond features, using four residual, edge-aware
-graph-isomorphism layers~\cite{Hu2020Pretraining}.%
+graph-isomorphism layers~\cite{Hu-2020-Pretraining}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
 %
 We project atom and bond inputs to 64 dimensions.
@@ -881,10 +881,10 @@ corresponding feature rows, while their chemical shifts remain explicit inputs.
 The encoder masks padding rows in attention.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
 %
-This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{Lee2019SetTransformer}.
+This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{Lee-2019-SetTransformer}.
 %
 NMRTrans also encodes experimental peaks as sets, but processes the two nuclei
-in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang2026NMRTrans}.
+in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
 
 We initialize 80 candidate slots from learned element, isotope,
 formal-charge and slot embeddings; the slots attend to the contextual
@@ -899,7 +899,7 @@ table and a feed-forward update.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
 %
 This resembles the Perceiver's fixed-size latent array reading an input through
-cross-attention~\cite[\S3.1]{Jaegle2021Perceiver}, but here the slots also receive
+cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver}, but here the slots also receive
 atom-inventory information.
 %
 All 80 slots remain active; slot capacity is distinct from the 32-atom
@@ -928,7 +928,7 @@ training and inference routes.
 
 \subsubsection{Shared decoder}
 
-The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani2017Attention} with
+The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll} with
 96-dimensional token embeddings and four attention heads per layer.
 %
 Causal self-attention combines representations across the entire prefix,
@@ -1051,21 +1051,21 @@ task to both encoders. Whether the auxiliary graph-conditioned route
 improves the spectral route remains untested against a matched single-route
 model.
 
-Unlike I-JEPA~\cite[\S3]{Assran2023IJEPA}, the two branches share
+Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA}, the two branches share
 a supervised decoder rather than a representation-prediction objective.
 %
 We jointly optimize both encoders and the decoder; no active loss requires
 paired graph and spectral feature vectors to coincide.
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
 %
-We apply \SIGReg~\cite[\S4]{Balestriero2025LeJEPA} separately to each branch's
+We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA} separately to each branch's
 node features to encourage an isotropic Gaussian distribution.
 %
 This distributional regularization does not align individual molecule--spectrum pairs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 %
 A related structural-reference strategy appears in DiffNMR, which contrastively
-aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang2025DiffNMR}.
+aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
 
 \TODO{Experiment: compare joint graph/spectral training against spectral-only training at matched spectral exposure, updates, decoder capacity and evaluation budget.}
 
@@ -1169,7 +1169,7 @@ reproduced, rather than merely whether any of several attempts succeeds.
 The aggregate rate does not establish a boundary of reconstructible
 molecular space.
 %
-Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg2026ChemicalSpace};
+Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
 our diagnostic instead tests molecular identity during free generation.
 %
 Whether this predicts \NMR recovery or membership in the training distribution
@@ -1199,7 +1199,7 @@ stereochemistry.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
 We derived the external NMRBank panel from the NMRExtractor
-dataset~\cite{Wang2025NMRExtractor}, using the pinned source archive
+dataset~\cite{Wang-2025-NMRExtractor}, using the pinned source archive
 of 156621 \SMILES records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
@@ -1279,7 +1279,7 @@ historical candidate order.%
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
 %
-The archived comparator uses RDKit, a cheminformatics toolkit~\cite{RDKit},
+The archived comparator uses RDKit, a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
 to parse candidate strings into molecules. It adds explicit hydrogens before
 computing registration hashes,
 using \texttt{RegistrationHash.HashScheme} with \texttt{ALL\_LAYERS}
@@ -1510,7 +1510,7 @@ Reference structures may also contain extraction errors.
 %
 In the NMRexp authors' 300-entry manual audit, 98\% of molecular
 skeletons were correct, while stereochemistry was correct for 72/87
-single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang2025NMRexp}.
+single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang-2025-NMRexp}.
 %
 These figures are properties of that separate audit, not error-rate
 estimates for the two evaluation panels used here.
@@ -1595,7 +1595,7 @@ The release manifest identifies the resolved configuration, the
 \texttt{grimace-py} v0.1.10 token inventory and the fitted numerical normalizer.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
-The input dataset is \NMRexp v2~\cite[Files, v2]{Wang2025NMRexpData}.
+The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
 %
 The training journal records the checkpoint ancestry. Some intermediate
 checkpoints are unavailable, so cumulative exposure cannot be verified.%

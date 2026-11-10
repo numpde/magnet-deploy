@@ -68,13 +68,13 @@ This representation is called \GRIMACE
 (graph representation integrating multiple alternate chemical equivalents).
 %
 \GRIMACE represents alternative \SMILES strings of one molecule
-as token-labelled paths through a directed acyclic word graph~\cite{Andreev2025NMR}.
+as token-labelled paths through a directed acyclic word graph~\cite{Andreev-2025-NMRTransformers}.
 %
 We use its next-token choices to construct training targets for known reference molecules.
 
 \subsection{Tokens and prefixes}
 
-In \texttt{grimace-py}~\cite{GrimacePy}, a token is the text emitted by one
+In \texttt{grimace-py}~\cite{RA-2026-GrimacePy}, a token is the text emitted by one
 writer step; token boundaries follow writer operations rather than learned
 subword segmentation.
 %
@@ -113,10 +113,10 @@ Outgoing edges give next-token choices that preserve a route to the reference
 molecule, rather than merely valid \SMILES syntax.
 
 The original implementation built a prefix tree from sampled randomized
-\SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
+\SMILES and merged identical suffix subgraphs~\cite{Andreev-2025-NMRTransformers}.
 %
 Here, \texttt{grimace-py} generates continuations directly from the
-molecular graph without enumerating complete strings~\cite{GrimacePy}.
+molecular graph without enumerating complete strings~\cite{RA-2026-GrimacePy}.
 %
 At a given prefix, different atom traversals may emit the same next token.
 %
@@ -184,7 +184,7 @@ Equal next-token probabilities thus do not make complete strings equally likely.
     \end{tabular}
     \caption{%
         Ethanol written by \texttt{grimace-py} from each starting atom,
-        with hydrogens and single bonds implicit~\cite{GrimacePy}.
+        with hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
         Each box contains one token.
         Probabilities follow the token order shown.
         The last column weights the four complete strings equally.
@@ -216,7 +216,7 @@ The encoder outputs are not concatenated.%
 
 \subsection{Architecture and conditioning}
 
-The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani2017Attention} with
+The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll} with
 96-dimensional token embeddings and four attention heads per layer.
 %
 Causal self-attention combines representations across the entire prefix,
@@ -307,7 +307,7 @@ and tests which molecules the trained encoder--decoder can reconstruct.
 \subsection{Graph encoder}
 
 The \GNN updates each atom's representation from its bonded neighbours and
-bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
+bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu-2020-Pretraining}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
 %
 Atom and bond inputs are projected to 64 dimensions.
@@ -330,7 +330,7 @@ that molecule from spectra.
 The intended benefit is to guide spectral learning towards representations useful
 for molecular reconstruction, rather than learning the spectral route in isolation.
 
-This design is \JEPA-inspired~\cite[\S3]{Assran2023IJEPA}, but couples the two views
+This design is \JEPA-inspired~\cite[\S3]{Assran-2023-IJEPA}, but couples the two views
 through a shared decoding task rather than direct prediction of one embedding
 from the other.
 %
@@ -338,14 +338,14 @@ Both encoders and the decoder are optimized jointly; no active loss requires
 paired graph and spectral feature vectors to coincide.
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
 %
-\SIGReg~\cite[\S4]{Balestriero2025LeJEPA} is applied separately to each branch's node
+\SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA} is applied separately to each branch's node
 features, encouraging an isotropic Gaussian distribution.
 %
 This distributional regularization does not align individual molecule--spectrum pairs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 %
 A related structural-reference strategy appears in DiffNMR, which contrastively
-aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang2025DiffNMR}.
+aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
 
 \subsection{Molecular self-recovery}
 
@@ -368,7 +368,7 @@ Stereochemistry-sensitive and stereochemistry-ignored recovery are distinct meas
 We use self-recovery to characterize the model's \emph{reconstructible domain},
 the molecules it reproduces reliably.
 %
-Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg2026ChemicalSpace};
+Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
 our diagnostic instead tests molecular identity during free generation.
 %
 Whether this predicts \NMR recovery or membership in the training distribution
@@ -389,9 +389,9 @@ molecules, decoder settings and per-molecule seeds for both encoder routes.%
 
 We use \NMRexp, a collection of 3.37 million experimental \NMR records
 extracted from \about{\SI{200}{\k}} Supporting Information files from
-2010--2024~\cite[Data Records]{Wang2025NMRexp}.
+2010--2024~\cite[Data Records]{Wang-2025-NMRexp}.
 %
-The source is the October 2025 v2 release~\cite[Files, v2]{Wang2025NMRexpData}; inputs are
+The source is the October 2025 v2 release~\cite[Files, v2]{Wang-2025-NMRexpData}; inputs are
 reported peak annotations, not raw acquisitions or sampled spectral traces.
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L264-L292}
 %
@@ -476,10 +476,10 @@ corresponding feature rows, while their chemical shifts remain explicit inputs.
 Padding rows are masked in attention.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
 %
-This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{Lee2019SetTransformer}.
+This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{Lee-2019-SetTransformer}.
 %
 NMRTrans also encodes experimental peaks as sets, but processes the two nuclei
-in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang2026NMRTrans}.
+in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
 
 The contextual peak table is read by 80 candidate slots, each initialized from
 learned element, isotope, formal-charge and slot embeddings.%
@@ -493,7 +493,7 @@ table and a feed-forward update.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
 %
 This resembles the Perceiver's fixed-size latent array reading an input through
-cross-attention~\cite[\S3.1]{Jaegle2021Perceiver}, but here the slots also receive
+cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver}, but here the slots also receive
 atom-inventory information.
 %
 All 80 slots remain active; slot capacity is distinct from the 32-atom
@@ -878,7 +878,7 @@ in development.%
 
 The NMRNet++ provider uses released models for atom-resolved
 chemical-shift prediction from supplied three-dimensional structures,
-or from conformers generated from \SMILES~\cite{Jin2026NMRNet}.
+or from conformers generated from \SMILES~\cite{Jin-2026-LiteratureShifts}.
 %
 Supplied coordinate records are predicted separately, without
 conformer averaging.%
@@ -886,7 +886,7 @@ conformer averaging.%
 %
 NMRPeak offers formula-conditioned structure inference with
 \IH peaks alone (HF) or with \IH and \IC peaks (CHF),
-using a distinct trained method~\cite{Xu2026NMRPeak}.
+using a distinct trained method~\cite{Xu-2026-CrossModalNMR}.
 %
 Its provider admits structured inputs and can interpret free-form
 submission text; it does not issue a calibrated identification
@@ -897,7 +897,7 @@ SECS uses a dense proton spectrum from supported processed-spectrum
 or free-induction-decay formats, together with formula evidence.
 %
 It retrieves initial molecular candidates from an index and refines
-them by a graph genetic algorithm~\cite{Mirza2026SECS}.
+them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
 %
 Its current \NMR API offering does not expose every spectroscopy
 modality described by the original method.%
@@ -977,7 +977,7 @@ The release manifest identifies the resolved configuration, the
 \texttt{grimace-py} v0.1.10 token inventory and the fitted numerical normalizer.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
-The input dataset is \NMRexp v2~\cite[Files, v2]{Wang2025NMRexpData}.
+The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
 %
 The training journal records the checkpoint ancestry. Some intermediate
 checkpoints are unavailable, so cumulative exposure cannot be verified.%
