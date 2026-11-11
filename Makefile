@@ -36,6 +36,10 @@ override ACQUISITION_ARCHIVE_INPUT := $(value ACQUISITION_ARCHIVE)
 override ACQUISITION_ARCHIVE_INPUT_ORIGIN := $(origin ACQUISITION_ARCHIVE)
 unexport ACQUISITION_ARCHIVE
 export ACQUISITION_ARCHIVE_INPUT ACQUISITION_ARCHIVE_INPUT_ORIGIN
+override ACQUISITION_ISSUER_INPUT := $(value ACQUISITION_ISSUER)
+override ACQUISITION_ISSUER_INPUT_ORIGIN := $(origin ACQUISITION_ISSUER)
+unexport ACQUISITION_ISSUER
+export ACQUISITION_ISSUER_INPUT ACQUISITION_ISSUER_INPUT_ORIGIN
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
 ifneq ($(origin SHARED_SETTINGS),undefined)
@@ -281,7 +285,7 @@ help:
 		'                                The additive pool is shared across targets; relative paths use the current directory.' \
 		'  make packages/acquisition-bootstrap/check' \
 		'                                Verify the offline shared acquisition owner against its release record.' \
-		'  make packages/acquisition-bootstrap/refresh ACQUISITION_ARCHIVE=<path>' \
+		'  make packages/acquisition-bootstrap/refresh ACQUISITION_ARCHIVE=<path> ACQUISITION_ISSUER=<record>' \
 		'                                Refresh the owner from the pinned SDK release archive.' \
 		'  make provider/image/build WHEELHOUSE=<directory>' \
 		'                                Build the provider from its exact committed image inputs.' \
@@ -449,7 +453,8 @@ packages/acquisition-bootstrap/check:
 
 packages/acquisition-bootstrap/refresh:
 	@[[ "$$ACQUISITION_ARCHIVE_INPUT_ORIGIN" == 'command line' && -n "$$ACQUISITION_ARCHIVE_INPUT" ]] || { printf '%s\n' 'Cannot refresh acquisition bootstrap: set ACQUISITION_ARCHIVE to the pinned archive on the make command line.' >&2; exit 2; }
-	@python3 -B scripts/acquisition-bootstrap.py --archive "$$ACQUISITION_ARCHIVE_INPUT"
+	@[[ "$$ACQUISITION_ISSUER_INPUT_ORIGIN" == 'command line' && -n "$$ACQUISITION_ISSUER_INPUT" ]] || { printf '%s\n' 'Cannot refresh acquisition bootstrap: set ACQUISITION_ISSUER to the incoming release record on the make command line.' >&2; exit 2; }
+	@python3 -B scripts/acquisition-bootstrap.py --archive "$$ACQUISITION_ARCHIVE_INPUT" --issuer "$$ACQUISITION_ISSUER_INPUT"
 
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
