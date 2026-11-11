@@ -1,0 +1,39 @@
+
+% https://bitbucket.org/goodnightmath/covariance/src/master/tex/main.tex
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\usepackage{xcolor} % For colored text
+\usepackage{ifthen} % For logical checks
+
+% Custom TODO command with indexing and color
+\newcounter{todoindex}\setcounter{todoindex}{0}
+\newcommand\ADDTODO[1]{%
+    \addtocounter{todoindex}{1}% Increment TODO counter
+    \expandafter\gdef\csname todo\roman{todoindex}\endcsname{#1}% Save TODO text
+    \label{todolabel\roman{todoindex}}% Label for page reference
+}
+
+\newcommand\TODO[1]{% 
+    {%
+        \ADDTODO{#1}% Add the TODO item
+        {\textrm{\color{red}TODO (\arabic{todoindex}): #1}}% Display TODO text
+    }%
+}
+
+% Counter for iterating TODOs in the list
+\newcounter{indextodo}
+
+% Command to display all TODOs in an enumerated list
+\newcommand{\SHOWTODOS}{%
+    \setcounter{indextodo}{0}% Reset counter
+    \begin{enumerate}
+        \item[] \vspace{-\baselineskip} % Remove extra spacing
+        \whiledo{\value{indextodo} < \value{todoindex}}{%
+            \addtocounter{indextodo}{1}% Increment index
+            \item[\color{red}\arabic{indextodo}.] % Red number for TODO index
+				\hyperlink{todolabel\roman{indextodo}}{p.\pageref{todolabel\roman{indextodo}}}
+            \csname todo\roman{indextodo}\endcsname % Display TODO text
+        }%
+    \end{enumerate}
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
