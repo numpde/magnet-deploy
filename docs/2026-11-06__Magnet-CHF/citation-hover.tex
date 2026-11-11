@@ -73,9 +73,9 @@
     % The Square has no border or opacity, but Okular still offers its contents
     % on hover. The separate BibLaTeX link handles the click.
     % TeX consumes the first dimension-separating \space; use two per value.
-    \special{pdf: ann width \the\wd\citehoverlabelbox\space\space
-      height \the\ht\citehoverlabelbox\space\space
-      depth \the\dp\citehoverlabelbox\space\space
+    \special{pdf: ann width \the\dimexpr 2\wd\citehoverlabelbox\relax\space\space
+      height \the\dimexpr 2\ht\citehoverlabelbox\relax\space\space
+      depth \the\dimexpr 2\dp\citehoverlabelbox\relax\space\space
       << /Subtype /Square /C [1 1 1] /CA 0 /BS << /W 0 >>
          /T (Bibliography) /Subj (Citation)
          /Contents (\citehoverpdfstring) /F 4 >>}%
