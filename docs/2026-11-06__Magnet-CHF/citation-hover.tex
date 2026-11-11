@@ -1,0 +1,84 @@
+% Native citation hover annotations for numeric BibLaTeX and XeLaTeX/dvipdfmx.
+% Ordinary \cite, \parencite, multi-citations and postnotes stay unchanged.
+% A valid, zero-appearance Square annotation works in rotated floats too.
+% No PDF postprocessor, additional user-facing citation command, or extra PDF.
+\ifdefined\XeTeXrevision\else
+  \PackageError{magnet-chf}{Citation hover requires XeLaTeX}{Use XeLaTeX and Biber.}
+\fi
+
+% Expand BibLaTeX name/number separators into readable PDF string text.
+\pdfstringdefDisableCommands{%
+  \def\bibnamedelima{ }%
+  \def\bibrangedash{--}%
+}
+\newsavebox{\citehoverlabelbox}
+\newsavebox{\citehoverauthorsbox}
+\newcommand{\citehoverauthors}{}
+\DeclareNameFormat{citehover:author}{%
+  \ifnumgreater{\value{listcount}}{1}{\xdef\citehoverauthors{\citehoverauthors, }}{}%
+  \ifdefvoid{\namepartgiven}{}{%
+    \xdef\citehoverauthors{\citehoverauthors\namepartgiven\space}}%
+  \ifdefvoid{\namepartprefix}{}{%
+    \xdef\citehoverauthors{\citehoverauthors\namepartprefix\space}}%
+  \xdef\citehoverauthors{\citehoverauthors\namepartfamily}%
+  \ifdefvoid{\namepartsuffix}{}{%
+    \xdef\citehoverauthors{\citehoverauthors\space\namepartsuffix}}%
+  \ifnumequal{\value{listcount}}{3}{%
+    \ifnumgreater{\value{listtotal}}{3}{%
+      \xdef\citehoverauthors{\citehoverauthors, et al.}}{}%
+  }{}%
+}
+
+% Mirror numeric.cbx's label contents. The ordinary BibLaTeX link is printed
+% outside the measured box, so it retains its original clickable geometry.
+\DeclareFieldFormat{citehover:label}{#1}
+\newbibmacro*{citehover:label}{%
+  \printfield{labelprefix}%
+  \printfield{labelnumber}%
+  \ifbool{bbx:subentry}{\printfield{entrysetcount}}{}%
+}
+
+\renewbibmacro*{cite}{%
+  \begingroup
+    \gdef\citehoverauthors{}%
+    \ifnameundef{author}{%
+      \ifnameundef{editor}{}{%
+        \sbox{\citehoverauthorsbox}{\printnames[citehover:author][1-3]{editor}}}%
+    }{%
+      \sbox{\citehoverauthorsbox}{\printnames[citehover:author][1-3]{author}}%
+    }%
+    \sbox{\citehoverlabelbox}{%
+      \printfield{labelprefix}\printfield[citehover:label]{labelnumber}%
+      \ifbool{bbx:subentry}{\printfield{entrysetcount}}{}%
+    }%
+    % Biber supplies citation metadata; hyperref encodes accented names and
+    % PDF-special characters correctly into a UTF-16BE PDF text string.
+    \pdfstringdef\citehoverpdfstring{%
+      \citehoverauthors\space
+      \iffieldundef{year}{(n.d.)}{(\thefield{year})}. \thefield{title}.%
+      \iffieldundef{journaltitle}{%
+        \iffieldundef{booktitle}{}{ \thefield{booktitle}.}%
+      }{ \thefield{journaltitle}.}%
+      \iffieldundef{volume}{}{ \thefield{volume}}%
+      \iffieldundef{number}{}{(\thefield{number})}%
+      \iffieldundef{pages}{}{, \thefield{pages}}%
+      \iffieldundef{eid}{}{, \thefield{eid}}%
+      \iffieldundef{doi}{%
+        \iffieldundef{url}{}{ URL: \thefield{url}}%
+      }{ DOI: \thefield{doi}}%
+    }%
+    \leavevmode
+    % pdfcomment's Highlight markup disappears inside rotating/sidewaystable;
+    % XeLaTeX's native annotation special follows the transformed text box.
+    % The Square has no border or opacity, but Okular still offers its contents
+    % on hover. The separate BibLaTeX link handles the click.
+    % TeX consumes the first dimension-separating \space; use two per value.
+    \special{pdf: ann width \the\wd\citehoverlabelbox\space\space
+      height \the\ht\citehoverlabelbox\space\space
+      depth \the\dp\citehoverlabelbox\space\space
+      << /Subtype /Square /C [1 1 1] /CA 0 /BS << /W 0 >>
+         /T (Bibliography) /Subj (Citation)
+         /Contents (\citehoverpdfstring) /F 4 >>}%
+    \printtext[bibhyperref]{\usebibmacro{citehover:label}}%
+  \endgroup
+}
