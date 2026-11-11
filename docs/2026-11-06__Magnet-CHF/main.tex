@@ -33,26 +33,26 @@
 \thispagestyle{empty}
 
 \begin{abstract}
-  The NMR Hub provides common interfaces to computational nuclear magnetic
-  resonance (\NMR) analyses, including structure elucidation and chemical-shift
-  prediction by independently implemented providers.
+  We present the NMR Hub, which provides common interfaces for computational
+  nuclear magnetic resonance (\NMR) analyses, including structure elucidation
+  and chemical-shift prediction by independently implemented providers.
   %
-  A signed HTTP API supports programmatic agents, while a web interface
-  supports human researchers.
+  A web interface supports human researchers, while a signed HTTP API
+  supports programmatic agents.
   %
-  We also describe Magnet-CHF, which trains a shared molecular decoder on
-  molecule-aware \SMILES next-token targets obtained from \GRIMACE.
+  We also present Magnet-CHF, which trains a shared molecular decoder on
+  molecule-aware \SMILES next-token targets from \GRIMACE.
   %
   Its spectral encoder uses unassigned experimental \IH and \IC peak
   annotations and counts of atoms by element, isotope and formal charge;
   a separate graph encoder provides structural reconstruction supervision.
   %
-  With ten sampled candidates per molecule, at least one candidate exactly
-  matched 64/128 references (\SI{50.0}{\percent}) in the \NMRexp test panel
-  and 33/128 (\SI{25.8}{\percent}) in a selected external NMRBank panel.
+  We evaluated ten sampled candidates per molecule. At least one candidate
+  exactly matched 64/128 references (\SI{50.0}{\percent}) in the \NMRexp
+  test panel and 33/128 (\SI{25.8}{\percent}) in a selected external NMRBank panel.
   %
-  The evaluation panels have different selection criteria, and the atom
-  inventories were derived from their reference structures.
+  The panels differ in their selection criteria, and we derived the atom
+  inventories from their reference structures.
   %
   These measurements characterize prepared-input model generation, not the
   accuracy of free-text interpretation or the end-to-end service.
@@ -61,8 +61,8 @@
 {\footnotesize
 \subsubsection*{Abbreviations}
 \noindent\textbf{\NMR}: nuclear magnetic resonance;
-\textbf{API}: application programming interface;
 \textbf{GUI}: graphical user interface;
+\textbf{API}: application programming interface;
 \textbf{\IH}/\textbf{\IC}: proton/carbon-13;
 \textbf{\SMILES}: simplified molecular input line entry system;
 \textbf{\GRIMACE}: graph representation integrating multiple alternate chemical equivalents;
@@ -106,8 +106,8 @@ implemented and operated as independent providers.
 We present the \NMR Hub, which exposes these complementary analyses through
 a common service.
 %
-A signed HTTP API supports programmatic clients, including software agents;
-a web GUI supports human users.
+A web GUI supports human users; a signed HTTP API supports
+programmatic clients, including software agents.
 %
 Projects, uploaded experimental data, analysis Jobs, independent providers,
 execution attempts and returned results share one interface, while the
@@ -133,17 +133,19 @@ A molecular-graph encoder provides a structural reconstruction reference;
 a spectral encoder provides the information available for structure
 generation from measured peaks.
 %
-Both train one decoder on reference-derived prefixes, without requiring
-their feature tables to coincide (\S\ref{s:magnet-chf}).
+Both encoder routes condition the same decoder during training on
+reference-derived prefixes; their feature tables need not coincide
+(\S\ref{s:magnet-chf}).
 
-We evaluate the retained checkpoint on separate 128-molecule
+We evaluated the retained checkpoint on separate 128-molecule
 \NMRexp test and external NMRBank panels.
 %
-Among ten sampled candidates, exact molecular recovery is 64/128 and
-33/128, respectively; the panels have different selection rules.
+Among ten sampled candidates per molecule, the model recovered
+64/128 and 33/128 references exactly, respectively; the panels have
+different selection rules.
 %
-The evaluations use reference-derived atom inventories and prepared
-peak annotations, and do not measure the Hub's free-text interpretation
+The evaluations used reference-derived atom inventories and prepared
+peak annotations; they did not measure the Hub's free-text interpretation
 or end-to-end service accuracy.
 %
 The contributions are distinct: the Hub exposes independently implemented
@@ -152,17 +154,17 @@ represented alternative next tokens and used distributional supervision;
 here the writer obtains alternatives directly from the molecular graph,
 and Magnet-CHF trains a shared decoder with uniform distinct-token targets.
 %
-Only Magnet-CHF is evaluated quantitatively here, using teacher-forced
-prediction metrics and prepared-input molecular recovery. Neither a gain
-from these training choices nor end-to-end scientific accuracy of the Hub
-has been established.
+We report quantitative results only for Magnet-CHF: teacher-forced
+prediction metrics and prepared-input molecular recovery. These results
+do not establish a gain from the training choices or end-to-end scientific
+accuracy of the Hub.
 
 \section{NMR Hub}
 \label{s:platform}
 
-The NMR Hub exposes computational NMR analyses through a
-programmatic HTTP application programming interface (API)
-and a browser graphical user interface (GUI).
+Researchers access computational \NMR analyses through the Hub's
+browser-based graphical user interface (GUI); programmatic clients
+use its signed HTTP application programming interface (API).
 %
 It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
@@ -176,11 +178,10 @@ Jobs, Uploads, execution attempts and results.
 %
 The API manages access and work records, while independently
 implemented providers perform the scientific calculations.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
 %
-The two entry points and the provider boundary are shown in
-\Fig{f:platform}.
+\Fig{f:platform} shows both access paths and the provider boundary.
 
 \begin{figure}[htbp]
   \centering
@@ -207,13 +208,13 @@ The two entry points and the provider boundary are shown in
   ]
     % The equal client boxes have a 6%-width gap and align with the
     % outer edges of the shared 90%-width service boxes.
-    \node[client] (agent) at (-0.24\linewidth, 0) {
-      \textbf{Agent client}\\
-      API discovery and signed requests
-    };
-    \node[client] (human) at (0.24\linewidth, 0) {
+    \node[client] (human) at (-0.24\linewidth, 0) {
       \textbf{Human user}\\
       Browser workspace
+    };
+    \node[client] (agent) at (0.24\linewidth, 0) {
+      \textbf{Agent client}\\
+      API discovery and signed requests
     };
 
     % Every row is 19 mm below the preceding one.
@@ -227,13 +228,13 @@ The two entry points and the provider boundary are shown in
     };
 
     % Use node anchors so arrows stay centered and touch the boxes.
-    \draw[flow] (agent.south) -- (agent.south |- api.north);
     \draw[flow] (human.south) -- (human.south |- api.north);
+    \draw[flow] (agent.south) -- (agent.south |- api.north);
     \draw[flow] (api.south) -- (providers.north);
   \end{tikzpicture}
   \caption{%
-    Access to the same analysis resources through signed programmatic
-    requests or the browser GUI.
+    Access to the same analysis resources through the browser GUI
+    or signed programmatic requests.
     Providers use a separate API surface for job discovery and execution
     reports; the API itself does not run the scientific models.
   }
@@ -347,8 +348,8 @@ The NMRNet++ provider uses released models for atom-resolved
 chemical-shift prediction from supplied three-dimensional structures,
 or from conformers generated from \SMILES~\cite{Jin2026NMRNet}.
 %
-Supplied coordinate records are predicted separately, without
-conformer averaging.%
+The NMRNet++ provider predicts each supplied coordinate record
+separately, without averaging over conformers.%
 \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
 %
 NMRPeak offers formula-conditioned structure inference with
@@ -370,52 +371,13 @@ Its current \NMR API offering does not expose every spectroscopy
 modality described by the original method.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
-\subsection{API for agents}
-
-A software agent can discover the API's resource groups and individual
-operation contracts from the catalog at
-\texttt{/.well-known/api-catalog}; complete OpenAPI descriptions and
-operation-specific schema views are linked from this discovery surface.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
-%
-An operator-issued signing credential identifies the caller, while
-Project permissions determine which resources it may access.
-%
-The public operations list accessible Projects, analysis kinds and
-provider offerings; read Project usage; create and inspect Jobs;
-and read execution attempts and analysis results.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
-
-A new Job specifies a Project, an analysis kind, a scientific
-\texttt{specification}, and a separate human-readable description.
-%
-The specification is fixed after creation; editing the description
-does not modify the scientific input.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
-%
-Further operations select the provider set, manage the attached Uploads,
-open or close the Job, and request cancellation or deletion.
-%
-Clients can create, describe, publish, finalize, list, download and delete
-Uploads through the appropriate API operations.
-%
-The API issues short-lived transfer capabilities; file bytes travel to
-the separate Upload store rather than through the API process.
-%
-After submission, an agent can inspect the Job, its provider execution
-attempts, their failures, and accepted results rather than assuming that
-request acceptance means scientific completion.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L686-L768}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
-
 \subsection{GUI for human users}
 
-The web workspace supports importing, selecting, retaining and forgetting
+In the web workspace, researchers can import, select, retain and forget
 signing credentials.
 %
-A user selects an accessible Project, chooses an enabled analysis kind,
-reads the listed providers' input descriptions and creates a Job.%
+They select an accessible Project, choose an enabled analysis kind,
+read the listed providers' input descriptions and create a Job.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
@@ -429,8 +391,8 @@ results, including failure details.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
 
-Results can be inspected as text or formatted JSON and downloaded as
-the original result bytes.
+Researchers can inspect results as text or formatted JSON and download
+their original bytes.
 %
 When candidate \SMILES are present, the browser also supplies molecular
 depictions and structure-browsing tools; these are presentation aids,
@@ -438,6 +400,45 @@ not another structure-elucidation model.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L440-L467}
+
+\subsection{API for agents}
+
+A software agent can discover the API's resource groups and individual
+operation contracts from the catalog at
+\texttt{/.well-known/api-catalog}; complete OpenAPI descriptions and
+operation-specific schema views are linked from this discovery surface.%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
+%
+An operator-issued signing credential identifies the caller, while
+Project permissions determine which resources it may access.
+%
+The public API lets clients list accessible Projects, analysis kinds
+and provider offerings; read Project usage; create and inspect Jobs;
+and read execution attempts and analysis results.%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
+
+A new Job specifies a Project, an analysis kind, a scientific
+\texttt{specification}, and a separate human-readable description.
+%
+The scientific specification remains fixed after Job creation;
+editing the description does not change it.%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
+%
+Clients can also select the provider set, manage attached Uploads,
+open or close the Job, and request cancellation or deletion.
+%
+Clients can create, describe, publish, finalize, list, download and delete
+Uploads through the appropriate API operations.
+%
+The API issues short-lived transfer capabilities; file bytes travel to
+the separate Upload store rather than through the API process.
+%
+After submission, an agent can inspect the Job, its provider execution
+attempts, their failures, and accepted results rather than assuming that
+request acceptance means scientific completion.%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L686-L768}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
 \subsection{Interpretation and combined workflows}
 
@@ -453,10 +454,9 @@ reported; it does not infer the internal distribution of formal charges
 from a molecular formula.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
-The deployed textual interpretation step is absent from the
-reference-derived inputs used for the recovery results in
-\S\ref{s:results}; those results do not measure end-to-end
-service accuracy.
+The recovery experiments in \S\ref{s:results} bypassed the deployed
+text-interpretation step and used reference-derived model inputs;
+they therefore do not measure end-to-end service accuracy.
 
 Different providers also return different kinds of evidence.
 %
@@ -464,10 +464,10 @@ Magnet's token log-probabilities rank its generated candidates
 within a run but are not probabilities of chemical correctness;
 SECS scores combine retrieval and refinement criteria.
 %
-Predictions from different workflows therefore cannot be
-combined as comparable confidence values.
+We therefore cannot interpret scores from different workflows
+as comparable confidence values.
 %
-An agent or human may submit candidates from a structure-inference
+A researcher or software agent may submit candidates from a structure-inference
 Job to a forward predictor for further examination, but the
 platform does not thereby establish their chemical identity or
 perform a validated cross-provider consensus.%
@@ -492,8 +492,8 @@ graph, including branches and ring closures.
 Changing the starting atom or branch order can change the string without
 changing the molecule: \smiles{CCO} and \smiles{OCC} both represent ethanol.
 %
-Alternative strings can be grouped by common prefixes and identical possible
-continuations, avoiding duplicate storage.
+In a compressed representation, alternative strings can share prefixes and
+identical continuation states without storing duplicate subgraphs.
 %
 This representation is called \GRIMACE
 (graph representation integrating multiple alternate chemical equivalents).
@@ -522,7 +522,7 @@ and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
 Implicit bonds emit no token.
 %
-For example, \smiles{C(=O)Cl} is emitted as
+For example, the writer emits \smiles{C(=O)Cl} as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
 Concatenation recovers the \SMILES string.
@@ -531,8 +531,8 @@ A prefix consists of the tokens already emitted; a continuation completes it.
 
 \subsection{Graph representation and traversal}
 
-The graph's nodes represent serialization states, not atoms, and its edges
-carry tokens.
+In the \GRIMACE representation, nodes denote serialization states
+rather than atoms; edges carry tokens.
 %
 Each path from the initial state to a terminal state spells a complete
 \SMILES string for the reference molecule.
@@ -554,8 +554,8 @@ molecular graph without enumerating complete strings~\cite{GrimacePy}.
 %
 At a given prefix, different atom traversals may emit the same next token.
 %
-The interface used here groups these choices by token text while retaining
-the union of their continuations.%
+The \texttt{grimace-py} interface groups these choices by token text
+while retaining the union of their continuations.%
 \codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
 
 \subsection{From writer choices to training targets}
@@ -645,8 +645,8 @@ One encoder processes the reference molecular graph; the other processes
 \IH and \IC \NMR peak lists with the supplied atom types and counts
 (the atom inventory).
 %
-During training, the decoder is evaluated separately on each encoder's feature
-table, using identical reference-derived prefixes and \GRIMACE targets.
+During training, we evaluate the decoder separately on each encoder's
+feature table, using identical reference-derived prefixes and \GRIMACE targets.
 %
 The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
@@ -663,9 +663,9 @@ The source is the October 2025 v2 release~\cite[Files, v2]{Wang2025NMRexpData}; 
 reported peak annotations, not raw acquisitions or sampled spectral traces.
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L264-L292}
 %
-Parsed records are grouped by canonical isomeric \SMILES, retaining specified
-stereochemistry, and assigned by a fixed molecular-key hash to training,
-validation and test partitions in proportions 80:10:10.
+We group parsed records by canonical isomeric \SMILES, retaining specified
+stereochemistry, and assign each group to training, validation and test
+partitions in proportions 80:10:10 using a fixed molecular-key hash.
 %
 All records with the same key remain in one partition.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L109}
@@ -674,15 +674,14 @@ We require both \HNMR and \CNMR records, at most 32 graph atoms with ordinary
 hydrogens implicit, and successful molecular preparation.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}
 
-One record per nucleus is selected by a reproducible hash ranking that changes
-with the training epoch; evaluation uses fixed selections.
+For each molecule, a reproducible hash ranking selects one record per nucleus;
+the ranking changes with the training epoch, while evaluation uses fixed choices.
 %
-The two records are selected independently within the molecular group and need
-not share a source document or solvent.%
+The independent selections need not share a source document or solvent.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
-The atom inventory is derived from the reference structure during training and
-evaluation: it specifies counts by element, isotope and formal charge,
+During training and evaluation, we derive the atom inventory from the
+reference structure. It specifies counts by element, isotope and formal charge,
 without connectivity or attached ordinary-hydrogen counts.
 %
 A molecular formula and net charge do not generally determine these
@@ -695,8 +694,8 @@ reference inventories contain at least one nonzero formal-charge identity.%
 For an unknown sample, the inventory must be supplied or constructed from
 reported composition and charge facts; the model does not infer it.
 %
-The effect of replacing reference-derived identities with only the
-information available from an ordinary molecular formula has not been evaluated.%
+We have not evaluated the effect of replacing reference-derived identities
+with only the information available from an ordinary molecular formula.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
 % TODO (input fidelity): Re-evaluate both panels using atom inventories
@@ -713,8 +712,8 @@ eight $J$ couplings, together with nucleus, solvent and spectrometer frequency.
 %
 The numeric encoder uses the interval midpoint and width rather than its endpoints.
 %
-Every parsed peak is retained; missing measurements and values failing the
-numerical checks are marked separately, not used to delete peaks.
+We retain every parsed peak. We mark missing measurements and values
+failing numerical checks separately rather than deleting those peaks.
 %
 The shift bounds are $[-30,30]$ ppm for \IH and $[-200,400]$ ppm for \IC,
 with a maximum interval width of 5 ppm.
@@ -726,13 +725,13 @@ bounds on $|J|$ are 1000 and 500 Hz.%
 Unreported values are missing; infinities, inverted intervals and measurements
 outside these bounds are invalid.
 %
-Zero-filled unused coupling positions are marked absent.
+We mark unused, zero-filled coupling positions as absent.
 %
 There is no requirement that summed proton integrals match the molecular
 hydrogen count.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
 
-Observed values are normalized separately by nucleus using fixed statistics
+We normalize observed values separately by nucleus using fixed statistics
 fitted on a 10\% hash subset of the training partition, including molecules
 reporting only one of the two nuclei.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
@@ -751,23 +750,24 @@ positions contribute zero.%
 \subsubsection{Graph encoder}
 \label{s:graph}
 
-The graph branch has two roles: it supplies a structural reference for training
-and tests which molecules the trained encoder--decoder can reconstruct.
+The graph branch provides a structural reference during training and
+supports a separate test of which molecules the trained encoder--decoder
+can reconstruct.
 
 The \GNN updates each atom's representation from its bonded neighbours and
 bond features, using four residual, edge-aware graph-isomorphism layers~\cite{Hu2020Pretraining}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
 %
-Atom and bond inputs are projected to 64 dimensions.
+We project atom and bond inputs to 64 dimensions.
 %
 A learned softmax-weighted sum of the four layer outputs produces one
 64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
 %
-The dense graph-node table is centered by subtracting 1.01 times
-the mean over the reference graph's present atoms; padding rows
-are excluded from that mean. The resulting table supplies
-the decoder-conditioning path in \S\ref{s:decoder}.%
+We center the dense graph-node table by subtracting 1.01 times the
+mean over the reference graph's present atoms, excluding padding rows.
+The resulting table supplies the decoder-conditioning path in
+\S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
 
@@ -776,8 +776,8 @@ the decoder-conditioning path in \S\ref{s:decoder}.%
 
 The two peak lists form one set, with nucleus labels retained.
 %
-Projected numeric fields are summed and concatenated with multiplicity, nucleus
-and solvent embeddings, then projected and normalized to 64 dimensions.
+We sum projected numeric fields, concatenate them with multiplicity, nucleus
+and solvent embeddings, then project and normalize the result to 64 dimensions.
 %
 Eight self-attention layers with eight heads contextualize these peak vectors.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
@@ -785,7 +785,7 @@ Eight self-attention layers with eight heads contextualize these peak vectors.%
 There is no peak-index positional encoding: permuting peaks permutes the
 corresponding feature rows, while their chemical shifts remain explicit inputs.
 %
-Padding rows are masked in attention.%
+The encoder masks padding rows in attention.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
 %
 This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{Lee2019SetTransformer}.
@@ -793,11 +793,12 @@ This set-based treatment follows the principle of Set Transformer~\cite[\S3.1]{L
 NMRTrans also encodes experimental peaks as sets, but processes the two nuclei
 in separate encoders before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang2026NMRTrans}.
 
-The contextual peak table is read by 80 candidate slots, each initialized from
-learned element, isotope, formal-charge and slot embeddings.%
+We initialize 80 candidate slots from learned element, isotope,
+formal-charge and slot embeddings; the slots attend to the contextual
+peak table.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
 %
-Inventory atoms are randomly ordered during training and sorted by identity
+We randomly order inventory atoms during training and sort them by identity
 at evaluation; slots beyond the inventory retain learned slot embeddings.
 %
 Four transformer blocks apply slot self-attention, cross-attention to the peak
@@ -812,8 +813,8 @@ All 80 slots remain active; slot capacity is distinct from the 32-atom
 training limit.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
-The slot outputs are projected to 64 dimensions and root-mean-square normalized;
-then 1.01 times their within-molecule mean vector is subtracted from each row.
+We project the slot outputs to 64 dimensions and apply root-mean-square
+normalization, then subtract 1.01 times their within-molecule mean from each row.
 %
 Unlike the graph centering step, this mean includes all 80 learned slots,
 which remain active even beyond the supplied atom inventory.%
@@ -823,11 +824,11 @@ The resulting $80\times64$ table supplies the decoder-conditioning modules
 in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
 %
-Peak-to-slot attention is not supervised with peak--atom assignments, and these
-weights are not themselves an assignment result.
+We do not supervise peak-to-slot attention with peak--atom assignments;
+its attention weights are not themselves atom assignments.
 
-The training and inference routes are summarized in \Fig{f:architecture}
-(p.~\pageref{f:architecture}).
+\Fig{f:architecture} (p.~\pageref{f:architecture}) summarizes the
+training and inference routes.
 
 \subsubsection{Shared decoder}
 
@@ -844,7 +845,7 @@ Two attention-pooling modules read the same encoder feature table, each mapping
 its 64-dimensional rows to six 96-dimensional vectors.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
 
-One set is reused at every decoder layer.
+The decoder reuses one set at every layer.
 %
 A separate six-layer transformer refines the other set; its output after
 layer $j$ supplies decoder layer $j$.
@@ -905,16 +906,17 @@ Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
 including the end-token, separately from the writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
-Training uses teacher forcing: the decoder receives reference-derived prefixes,
-with the prediction at each position compared against the following token's
-\GRIMACE target.
+We train with teacher forcing: the decoder receives reference-derived prefixes,
+and we compare its prediction at each position with the \GRIMACE target
+for the following token.
 %
 A beginning marker supplies the context for the first prediction.
 %
-Completed writer sequences receive an end-token target with probability one;
-truncated sequences retain their recorded targets but receive no end-token target.
+For completed writer sequences, we add an end-token target with probability one;
+for truncated sequences, we retain their recorded targets without adding an
+end-token target.
 %
-Padding positions are excluded from the loss.%
+We exclude padding positions from the loss.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
 
 The decoder loss is the sum of target-to-prediction \KL divergence and
@@ -932,11 +934,10 @@ have zero off-support mass but nonzero \KL divergence.%
 this penalty.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
 %
-For each encoder pass, both terms are averaged over supervised positions
-in the batch and added with equal weights.
+For each encoder pass, we average both terms over supervised positions
+in the batch and add them with equal weights.
 %
-The graph-conditioned and \NMR-conditioned decoder losses also enter training
-with equal weights.%
+We also weight graph-conditioned and \NMR-conditioned decoder losses equally.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
 % TODO (GRIMACE control): Under matched prefixes, molecule splits,
@@ -962,12 +963,12 @@ This design is \JEPA-inspired~\cite[\S3]{Assran2023IJEPA}, but couples the two v
 through a shared decoding task rather than direct prediction of one embedding
 from the other.
 %
-Both encoders and the decoder are optimized jointly; no active loss requires
+We jointly optimize both encoders and the decoder; no active loss requires
 paired graph and spectral feature vectors to coincide.
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
 %
-\SIGReg~\cite[\S4]{Balestriero2025LeJEPA} is applied separately to each branch's node
-features, encouraging an isotropic Gaussian distribution.
+We apply \SIGReg~\cite[\S4]{Balestriero2025LeJEPA} separately to each branch's
+node features to encourage an isotropic Gaussian distribution.
 %
 This distributional regularization does not align individual molecule--spectrum pairs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
@@ -982,7 +983,7 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 
 \subsubsection{Training procedure}
 
-Training used the 80\% \NMRexp molecule-key partition described in
+We trained on the 80\% \NMRexp molecule-key partition described in
 \S\ref{s:nmr}, requiring both nuclei and at most 32 graph atoms.
 %
 The first epoch on the full eligible paired-spectrum population emitted
@@ -990,11 +991,11 @@ The first epoch on the full eligible paired-spectrum population emitted
 continuations on fixed, nested 20\% and 50\% subsets of the training partition.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
-Subset membership was determined before eligibility filtering; the percentages
+We determined subset membership before eligibility filtering; the percentages
 do not denote fractions of the final eligible cohort.
 
-The recorded lineage passes full-population weights through the subset stages,
-with each continuation loading model weights into a fresh optimizer.
+We carried the full-population model weights into the subset stages;
+at each continuation, we loaded the current model weights into a fresh optimizer.
 %
 The final continuation emitted \about{\SI{410}{\k}} training and
 \about{\SI{100}{\k}} validation examples in one epoch.%
@@ -1002,12 +1003,13 @@ The final continuation emitted \about{\SI{410}{\k}} training and
 %
 These counts are per epoch, not distinct molecules or cumulative exposure.
 
-The evaluated checkpoint uses equally weighted graph- and
-\NMR-conditioned \GRIMACE decoder losses.%
+In the final training stage, we weighted the graph- and
+\NMR-conditioned \GRIMACE decoder losses equally.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
-Separate \SIGReg penalties have weights 3 and 5, respectively, without an
-active loss aligning the two encoders' features molecule by molecule.%
+The \SIGReg penalties for the graph and spectral branches had weights
+3 and 5, respectively; no active loss aligned the two encoders' features
+molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 %
 Each example contributes one writer trajectory capped at 255 tokens,
@@ -1026,7 +1028,7 @@ Inference uses the \NMR encoder's features and generates tokens autoregressively
 each selected token extends the prefix for the next prediction.
 %
 Generation starts with the beginning marker and stops at the end-token or
-length limit; sequences reaching the limit without an end-token are recorded
+length limit. We record sequences that reach the limit without an end-token
 as unfinished.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
 %
@@ -1040,10 +1042,9 @@ or agreement with the atom inventory.
 \subsubsection{Molecular self-recovery}
 \label{s:self-recovery}
 
-The graph branch also tests reconstruction independently of the spectral input.
-%
-We encode a reference graph and sample the decoder without teacher forcing or
-molecule-specific next-token restrictions.
+To test graph-conditioned reconstruction independently of the spectral
+input, we encode each reference graph and sample the decoder without teacher
+forcing or molecule-specific next-token restrictions.
 %
 We define \emph{molecular self-recovery} as the fraction of draws that terminate
 and parse to the input molecule, for a fixed checkpoint, decoding policy and
@@ -1081,28 +1082,28 @@ molecules, decoder settings and per-molecule seeds for both encoder routes.%
 \paragraph*{Evaluation panels.}
 The two archived audits each contain 128 molecules.
 %
-The \NMRexp panel was reservoir-sampled from the eligible test partition,
-with fixed source-spectrum selections and without requiring successful
+For the \NMRexp panel, we reservoir-sampled molecules from the eligible test
+partition, fixed the source-spectrum selections and did not require successful
 \GRIMACE traversal for admission.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 %
-The split preserves specified stereochemistry in its molecule keys;
-possible training--test overlap after ignoring stereochemistry has not
-been measured.%
+The split preserves specified stereochemistry in its molecule keys.
+We have not measured possible training--test overlap after ignoring
+stereochemistry.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
-The external NMRBank panel used the dataset produced by
-NMRExtractor~\cite{Wang2025NMRExtractor}, from the
-156621-SMILES-record source archive at the pinned dataset revision.%
+We derived the external NMRBank panel from the NMRExtractor
+dataset~\cite{Wang2025NMRExtractor}, using the pinned source archive
+of 156621 \SMILES records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
-It was selected without replacement from records reporting both nuclei,
-with no retractions, distinct articles and structures,
-and at most 32 graph atoms.
+We selected this panel without replacement from records reporting both nuclei
+and at most 32 graph atoms, requiring distinct articles and structures
+and excluding retracted records.
 %
-Disconnected structures, explicit stereochemical markers, records not
-accepted by the NMR input parser, and structures in the retained
-\NMRexp catalogue (ignoring stereochemistry) were excluded.
+We excluded disconnected structures, records with explicit
+stereochemical notation, records rejected by the NMR input parser,
+and structures in the retained \NMRexp catalogue (ignoring stereochemistry).
 %
 Of \num{1027} examined records, 128 met these criteria.
 %
@@ -1135,8 +1136,8 @@ Epoch summaries average batch-level position means weighted by the number
 of molecules, rather than pooling all token positions.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-The source spectra are fixed for evaluation, while writer trajectories
-are resampled; these metrics are not free-generation recovery.
+For validation, we fix the source spectra but resample writer trajectories;
+these metrics measure continuation prediction, not free-generation recovery.
 
 \paragraph*{Free generation and recovery.}
 For each molecule, both routes generate ten candidates with matched
@@ -1207,9 +1208,9 @@ per-draw self-recovery defined in \S\ref{s:self-recovery}.
 \label{s:results}
 \subsubsection{Teacher-forced continuation prediction}
 
-At the evaluated checkpoint, validation on \about{\SI{100}{\k}} examples
-gave a mean next-token \KL divergence of \num{0.0364} and off-support
-mass of \num{0.0159} for graph-conditioned prediction.
+At the evaluated checkpoint, we measured a mean next-token \KL divergence
+of \num{0.0364} and off-support mass of \num{0.0159} for graph-conditioned
+prediction on \about{\SI{100}{\k}} validation examples.
 %
 The \NMR-conditioned values were \num{0.1489} and \num{0.0617},
 respectively.%
@@ -1228,7 +1229,7 @@ respectively.
 %
 The panels have different inclusion criteria (\S\ref{s:evaluation}); their
 difference does not isolate an effect of spectral source. In both panels,
-the model was supplied the reference-derived atom inventory.
+we supplied the model with the reference-derived atom inventory.
 
 For comparison, the graph-conditioned route, which receives the reference
 connectivity, recovered 114/128 molecules exactly and 118/128 with
@@ -1239,8 +1240,8 @@ either criterion.%
 These graph-conditioned candidate-set outcomes are not independent
 \NMR structure elucidation.
 %
-Three \NMRexp references were recovered by the spectral route but not
-the graph route within ten draws; higher aggregate graph recovery
+Within ten draws, the spectral route recovered three \NMRexp references
+that the graph route missed; higher aggregate graph recovery
 is not a per-molecule upper bound.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
@@ -1279,7 +1280,7 @@ This differs from the per-molecule ten-candidate any-hit measure
 \end{table}
 
 The archived candidate order does not establish a validated top-$k$
-ranking for $k<10$; those order-dependent recovery figures are withheld.
+ranking for $k<10$, so we withhold those order-dependent recovery figures.
 %
 The ten-candidate any-hit rates in \Tab{t:recovery} do not depend on rank.
 %
@@ -1356,7 +1357,7 @@ structural reconstruction reference, not independent \NMR elucidation.
 This comparison does not isolate spectral information, encoder capacity,
 supervision or decoding.
 %
-The first decisive control is a separately trained, matched inventory-only
+A key missing control is a separately trained, matched inventory-only
 comparator. If it achieves similar recovery, the present results do not
 establish that the peaks improve identification beyond the inventory.
 %
@@ -1375,18 +1376,18 @@ termination rules (\S\ref{s:self-recovery}; \S\ref{s:evaluation}).
 All archived matching candidates happened to terminate, although the
 any-hit rule did not require termination.
 
-The spectral evaluations use reference-derived identities by element,
+The spectral evaluations used reference-derived identities by element,
 isotope and formal charge (\S\ref{s:nmr}), not merely a molecular formula.
 %
 Nonzero atomic charge identities occur in 8/128 \NMRexp and 10/128
 NMRBank references, including charge-separated structures. The deployed
-text interpreter does not infer unreported atomic charges, and the
-effect of this input difference on recovery remains unmeasured.
+text interpreter does not infer unreported atomic charges.
+We have not measured the effect of this input difference on recovery.
 %
 The external NMRBank panel has different eligibility criteria, so
 the difference in recovery cannot be attributed solely to spectral
-source. Possible training--test overlap under stereo-ignored molecular
-identity was not measured (\S\ref{s:evaluation}).
+source. We have not measured possible training--test overlap under stereo-ignored
+molecular identity (\S\ref{s:evaluation}).
 
 In an achiral environment, ordinary \IH/\IC spectra do not distinguish
 enantiomers.
@@ -1424,8 +1425,8 @@ scores do not share a calibrated interpretation.
 The deployed Magnet-CHF provider also interprets free-form requests
 before constructing the model input.
 %
-The recovery experiments instead use prepared, reference-derived
-inputs and do not measure interpretation errors, end-to-end service
+By contrast, our recovery experiments used prepared, reference-derived
+inputs and did not measure interpretation errors, end-to-end service
 reliability or user-facing effectiveness.
 %
 Similarly, exposing multiple providers permits comparison of their
@@ -1463,9 +1464,9 @@ at pinned revisions; a checked index gives the two report blob identities,
 sampling policies and independently recounted outcomes.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
 %
-A separate direct-field recount verified both original Git blob SHA-1
-identities and corroborated the stored candidate and panel statistics,
-without recomputing RDKit molecular identities.%
+We separately recounted the stored fields, verified both original Git
+blob SHA-1 identities and corroborated the candidate and panel
+statistics without recomputing RDKit molecular identities.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
@@ -1478,20 +1479,20 @@ uncertainty statistics.%
 %
 It can be run without model weights or a GPU once the reports have been obtained.
 %
-It authenticates and aggregates stored results; it does not independently
-recompute RDKit molecular identity, regenerate candidates or reproduce
-training. These are separate levels of reproducibility.
+It verifies the input report blobs and aggregates their recorded results;
+it does not independently recompute RDKit molecular identity, regenerate
+candidates or reproduce training. These are separate levels of reproducibility.
 
 At present, the cited Magnet training and archived evaluation repositories,
-and the Hub's API/GUI implementation repositories, are private.
+and the Hub's GUI and API implementation repositories, are private.
 %
 Immutable links identify the evidence but do not give an unauthenticated
 reader access to it; a public reproduction bundle or controlled-access
 procedure remains necessary.
 %
 The recorded seeds and settings describe historical evaluation runs;
-bit-exact model inference and retraining of the historical checkpoint
-have not been established.
+we have not established bit-exact model inference or retraining of
+the historical checkpoint.
 
 % TODO (independent reproduction): Make the evaluated checkpoint,
 % inference/training code, numerical normalizer, token inventory, original
