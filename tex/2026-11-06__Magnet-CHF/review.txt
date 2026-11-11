@@ -1,657 +1,788 @@
-MAGNET-CHF — CRITICAL SCIENTIFIC REVIEW OF THE REVISED MANUSCRIPT
-================================================================
+MAGNET-CHF — SEQUENTIAL SCIENTIFIC REVIEW
+========================================
 
-Review date: 2026-11-07 UTC
+Review date: 8 November 2026 (Africa/Nairobi)
 Repository: numpde/magnet-deploy
 Branch: tex
 Manuscript: tex/2026-11-06__Magnet-CHF/main.tex
-Audited revision: e9feab57ce959154cc7171bbb739db243e5c56ea
-Earlier version used for comparison: d11c7891ef3db05e9b8d83d3f59af97019ee4a40
-
-OVERALL ASSESSMENT
-------------------
-
-The revision is substantially more scientifically careful. It now describes
-the evaluated input correctly, positions the work more fairly against prior
-methods, reports the previously missing per-draw self-recovery statistic,
-adds useful candidate diagnostics and uncertainty intervals, and supplies
-an executable recounting script. Those changes resolve several specific
-objections to the earlier draft. They deserve credit.
-
-The strongest defensible contribution is presently a preliminary method and
-resource report: a concrete molecule-aware supervision mechanism, an
-inventory-conditioned molecular generator with bounded descriptive results,
-and an interface for running heterogeneous NMR methods. The evidence does
-not yet establish that the proposed supervision or joint training improves
-spectral elucidation, that the reported performance applies to ordinary
-formula inputs, or that the complete service works reliably on user
-submissions. The revised manuscript mostly makes these boundaries explicit.
-
-A new correctness issue affects the added k<10 recovery results. The reports
-store candidates after ranking, so truncating them measures selection from
-an already generated pool of ten, not generation using k draws. Moreover,
-the inspected ranking implementation includes post-EOS padding scores in
-its numerator while suppressing PAD logits to negative infinity. Under the
-pinned non-beam generation path, mixed-length batches can therefore receive
-an invalid likelihood ordering. The historical numerical effect has not
-been established. This issue does not invalidate the all-ten recovery
-counts or other statistics that do not depend on candidate order.
-
-Recommendation: major revision. There is a meaningful scientific foundation,
-but correctness of the new ranking diagnostic, discriminating experiments,
-and reader access to the evidence remain substantive conditions for a
-convincing publication. The total score below summarizes weaknesses; it is
-not a substitute for those conditions.
-
-SCORECARD
----------
-
-Criterion                                      Score / 4
-1. Significance                                    2
-2. Originality                                     3
-3. Scientific correctness                          2
-4. Methodological rigor                            2
-5. Evidential strength                             2
-6. Reproducibility and transparency                 2
-7. Intellectual coherence                          3
-8. Clarity and precision                           3
-9. Critical perspective                            3
-10. Presentation and scholarly quality             3
-TOTAL                                             25 / 40
-
-The earlier assessment was 20/40. The improvement reflects better
-positioning, coherence, disclosure, recountability and presentation. It
-does not mean the missing experiments have been performed. Correctness,
-rigor and evidential strength remain below the requested strong/minor-
-revision threshold.
-
-SCOPE AND LIMITS OF THIS REVIEW
--------------------------------
-
-I read the revised manuscript, bibliography, recount_reports.py and the
-new diagnostics note, compared the revision with the earlier manuscript,
-and inspected the relevant pinned evaluation and generation code. I also
-checked the exact Transformers 5.9.0 scoring path implicated below and
-relevant primary literature. Repository metadata still identifies the
-Magnet and magnet-deploy repositories as private.
-
-This is a source and evidence audit, not a fresh model evaluation. I did
-not retrain the model or rerun inference. Retrieval of the original large
-JSON report through the available connector failed; consequently I do not
-claim an independent end-to-end recount of both original report blobs.
-The numerical checks here concern reported counts, arithmetic, metric
-definitions, and consistency between the manuscript, evidence notes and
-implementation. The manuscript's recounter was inspected; access to its
-inputs remains a separate issue.
-
-The latest commit adds seven substantive source TODOs covering input
-fidelity, supervision, joint training, generalization, an inventory-only
-baseline, service validation and reproduction. I read these additions.
-They are sensible plans, but comments in the source are not completed
-experiments and do not change the reported results. The assessment is of
-the resulting manuscript and available evidence, not of the eventual
-research program. [M]
-
-No complete new PDF build was available for this audit. The architecture
-figures were inspected in the preceding review and are unchanged in this
-revision. Comments on presentation below concern source structure, figure
-content, references and the updated tables; final pagination remains to
-be checked.
-
-WHAT THE REVISION HAS RESOLVED
-------------------------------
-
-1. The evaluated task is now described as conditioning on reference-derived
-   element/isotope/formal-charge inventories. The abstract, methods,
-   recovery-table caption and discussion no longer silently equate these
-   inventories with ordinary molecular formulas. The deployed interpreter's
-   different input policy is explicitly acknowledged. The earlier
-   task-definition objection is therefore resolved as a reporting problem,
-   although the corresponding deployment experiment remains open. [M]
-
-2. The primary NMRExtractor/NMRBank source is now cited, and the actual
-   external archive is identified. The additional randomized-SMILES
-   discussion and comparisons with NMRTrans and NMRPeak make the novelty
-   claim materially better grounded. The distinction from the pre-existing
-   NMRhub project is explicit. [M, B, Literature]
-
-3. The defined completion-gated graph self-recovery metric is actually
-   reported: 796/1280 = 62.2% and 770/1280 = 60.2%. The recovery table now
-   includes both branches and explains that the graph receives reference
-   connectivity. It cannot reasonably be read as an independent NMR
-   competitor. [M, D53]
-
-4. The new validity, termination and Wilson-interval results add useful
-   information. The interval calculations agree with the stated counts,
-   and the manuscript correctly limits their interpretation to nominal
-   finite-panel precision. It does not treat the 1280 correlated candidate
-   slots as 1280 independent molecules. [M, R, D53]
-
-5. The availability section now distinguishes immutable provenance from
-   actual reader access. The recounter verifies exact Git blob identities
-   and provides a concrete command. That is an improvement over references
-   alone, even though the required original reports are still private.
-   [M, R]
-
-These resolved issues should not be reintroduced as if the old manuscript
-were still under review.
-
-1. SIGNIFICANCE — 2/4
----------------------
-
-Molecular structure elucidation from experimental NMR is a consequential
-scientific problem. A system that connects existing methods, preserves
-their inputs and outputs, and supports new molecular generators can be
-useful. The use of experimental annotations rather than only idealized
-synthetic spectra also gives this work a relevant setting. [M, Literature]
-
-The introduction still does not make the specific scientific bottleneck
-and resulting gain sufficiently concrete. Three potentially valuable
-contributions compete for attention: the Hub, GRIMACE supervision, and
-Magnet-CHF. The reader learns what each contains more readily than what
-important decision becomes possible or more reliable because of it.
-
-The resource claim is particularly under-demonstrated. API object names
-and provider lists explain implementation, but one scientifically worked
-example would better establish why the interface matters. The appropriate
-example is a complete submission, its interpreted evidence, the methods
-that can actually consume that evidence, their returned candidates, and
-the conclusions a researcher can and cannot draw.
-
-Revision plan:
-- State the central bottleneck and intended scientific user in the
-  introduction, then explain the contribution of each component to it.
-- Add one reproducible end-to-end example with an accessible entry point
-  or packaged demonstration.
-- Distinguish the demonstrated gain in inspectability/interoperability
-  from any future gain in molecular accuracy.
-
-A large user study or extensive performance engineering is not required
-to establish this narrower resource contribution. A concrete, verifiable
-scientific use case is.
-
-2. ORIGINALITY — 3/4
---------------------
-
-The revised positioning supports a credible methodological contribution.
-Using a distribution over legal molecule-preserving next tokens, with an
-explicit local probability rule, is more specific than merely generating
-randomized SMILES. The shared decoder and graph/spectral conditioning
-provide a concrete architecture in which that supervision can be studied.
-The manuscript now gives readers enough information to distinguish these
-choices from neighboring approaches. [M, Literature]
-
-The distinction between originality and demonstrated advantage must
-remain explicit. An identifiable new combination or supervision mechanism
-can be original even when its benefit has not yet been measured. Conversely,
-the current recovery totals do not establish that this mechanism improves
-over a carefully matched simpler target.
-
-The new acknowledgment of randomized SMILES, NMRTrans, NMRPeak and the
-existing NMRhub avoids several earlier positioning problems. I do not see
-a basis for demanding a broad novelty rewrite. Refinement should consist
-of one short contribution paragraph that separately identifies:
-(a) the new supervision mechanism, (b) the implemented model, and
-(c) the integration resource.
-
-Avoid adding any priority claim about all NMR generators or all equivalent
-molecular representations unless a broader literature review supports it.
-The present, bounded positioning is stronger.
-
-3. SCIENTIFIC CORRECTNESS — 2/4
---------------------------------
-
-Most of the revised scientific definitions are sound. The distinction
-between teacher-forced continuation prediction and free molecular recovery
-is clear. The graph route is correctly interpreted as reconstruction with
-privileged connectivity. The charge-qualified inventory is now stated
-honestly. The expected-gradient statement for full-distribution versus
-sampled one-hot cross-entropy is valid at a fixed reference-derived prefix
-when the sample comes from the same target distribution. Adding that
-fixed-prefix qualification would improve precision; it is not a reason to
-reject the method. [M]
-
-The new order-dependent diagnostic requires correction.
-
-A. A rank cutoff is being described as a generation budget.
-
-The paired-evaluation producer calls ranked_generation_candidates and
-serializes the returned candidates in that order. The generation helper
-sorts them by an intended mean transition log-probability. The recounter
-then slices candidates[:k]. Consequently the k=1,3,5 figures refer to the
-first k stored, ranked candidates from ten generated outputs. They do not
-measure an inference run that generated only k outputs. [P, G, R]
-
-The Results sentence beginning “The exact NMR any-hit counts at candidate
-budgets” should explicitly identify this fixed ten-candidate pool. Note
-053 already acknowledges a retained fixed order in its interpretation
-section, but its “first k ... draws” labels still invite the wrong reading.
-Both should use the same precise definition. Generating ten and retaining
-one has a different computational meaning from generating one. [M, D53]
-
-B. The inspected ranking code mishandles post-EOS padding.
-
-The implementation computes:
-
-    lengths = (generated != pad_token_id).sum(dim=1).float()
-    mean_scores = transition_scores.sum(dim=1) / lengths.clamp_min(1.0)
-
-Only the denominator excludes padding. The numerator sums every returned
-transition score. [G]
-
-The output-token contract includes PAD among forbidden tokens and sets its
-logit to negative infinity. In Transformers 5.9.0, the version in the
-inspected lock, non-beam sampling stores the processed logits before it
-replaces the next token of a finished sequence with PAD. When
-compute_transition_scores is called without beam indices, it constructs
-nonnegative indices across all generation steps; its end-of-beam mask
-therefore does not remove those post-EOS PAD positions. [S, C, L, HF]
-
-Both historical audit producers explicitly configure non-beam sampling
-(num_beams=1, do_sample=True), consistent with the archived evaluation
-index. [P, D52]
-
-Thus, under this path, a candidate that finishes before another candidate
-in its batch acquires negative-infinite scores at its padding positions.
-The summed score becomes negative infinity despite the nonpadding
-denominator. Shorter completed candidates can then rank below longer
-candidates for reasons unrelated to the intended mean token likelihood,
-and multiple such candidates can tie without meaningful likelihood order.
-Normalizing logits does not fix a negative-infinite PAD score.
-
-This is a source-confirmed conditional defect. I have not measured how
-many historical candidate batches had unequal lengths, independently
-verified their exact executed environment, or computed corrected top-k
-counts. It would be an overstatement to say that all archived rankings are
-wrong or to assign corrected numerical values without rescoring them.
-
-Required repair:
-- Mask positions after termination before summing, with a stated convention
-  for including EOS. Use a selection/masking operation that replaces the
-  unwanted values; multiplying negative infinity by zero yields NaN.
-- Verify a mixed-length example against scores accumulated manually through
-  EOS.
-- Establish the historical scoring path and rescore/reorder the fixed
-  candidate pools, or omit the k<10 ranking interpretation until validated.
-  The current recounter cannot repair ranking because it receives stored
-  order and flags, not the model's numerical transition scores.
-- State whether the ranking score is computed under the processed
-  temperature/nucleus-sampling distribution or the unmodified model
-  distribution; output.scores are processed generation scores in this path.
-- Describe the corrected statistic as top-k selection from ten samples.
-
-The all-ten any-hit counts, total matching draws, validity, termination
-totals and their all-ten Wilson intervals are invariant to reordering.
-Nothing in this finding alone changes 64/128 or 33/128. The correctness
-score of 2 reflects the unresolved diagnostic and ranking implementation,
-not a conclusion that the main recovery results are fabricated or
-arithmetically invalid.
-
-4. METHODOLOGICAL RIGOR — 2/4
------------------------------
-
-The revised methods are sufficiently explicit for a bounded descriptive
-study. The paper now correctly says it has not identified the contribution
-of spectral information, full-distribution supervision or joint
-graph/spectral training. This narrower claim improves the assessment
-relative to the earlier draft. Nevertheless, disclosure does not supply
-the missing experimental contrasts. [M]
-
-Three controls would answer distinct scientific questions:
-
-(a) What information do the peaks contribute? Train an inventory-only
-    comparator under matched data and evaluation conditions. Simply
-    masking peaks at inference in a model trained to expect them measures
-    robustness to missing input, not necessarily a properly trained
-    inventory-only baseline.
-
-(b) What does the full target distribution contribute? Compare it with
-    one-hot targets sampled from the same distribution, using matched
-    prefix sampling, architecture, data and training budgets. Separate the
-    additional off-support penalty from the target-distribution change.
-    Repeated training seeds matter here because the proposed distinction
-    includes optimization variability.
-
-(c) What does graph-conditioned training contribute? Compare joint
-    training with spectral-only training while matching spectral exposure
-    and decoder capacity. Account separately for extra computation and
-    regularization. The graph branch's own high reconstruction rate is
-    not this ablation.
-
-The latest TODOs propose these controls in appropriately specific terms.
-That makes the revision plan better, but the experiments remain open.
-
-Input fidelity is another independent issue. Evaluate inventories
-constructible from ordinary formulas and explicitly supplied charge
-evidence using the deployed policy, holding the model, peaks and decoding
-fixed. Record cases that cannot be represented rather than silently
-dropping them. This measures applicability to the service input and should
-not be conflated with the supervision ablations. [M]
-
-The two panels also need stronger comparability before claims about
-transfer can grow. Audit training overlap under both exact and
-stereochemistry-ignored identities, and report molecular size, annotation
-coverage and relevant eligibility differences. A scaffold-disjoint
-experiment may be informative for a broader novelty claim, but it is not
-automatically required for every descriptive result.
-
-A same-input comparison with an external method becomes necessary if the
-paper claims superior elucidation. The current narrow feasibility claim
-does not require defeating every provider exposed by the Hub. The priority
-is to test the mechanisms and information sources central to this paper.
-
-5. EVIDENTIAL STRENGTH — 2/4
-----------------------------
-
-The evidence now supports a clearer, more informative descriptive result:
-one checkpoint recovered at least one exact reference among ten candidates
-for 64/128 selected NMRexp molecules and 33/128 selected NMRBank molecules,
-using reference-derived inventories. The newly reported graph per-draw
-recovery, validity totals and nominal Wilson intervals make the result
-easier to interpret. [M, D52, D53]
-
-The arithmetic is consistent: the stated 95% intervals are approximately
-41.5–58.5% and 19.0–34.0%. The manuscript appropriately says that these do
-not include training variation, selection bias or reference uncertainty.
-Repeating draws within a molecule would not justify treating candidate
-slots as independent evaluation cases.
-
-The evidence remains too limited to establish broad generalization or the
-advantage of the proposed components. There is one historical checkpoint,
-small selected panels, unequal admission rules, incomplete cumulative
-training provenance, and unresolved overlap after removing stereochemistry.
-More decimal places or additional descriptions of the same aggregate
-counts cannot resolve those limitations. [M, D52]
-
-The charge issue can now be assessed more proportionately. Note 053 reports
-exact recovery for 4/8 NMRexp references containing nonzero atom charges
-and 0/10 such NMRBank references. Subtracting those rows from the all-ten
-totals gives 60/120 = 50.0% and 33/118 = 28.0% among references without
-nonzero formal-charge identities. These are reviewer-derived descriptive
-subsets, not formula-input experiments. They show that the cross-panel
-difference persists when those charged rows are excluded; they do not
-show that replacing the reference inventory with an interpreted formula
-has no effect. The subsets still inherit their panels' selection and
-other input differences. [D53]
-
-The “reconstructible domain” language should also be more modest. Two
-cohort averages do not identify a reliable boundary in chemical space.
-A distribution of per-molecule reconstruction success and a few error
-strata would be more informative than a single average. The already
-archived paired contingency is useful: on NMRexp, three molecules are
-recovered by the NMR route but not the graph route; the graph's observed
-success set is therefore not a strict empirical upper envelope. This
-does not contradict its stronger average performance. [D53]
-
-Revision plan:
-- Repair or withdraw the unvalidated k<10 results.
-- Add the priority controls and retain a clear exploratory scope until
-  those experiments are available.
-- Report molecule-level variability and a small number of scientifically
-  motivated failure strata; use molecule-level resampling for comparisons.
-- Strengthen cohort matching and overlap checks before attributing the
-  panel difference to spectral source or claiming broad transfer.
-
-6. REPRODUCIBILITY AND TRANSPARENCY — 2/4
-----------------------------------------
-
-This criterion has materially improved. The checkpoint checksum, pinned
-configuration, token inventory, numerical normalizer, dataset version,
-report identities and executable recounter provide a useful provenance
-chain. The manuscript now explicitly admits private dependencies,
-incomplete training-history artifacts and the absence of established
-bit-exact retraining. [M, R]
-
-The recounter checks the original bytes using the Git blob hash, verifies
-basic report structure, and aggregates stored matching/validity flags and
-EOS token presence. That is a well-defined recounting task. It does not
-independently redo chemical identity comparison, validate the original
-spectra or rerun the generator. A reader should be able to distinguish:
-(1) authenticating and recounting an archive, (2) independently recomputing
-molecular equality, (3) rerunning inference, and (4) retraining. [R]
-
-The remaining practical gap is access. An immutable private URL tells a
-reader which object is intended but does not allow verification. The
-current text correctly says that a reproduction bundle or controlled-
-access procedure is necessary, but it does not yet provide either.
-
-A sufficient next release would include the evaluated checkpoint and
-inference environment, normalizer and tokenizer, original reports or
-appropriately documented redistributable equivalents, selection records
-and identifiers, identity-comparison code, and commands producing the
-paper's tables. The NMRBank source manifest already supplies an exact
-public archive URL and digest; surface that provenance in the accessible
-bundle rather than requiring a reader to traverse a private manifest. [B]
-
-If reports are transformed or redacted for release, document that
-transformation and give new identities with an explicitly compatible
-recounting route. The current script deliberately authenticates the exact
-original bytes; reserializing JSON changes that identity. An accessible
-subset also needs its own stated denominator rather than silently standing
-in for the original panels.
-
-A complete public repository is not the only acceptable solution. A
-documented, workable controlled-access process can also permit scrutiny.
-The unresolved point is that a reader presently has no such route.
-
-For the Hub, provide an actual service entry point and access instructions,
-or a self-contained demonstration deployment. Relative API routes alone
-are not an accessible scientific resource. For training, label what can
-be reconstructed and what cannot; do not promise historical retraining
-when intermediate artifacts are missing. [M]
-
-7. INTELLECTUAL COHERENCE — 3/4
--------------------------------
-
-The revised argument is much more consistent. Input definitions, the
-recovery table, the distinction between the graph and NMR routes, and the
-limitations now largely agree. Reporting the previously only defined
-per-draw statistic closes a conspicuous gap. The paper no longer implies
-that provider integration establishes consensus or that model-only
-recovery evaluates the entire service. [M]
-
-The remaining structural weakness is that the Hub, supervision method
-and generator still read partly as three neighboring projects. A short
-contribution paragraph and a worked example would give them a common
-scientific purpose. State which parts are evaluated quantitatively and
-which are documented resources.
-
-The discussion's phrase “the defined ... per-draw self-recovery statistic”
-versus “the reported per-molecule ... recovery” is now stale: both are
-reported. Change that contrast to a direct comparison of their
-denominators and termination rules.
-
-The open questions are useful, but they should not become an alternative
-conclusion. Close the scientific argument with what the evidence actually
-establishes and the small number of experiments most likely to change that
-conclusion.
-
-8. CLARITY AND PRECISION — 3/4
--------------------------------
-
-The definitions of charge-qualified inventory, teacher-forced prediction,
-candidate-set recovery and graph reconstruction are appreciably clearer.
-The explicit warning about enantiomers and achiral NMR environments is
-appropriate, and the recovery-table caption now carries essential
-qualifications where readers need them. [M]
-
-The necessary substantive wording correction concerns “candidate budget”
-and “first k draws,” as discussed under correctness. After ranking is
-validated, use one stable term for a rank cutoff within the fixed pool.
-
-Further refinements:
-- Say “at a fixed reference-derived prefix” in the expected-gradient
-  statement; this does not imply that all sources of training noise vanish.
-- Define “reconstructible domain” operationally or replace it with
-  “reconstruction diagnostic on these panels.”
-- Keep distinctions among total molecular charge, atom formal-charge
-  identities, and isotope annotations explicit.
-- Reduce API bookkeeping in the main narrative if it interrupts the
-  scientific argument; retain full interface details in a technical
-  appendix or linked documentation.
-- Use a short task/inputs/outputs/claim paragraph to orient readers before
-  the architecture details.
-
-These are mostly local improvements, not a need to rewrite the manuscript
-from scratch.
-
-9. CRITICAL PERSPECTIVE — 3/4
-------------------------------
-
-This is a strength of the revision. It distinguishes empirical counts
-from causal component benefits, recognizes the additional information
-in reference-derived inventories, limits interpretation of the unmatched
-panels, acknowledges stereochemical ambiguity, and correctly avoids applying the NMRexp
-authors' separate reference-quality audit directly as an error-rate
-estimate for these panels. The service and consensus qualifications are
-also well judged. [M, Literature]
-
-The new source TODOs make the unanswered questions actionable. Their
-presence is useful evidence of a coherent revision plan, but the reader
-still needs completed experiments for any stronger future claims.
-
-The principal refinement is prioritization. The missing spectral baseline,
-input-fidelity experiment, ranking audit and evidence access have more
-immediate consequences than every possible architectural variation.
-Explain which uncertainty each experiment resolves and how a negative
-result would alter the claimed contribution.
-
-Retain the current restraint: a graph reconstruction reference, a
-scientific interface and an original supervision construction each have
-value without being presented as established accuracy improvements.
-
-10. PRESENTATION AND SCHOLARLY QUALITY — 3/4
----------------------------------------------
-
-The expanded recovery table is useful and interpretable, the new primary
-citations address real omissions, and source-level reference/label checks
-did not reveal missing citation keys or unresolved cross-reference labels.
-The previous centering-description and recovery-table issues are resolved.
-The bibliography and method descriptions are now more proportionate to
-the scientific claims. [M]
-
-Remaining finishing work:
-- Replace the author/affiliation placeholders.
-- Remove the duplicated adjacent code link in the text-interpreter
-  description.
-- Update the stale “defined” versus “reported” wording noted above.
-- Correct the top-k labels consistently in the manuscript and evidence
-  note, and align any displayed results with the ranking audit.
-- Consolidate repeated caveats where they do not add a new consequence.
-- Render the final PDF and inspect equation breaks, table widths, figure
-  legibility, links and bibliography typography.
-
-The cited earlier NMRhub is appropriately distinguished in the text.
-A consistently distinctive name or qualifier could reduce search and
-citation confusion, but this is an editorial refinement, not a scientific
-requirement to rename the project.
-
-PRIORITIZED REVISION PLAN
--------------------------
-
-Priority 1 — Correct the new diagnostic.
-Audit the historical ranking path, repair padding treatment, and recompute
-top-k selection from the fixed ten-candidate pools, or remove the unverified
-k<10 interpretation. Keep the unaffected all-ten and aggregate diagnostics.
-Resolve the difference between retained rank and generation budget in both
-the paper and note 053.
-
-Priority 2 — Make independent scrutiny possible.
-Release the minimal reproduction bundle or provide a documented access
-route. Demonstrate at least an authenticated recount and a clean inference
-example, identifying exactly which level of reproduction has succeeded.
-
-Priority 3 — Establish the scientific mechanism and intended input.
-Prioritize the inventory-only comparison to establish what the peaks
-contribute. If usefulness for ordinary formula submissions remains part
-of the intended scientific contribution, evaluate the formula-compatible
-input policy. Claims that the training method improves recovery additionally
-require matched target-distribution and graph-training controls. The latest
-source TODOs already give a good starting specification.
-
-Priority 4 — Strengthen generalization evidence.
-Audit molecular overlap under both identity rules; report the panel
-composition and matched or stratified results. Add uncertainty for actual
-comparisons and repeated training where optimization variability is part
-of the hypothesis. Do not attribute unmatched cohort differences to a
-single cause.
-
-Priority 5 — Complete the resource argument and presentation.
-Add one reproducible scientific Hub workflow, make its access concrete,
-tighten the opening contribution statement, and finish the small editorial
-and PDF checks.
-
-A defensible resource/preliminary-method paper can retain a narrower
-empirical scope than a claim of improved structure elucidation. That choice
-should determine which experiments are prerequisites and which remain
-future work. Under either framing, the ranking diagnostic and evidence
-access need resolution.
-
-ANSWER TO THE OVERARCHING QUESTION
------------------------------------
-
-The manuscript makes a plausible, identifiable contribution and now
-communicates its limits substantially better. It has not yet established
-the advantages of its central training choices or made its main evidence
-independently accessible. The new ranking result also needs correction.
-The appropriate verdict is therefore: meaningful foundation, improved
-scientific communication, substantial work still required for convincing
-independent scrutiny.
-
-SOURCE REGISTER
-----------------
-
-[M] Manuscript and bibliography at the reviewed revision:
-https://github.com/numpde/magnet-deploy/blob/e9feab57ce959154cc7171bbb739db243e5c56ea/tex/2026-11-06__Magnet-CHF/main.tex
-https://github.com/numpde/magnet-deploy/blob/e9feab57ce959154cc7171bbb739db243e5c56ea/tex/2026-11-06__Magnet-CHF/references.bib
-
-[R] Standard-library recounter at the same revision:
-https://github.com/numpde/magnet-deploy/blob/e9feab57ce959154cc7171bbb739db243e5c56ea/tex/2026-11-06__Magnet-CHF/recount_reports.py
-
-[D52] Archived evidence index, sampling rules and original report identities:
+Audited revision: 96dfd64f4ded57280edbdf06c0dd8905ec1288c5
+Comparison: preceding review at aedf724cb1d24f499ecf7244849a2acfcf7980f8
+
+This replaces the preceding review.txt. Each of the ten criteria is assessed
+individually and in the requested order. The score concerns the present
+manuscript, with completed corrections credited and unperformed experiments
+kept separate from reported evidence.
+
+Scope of verification: the full current manuscript, bibliography and
+diagnostics note; the unchanged recounter and relevant pinned implementations;
+the revisions since the previous review; and primary sources for the new
+licensing discussion. Reported aggregate arithmetic and source references
+were checked. No model training or inference was run, the original large
+report blobs were not independently recounted, and the complete revised
+PDF was not rendered. The local execution environment became unavailable;
+repository and primary-source inspection continued through the available
+connectors. That limits execution and layout verification, not the ability
+to review the supplied sources.
+
+The revision makes attribution, metric definitions, provenance and
+interpretation more precise. It adds licensing evidence but no new model
+experiment. The assessment below therefore separates improvements in the
+scientific account from changes in evidential strength. Source keys refer
+to the register at the end.
+
+
+1. SIGNIFICANCE
+==============
+
+Question: Does the paper address an important scientific problem, explain
+why it matters, and make clear what is gained by answering it?
+
+Score: 3/4 — strong; the practical contribution needs demonstration.
+
+The subject is scientifically consequential: molecular generation from
+experimental NMR evidence, within a system for inspecting outputs from
+different analysis methods. The introduction now identifies a specific
+user and task — interpreting unassigned proton/carbon peak annotations
+from one compound — and explains why differing provider inputs and score
+meanings complicate that task. This is a clearer motivation than a generic
+claim that another molecular generator or service is useful. [M:
+Introduction]
+
+The potential gains are identifiable. The Hub provides a common route to
+independent methods while preserving their scientific distinctions.
+The writer-derived supervision addresses an arbitrary-serialization issue
+in molecular learning. Magnet-CHF makes those ideas concrete in a model
+evaluated on experimental annotations. These are related but separable
+reasons for scientific interest.
+
+The paper now makes clear that the measured gain is not yet an improvement
+over an existing workflow. The recovery result means that a reference
+appears somewhere in a ten-candidate pool under specified inputs; it does
+not establish that a scientist can choose the correct candidate or save
+experimental effort. The Hub's accessibility and practical utility also
+remain under-demonstrated. [M: Abstract; Introduction; Discussion]
+
+What remains
+
+One real, reproducible scientific use case would establish practical
+significance much better than further motivational prose: the original
+evidence, interpreted input, compatible providers, returned candidates,
+and the limited conclusion a researcher can draw. It need not be a large
+user study or a claim of superior accuracy. The existing worked-example
+TODO is appropriate until such an example exists.
+
+The score remains 3 because the importance and intended contribution are
+clear, while their scientific impact is still prospective. Lack of a
+matched performance comparison is not being counted as absence of an
+important problem; it is considered under rigor and evidence.
+
+
+2. ORIGINALITY
+==============
+
+Question: Does the work contribute new knowledge, methods, evidence or
+perspectives, with novelty established fairly against prior work?
+
+Score: 3/4 — credible, now more accurately delimited originality.
+
+The ancestry issue raised in the preceding review has been addressed.
+The introduction and GRIMACE section explicitly say that earlier work
+already represented alternative next tokens and used distributional
+supervision. The earlier training implementation is cited at a fixed
+revision. The present development is described in terms of obtaining
+continuations directly from the graph, using uniform probabilities over
+distinct tokens, and integrating that supervision into Magnet-CHF.
+This is a materially more precise account of what is inherited and what
+is changed. [M: Introduction; From writer choices to training targets; G]
+
+The related-work positioning remains appropriately bounded. Randomized
+SMILES, NMRTrans's spectral set encoding, and NMRPeak's combination of
+analysis functions are acknowledged. The Hub's distinction concerns an
+execution interface for independent providers. It is not presented as
+the first system to combine forward and inverse NMR tasks or as the first
+molecular generator to exploit alternative serializations. [M:
+Introduction; Graph representation and traversal; Spectral encoder]
+
+The work therefore has an identifiable implementation and methodological
+contribution. Its originality should not be reduced to whether it achieves
+a higher recovery percentage than another paper. Equally, a new combination
+does not by itself establish new knowledge about why those components
+improve learning.
+
+What remains
+
+The distinctive target law is a design choice whose empirical consequences
+are not yet known. Direct continuation generation also has potential
+computational value, but the manuscript does not quantify a speed, memory
+or coverage advantage. Those benefits should remain unclaimed unless
+measured under comparable writer regimes.
+
+No further ancestry disclaimer is needed: the correction is now explicit.
+To strengthen the originality assessment beyond 3, produce evidence about
+the changed target law or construction that establishes a scientifically
+useful consequence, or demonstrate a distinctive resource capability.
+Do not manufacture a broad priority claim to make the contribution appear
+larger. The existing bounded account is defensible.
+
+
+3. SCIENTIFIC CORRECTNESS
+=========================
+
+Question: Are the methods, calculations and interpretations technically
+sound, with assumptions explicit and no consequential conceptual error?
+
+Score: 3/4 — the inspected account is technically sound; full outcome
+verification remains incomplete.
+
+The revised target definition is consistent with the inspected training
+transform. At a nonterminal prefix, probability is uniform over distinct
+allowed token IDs. The full distribution is retained for supervision,
+while sampling chooses the next reference-derived prefix. This defines
+a local conditional law; it does not imply a uniform distribution over
+complete SMILES strings, traversals or molecular graphs. The manuscript
+now states the local law directly and handles terminal EOS targets
+separately. [M: From writer choices to training targets; GRIMACE-supervised
+objective; G]
+
+The loss explanation is also sound. KL divergence already penalizes
+probability outside the target support; the extra off-support term
+increases that pressure. The two ethanol examples distinguish the support
+constraint from matching probabilities within the support. There is no
+need to describe the additional term as an independent source of valid
+molecular information. The future one-hot comparison should preserve
+the same target law and prefix distribution, as the current TODO specifies.
+
+The revised identity definition matches the historical helper: explicit
+hydrogens are added before registration hashing, and ALL_LAYERS and
+STEREO_INSENSITIVE_LAYERS define the two comparisons. The missing runtime
+RDKit version is now disclosed. These are operational identity rules,
+whose results should eventually be recomputed from the saved structures
+under an identified software environment. Recounting archived booleans
+alone does not verify the chemical comparisons that produced them. [M:
+Evaluation; I; R]
+
+The historical ranking problem is handled correctly. The manuscript
+withdraws order-dependent results and retains statistics invariant to
+permutation of the ten saved candidates. It also explicitly separates
+the historical scorer from the deployed implementation with EOS/PAD
+masking. The historical defect cannot be assigned to that separate
+implementation, and its existence does not invalidate an all-ten any-hit
+count. No rank-dependent result should be restored without fresh,
+verified scores. [M: Free generation and recovery; Results]
+
+Several scientifically necessary distinctions are now explicit:
+teacher-forced loss versus free generation; molecules recovered versus
+matching draws; graph-conditioned reconstruction versus unknown-structure
+elucidation; reference-derived atomic inventory versus a user-supplied
+formula; and stereo-sensitive identity versus stereochemical information
+available from ordinary achiral NMR. These qualifications support the
+correctness of the retained interpretations.
+
+What remains
+
+I found no new substantive mathematical or conceptual error in this
+revision. The remaining correctness check is concrete: recompute
+reference/candidate identities and compare them with the archived flags,
+with dependency versions recorded. Investigate any disagreements before
+treating the stored flags as independently validated chemical outcomes.
+The relevant TODO already describes this work.
+
+This score credits the corrected specification. It does not certify the
+original report contents, historical runtime, or complete inference
+execution, which were not independently reproduced in this review.
+Those limitations principally constrain criteria 5 and 6.
+
+
+4. METHODOLOGICAL RIGOR
+=======================
+
+Question: Are the research design and methods appropriate, with relevant
+alternatives, controls, confounders and biases addressed?
+
+Score: 2/4 — appropriate descriptive evaluation; substantial experimental
+work remains for the proposed learning claims.
+
+The current protocol supports a bounded description of one saved
+checkpoint. It identifies the two panels, eligibility rules, sampling
+settings, identity definitions, duplicate treatment and candidate budget.
+Using paired graph and spectral routes on the same cases is informative
+about those two conditioning paths. The graph route is correctly described
+as a reconstruction reference because it receives the answer's connectivity.
+It is not an information-matched competitor to an NMR structure-elucidation
+method. [M: Evaluation; Interpretation of molecular recovery]
+
+The principal weakness is the absence of interventions that identify why
+the model recovers molecules. The manuscript now acknowledges this and
+prioritizes the controls intelligently. The new predeclared
+validation-selection requirement is also an improvement. However,
+documented experimental plans do not supply the missing comparisons.
+
+Required revision plan
+
+1. Isolate the information in the peaks. Train an inventory-only model
+   under a comparable training and selection procedure, then evaluate
+   it on the same cases, seeds and candidate budget. The existing
+   model's peaks cannot simply be blanked at inference and the result
+   called a trained baseline: that introduces a distribution shift.
+   Keep the inventory definition identical in the first comparison.
+   This answers whether the supplied spectral evidence improves recovery
+   beyond the strong structural prior carried by the atomic inventory.
+
+2. Isolate the target-law effect. Compare full-distribution supervision
+   with one-hot targets sampled from the same distributions and reference
+   prefixes. Match architecture, exposure, selection rule and evaluation
+   budget. Control the additional off-support penalty separately.
+   In particular, if the penalty's support were redefined by a sampled
+   one-hot target, it would also penalize other allowed next tokens;
+   that would change more than target averaging. A comparison without
+   the extra penalty, followed by its controlled addition, is a clear
+   way to avoid that confounding. The manuscript's gradient discussion
+   already explains why reduced target-sampling variance is a hypothesis
+   requiring measurement, rather than evidence of a different expected
+   supervised signal. [M: Training; Open methodological questions]
+
+3. Isolate joint training. Compare spectral-only training with the
+   graph/spectral objective using the same spectral architecture and
+   an auditable exposure budget. State whether the comparison fixes
+   spectral updates, total optimizer updates, compute, or more than
+   one of these; adding a graph pass changes the resources used.
+   Report independent training seeds and validation-selected checkpoints.
+
+The controls should report paired molecule-level effects and uncertainty.
+They need not all become large benchmark campaigns. Each should answer
+its stated question cleanly. If a resource-paper scope is chosen, an
+accessible working example can support that contribution while the
+unmeasured learning benefits remain hypotheses.
+
+Two additional design boundaries matter. First, canonical stereochemical
+splitting does not establish separation under stereo-ignored identity
+or structural similarity. Audit both identity definitions before making
+stronger transfer claims; do not call an unmeasured overlap confirmed
+leakage. Second, the external panel's eligibility and annotations differ
+from the NMRexp sample. Their recovery difference is not a controlled
+estimate of a data-source effect. [M: Evaluation; Discussion]
+
+Finally, the archived checkpoint's cumulative exposure cannot be
+reconstructed fully from the available ancestry. Fresh comparisons need
+complete schedules and a common selection rule; they should not be framed
+as matched simply because the final architecture agrees. A small audit
+of prepared versus interpreted user inputs would separately address
+workflow fidelity, especially atomic charge/isotope information and
+peak provenance.
+
+These are substantive but repairable design gaps. The present descriptive
+results remain useful within their stated scope.
+
+
+5. EVIDENTIAL STRENGTH
+======================
+
+Question: Do the analyses support the central claims, with robustness,
+uncertainty and alternative explanations adequately characterized?
+
+Score: 2/4 — useful preliminary evidence, insufficient for strong
+methodological or end-to-end effectiveness claims.
+
+The central numerical observations remain unchanged:
+
+                         NMRexp test       Selected NMRBank panel
+Exact NMR any-hit         64/128 = 50.0%     33/128 = 25.8%
+Stereo-ignored any-hit    72/128 = 56.3%     34/128 = 26.6%
+Exact graph any-hit      114/128 = 89.1%    111/128 = 86.7%
+NMR parse-valid draws   1222/1280 = 95.5%  1116/1280 = 87.2%
+
+These are the manuscript's reported counts, with their arithmetic checked
+here. They are not a new independent execution or recount of the original
+report blobs. The outcome definitions and denominators are now clear.
+The ten-candidate pools provide genuine descriptive evidence that the
+saved model can produce matching reference structures on some selected
+experimental-input cases. High parse validity is a separate property;
+it does not establish correct structure selection. [M: Results; D52; D53]
+
+The Wilson calculations are correct to the stated rounding: approximately
+41.5–58.5% and 19.0–34.0% for exact NMR any-hit recovery. The manuscript
+appropriately calls them nominal finite-panel precision. Their limited
+scope is essential: the intervals do not cover variation across training
+runs, uncertain reference structures, selection differences, or incomplete
+knowledge of historical exposure. The ten outputs per molecule are not
+ten independent molecular test cases.
+
+The evidence supports three limited observations: the checkpoint achieves
+the reported recovery under the prepared inputs; graph conditioning
+recovers more references under this protocol; and the selected panels
+have different descriptive outcomes. It does not yet identify the
+incremental information supplied by the peaks, show a gain from the
+new target law, establish a benefit from joint training, or measure
+reliable selection of the correct candidate by a user.
+
+The current manuscript largely respects those limits. The evidential
+score remains 2 because acknowledging an untested mechanism or benefit
+does not test it. A clear account of preliminary evidence is valuable,
+but it is still preliminary evidence.
+
+Required revision plan
+
+Implement the controls in criterion 4 and report the effect being
+estimated, rather than adding more aggregate percentages to the same
+checkpoint audit. Pair methods on the same molecules and show the
+distribution of gains and losses. Use paired confidence intervals or
+another justified paired analysis for differences; marginal intervals
+alone do not quantify those comparisons. Quantify run-to-run variation
+where the conclusion concerns a training method.
+
+For independent recovery verification, retain per-case reference and
+candidate structures, match decisions, completion status and selection
+records in an accessible form. Recompute identities before relying on
+a fresh aggregate. Larger panels can improve precision, but panel size
+alone will not remove inventory confounding or selection bias.
+
+Treat the reference-derived input as part of the result. In particular,
+formal-charge identities need not follow from a conventional formula
+or net charge. Until the actual text-to-input workflow is evaluated,
+the reported recovery cannot be transferred directly to user submissions.
+Likewise, a future ranking study needs newly verified scores and a clear
+distinction between selecting k candidates from a ten-draw pool and
+generating only k draws. The historical ranked prefixes cannot supply
+either claim reliably.
+
+A worked provider example would support the resource claim, while
+controlled model comparisons would support the learning claims.
+Neither extra caveats nor the new licensing table supplies those missing
+observations. The paper should keep its present bounded conclusions
+until the corresponding evidence exists.
+
+
+6. REPRODUCIBILITY AND TRANSPARENCY
+==================================
+
+Question: Can an independent reader verify or reproduce the findings,
+using accessible methods, data, parameters, software and provenance?
+
+Score: 2/4 — strong documentation progress; independent access and
+execution are still incomplete.
+
+Several earlier documentation defects are resolved. The manuscript
+again pins the recounter to an immutable revision at its correct
+scripts/recount_reports.py path. The current diagnostics note explicitly
+gives the repository-root working directory and the full invocation.
+The recounter's Git blob is unchanged. The GRIMACE bibliography now
+states version 0.1.10 and a fixed source revision, which agree with the
+package metadata. The identity preprocessing and hash schemes are
+specified, and the absence of a recorded runtime RDKit version is
+disclosed. These corrections deserve credit. [M: Reproducibility and
+availability; B; D53; R; I]
+
+The major practical barrier remains. Fresh repository metadata identifies
+magnet, magnet-deploy, nmr-api-v1 and nmr-gui-v1 as private. The manuscript
+accurately acknowledges this. Authenticated access for this review does
+not give an independent reader access to the checkpoint, reports or
+implementation. Pinned URLs and digests establish intended identities;
+they do not themselves provide the bytes or an access procedure. [A]
+
+The recounter supports one particular level of verification. It checks
+the supplied report blobs' identities and aggregates stored match flags,
+validity and related diagnostics. It does not independently test the
+RDKit comparisons, regenerate candidates or reproduce training. The
+manuscript now says this explicitly. Historical checkpoint ancestry
+also remains incomplete, so exact historical retraining may be
+unrecoverable even after source access is provided. [M; R]
+
+The licensing addition is useful transparency, with appropriately
+separate treatment of software, model artifacts, deposited materials
+and service access. Primary-source checks support the following limited
+statements:
+
+- The inspected NMRNet++ software carries an MIT notice. The retained
+  checkpoint-attribution manifest records NOASSERTION and says it
+  lacks artifact-specific licence text; this supports the manuscript's
+  bounded "not established" wording.
+- The inspected NMRPeak source carries CC BY-NC-SA 4.0.
+- The pinned SECS LICENSE and package metadata disagree: the former
+  contains AGPLv3 text and the latter declares MIT. Reporting that
+  discrepancy is appropriate; this review does not decide which grant
+  governs a particular use.
+- Magnet's "not stated in inspected sources" language is appropriately
+  narrower than a universal claim about all permissions. [L1–L4]
+
+I could access the NMRPeak Zenodo record and its file information, but
+the available rendering did not expose the licence value; metadata
+retrieval attempts did not resolve that limitation. I likewise could
+not independently confirm the NMRexp deposit's licence field in this
+round. Thus the two CC BY 4.0 deposit declarations remain unverified
+by this review, not contradicted. Retain record-specific primary evidence
+and attach the dataset-record citation directly to the training-data
+licence statement. A paper's licence, source-code licence or mere
+downloadability is not evidence for the separate artifact's declaration.
+The manuscript already makes the key distinction. [L5; M: Table 1 and
+accompanying licensing paragraph]
+
+Required revision plan
+
+Provide working access to the existing evaluated artifacts, publicly or
+through a documented controlled-access route. Demonstrate a clean run
+that first reproduces the reported aggregate counts, then recomputes
+molecular identity, and then regenerates inference outcomes with exact
+dependencies and settings recorded. Report which level succeeds and
+which historical training details remain unavailable. Fresh controlled
+training experiments should have complete provenance from their outset.
+
+One small citation-maintenance issue remains: four manuscript links to
+note 053 still select d371c325, preceding the invocation clarification
+in the current note. The older note's historical script pin is valid,
+so these are not broken numerical-evidence links. Update the note pins
+if they are intended to lead readers to the current reproduction
+instructions. The direct recounter link itself is now correctly pinned.
+
+Further explanatory text alone will not move this criterion to 3.
+Accessible artifacts and a demonstrated independent verification path
+are the decisive missing elements.
+
+
+7. INTELLECTUAL COHERENCE
+=========================
+
+Question: Does the manuscript develop a consistent argument from
+motivation through methods and evidence to conclusions?
+
+Score: 3/4 — a coherent combined resource/method account, with one
+remaining demonstration gap.
+
+The introduction now sets out the actual scientific user, credits the
+inherited training idea, and accurately describes the quantitative scope
+as including teacher-forced diagnostics and prepared-input molecular
+recovery. The earlier mismatch between the contribution summary and the
+reported recovery experiment is resolved. The added bridge into GRIMACE
+also explains why representation and supervision belong in a manuscript
+that begins with a multi-provider Hub. [M: Introduction; GRIMACE]
+
+The central sequence is intelligible: a common analysis interface,
+a molecular writer that supplies alternative token continuations,
+a particular graph/spectral learning system, and a bounded evaluation
+of that system. The discussion now consistently separates the execution
+interface from model accuracy, and both from end-to-end interpretation.
+Every major section has a plausible role in that argument.
+
+The remaining weakness is that the Hub and the quantitative study are
+connected mainly by architecture and exposition. There is no reported
+worked case in which the reader follows actual user evidence through
+interpretation, provider execution, candidate inspection and a justified
+scientific conclusion. That limits the empirical unity of the paper,
+even though the conceptual connection is now clear.
+
+Refinement
+
+Use the already planned worked example to connect those parts. It should
+expose the actual conditioning information and what the resulting
+candidate pool does and does not resolve. It need not introduce a new
+accuracy claim. Keep the current model experiment identified as a
+separate prepared-input study.
+
+The final control-priority paragraph is useful. Its first sentences
+concern model-learning claims despite appearing under "The Hub and
+end-to-end analysis"; moving it to the recovery discussion or adding a
+brief transition would improve the close. This is a small organizational
+issue, not a reason to restructure the manuscript again.
+
+The argument is now internally consistent. Its empirical links need
+strengthening through the existing planned work, rather than through
+another layer of caveats.
+
+
+8. CLARITY AND PRECISION
+========================
+
+Question: Can the intended scientific audience understand the concepts,
+terminology and technical detail without unnecessary effort?
+
+Score: 3/4 — substantially precise, with some avoidable reading burden.
+
+The new uniform-target formula is a clear improvement. It states the
+object on which uniformity is defined and separates alternatives from
+their probabilities. The target examples, explicit EOS rule and
+distinction between sampled prefixes and retained distributional targets
+make the training procedure understandable. The introductory quantitative
+summary is now accurate. [M: Introduction; GRIMACE; Training]
+
+The evaluation vocabulary is also much improved. Candidate-set recovery,
+per-draw recovery, exact versus stereo-ignored identity, termination,
+duplicate draws and teacher-forced validation are operationally defined.
+The RDKit identifiers are now specific enough to direct a reproducer
+to the intended comparison. The historical/deployed scoring distinction
+prevents a reader from assigning the archived ranking defect to the
+current provider automatically. [M: Evaluation; Results]
+
+The main residual burden is density. Scientific definitions, implementation
+history, repository citations, deployment details and qualifications often
+sit very close together. The reader has to retain several different
+boundaries: graph versus spectra, prepared versus interpreted inputs,
+per-reference versus per-draw denominators, and model versus service.
+Those distinctions are necessary, but repeating their full explanations
+in several places can obscure the progression.
+
+Refinement
+
+Give each definition one authoritative location, retain a short reminder
+in the result-table caption, and use concise cross-references elsewhere.
+Preserve the visible inventory qualification and the definition of
+ten-candidate recovery in the abstract/results; these are conditions of
+the headline result and should survive compression.
+
+In Table 1, retain explicit labels for code, model artifacts and deposits.
+The new licensing column is informative, but short cell summaries with
+supporting detail in the existing caption/paragraph would help readers
+compare scientific functions without losing the licensing distinctions.
+Do not replace bounded statements such as "not established" with a
+more categorical shorthand.
+
+These are minor editorial refinements. The previous ambiguities about
+ancestry, the target law and the measured outcomes have been substantially
+resolved. Further definitions are unlikely to be the most useful next
+revision.
+
+
+9. CRITICAL PERSPECTIVE
+=======================
+
+Question: Are findings, hypotheses and interpretations distinguished,
+with limitations and implications treated thoughtfully and proportionately?
+
+Score: 4/4 — excellent for this criterion in the present revision.
+
+This is the clearest substantive improvement in the latest revision.
+The manuscript now does more than enumerate limitations. It prioritizes
+the first decisive comparison — a trained inventory-only baseline —
+and explains what it would mean if that comparator matched the reported
+recovery. It then identifies separate controls for distributional
+supervision and joint training, and states how a negligible benefit
+would narrow the associated claim without erasing the saved checkpoint's
+descriptive outcome. This is an appropriate connection between evidence,
+alternative explanations and scientific interpretation. [M: Discussion,
+final control-priority paragraph]
+
+The surrounding account is similarly disciplined. Graph-conditioned
+recovery is treated as reconstruction. Achiral spectra are not presented
+as establishing absolute stereochemistry. An external-panel difference
+is not assigned causally to spectral source. The NMRexp reference-quality
+audit is explicitly distinguished from an audit of the present panels.
+Prepared-input recovery is not presented as service accuracy, and
+multiple available providers are not called a validated consensus
+method. [M: Discussion]
+
+The open methodological questions also remain questions. The argument
+about expected gradients does not become an empirical claim of better
+optimization or molecular recovery. Missing controls and uncertain
+historical exposure are acknowledged without dismissing the descriptive
+evidence that does exist. Licensing and availability are distinguished
+without treating incomplete retained evidence as a universal statement
+about rights.
+
+No additional catalogue of caveats is needed. For the future control
+experiments, quantify effect sizes and uncertainty: failure to reject
+a difference will not by itself establish equivalent performance.
+That is guidance for the next experiments, not an error in a reported
+statistical test.
+
+The score of 4 applies to the quality of scientific self-assessment.
+It does not imply that the experiments or reproducibility are
+publication-ready. The revision now interprets its present limitations
+exceptionally well; those limitations still require substantive work
+under criteria 4–6.
+
+
+10. PRESENTATION AND SCHOLARLY QUALITY
+======================================
+
+Question: Is the manuscript well organized and professionally presented,
+with accurate, informative figures, tables, equations and references?
+
+Score: 3/4 — strong source-level scholarly presentation; final production
+verification remains necessary.
+
+The scientific attribution is improved. The thesis author entry is
+corrected, the GRIMACE package citation identifies its version and source
+revision, and the prior distributional-training implementation is cited
+where that ancestry matters. The new licensing statements generally
+use pinned, artifact-specific sources and preserve unresolved cases.
+This is better scholarly practice than inferring a model licence from
+a software repository. [B; M; G; L1–L5]
+
+Source-level checks found 19 used bibliography keys with matching
+entries, no unused bibliography entries, no duplicate labels and no
+unresolved checked cross-references. The recovery percentages and Wilson
+intervals agree with the stated counts. The source text and result-table
+caption consistently retain the necessary input and denominator
+qualifications. These checks do not establish that the final PDF builds
+or that every external bibliographic field is independently verified.
+
+The new licensing column increases the demands on the landscape table.
+The specified column widths do not by themselves establish horizontal
+overflow: their fractions sum to 0.94, and the remaining intercolumn
+spacing fits the nominal landscape text width. Wrapped cell height,
+caption placement and legibility still require rendering. I did not
+render the complete revised PDF in this round and cannot certify its
+layout or diagnose a specific new overflow from the source alone.
+
+Refinement before submission
+
+Compile the complete manuscript with its intended XeLaTeX/Biber
+workflow and inspect the landscape table, architecture figures,
+long identifiers, equations and references. The existing production
+TODO correctly asks for this. Resolve the author/affiliation placeholders
+through the authors' normal approval process.
+
+Update the note-053 pins discussed under criterion 6, and place the
+primary dataset-record citation adjacent to the NMRexp deposit-licence
+statement. Consolidate repeated explanation where it interrupts the
+scientific argument, while retaining the conditions attached to the
+headline recovery result.
+
+There is no justification for another broad presentation rewrite.
+The remaining presentation work is focused source maintenance,
+compression and a real rendered check. It should accompany the
+substantive scientific work rather than becoming its substitute.
+
+
+OVERALL ASSESSMENT AND REVISION PRIORITIES
+===========================================
+
+Criterion                               Score
+1. Significance                          3/4
+2. Originality                           3/4
+3. Scientific correctness                3/4
+4. Methodological rigor                  2/4
+5. Evidential strength                   2/4
+6. Reproducibility and transparency       2/4
+7. Intellectual coherence                3/4
+8. Clarity and precision                 3/4
+9. Critical perspective                  4/4
+10. Presentation and scholarly quality   3/4
+Total                                   28/40
+
+Recommendation: substantial revision before treating the work as a fully
+established scientific method or independently scrutinizable resource.
+
+The manuscript makes a meaningful preliminary contribution: a documented
+execution interface, a concrete development of writer-based supervision,
+and a bounded experimental-input recovery audit of one checkpoint.
+Its scientific account is now more precise and appropriately modest.
+The latest revision deserves credit for resolving attribution and
+definition problems, improving provenance instructions, and explaining
+the implications of missing controls.
+
+The threshold criteria remain decisive. No new fundamental correctness
+failure was identified. Methodological rigor and evidential strength
+remain at 2, and independent reproduction is still incomplete. A score
+of 4 for critical perspective cannot compensate for those limitations.
+
+The increase from the preceding review's 27/40 is confined to critical
+perspective. The numerical evidence has not changed. The new licensing
+information improves transparency but does not demonstrate model benefit,
+service effectiveness or accessible reproduction.
+
+The next work should be prioritized as follows:
+
+1. Make the evaluated artifacts accessible and demonstrate independent
+   count and identity verification. Preserve the distinction between
+   archived results, regenerated inference and unrecoverable historical
+   training details.
+
+2. Run the trained inventory-only comparison first. Then use the matched
+   target-law and joint-training controls to support whichever learning
+   benefits the paper intends to establish. Report uncertainty and
+   negative findings with the same care as positive effects.
+
+3. Demonstrate the resource contribution through one reproducible
+   scientific use case. If the intended paper remains primarily a resource
+   and method description, make that contribution independently usable
+   and keep unmeasured learning advantages explicitly prospective.
+
+The remaining citation updates, author details and rendered PDF checks
+are small, concrete tasks. Further disclaimer expansion is unlikely
+to improve the scientific contribution appreciably.
+
+Answer to the overarching question: the work has a meaningful contribution
+and now communicates its present boundaries clearly. It has not yet
+established the proposed learning benefits convincingly or enabled the
+independent scrutiny needed for a fully supported final account.
+
+
+SOURCE REGISTER AND VERIFICATION BOUNDARIES
+==========================================
+
+[M] Current manuscript, audited at 96dfd64f4ded57280edbdf06c0dd8905ec1288c5:
+https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/tex/2026-11-06__Magnet-CHF/main.tex
+Section names above refer to this revision.
+
+[B] Current bibliography:
+https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/tex/2026-11-06__Magnet-CHF/references.bib
+
+[R] Recounter, at the revision cited in the current manuscript:
+https://github.com/numpde/magnet-deploy/blob/8ad68aee4f3cddabd68c26fdd5d97d8579fd5f30/tex/2026-11-06__Magnet-CHF/scripts/recount_reports.py
+Verified Git blob: 920016ce542510ea7af281884a223824806a7c4e.
+This authenticates input blobs and aggregates recorded outcomes. It is
+not an independent implementation of RDKit identity or model inference.
+
+[D52] Archived evaluation evidence index:
 https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt
+The original report blob identities recorded there are:
+NMRexp: b8c042df53e6a25d8f923927cf0f53cc4940a116
+NMRBank: 6ca9341a7bad54d9501f684d7cfa80f4439ba798
+Those large original blobs were not independently recounted in this review.
 
-[D53] Additional archive diagnostics and reproduction instructions:
-https://github.com/numpde/magnet-deploy/blob/e9feab57ce959154cc7171bbb739db243e5c56ea/notes/053_magnet_chf_candidate_diagnostics_20261108.txt
+[D53] Current candidate diagnostics and corrected invocation:
+https://github.com/numpde/magnet-deploy/blob/96dfd64f4ded57280edbdf06c0dd8905ec1288c5/notes/053_magnet_chf_candidate_diagnostics_20261108.txt
+The manuscript still links four times to this older version:
+https://github.com/numpde/magnet-deploy/blob/d371c325f6ac92dc923488f7473e00e8d51cc976/notes/053_magnet_chf_candidate_diagnostics_20261108.txt
+The distinction concerns the clarified reproduction route; the outcome
+counts and the recounter logic are unchanged.
 
-[G] Historical candidate generation and ranking helper:
-https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py
-The NMRBank audit revision 76c08d9f03d12458bef10f8ccf4a1b675a3b0b01
-contains the same helper blob: 6ec13e041df192a74a98fa3861a2ef460f120927.
+[G] Target ancestry and current construction:
+https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py
+https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py
+https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py
+Package-version checks used pyproject.toml and Cargo.toml at the same
+grimace-py source revision. They verify metadata consistency, not an
+independently authenticated historical wheel build.
 
-[P] Paired-report producer preserving the returned candidate ordering:
-https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py
-NMRBank producer, also explicitly configuring non-beam sampling:
-https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py
+[I] Historical molecular identity helper:
+https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py
+The current manuscript also pins the separate historical and deployed
+score implementations in its Evaluation section.
 
-[C] Output-token masking contract:
-https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/tokenizers/output_token_contract.py
+[A] Fresh repository-access metadata:
+https://api.github.com/repos/numpde/magnet
+https://api.github.com/repos/numpde/magnet-deploy
+https://api.github.com/repos/numpde/nmr-api-v1
+https://api.github.com/repos/numpde/nmr-gui-v1
+Each returned private=true through the authenticated connection.
+This is a statement about those repositories, not a claim that no related
+public material exists anywhere.
 
-[S] Forbidden special-token identities, including PAD:
-https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/tokenizers/special_token_ids.py
+[L1] NMRNet++ software notice and retained checkpoint attribution:
+https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE
+https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json
 
-[L] Dependency lock specifying transformers==5.9.0:
-https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/docker/requirements/locks/deps-common.full.txt
+[L2] NMRPeak source-code notice:
+https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE
 
-[HF] Exact upstream implementation of compute_transition_scores and _sample:
-https://github.com/huggingface/transformers/blob/v5.9.0/src/transformers/generation/utils.py
+[L3] SECS's conflicting declarations at one inspected revision:
+https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE
+https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml
 
-[B] NMRBank manifest identifying the acquired public archive and SHA-256:
-https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json
+[L4] Inspected Magnet deployment sources and model metadata:
+https://github.com/numpde/magnet-deploy/tree/96dfd64f4ded57280edbdf06c0dd8905ec1288c5
+The inspection supports only the bounded statement about declarations
+in the inspected sources. Training-data terms do not by themselves
+establish a declaration for the resulting checkpoints.
 
-[Literature] Primary sources relevant to positioning and data interpretation:
-- Arus-Pous et al., randomized SMILES:
-  https://doi.org/10.1186/s13321-019-0393-0
-- Yang et al., NMRTrans:
-  https://arxiv.org/html/2602.10158v1
-- Xu et al., NMRPeak:
-  https://arxiv.org/html/2602.08752v3
-- Wang et al., NMRexp:
-  https://doi.org/10.1038/s41597-025-06245-5
-- Wang et al., NMRExtractor:
-  https://doi.org/10.1039/D4SC08802F
-- Maciejewski et al., NMRhub:
-  https://doi.org/10.1016/j.jmb.2026.169769
+[L5] Artifact-specific deposit records:
+https://zenodo.org/records/19122815
+https://zenodo.org/records/17296666
+The first record's public file information was accessible. The licence
+values for these records were not independently confirmed through the
+available retrieval paths in this review. No contrary licence conclusion
+is inferred from that retrieval limitation.
 
-Provenance links above identify what was reviewed. Private links are not
-being represented as accessible to unauthenticated readers.
+All ten scores concern the manuscript at the audited revision. No new
+training, inference, independent original-blob recount, or full revised
+PDF build is claimed by this report.
