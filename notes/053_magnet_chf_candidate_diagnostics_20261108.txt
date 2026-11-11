@@ -1,6 +1,10 @@
 Magnet-CHF: additional candidate diagnostics from archived paired-branch reports
 ================================================================================
 Checked: 2026-11-08. No model training or inference was run.
+Revision following critical review: order-dependent k<10 recovery diagnostics
+are withdrawn pending validation of candidate ranking. The order-invariant
+all-ten counts, per-draw totals, validity, termination and Wilson intervals
+are retained. No rescoring of historical candidate pools has been performed.
 
 Authoritative source: numpde/magnet, source revision
 15a1cbda47e47f7b7590a692ddef9e5def34ddc1. Report blobs are retrievable
@@ -9,10 +13,11 @@ The archived evidence index, screening rules and checkpoint checksum are
 at numpde/magnet-deploy/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt
 (revision 81633c34456e3f25b1691b2dd50107f2eedff374).
 
-Method: read JSON samples[].branches.<gnn|nmr>.candidates in report order;
+Method: read JSON samples[].branches.<gnn|nmr>.candidates;
 all 128 samples have exactly ten candidates in each branch. An any-hit
-counts a reference once if any of its first k candidates has match=true
-(or match_no_stereo=true). Per-draw counts include all 1280 slots, including
+counts a reference once if any of its ten candidates has match=true
+(or match_no_stereo=true), regardless of their stored order.
+Per-draw counts include all 1280 slots, including
 repeated structures, and require both the matching flag and end-token ID 2
 in token_ids. All recorded matching candidates contained that end token.
 RDKit-valid and EOS counts are direct candidate booleans and token sequences.
@@ -32,9 +37,9 @@ Panel: NMRexp test
   Reference inventories with >=1 charged identity: 8/128
   Reference inventories with >=1 nonzero isotope: 1/128
   References with explicit SMILES stereo notation: 42/128
-  NMR exact any-hit by first k=1/3/5/10 draws: 21/43/55/64/128
-  NMR stereo-ignored any-hit by k=1/3/5/10: 30/53/64/72/128
-  GNN exact any-hit by k=1/3/5/10: 72/100/104/114/128
+  NMR exact any-hit among ten candidates: 64/128
+  NMR stereo-ignored any-hit among ten candidates: 72/128
+  GNN exact any-hit among ten candidates: 114/128
   NMR exact matching draws: 273/1280
   NMR stereo-ignored matching draws: 370/1280
   GNN exact completion-gated self-recovery draws: 796/1280
@@ -58,9 +63,9 @@ Panel: NMRBank external
   Reference inventories with >=1 charged identity: 10/128
   Reference inventories with >=1 nonzero isotope: 0/128
   References with explicit SMILES stereo notation: 0/128
-  NMR exact any-hit by first k=1/3/5/10 draws: 12/25/30/33/128
-  NMR stereo-ignored any-hit by k=1/3/5/10: 12/26/31/34/128
-  GNN exact any-hit by k=1/3/5/10: 60/94/104/111/128
+  NMR exact any-hit among ten candidates: 33/128
+  NMR stereo-ignored any-hit among ten candidates: 34/128
+  GNN exact any-hit among ten candidates: 111/128
   NMR exact matching draws: 128/1280
   NMR stereo-ignored matching draws: 131/1280
   GNN exact completion-gated self-recovery draws: 770/1280
@@ -94,34 +99,69 @@ bias, multiple training seeds, possible training/validation molecular overlap,
 or differences between NMRexp and NMRBank cohort admission rules.
 Ten draws per molecule must not be treated as 1280 independent cases.
 
-Exact top-k results apply to the retained, fixed candidate order and are
-not experiments with different generation policies. GNN/NMR paired
-contingencies compare outputs on the same reference molecules but do not
-identify causal effects of the graph branch on spectral training. The
-unique-canonical counts measure diversity of reported, successfully
-canonicalized candidate molecules, not of raw SMILES strings or chemistry.
+The NMR/GNN paired contingencies compare outputs on the same reference
+molecules but do not identify causal effects of graph reconstruction
+supervision. Notably, the NMR route recovered three NMRexp references
+that the graph route did not recover within ten draws: graph recovery is not
+an empirical per-molecule upper bound. Unique-canonical counts measure
+diversity of reported, successfully canonicalized candidate molecules,
+not raw SMILES strings or chemistry.
+
+Withdrawn order-dependent candidate-prefix diagnostics
+------------------------------------------------------
+Earlier versions of this note counted hits among the first 1, 3 or 5
+stored candidates and called these "draw" budgets. Both descriptions were
+misleading: the audit generated ten candidates per molecule and retained
+them after likelihood-based sorting. A prefix of this list is not a new
+generation run with a smaller sampling budget.
+
+The pinned ranking helper in numpde/magnet at
+9c60675e564c7bd60107ee76fcaf08ce718c6b59,
+src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py,
+divides the sum of all transition scores by the count of non-PAD tokens.
+On the inspected non-beam Transformers 5.9.0 path, finished sequences may
+receive negative-infinite post-EOS PAD scores that enter the numerator but
+not the denominator. In mixed-length batches this can corrupt ordering.
+Whether, and to what numerical extent, the historical audit rankings were
+affected has not been measured. The archived JSON reports contain stored
+order and matching flags, not the transition scores needed to rescore.
+Accordingly no k<10 rank-cutoff result is asserted here or in the paper.
+All-ten any-hit, termination, validity, per-draw matching and subgroup
+statistics are insensitive to this ordering. A future validated top-k
+selection result requires corrected scoring, a mixed-length unit check,
+and a new verified evaluation that records the scoring evidence.
 
 Reproduction using locally retrieved original blobs
 ----------------------------------------------------
 The executable Python 3 standard-library recounter is
   tex/2026-11-06__Magnet-CHF/recount_reports.py
-pinned in the manuscript at commit 541893bf75d9914441065588ab4c312917acd35f.
+as revised on tex at commit 1de85d86ddd09dc4ab9b90574da43554d7c6c7d2.
 With read access to the private original report blobs, retrieve them without
 JSON reserialization (for example, git cat-file blob <sha> > <panel>.json),
 then run:
   python3 recount_reports.py nmrexp.v1.json nmrbank.v1.json
 The tool checks both original Git blob identities before counting and emits
-a machine-readable JSON summary. It does not rerun model inference.
+a machine-readable JSON summary of order-invariant ten-candidate counts,
+without rank-cutoff claims. It neither re-evaluates molecular identity
+from structures nor reruns model inference.
 
 Independent field-level audit:
 Load each blob as JSON, assert len(samples)==128, then verify ten candidates
 per sample per branch. Count candidate.match, candidate.match_no_stereo,
-candidate.valid and whether 2 appears in candidate.token_ids. For top-k
-any-hit, truncate each candidate list to k before checking any match.
+candidate.valid and whether 2 appears in candidate.token_ids. For all-ten
+any-hit, check all ten candidates, without depending on their stored order.
 For paired contingencies, classify each reference by whether any NMR and
 any GNN candidate matches strictly. Count charged reference inventories
 by testing any entry with nonzero formal_charge. These field names are
 unchanged in the archived paired-branch-generation.v1 report schema.
+
+Public source archive provenance for the selected NMRBank panel:
+  https://huggingface.co/datasets/sweetssweets/NMRBank/resolve/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format/NMRBank_data_with_SMILES_156621_in_225809_json_format.zip
+  ZIP SHA-256: 7a8877d63c65e108429189e21687d929e673be705994e8967ec872b933a37264
+  Manifest: numpde/magnet, revision 15a1cbda47e47f7b7590a692ddef9e5def34ddc1,
+    src/magnet/datasets/nmrbank/manifest.json
+This identifies the source acquired historically; current hosting/availability
+has not been reverified here.
 
 The original large reports are not copied here; their Git blob identities
 are the immutable evidence. Access to the private source repository is

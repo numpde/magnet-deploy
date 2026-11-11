@@ -3,6 +3,14 @@
 Inputs are the two original JSON Git blobs, not spectra or model weights.
 Usage: python3 recount_reports.py nmrexp.v1.json nmrbank.v1.json
 No third-party packages or network access are required.
+
+Only order-invariant, complete ten-candidate pool statistics are reported.
+The original files retain ranking by a historical transition-score helper
+whose post-EOS padding treatment is not validated. The reports do not store
+the transition scores needed to correct ranking. Truncating candidate lists
+would NOT measure generation with fewer draws or validated top-k selection.
+This tool authenticates and recounts stored fields; it does not recalculate
+chemical identity, rerun inference or reproduce model training.
 """
 
 from __future__ import annotations
@@ -17,7 +25,6 @@ EXPECTED_BLOBS = {
     "nmrexp": "b8c042df53e6a25d8f923927cf0f53cc4940a116",
     "nmrbank": "6ca9341a7bad54d9501f684d7cfa80f4439ba798",
 }
-BUDGETS = (1, 3, 5, 10)
 END_TOKEN_ID = 2
 Z_95 = 1.959963984540054
 
@@ -68,16 +75,19 @@ def count(samples: list[dict], branch: str) -> dict:
     def eos(c: dict) -> bool:
         return END_TOKEN_ID in c["token_ids"]
 
-    budget = {}
-    for k in BUDGETS:
-        budget[str(k)] = {
-            "exact": sum(any(c["match"] for c in sample["branches"][branch]["candidates"][:k])
-                         for sample in samples),
-            "stereo_ignored": sum(any(c["match_no_stereo"] for c in sample["branches"][branch]["candidates"][:k])
-                                  for sample in samples),
-        }
+    # The complete pool is invariant to the historical candidate ranking.
+    full_pool_exact = sum(
+        any(candidate["match"] for candidate in sample["branches"][branch]["candidates"])
+        for sample in samples
+    )
+    full_pool_stereo_ignored = sum(
+        any(candidate["match_no_stereo"]
+            for candidate in sample["branches"][branch]["candidates"])
+        for sample in samples
+    )
     return {
-        "any_hit_by_k": budget,
+        "exact_any_hit_10": full_pool_exact,
+        "stereo_ignored_any_hit_10": full_pool_stereo_ignored,
         "valid_draws": sum(c["valid"] for c in candidates),
         "eos_draws": sum(eos(c) for c in candidates),
         "exact_matching_draws": sum(c["match"] for c in candidates),
@@ -95,9 +105,11 @@ def count(samples: list[dict], branch: str) -> dict:
 def recount(samples: list[dict]) -> dict:
     nmr = count(samples, "nmr")
     gnn = count(samples, "gnn")
-    charged = sum(any(e["formal_charge"] != 0
-                      for e in s["nmr_input"]["atom_inventory"]["entries"])
-                  for s in samples)
+    charged = sum(
+        any(entry["formal_charge"] != 0
+            for entry in sample["nmr_input"]["atom_inventory"]["entries"])
+        for sample in samples
+    )
     isotopic = sum(any(e["isotope"] != 0
                        for e in s["nmr_input"]["atom_inventory"]["entries"])
                    for s in samples)
@@ -115,7 +127,7 @@ def recount(samples: list[dict]) -> dict:
             any(mark in s["reference"]["smiles"] for mark in ("@", "/", "\\"))
             for s in samples),
         "paired_exact_any_hit": paired,
-        "nmr_exact_any_hit_95pct_wilson": wilson_95(nmr["any_hit_by_k"]["10"]["exact"], 128),
+        "nmr_exact_any_hit_10_95pct_wilson": wilson_95(nmr["exact_any_hit_10"], 128),
         "nmr": nmr,
         "gnn": gnn,
     }
