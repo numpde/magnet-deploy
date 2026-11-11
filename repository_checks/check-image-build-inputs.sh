@@ -135,12 +135,13 @@ assert_context_paths() {
 }
 
 write_fixture scripts/acquisition-bootstrap.py $'import sys\nraise SystemExit(0)\n'
+write_fixture bootstrap/acquisition/acquisition_tool/installer/tools/installer.py $'# SDK installer fixture\n'
 write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and
 # deployment locks. The retirement algorithm has separate Engine-port tests.
 write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\npaths=[root]\nif not os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n paths.extend((root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"))\nfor path in paths:\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nif os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n pathlib.Path(os.environ["FAKE_BUILD_RETIRE_LOG"]).write_text("retired\\n")\nelse:\n with open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
-    $'containers/provider/Dockerfile\ndependencies/provider-core-api.lock\ndependencies/provider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'bootstrap/acquisition/acquisition_tool/installer/\ncontainers/provider/Dockerfile\ndependencies/provider-core-api.lock\ndependencies/provider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 
 mkdir "$work/wheelhouse"
@@ -195,7 +196,7 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'dependencies/provider-core-native.lock\ndependencies/provider-core-release.json\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'bootstrap/acquisition/acquisition_tool/installer/\ndependencies/provider-core-native.lock\ndependencies/provider-core-release.json\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
@@ -338,6 +339,7 @@ mkdir "$work/provider-initial"
     linux/amd64 "$work/provider-initial" >/dev/null
 assert_context_paths "$work/provider-initial" \
     'provider context did not contain exactly its selected product closure' \
+    bootstrap/acquisition/acquisition_tool/installer/tools/installer.py \
     containers/provider/Dockerfile \
     dependencies/provider-core-api.lock \
     dependencies/provider-core-release.json \
@@ -406,6 +408,7 @@ diff -qr "$work/provider-initial" "$work/provider-explicit-default" ||
 "$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
     linux/amd64 g01_local "$work/provider-g01" >/dev/null
 assert_context_paths "$work/provider-g01" 'G01 provider context differs from its lightweight installed closure' \
+    bootstrap/acquisition/acquisition_tool/installer/tools/installer.py \
     containers/provider/Dockerfile \
     dependencies/provider-core-api.lock \
     dependencies/provider-core-release.json \
@@ -566,6 +569,7 @@ run_provider_build() {
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
+        MAGNET_DOCKER_ENDPOINT="unix://$work/fake-docker.sock" \
         NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT='' \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_BUILD_RETIRE_LOG="$build_retire_log" \
@@ -644,7 +648,8 @@ run_provider_build NETWORK_INTERFACE_INPUT_ORIGIN='command line' NETWORK_INTERFA
 run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
 [[ "$build_status" == 0 && ! -s "$build_stderr" ]] ||
     fail 'provider build did not accept its verified captured context'
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ ${#build_commands[@]} -eq 7 && \
     "${build_commands[0]}" == *'run --rm --cidfile '* && \
     "${build_commands[0]}" == *'--pull=missing --network=none'* && \
@@ -703,7 +708,8 @@ run_provider_build FAKE_PROVIDER_STREAM_STATUS=7
     fail 'failed stream was admitted as a provider image'
 
 run_provider_build FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY='{}'
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ "$build_status" == 2 && ! -s "$build_stdout" && \
     ${#build_commands[@]} -eq 4 && \
     "$(<"$build_stderr")" == *'product contract inventory does not match'* ]] ||
@@ -711,7 +717,8 @@ mapfile -t build_commands < "$docker_log"
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'failed provider capture was not removed'
 
 run_provider_build FAKE_DOCKER_BUILD_STATUS=7
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ "$build_status" == 7 && ! -f "$build_retire_log" && ! -s "$build_stdout" && \
     ${#build_commands[@]} -eq 2 && \
     "$(<"$build_stderr")" == *'no new input tag was published'* ]] ||
@@ -719,7 +726,8 @@ mapfile -t build_commands < "$docker_log"
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'failed provider build capture was not removed'
 
 run_provider_build FAKE_DOCKER_IMAGE_INPUT_ID="sha256:$(printf 'f%.0s' {1..64})"
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ "$build_status" == 2 && ! -s "$build_stdout" && \
     ${#build_commands[@]} -eq 3 && \
     "$(<"$build_stderr")" == *'built image did not yield its expected identity'* ]] ||
@@ -766,6 +774,7 @@ run_runner_build() {
         PATH="$test_tools:$PATH" \
         TMPDIR="$build_tmp" \
         IMAGE_PLATFORM=linux/amd64 \
+        MAGNET_DOCKER_ENDPOINT="unix://$work/fake-docker.sock" \
         NETWORK_INTERFACE_INPUT_ORIGIN=undefined NETWORK_INTERFACE_INPUT='' \
         RUNNER_INPUT=test_runner \
         RUNNER_INPUT_ORIGIN='command line' \
@@ -787,7 +796,8 @@ run_runner_build() {
 }
 
 run_runner_build
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ "$runner_build_status" == 0 && ! -s "$runner_stderr" && \
     "$(<"$runner_check_log")" == '--target cpu' && \
     ${#build_commands[@]} -eq 6 && \
@@ -859,7 +869,8 @@ run_runner_build \
 git -C "$fixture" restore -- unrelated.txt
 
 run_runner_build FAKE_DOCKER_BUILD_STATUS=124
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ "$runner_build_status" == 124 && ! -f "$build_retire_log" && ! -s "$runner_stdout" && \
     ${#build_commands[@]} -eq 2 && \
     "$(<"$runner_stderr")" == *'no new input tag was published'* && \
@@ -868,7 +879,8 @@ mapfile -t build_commands < "$docker_log"
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'runner stream capture was not removed'
 
 run_runner_build FAKE_DOCKER_RUNNER_TARGET=cuda
-mapfile -t build_commands < "$docker_log"
+assert_file_contains "$docker_log" '--target installer' 'wheel selection did not prepare its Dockerfile installer stage'
+mapfile -t build_commands < <(grep -v -- '--target installer' "$docker_log")
 [[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
     ${#build_commands[@]} -eq 3 && \
     "$(<"$runner_stderr")" == *'requires target cpu'* ]] ||
@@ -1812,6 +1824,7 @@ run_runner_runtime() {
         PATH="$test_tools:$PATH" \
         XDG_RUNTIME_DIR="$work/runtime" \
         IMAGE_PLATFORM=linux/amd64 \
+        MAGNET_DOCKER_ENDPOINT="unix://$work/fake-docker.sock" \
         RUNNER_INPUT=test_runner \
         RUNNER_INPUT_ORIGIN='command line' \
         TARGET_INPUT=cpu \
@@ -2046,6 +2059,7 @@ captured_cpu_id="$(
 [[ "$captured_cpu_id" == "$cpu_id" ]] ||
     fail 'runner ID and materialized context disagree'
 printf '%s\n' \
+    bootstrap/acquisition/acquisition_tool/installer/tools/installer.py \
     dependencies/provider-core-native.lock \
     dependencies/provider-core-release.json \
     models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \

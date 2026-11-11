@@ -62,6 +62,9 @@ cp dependencies/provider-core-api.lock dependencies/provider-core-release.json "
 cp wheelhouse-tool-release.json "$work/source/"
 cp scripts/stage-wheels.py scripts/provider-wheel-report.py "$work/source/scripts/"
 cp containers/test/Dockerfile.base "$work/source/Dockerfile"
+python3 -B scripts/acquisition-bootstrap.py
+mkdir -p "$work/source/bootstrap/acquisition/acquisition_tool"
+cp -a bootstrap/acquisition/acquisition_tool/installer "$work/source/bootstrap/acquisition/acquisition_tool/"
 [[ "$(scripts/test-base-image.sh)" == "$TEST_BASE_IMAGE" ]] && \
     cmp -s requirements.lock "$work/source/requirements.lock" && \
     cmp -s dependencies/provider-core-api.lock "$work/source/dependencies/provider-core-api.lock" && \
@@ -70,6 +73,16 @@ cp containers/test/Dockerfile.base "$work/source/Dockerfile"
         printf '%s\n' 'Cannot build the test base: its inputs changed during capture; retry from a stable checkout.' >&2
         exit 2
     }
+python3 -I -B - "$repo_root/scripts/acquisition-bootstrap.py" "$work/source" <<'PYCODE'
+import json, pathlib, runpy, sys
+owner = runpy.run_path(sys.argv[1])
+source = pathlib.Path(sys.argv[2])
+prefix = 'acquisition_tool/installer/'
+record = json.loads((source / 'dependencies/provider-core-release.json').read_text())
+entries = {name.removeprefix(prefix): entry for name, entry in record['acquisition_source_files'].items()
+           if name.startswith(prefix)}
+owner['verify_snapshot'](source / 'bootstrap/acquisition/acquisition_tool/installer', entries)
+PYCODE
 python3 -I -B "$work/source/scripts/stage-wheels.py" verify "$work/source" >/dev/null
 pin=$(python3 -I -B - "$work/source/scripts/stage-wheels.py" "$work/source/dependencies/provider-core-release.json" 2>/dev/null <<'PY'
 import pathlib, runpy, sys
@@ -109,6 +122,11 @@ image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$w
     printf '%s\n' 'Cannot build the test base: its Python base is not pinned by digest.' >&2
     exit 2
 }
+retain=build
+prepare_installer_image "$work/source" Dockerfile \
+    bootstrap/acquisition/acquisition_tool/installer "$work/installer.id" "$IMAGE_PLATFORM"
+image=$installer_image
+retain=0
 identity="$(selected_engine_identity_map "$image" 'test-base wheel selection' \
     "$(id -u)" "$(id -g)" 0 0)" || exit $?
 IFS=$'\t' read -r worker_uid worker_gid _provider_uid _provider_gid <<< "$identity"
@@ -150,6 +168,11 @@ for name in ('Dockerfile', 'requirements.lock', 'dependencies/provider-core-api.
     path = root / 'source' / name
     sources.append({'path': str(path), 'destination': name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                     'executable': bool(path.stat().st_mode & 0o111)})
+for path in sorted((root / 'source/bootstrap/acquisition/acquisition_tool/installer').rglob('*')):
+    if path.is_file():
+        sources.append({'path': str(path), 'destination': path.relative_to(root / 'source').as_posix(),
+                        'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                        'executable': bool(path.stat().st_mode & 0o111)})
 if bundle:
     path = pathlib.Path(bundle) / wheel
     sources.append({'path': str(path), 'destination': '.wheelhouse/' + wheel, 'sha256': digest,

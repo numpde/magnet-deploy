@@ -972,7 +972,9 @@ entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 for name in ('scripts/provider-wheel-report.py', 'scripts/stage-wheels.py',
              'wheelhouse-tool-release.json', 'dependencies/provider-core-release.json',
              'dependencies/provider-core-api.lock', 'requirements.lock', 'pyproject.toml',
-             'containers/provider/Dockerfile'):
+             'containers/provider/Dockerfile',
+             *(name.removeprefix('source/') for name in entries
+               if name.startswith('source/bootstrap/acquisition/acquisition_tool/installer/'))):
     item = entries['source/' + name]
     descriptor = os.open(item['path'], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, 'rb') as source:
@@ -982,6 +984,9 @@ for name in ('scripts/provider-wheel-report.py', 'scripts/stage-wheels.py',
                 or hashlib.file_digest(source, 'sha256').hexdigest() != item['sha256']):
             sys.exit(1)
 PY
+        python3 -I -B -c 'import pathlib,runpy,sys; runpy.run_path(sys.argv[1])["verify_release"](pathlib.Path(sys.argv[2]), native=sys.argv[3] == "runner")' \
+            "$source_context/scripts/stage-wheels.py" "$source_context" "$component" >/dev/null 2>&1 || \
+            fail "Cannot capture $component image inputs: the source or selected SDK release could not be verified. No image build was started."
         local tool=$image_build_context/wheelhouse-tool.pyz selection_id provider_python_image
         provider_python_image="$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$source_context/$dockerfile")"
         [[ "$provider_python_image" =~ ^docker\.io/library/python:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}$ ]] ||
@@ -990,6 +995,11 @@ PY
             "$source_context/wheelhouse-tool-release.json" "$tool" || return
         [[ "$wheelhouse" != *','* && "$wheelhouse" != *$'\n'* && "$wheelhouse" != *$'\r'* ]] ||
             fail 'Cannot select provider wheels: WHEELHOUSE cannot contain commas or line breaks for the container mount. No image build was started.'
+        retain_image_build_context=stream
+        prepare_installer_image "$image_build_context" "source/$dockerfile" \
+            "source/bootstrap/acquisition/acquisition_tool/installer" "$image_build_context/installer.id" "$image_platform" || return "$?"
+        provider_python_image=$installer_image
+        retain_image_build_context=0
         status=0
         retain_image_build_context=selection
         run_bounded 10m docker run --rm --cidfile "$image_build_context/worker.cid" \
@@ -1005,7 +1015,7 @@ PY
             python -I -B /input/report.py > "$image_build_context/report.json" || status=$?
         if (( status != 0 )); then
             exit_external_failure "$status" \
-                'Cannot select provider wheels: the offline selection worker did not complete and its retirement is unconfirmed. No image build was started.' "$rerun"
+                'Cannot select provider wheels: the offline selection worker did not complete and its retirement is unconfirmed. No application image build was started.' "$rerun"
         fi
         retain_image_build_context=0
         python3 -I -B -S "$tool" report --report "$image_build_context/report.json" \
@@ -1045,6 +1055,9 @@ for name in ('scripts/provider-wheel-report.py', 'scripts/runner-wheel-report.py
                 or hashlib.file_digest(source, 'sha256').hexdigest() != item['sha256']):
             sys.exit(1)
 PY
+        python3 -I -B -c 'import pathlib,runpy,sys; runpy.run_path(sys.argv[1])["verify_release"](pathlib.Path(sys.argv[2]), native=sys.argv[3] == "runner")' \
+            "$source_context/scripts/stage-wheels.py" "$source_context" "$component" >/dev/null 2>&1 || \
+            fail "Cannot capture $component image inputs: the source or selected SDK release could not be verified. No image build was started."
         local tool=$image_build_context/wheelhouse-tool.pyz selection_id runner_python_image
         runner_python_image="$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$source_context/$dockerfile")"
         [[ "$runner_python_image" =~ ^docker\.io/library/python:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}$ ]] ||
@@ -1053,6 +1066,11 @@ PY
             "$source_context/wheelhouse-tool-release.json" "$tool" || return
         [[ "$wheelhouse" != *','* && "$wheelhouse" != *$'\n'* && "$wheelhouse" != *$'\r'* ]] ||
             fail 'Cannot select runner wheels: WHEELHOUSE cannot contain commas or line breaks for the container mount. No image build was started.'
+        retain_image_build_context=stream
+        prepare_installer_image "$source_context" "$dockerfile" \
+            "bootstrap/acquisition/acquisition_tool/installer" "$image_build_context/installer.id" "$image_platform" || return "$?"
+        runner_python_image=$installer_image
+        retain_image_build_context=0
         status=0
         retain_image_build_context=selection
         run_bounded 10m docker run --rm --cidfile "$image_build_context/worker.cid" \
@@ -1068,7 +1086,7 @@ PY
             "$runner_python_image" python -I -B /input/report.py > "$image_build_context/reports.json" || status=$?
         if (( status != 0 )); then
             exit_external_failure "$status" \
-                'Cannot select runner wheels: the offline selection worker did not complete and its retirement is unconfirmed. No image build was started.' "$rerun"
+                'Cannot select runner wheels: the offline selection worker did not complete and its retirement is unconfirmed. No application image build was started.' "$rerun"
         fi
         retain_image_build_context=0
         python3 -I -B - "$image_build_context/reports.json" "$image_build_context" 2>/dev/null <<'PY' || fail \

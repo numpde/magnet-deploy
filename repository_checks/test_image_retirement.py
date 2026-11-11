@@ -70,6 +70,12 @@ class ImageRetirementSelectionTests(unittest.TestCase):
         future["Created"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
         self.assertEqual(self.choose(recent, future), [])
 
+    def test_only_old_unaliased_installer_images_are_eligible(self):
+        old = _image(1, role="installer", tags=[])
+        tagged = _image(2, role="installer", tags=["operator/retained:installer"])
+        protected = _image(3, role="installer", tags=[])
+        self.assertEqual(self.choose(old, tagged, protected, protected={protected["Id"]}), [old["Id"]])
+
     def test_recent_image_with_invalid_identity_blocks_retirement(self):
         recent = _image(2)
         recent["Created"] = datetime.now(timezone.utc).isoformat()

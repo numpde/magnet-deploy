@@ -1,3 +1,4 @@
+bootstrap/acquisition/acquisition_tool/installer/
 containers/provider/Dockerfile
 dependencies/provider-core-api.lock
 dependencies/provider-core-release.json

@@ -24,3 +24,20 @@ retire_images_after_build() {
         printf '%s, but obsolete-image retirement did not complete. Retry make packages/images/retire.\n' "$outcome" >&2
     fi
 }
+
+# Both wheel selection and final assembly consume this Dockerfile-owned stage.
+# Stream only its fixed inputs; BuildKit never borrows the host capture tree.
+prepare_installer_image() {
+    local context=$1 dockerfile=$2 installer_sources=$3 receipt=$4 platform=$5
+    if tar -C "$context" -cf - "$dockerfile" "$installer_sources" | \
+        timeout --foreground --kill-after=30s 10m docker --host "$MAGNET_DOCKER_ENDPOINT" build \
+            --pull=false --network none --platform "$platform" --target installer \
+            --iidfile "$receipt" --file "$dockerfile" -; then :; else
+        return "$?"
+    fi
+    installer_image=$(cat -- "$receipt") || return "$?"
+    if [[ ! $installer_image =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        printf '%s\n' 'Cannot admit the installer image: Docker did not identify the completed installer stage.' >&2
+        return 2
+    fi
+}

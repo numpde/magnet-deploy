@@ -40,6 +40,8 @@ resolve_wheelhouse_input wheelhouse
     exit 2
 }
 repo_root=$(pwd -P)
+source scripts/image-operation-lock.sh
+hold_image_operation_lock "$repo_root"
 [[ "$wheelhouse" != / ]] || { printf '%s\n' 'Cannot use the filesystem root as WHEELHOUSE; select a cache directory to limit worker access.' >&2; exit 2; }
 case "$repo_root/" in
     "$wheelhouse/"*) printf '%s\n' 'Cannot use the repository root or its ancestors as WHEELHOUSE; select a cache subdirectory to limit the files exposed to the download worker.' >&2; exit 2 ;;
@@ -86,16 +88,21 @@ for pooled_file in "$wheelhouse/"*.whl "$wheelhouse/"*.tar.gz; do
 done
 work=$(mktemp -d)
 receipt="$work/retired"
+installer_build_pending=0
 cleanup_inputs() {
     local status=$?
     trap - EXIT
-    if [[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n'); then
+    if (( ! installer_build_pending )) && [[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n'); then
         if ! rm -rf -- "$work"; then
             printf 'Cannot remove private acquisition inputs at %q.\n' "$work" >&2
             (( status != 0 )) || status=1
         fi
     else
-        printf 'Cannot confirm acquisition retirement; private inputs remain at %q.\n' "$work" >&2
+        if (( installer_build_pending )); then
+            printf 'Installer image preparation did not complete; private inputs remain at %q.\n' "$work" >&2
+        else
+            printf 'Cannot confirm acquisition retirement; private inputs remain at %q.\n' "$work" >&2
+        fi
         (( status != 0 )) || status=1
     fi
     exit "$status"
@@ -104,7 +111,7 @@ trap cleanup_inputs EXIT
 
 acquire_selections() {
     local selection inputs mode label python_declaration image runner_entry target_entry runner target
-    local phase acquired worker_exit route_selected=0 ordinal=0 pool_mount
+    local phase acquired worker_exit route_selected=0 ordinal=0 pool_mount installer_context installer_dockerfile installer_prefix
     local -a create_args app_args
     for selection in common "${selected_pairs[@]}"; do
         ordinal=$((ordinal + 1))
@@ -144,6 +151,28 @@ acquire_selections() {
             printf '%s\n' 'Cannot download packages: the selected Dockerfile must name one Python base image by SHA-256 digest.' >&2
             return 2
         }
+        installer_context="$inputs/installer-context"
+        installer_dockerfile=containers/provider/Dockerfile
+        installer_prefix=source/
+        if [[ "$mode" == native ]]; then
+            installer_dockerfile="models/$runner/runner/Dockerfile.runner"
+            installer_prefix=''
+        fi
+        mkdir -p "$installer_context/${installer_prefix}${installer_dockerfile%/*}" \
+            "$installer_context/${installer_prefix}bootstrap/acquisition/acquisition_tool"
+        cp "$installer_dockerfile" "$installer_context/$installer_prefix$installer_dockerfile"
+        cp -a bootstrap/acquisition/acquisition_tool/installer \
+            "$installer_context/${installer_prefix}bootstrap/acquisition/acquisition_tool/"
+        if [[ $(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' \
+            "$installer_context/$installer_prefix$installer_dockerfile") != "$image" ]]; then
+            printf '%s\n' 'Cannot prepare the installer: the consuming image and selected target declare different Python bases.' >&2
+            return 2
+        fi
+        installer_build_pending=1
+        prepare_installer_image "$installer_context" "$installer_prefix$installer_dockerfile" \
+            "${installer_prefix}bootstrap/acquisition/acquisition_tool/installer" "$inputs/installer.id" linux/amd64 || return "$?"
+        installer_build_pending=0
+        image=$installer_image
         phase=check
         acquired=0
         while :; do

@@ -4,7 +4,17 @@
 # private-session worker; it needs no network access after construction.
 # CUDA user-space libraries belong to the selected lock; the host contributes
 # only the device and compatible driver. Both targets therefore share one base.
-FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c AS installer
+LABEL io.magnet.image.role="installer"
+COPY bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.12/site-packages/acquisition_tool/installer/tools/
+COPY bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
+COPY bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
+ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
+RUN --network=none python -I -B -m acquisition_tool.installer.tools.installer \
+    --record /opt/provider-tools/installer/release.json --pool /opt/provider-tools/installer/wheels
+
+FROM installer AS runner
+LABEL io.magnet.image.role="runner"
 
 RUN groupadd --gid 65532 magnet \
     && useradd --uid 65532 --gid 65532 --home-dir /nonexistent \

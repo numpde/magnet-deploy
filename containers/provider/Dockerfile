@@ -2,7 +2,17 @@
 FROM scratch AS wheelhouse
 COPY .wheelhouse /wheels
 
-FROM docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487
+FROM docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487 AS installer
+LABEL io.magnet.image.role="installer"
+COPY source/bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.12/site-packages/acquisition_tool/installer/tools/
+COPY source/bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
+COPY source/bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
+ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
+RUN --network=none python -I -B -m acquisition_tool.installer.tools.installer \
+    --record /opt/provider-tools/installer/release.json --pool /opt/provider-tools/installer/wheels
+
+FROM installer AS provider
+LABEL io.magnet.image.role="provider"
 
 RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
     && printf '%s\n' 'magnet:x:65532:65532:magnet provider:/nonexistent:/usr/sbin/nologin' >> /etc/passwd

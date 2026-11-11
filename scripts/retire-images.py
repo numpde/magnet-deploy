@@ -76,7 +76,7 @@ def select_images(images, protected, current_inputs, test_base):
                 reference = f"magnet-deploy/runner/{runner}/{target}:inputs-{input_id[7:]}"
             if not tags or tags == [reference]:
                 selected.append(identifier)
-        elif role == "test":
+        elif role in {"test", "installer"}:
             if not tags:
                 selected.append(identifier)
         elif role == "test-base":

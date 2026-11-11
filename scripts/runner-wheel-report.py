@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import venv
+from acquisition_tool.installer.tools.installer import pip_command
 
 
 def report():
@@ -20,11 +20,16 @@ def report():
         with tempfile.TemporaryDirectory(prefix='runner-wheel-report-') as temporary:
             root = Path(temporary)
             environment = root / 'backend'
-            venv.create(environment, with_pip=False, symlinks=True)
+            # Bootstrap progress belongs on stderr; stdout contains only the report.
+            bootstrap = (
+                "from pathlib import Path; import sys; "
+                "from acquisition_tool.installer.tools.installer import create_environment; "
+                "create_environment(Path(sys.argv[1]))"
+            )
+            subprocess.run([sys.executable, '-I', '-B', '-c', bootstrap, str(environment)],
+                           check=True, stdout=sys.stderr, pass_fds=(directory,))
             python = str(environment / 'bin/python')
-            subprocess.run([python, '-I', '-m', 'ensurepip', '--default-pip'], check=True,
-                           stdout=sys.stderr, pass_fds=(directory,))
-            base = [python, '-I', '-m', 'pip', '--isolated', 'install', '--ignore-installed',
+            base = [*pip_command(python), 'install', '--ignore-installed',
                     '--no-index', '--no-deps', '--no-cache-dir', '--require-hashes',
                     '--only-binary=:all:', f'--find-links={pool}']
             reports = {}

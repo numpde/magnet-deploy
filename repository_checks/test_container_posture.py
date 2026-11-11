@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import importlib.metadata
 import json
 from pathlib import Path
 import re
@@ -17,6 +18,10 @@ REVIEWED_ROOT = Path("/reviewed-root")
 
 
 class RuntimePostureTests(unittest.TestCase):
+    def test_installer_matches_the_image_owned_sdk_record(self) -> None:
+        record = json.loads(Path('/opt/provider-tools/installer/release.json').read_text())
+        self.assertEqual(record['name'].split('-')[1], importlib.metadata.version('pip'))
+
     def test_runs_as_fixed_non_root_identity(self) -> None:
         self.assertEqual(os.getuid(), 65532)
         self.assertEqual(os.getgid(), 65532)
@@ -2148,10 +2153,12 @@ exit 7
         external_bases = [
             line
             for line in base_dockerfile.splitlines()
-            if line.startswith("FROM ") and not line.startswith("FROM scratch ")
+            if line.startswith("FROM ") and not line.startswith(("FROM scratch ", "FROM installer "))
         ]
         self.assertEqual(len(external_bases), 1)
         self.assertIn("@sha256:", external_bases[0])
+        self.assertTrue(external_bases[0].endswith(" AS installer"))
+        self.assertIn("FROM installer AS python_test_base", base_dockerfile)
         for option in ("--network=none", "--no-index", "--find-links", "--require-hashes", "dependencies/provider-core-api.lock", "requirements.lock"):
             with self.subTest(option=option):
                 self.assertIn(option, base_dockerfile)
@@ -2238,9 +2245,11 @@ exit 7
         from_lines = [
             line for line in dockerfile.splitlines() if line.startswith("FROM ")
         ]
-        self.assertEqual(len(from_lines), 2)
+        self.assertEqual(len(from_lines), 3)
         self.assertEqual(from_lines[0], "FROM scratch AS wheelhouse")
         self.assertIn("@sha256:", from_lines[1])
+        self.assertTrue(from_lines[1].endswith(" AS installer"))
+        self.assertEqual(from_lines[2], "FROM installer AS provider")
         self.assertIn("--mount=type=bind,from=wheelhouse,source=/wheels", dockerfile)
         self.assertIn("COPY source/ /build/", dockerfile)
         self.assertNotIn("COPY . /build", dockerfile)
