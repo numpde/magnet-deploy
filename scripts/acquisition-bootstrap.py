@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check or refresh the released acquisition owner before network use."""
+"""Check or refresh the released owner during quiescent source maintenance."""
 
 import argparse
 import hashlib
@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import runpy
+import shutil
 import stat
 import sys
 import tarfile
@@ -59,9 +60,23 @@ def snapshot_files(snapshot):
     return actual
 
 
-def verify_snapshot(snapshot, entries):
-    if snapshot_files(snapshot) != set(entries):
+def verify_snapshot(snapshot, entries, *, allow_generated_bytecode=False):
+    allowed_files = set(entries)
+    if allow_generated_bytecode:
+        allowed_files.update(
+            str(PurePosixPath(name).parent / '__pycache__' /
+                (PurePosixPath(name).stem + '.' + sys.implementation.cache_tag + '.pyc'))
+            for name in entries if name.endswith('.py')
+        )
+    actual = snapshot_files(snapshot)
+    if not set(entries) <= actual or actual - allowed_files:
         raise ValueError('Cannot verify acquisition bootstrap: the snapshot files differ from the release inventory.')
+    allowed_directories = {parent.as_posix() for name in allowed_files
+                           for parent in PurePosixPath(name).parents if parent != PurePosixPath('.')}
+    for current, directories, _files in os.walk(snapshot, followlinks=False, onerror=raise_walk_error):
+        for name in directories:
+            if (Path(current) / name).relative_to(snapshot).as_posix() not in allowed_directories:
+                raise ValueError('Cannot verify acquisition bootstrap: its directories differ from the release inventory.')
     for name, entry in entries.items():
         path = snapshot / name
         verify_bytes(name, path.read_bytes(), entry)
@@ -69,23 +84,41 @@ def verify_snapshot(snapshot, entries):
             raise ValueError(f'Cannot verify acquisition bootstrap: {name} has the wrong executable bits.')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--archive', type=Path, help='refresh from the pinned acquisition source archive')
-    args = parser.parse_args()
+def read_release_record(path):
     reader = runpy.run_path(str(ROOT / 'scripts/stage-wheels.py'))
     try:
-        record = reader['read_release'](RECORD)
+        return reader['read_release'](path)
     except reader['WheelStagingRefused'] as error:
         raise ValueError(f'Cannot prepare acquisition bootstrap: {error}.') from error
+
+
+def refresh(archive_path, snapshot, record_output, record_bytes):
+    if snapshot.parent.is_symlink():
+        raise ValueError('Cannot refresh acquisition bootstrap: its parent directory is a symlink.')
+    if snapshot.exists() or snapshot.is_symlink():
+        previous = read_release_record(record_output)
+        verify_snapshot(snapshot, inventory(previous), allow_generated_bytecode=True)
+    staged_record = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=record_output.parent, prefix='.acquisition-record-', delete=False) as output:
+            staged_record = Path(output.name)
+            output.write(record_bytes)
+            output.flush()
+            os.fchmod(output.fileno(), 0o644)
+            os.fsync(output.fileno())
+        record = read_release_record(staged_record)
+        _stage_and_publish(archive_path, snapshot, record_output, staged_record, record)
+    finally:
+        if staged_record is not None:
+            staged_record.unlink(missing_ok=True)
+
+
+def _stage_and_publish(archive_path, snapshot, record_output, staged_record, record):
     version = record['version']
     archive_name = f'acquisition-owner-{version}.tar.gz'
     entries = inventory(record)
-    if args.archive is None:
-        verify_snapshot(SNAPSHOT, entries)
-        return
-    archive_bytes = args.archive.read_bytes()
-    if args.archive.name != archive_name or hashlib.sha256(archive_bytes).hexdigest() != record['acquisition_bundle_sha256']:
+    archive_bytes = archive_path.read_bytes()
+    if archive_path.name != archive_name or hashlib.sha256(archive_bytes).hexdigest() != record['acquisition_bundle_sha256']:
         raise ValueError('Cannot refresh acquisition bootstrap: the archive does not match the pinned SDK release.')
     sources = {}
     with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode='r:gz') as archive:
@@ -100,40 +133,55 @@ def main():
             verify_bytes(member.name, sources[member.name], entries[member.name])
     if set(sources) != set(entries):
         raise ValueError('Cannot refresh acquisition bootstrap: the archive is missing release files.')
-    if SNAPSHOT.parent.is_symlink():
-        raise ValueError('Cannot refresh acquisition bootstrap: its parent directory is a symlink.')
-    if SNAPSHOT.exists() or SNAPSHOT.is_symlink():
-        extra = snapshot_files(SNAPSHOT) - set(entries)
-        generated = {
-            str(PurePosixPath(name).parent / '__pycache__' /
-                (PurePosixPath(name).stem + '.' + sys.implementation.cache_tag + '.pyc'))
-            for name in entries if name.endswith('.py')
-        }
-        if extra - generated:
-            raise ValueError('Cannot refresh acquisition bootstrap: its directory contains files outside the new release.')
-        for name in extra:
-            cache = SNAPSHOT / name
-            cache.unlink()
-            if not any(cache.parent.iterdir()):
-                cache.parent.rmdir()
-    SNAPSHOT.mkdir(parents=True, exist_ok=True)
-    published = False
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix='.acquisition-', dir=snapshot.parent))
+    backup = None
     try:
         for name, data in sources.items():
-            path = SNAPSHOT / name
+            path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix='.acquisition-refresh-', dir=path.parent) as temporary:
-                staged = Path(temporary) / path.name
-                staged.write_bytes(data)
-                staged.chmod(entries[name]['mode'])
-                os.replace(staged, path)
-                published = True
-    except OSError as error:
-        if published:
-            detail = os.strerror(error.errno) if error.errno else 'local I/O failed'
-            raise ValueError(f'Cannot refresh acquisition bootstrap: {detail}; the snapshot may be partially updated.') from error
-        raise
-    verify_snapshot(SNAPSHOT, entries)
+            path.write_bytes(data)
+            path.chmod(entries[name]['mode'])
+        for directory, _children, _files in os.walk(stage):
+            Path(directory).chmod(0o755)
+        verify_snapshot(stage, entries)
+        if snapshot.exists():
+            backup = Path(tempfile.mkdtemp(prefix='.acquisition-previous-', dir=snapshot.parent))
+            backup.rmdir()
+            snapshot.rename(backup)
+        try:
+            stage.rename(snapshot)
+            os.replace(staged_record, record_output)
+        except BaseException:
+            if not stage.exists() and snapshot.exists():
+                snapshot.rename(stage)
+            if backup is not None:
+                backup.rename(snapshot)
+                backup = None
+            raise
+        if backup is not None:
+            try:
+                shutil.rmtree(backup)
+            except OSError as error:
+                raise ValueError(f'Acquisition bootstrap replacement published; cannot remove previous snapshot at {backup}.') from error
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--archive', type=Path, help='refresh from the pinned acquisition source archive')
+    parser.add_argument('--issuer', type=Path, help='incoming release record for an explicit refresh')
+    args = parser.parse_args()
+    if args.archive is None:
+        if args.issuer is not None:
+            raise ValueError('Cannot refresh acquisition bootstrap: an incoming issuer requires an archive.')
+        verify_snapshot(SNAPSHOT, inventory(read_release_record(RECORD)))
+        return
+    if args.issuer is None:
+        raise ValueError('Cannot refresh acquisition bootstrap: supply the incoming release record.')
+    refresh(args.archive, SNAPSHOT, RECORD, args.issuer.read_bytes())
 
 
 if __name__ == '__main__':
