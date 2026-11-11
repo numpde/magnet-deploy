@@ -13,7 +13,7 @@
 
 % ---------- Manuscript ----------
 \title{\Large NMR Hub and Magnet-CHF:\\
-  computational \NMR workflows and molecule-aware structure generation}
+  computational \NMR workflows and molecular structure generation}
 % Match protein-pharm: put the dynamic date in the right-aligned author footnote,
 % not as a separate line below the title.
 % TODO (authorship): Confirm authors, affiliations and correspondence with
@@ -40,15 +40,17 @@
   A web interface supports human researchers, while a signed HTTP API
   supports programmatic agents.
   %
-  We also present Magnet-CHF, which trains a shared molecular decoder on
-  molecule-aware \SMILES next-token targets from \GRIMACE.
+  We also present Magnet-CHF, which trains a shared molecular decoder
+  on next-token targets derived by \GRIMACE from the reference molecular
+  graph, rather than from a single \SMILES serialization.
   %
-  Its spectral encoder uses unassigned experimental \IH and \IC peak
-  annotations and counts of atoms by element, isotope and formal charge;
-  a separate graph encoder provides structural reconstruction supervision.
+  Its peak encoder reads unassigned experimental \IH and \IC annotations,
+  while an atom inventory specifies element, isotope and formal-charge counts.
+  In a separate graph-conditioned pass, we train the same decoder
+  to reconstruct reference molecules.
   %
-  We evaluated ten sampled candidates per molecule. At least one candidate
-  exactly matched 64/128 references (\SI{50.0}{\percent}) in the \NMRexp
+  With ten sampled candidates per molecule, the peak-and-inventory route
+  exactly recovered 64/128 references (\SI{50.0}{\percent}) in the \NMRexp
   test panel and 33/128 (\SI{25.8}{\percent}) in a selected external NMRBank panel.
   %
   The panels differ in their selection criteria, and we derived the atom
@@ -117,17 +119,20 @@ We also present Magnet-CHF, a molecular generator conditioned on
 unassigned experimental \IH and \IC \NMR peak lists and a specified
 atom inventory.
 %
-Its name identifies carbon-13 (C), proton (H) and formula-related (F)
-inputs; in the evaluation, the inventory is obtained from the reference
-structure and contains information not necessarily supplied by a formula.
+The C, H and F in its name refer to carbon-13, proton and formula-derived
+composition. The network receives an atom inventory rather than a
+molecular-formula field; in the evaluation, we derived this inventory
+from reference structures, including formal-charge identities that
+the formula alone does not determine.
 %
-Its training uses molecule-aware next-token alternatives derived from the
-\GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}, rather than only the
-particular serialization sampled at each step (\S\ref{s:grimace}).
+During training, the \GRIMACE writer~\cite{Andreev2025NMR,GrimacePy}
+supplies the distinct next-token choices that preserve the reference
+molecule at each prefix; the target is not limited to the sampled token
+(\S\ref{s:grimace}).
 %
-A molecular-graph encoder provides a structural reconstruction reference;
-a spectral encoder provides the information available for structure
-generation from measured peaks.
+A graph-conditioned reconstruction task trains the same decoder on
+reference molecular connectivity; the other route uses peak annotations
+and the atom inventory to generate candidates.
 %
 Both encoder routes condition the same decoder during training on
 reference-derived prefixes; their feature tables need not coincide
@@ -459,9 +464,11 @@ they therefore do not measure end-to-end service accuracy.
 
 Different providers also return different kinds of evidence.
 %
-Magnet's token log-probabilities rank its generated candidates
-within a run but are not probabilities of chemical correctness;
-SECS scores combine retrieval and refinement criteria.
+The deployed Magnet-CHF provider reports token-derived scores for its
+generated candidates, but these are not calibrated probabilities of
+chemical correctness. Historical candidate ordering has a separate
+scoring limitation (\S\ref{s:evaluation}). SECS combines retrieval and
+refinement criteria in its scores.
 %
 We therefore cannot interpret scores from different workflows
 as comparable confidence values.
@@ -478,7 +485,7 @@ perform a validated cross-provider consensus.%
 % methods, returned outputs and limits of comparison. Supply an accessible
 % deployment or demonstrator; do not substitute a hypothetical job trace.
 %
-\section{\GRIMACE: molecule-aware \SMILES continuations}
+\section{\GRIMACE: \SMILES continuations from molecular graphs}
 \label{s:grimace}
 
 Magnet-CHF is one of the Hub's independent providers. Its training
@@ -497,10 +504,11 @@ identical continuation states without storing duplicate subgraphs.
 This representation is called \GRIMACE
 (graph representation integrating multiple alternate chemical equivalents).
 %
-\GRIMACE represents alternative \SMILES strings of one molecule
-as token-labelled paths through a directed acyclic word graph~\cite{Andreev2025NMR}.
+Conceptually, a directed acyclic word graph represents the possible
+\SMILES strings of a reference molecule as token-labelled paths~\cite{Andreev2025NMR}.
 %
-We use its next-token choices to construct training targets for known reference molecules.
+The writer need not materialize this entire graph: we use its allowed
+next-token choices to construct training targets.
 
 \subsection{Tokens and prefixes}
 
@@ -540,7 +548,9 @@ States with identical sets of remaining token sequences can share the same
 continuation subgraph; agreement on the next token alone is insufficient.
 %
 Outgoing edges give next-token choices that preserve a route to the reference
-molecule, rather than merely valid \SMILES syntax.
+molecule, rather than merely valid \SMILES syntax. These choices are
+relative to the configured writer conventions and token inventory,
+not every conceivable \SMILES spelling.
 
 Randomized \SMILES training is an established way to expose a neural
 model to alternative serializations of the same molecule~\cite{ArusPous2019RandomizedSMILES}.
@@ -548,8 +558,9 @@ model to alternative serializations of the same molecule~\cite{ArusPous2019Rando
 The original \GRIMACE implementation built a prefix tree from sampled
 randomized \SMILES and merged identical suffix subgraphs~\cite{Andreev2025NMR}.
 %
-Here, \texttt{grimace-py} generates continuations directly from the
-molecular graph without enumerating complete strings~\cite{GrimacePy}.
+Here, \texttt{grimace-py} computes next-token choices and successor
+states from the molecular graph on demand, without enumerating complete
+serializations~\cite{GrimacePy}.
 %
 At a given prefix, different atom traversals may emit the same next token.
 %
@@ -619,8 +630,8 @@ Equal next-token probabilities thus do not make complete strings equally likely.
         \bottomrule
     \end{tabular}
     \caption{%
-        Ethanol written by \texttt{grimace-py} from each starting atom,
-        with hydrogens and single bonds implicit~\cite{GrimacePy}.
+        Four \texttt{grimace-py} serializations of ethanol, with
+        hydrogens and single bonds implicit~\cite{GrimacePy}.
         Each box contains one token.
         Probabilities follow the token order shown.
         The last column weights the four complete strings equally.
@@ -630,8 +641,8 @@ Equal next-token probabilities thus do not make complete strings equally likely.
 
 During training, the known molecule determines the writer's next-token choices.
 %
-At inference, the neural decoder predicts an unknown structure from
-\NMR-derived features without those choices.%
+At inference, the decoder samples \SMILES tokens from peak-and-inventory
+conditioning, without access to the reference writer's choices.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
 
 \section{Magnet-CHF}
@@ -640,9 +651,10 @@ At inference, the neural decoder predicts an unknown structure from
 Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
 a prefix and encoder features.
 %
-One encoder processes the reference molecular graph; the other processes
-\IH and \IC \NMR peak lists with the supplied atom types and counts
-(the atom inventory).
+One encoder processes the reference molecular graph. The other route
+combines \IH and \IC \NMR peak features with an atom inventory containing
+element, isotope and formal-charge identities. We call this the
+peak-and-inventory route.
 %
 During training, we evaluate the decoder separately on each encoder's
 feature table, using identical reference-derived prefixes and \GRIMACE targets.
@@ -676,7 +688,8 @@ hydrogens implicit, and successful molecular preparation.%
 For each molecule, a reproducible hash ranking selects one record per nucleus;
 the ranking changes with the training epoch, while evaluation uses fixed choices.
 %
-The independent selections need not share a source document or solvent.%
+The selections are matched by molecular identity, not experimental
+acquisition: they need not share a source document or solvent.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
 During training and evaluation, we derive the atom inventory from the
@@ -706,8 +719,10 @@ with only the information available from an ordinary molecular formula.%
 
 \subsubsection{Peak features and numerical preprocessing}
 
-Each peak carries a chemical-shift interval, integral, multiplicity and up to
-eight $J$ couplings, together with nucleus, solvent and spectrometer frequency.
+The peak representation supports shift bounds, integrals, multiplicities
+and up to eight $J$-coupling values; not all these measurements are reported
+for every peak. Nucleus labels identify peak rows, while solvent and
+spectrometer frequency are spectrum-level fields replicated across those rows.
 %
 The numeric encoder uses the interval midpoint and width rather than its endpoints.
 %
@@ -749,9 +764,9 @@ positions contribute zero.%
 \subsubsection{Graph encoder}
 \label{s:graph}
 
-The graph branch provides a structural reference during training and
-supports a separate test of which molecules the trained encoder--decoder
-can reconstruct.
+The graph branch encodes known reference connectivity for an auxiliary
+reconstruction task. At evaluation, it also tests graph-conditioned
+recovery by the shared decoder, not structure elucidation from \NMR.
 
 The graph neural network (\GNN) updates each atom's representation from
 its bonded neighbours and bond features, using four residual, edge-aware
@@ -764,8 +779,9 @@ A learned softmax-weighted sum of the four layer outputs produces one
 64-dimensional vector per atom, followed by per-atom root-mean-square normalization.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
 %
-We center the dense graph-node table by subtracting 1.01 times the
-mean over the reference graph's present atoms, excluding padding rows.
+From each present graph-node vector, we subtract 1.01 times the mean
+over present atoms; padding rows remain unchanged. This scaled mean
+subtraction does not produce an exactly zero-mean representation.
 The resulting table supplies the decoder-conditioning path in
 \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
@@ -774,7 +790,8 @@ The resulting table supplies the decoder-conditioning path in
 \subsubsection{Spectral encoder}
 \label{s:encoder-nmr}
 
-The two peak lists form one set, with nucleus labels retained.
+The encoder treats the two selected peak lists as one set with nucleus
+labels, even when the source records come from different experiments.
 %
 We sum projected numeric fields, concatenate them with multiplicity, nucleus
 and solvent embeddings, then project and normalize the result to 64 dimensions.
@@ -816,8 +833,8 @@ training limit.%
 We project the slot outputs to 64 dimensions and apply root-mean-square
 normalization, then subtract 1.01 times their within-molecule mean from each row.
 %
-Unlike the graph centering step, this mean includes all 80 learned slots,
-which remain active even beyond the supplied atom inventory.%
+Unlike the masked graph-node subtraction, this mean includes all 80
+learned slots, including those beyond the supplied atom inventory.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
 %
 The resulting $80\times64$ table supplies the decoder-conditioning modules
@@ -882,9 +899,9 @@ markers; softmax then gives the next-token distribution.%
 
   \caption{%
     Magnet-CHF architecture.
-    The graph and spectral routes train one shared decoder in separate
-    passes, using identical reference prefixes and next-token target
-    distributions. Repeated dashed input boxes denote the same supervision;
+    The reference-graph and peak-and-inventory routes train one shared
+    decoder in separate passes, using identical reference prefixes and
+    next-token target distributions. Repeated dashed input boxes denote the same supervision;
     the arrowless bracket denotes shared parameters, not feature exchange.
     \SIGReg acts separately on each encoder's features.
     Inference uses peak lists and a supplied atom inventory, without
@@ -948,19 +965,15 @@ We also weight graph-conditioned and \NMR-conditioned decoder losses equally.%
 
 \subsubsection{Structural reference and regularization}
 
-Graph-conditioned reconstruction trains a representation from which the decoder
-can reproduce a known molecule.
+The graph branch trains the shared decoder to reconstruct reference
+molecules from connectivity. The peak-and-inventory branch uses the
+same token targets without that connectivity.
 %
-The \NMR encoder must produce features that the same decoder can use to recover
-that molecule from spectra.
-%
-The intended benefit is to guide spectral learning towards representations useful
-for molecular reconstruction, rather than learning the spectral route in isolation.
+Whether graph-conditioned training improves the latter branch remains
+untested against a matched single-route model.
 
-This design draws on the joint-embedding predictive architecture
-(\JEPA)~\cite[\S3]{Assran2023IJEPA}, but couples the two views through
-a shared decoding task rather than direct prediction of one embedding
-from the other.
+Unlike I-JEPA~\cite[\S3]{Assran2023IJEPA}, the two branches share
+a supervised decoder rather than a representation-prediction objective.
 %
 We jointly optimize both encoders and the decoder; no active loss requires
 paired graph and spectral feature vectors to coincide.
@@ -985,9 +998,10 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 We trained on the 80\% \NMRexp molecule-key partition described in
 \S\ref{s:nmr}, requiring both nuclei and at most 32 graph atoms.
 %
-The first epoch on the full eligible paired-spectrum population emitted
-\about{\SI{830}{\k}} examples. Further full-data updates preceded
-continuations on fixed, nested 20\% and 50\% subsets of the training partition.%
+The first epoch over all eligible molecules with records for both
+nuclei emitted \about{\SI{830}{\k}} examples. Further full-data updates
+preceded continuations on fixed, nested 20\% and 50\% subsets
+of the training partition.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
 We determined subset membership before eligibility filtering; the percentages
@@ -1023,8 +1037,9 @@ resolved release configuration.%
 \label{s:evaluation}
 \subsubsection{Candidate generation}
 
-Inference uses the \NMR encoder's features and generates tokens autoregressively:
-each selected token extends the prefix for the next prediction.
+Inference combines encoded peak annotations with the supplied atom
+inventory and samples \SMILES tokens autoregressively: each token extends
+the prefix for the next prediction.
 %
 Generation starts with the beginning marker and stops at the end-token or
 length limit. We record sequences that reach the limit without an end-token
@@ -1045,9 +1060,10 @@ To test graph-conditioned reconstruction independently of the spectral
 input, we encode each reference graph and sample the decoder without teacher
 forcing or molecule-specific next-token restrictions.
 %
-We define \emph{molecular self-recovery} as the fraction of draws that terminate
-and parse to the input molecule, for a fixed checkpoint, decoding policy and
-molecular identity convention.
+We define \emph{molecular self-recovery} as the fraction of draws
+that terminate, parse as valid molecules and match the reference under
+the specified molecular identity rule, for a fixed checkpoint and
+decoding policy.
 %
 Repeated draws count separately; invalid or unfinished outputs count as failures.
 %
@@ -1068,9 +1084,9 @@ our diagnostic instead tests molecular identity during free generation.
 Whether this predicts \NMR recovery or membership in the training distribution
 remains an empirical question.
 %
-A molecule recovered from its graph but missed from its spectra establishes that
-the decoder can generate the answer with graph-derived conditioning;
-it does not identify a unique cause of the spectral failure.
+Recovery from the reference graph but not from the peak-and-inventory
+input shows that the decoder can generate the molecule with graph-derived
+conditioning; it does not identify the cause of failure in the other route.
 %
 The paired-generation audit enables this comparison using the same reference
 molecules, decoder settings and per-molecule seeds for both encoder routes.%
@@ -1116,8 +1132,9 @@ The two panels therefore differ in selection criteria as well as source.
 %
 Of the \num{128} selected \NMRexp references, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
-structures with such notation, which does not imply that all accepted
-NMRBank molecules are achiral.%
+structures with such notation. This does not establish achirality,
+nor does it force exact and stereo-ignored comparisons to agree
+when generated candidates carry stereochemical notation.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 % TODO (generalization and benchmarking): Audit training--evaluation
@@ -1129,7 +1146,8 @@ NMRBank molecules are achiral.%
 
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
-the graph and spectral routes on reference-derived prefixes.
+the reference-graph and peak-and-inventory routes on reference-derived
+prefixes.
 %
 Epoch summaries average batch-level position means weighted by the number
 of molecules, rather than pooling all token positions.%
@@ -1139,16 +1157,17 @@ For validation, we fix the source spectra but resample writer trajectories;
 these metrics measure continuation prediction, not free-generation recovery.
 
 \paragraph*{Free generation and recovery.}
-For each molecule, both routes generate ten candidates with matched
-per-molecule seeds and decoding settings.
+For each molecule, both routes generate ten candidates using the same
+per-molecule seed and decoding settings; their sampled token sequences
+need not coincide.
 %
 Sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
 or beam search, and a limit of 96 generated tokens.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
 %
-The spectral route receives the measured peaks and a reference-derived
-atom inventory, but no reference connectivity; the graph route receives
-the reference molecular graph.
+The peak-and-inventory route receives the selected peak annotations
+and the reference-derived atom inventory, but no connectivity; the graph
+route receives the full reference molecular graph.
 %
 The historical reports store each ten-candidate pool in an intended
 likelihood ranking. The inspected scoring path can include post-termination
@@ -1221,9 +1240,10 @@ Both measurements use prefixes drawn from reference \GRIMACE trajectories,
 not freely generated continuations.
 \subsubsection{Free generation and molecular recovery}
 
-In the ten-candidate generation audits, the \NMR-conditioned route recovered
-half the \NMRexp test panel by exact molecular identity, compared with about
-one quarter of the selected external NMRBank panel (\Tab{t:recovery}).
+In the ten-candidate generation audits, the peak-and-inventory route
+recovered half the \NMRexp test panel by exact molecular identity,
+compared with about one quarter of the selected external NMRBank panel
+(\Tab{t:recovery}).
 %
 Ignoring stereochemistry increased the recovered counts by eight and one,
 respectively.
@@ -1262,17 +1282,18 @@ This differs from the per-molecule ten-candidate any-hit measure
     \toprule
     Panel & Input & Exact recovery & Stereo ignored \\
     \midrule
-    \NMRexp test & \NMR & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+    \NMRexp test & Peaks + inventory & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
                 & Graph & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
-    NMRBank & \NMR & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+    NMRBank & Peaks + inventory & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
             & Graph & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
     \bottomrule
   \end{tabular}
   \caption{%
     Candidate-set recovery: molecules with at least one matching result
     among ten sampled outputs (128 molecules per panel).
-    The \NMR branch uses peak annotations and the reference-derived,
-    charge-qualified atom inventory; the graph branch receives the
+    The peak-and-inventory route uses selected annotations and a
+    reference-derived atom inventory with atom-level charge identities;
+    the graph route receives the
     complete reference graph and is a reconstruction reference,
     not independent NMR elucidation.
     Exact identity retains stereochemistry; stereo-ignored identity does not.
@@ -1285,15 +1306,15 @@ ranking for $k<10$, so we withhold those order-dependent recovery figures.
 %
 The ten-candidate any-hit rates in \Tab{t:recovery} do not depend on rank.
 %
-Among the \num{1280} \NMR-generated candidate slots in each panel,
+Among the \num{1280} peak-and-inventory candidate slots in each panel,
 \num{1222} (\SI{95.5}{\percent}) and \num{1116}
 (\SI{87.2}{\percent}) parsed as molecules; \num{1279} per panel
 included an end-token.
 %
 All matching candidates terminated.
 %
-Descriptive 95\% Wilson intervals for exact ten-candidate \NMR
-recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
+Descriptive 95\% Wilson intervals for exact ten-candidate
+peak-and-inventory recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
 \SIrange{19.0}{34.0}{\percent} on NMRBank.
 %
 These intervals describe nominal finite-panel precision, not
@@ -1302,7 +1323,7 @@ panel selection.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
-\paragraph*{What does molecule-aware supervision contribute?}
+\paragraph*{What does distributional next-token supervision contribute?}
 One-hot supervision treats only the sampled next token as the training label.
 %
 At a fixed reference-derived prefix, full-distribution and sampled
@@ -1311,6 +1332,10 @@ one-hot token is sampled from that prefix's next-token target distribution.
 %
 Using the full distribution removes this conditional target-sampling
 variance, not variation due to sampled prefixes or training runs.
+%
+A fair comparison must treat the additional off-support penalty separately:
+if its support were defined by one sampled token, it would penalize
+other correct continuations.
 %
 Does supervising all alternatives improve learning efficiency or recovery
 at a controlled training budget, relative to one-hot supervision on the
@@ -1350,10 +1375,10 @@ selection or other methods evaluated on those same samples?
 
 \subsection{Interpretation of molecular recovery}
 
-The paired audit compares graph and spectral conditioning for
-one shared decoder. The graph route receives reference connectivity
-and recovers more molecules overall (\Tab{t:recovery}); it is a
-structural reconstruction reference, not independent \NMR elucidation.
+The paired audit compares reference-graph and peak-and-inventory
+conditioning of the same decoder. The graph route receives reference
+connectivity and recovers more molecules overall (\Tab{t:recovery});
+it is a reconstruction reference, not independent \NMR elucidation.
 %
 This comparison does not isolate spectral information, encoder capacity,
 supervision or decoding.
@@ -1377,8 +1402,9 @@ termination rules (\S\ref{s:self-recovery}; \S\ref{s:evaluation}).
 All archived matching candidates happened to terminate, although the
 any-hit rule did not require termination.
 
-The spectral evaluations used reference-derived identities by element,
-isotope and formal charge (\S\ref{s:nmr}), not merely a molecular formula.
+The peak-and-inventory evaluations used reference-derived element,
+isotope and formal-charge identities (\S\ref{s:nmr}), not merely
+a molecular formula.
 %
 Nonzero atomic charge identities occur in 8/128 \NMRexp and 10/128
 NMRBank references, including charge-separated structures. The deployed
