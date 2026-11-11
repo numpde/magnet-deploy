@@ -15,10 +15,9 @@
 % ---------- Manuscript ----------
 \title{\Large NMR Hub and Magnet-CHF:\\
   computational \NMR workflows and molecular structure generation}
-% Match protein-pharm: put the dynamic date in the right-aligned author footnote,
-% not as a separate line below the title.
-\author{[Authors to be finalized]%
-  \thanks{[Affiliations and correspondence to be finalized]\hfill\textcolor{gray}{\today}}}
+% Local author metadata overrides the tracked dummy author.
+% Run the build from this directory, so both paths resolve here.
+\IfFileExists{author.tex}{\input{author.tex}}{\input{author.example.tex}}
 \date{}
 
 \begin{document}
@@ -30,7 +29,7 @@
 }
 \maketitle
 \thispagestyle{empty}
-\TODO{Author decision: finalize the author and correspondence placeholders above.}
+\TODO{Author decision: verify the loaded author list, affiliations and correspondence before submission.}
 
 \begin{abstract}
   We present the NMR Hub, which provides common interfaces for computational
