@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import venv
+from acquisition_tool.installer.tools.installer import create_environment, pip_command
 
 from pip._vendor.packaging.tags import sys_tags
 from pip._vendor.packaging.utils import InvalidWheelFilename, parse_wheel_filename
@@ -46,11 +46,12 @@ def offline_native(inputs, directory):
     """Check the native locks using the target interpreter and offline backend."""
     with tempfile.TemporaryDirectory(prefix='magnet-native-backend-') as temporary:
         try:
-            venv.create(temporary, with_pip=True, symlinks=True)
+            create_environment(Path(temporary))
         except subprocess.CalledProcessError as error:
-            raise SystemExit(f'Cannot check runner wheels: creating the offline Python environment failed with status {error.returncode}.') from None
+            print(f'Cannot check runner wheels: creating the offline Python environment failed with status {error.returncode}.', file=sys.stderr)
+            raise SystemExit(error.returncode if 0 < error.returncode < 256 else 1) from None
         python = str(Path(temporary) / 'bin/python')
-        base = [python, '-I', '-m', 'pip', '--isolated', 'install', '--ignore-installed',
+        base = [*pip_command(python), 'install', '--ignore-installed',
                 '--no-index', '--no-deps', '--no-cache-dir', '--require-hashes',
                 '--only-binary=:all:', f'--find-links={POOL}']
         commands = [
@@ -169,7 +170,7 @@ def main(check_only=False):
         # The common pool must include the tool used by the provider image build.
         if not check_only:
             ensure_tool(inputs)
-    offline = [sys.executable, '-I', '-m', 'pip', '--isolated', 'install', '--dry-run',
+    offline = [*pip_command(sys.executable), 'install', '--dry-run',
                '--ignore-installed', '--no-index', '--no-deps', '--no-cache-dir',
                '--require-hashes', '--only-binary=:all:', f'--find-links={POOL}',
                '-r', str(inputs / 'requirements.lock'), '-r', str(inputs / lock_name)]

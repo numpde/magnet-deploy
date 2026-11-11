@@ -4,6 +4,7 @@ set -eu
 if [ -n "${FAKE_DOCKER_MARKER:-}" ]; then
     : > "$FAKE_DOCKER_MARKER"
 fi
+if [ "${1:-}" = --host ]; then shift 2; fi
 if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
     printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 fi
@@ -253,6 +254,9 @@ if [ "${1:-}" = build ]; then
         fi
         previous=$argument
     done
+    case " $* " in
+        *' --target installer '*) exit "${FAKE_INSTALLER_BUILD_STATUS:-0}" ;;
+    esac
     if [ -n "${FAKE_MUTATE_PATH:-}" ]; then
         printf '\n# concurrent drift\n' >> "$FAKE_MUTATE_PATH"
     fi

@@ -1,3 +1,4 @@
+bootstrap/acquisition/acquisition_tool/installer/
 dependencies/provider-core-native.lock
 dependencies/provider-core-release.json
 magnet_provider/__init__.py

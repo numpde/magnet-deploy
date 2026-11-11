@@ -5,7 +5,9 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 repo="$work/repo"
 mkdir -p "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
-cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py "$repo/scripts/"
+cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py scripts/acquisition-bootstrap.py "$repo/scripts/"
+mkdir -p "$repo/bootstrap"
+cp -a bootstrap/acquisition "$repo/bootstrap/"
 cat > "$repo/scripts/operator-input.sh" <<'EOF'
 resolve_wheelhouse_input() { printf -v "$1" '%s' "$WHEELHOUSE_INPUT"; }
 # Scratch cleanup only: the shared map has separate contract coverage.
@@ -38,7 +40,19 @@ set -eu
 shift 2
 case "$1" in
     run) printf '{"install":[]}\n' ;;
-    build) cat >/dev/null; exit 7 ;;
+    build)
+        cat >/dev/null
+        target='' receipt=''
+        while [[ $# != 0 ]]; do
+            case "$1" in
+                --target) shift; target=$1 ;;
+                --iidfile) shift; receipt=$1 ;;
+            esac
+            shift
+        done
+        if [[ $target == installer ]]; then printf 'sha256:%064d\n' 1 > "$receipt"; exit 0; fi
+        exit 7 ;;
+
     *) exit 90 ;;
 esac
 EOF

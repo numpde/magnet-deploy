@@ -25,7 +25,7 @@ class WheelDownloadTests(unittest.TestCase):
         check = helper['offline_native']
         namespace = check.__globals__
         with tempfile.TemporaryDirectory() as temporary, \
-                patch.object(namespace['venv'], 'create'), \
+                patch.dict(namespace, {'create_environment': lambda destination: destination / 'bin/python'}), \
                 patch.object(namespace['subprocess'], 'run', side_effect=[
                     subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1),
                 ]):

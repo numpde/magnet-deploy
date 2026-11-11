@@ -103,7 +103,7 @@ if __name__ == '__main__':
             verify_selection(sys.argv[2], sys.argv[3], native=sys.argv[1] == 'verify-native')
         except (OSError, ValueError, KeyError, TypeError):
             component = 'runner' if sys.argv[1] == 'verify-native' else 'provider'
-            print(f'Cannot capture {component} image inputs: the source or selected SDK release could not be verified. No image build was started.', file=sys.stderr)
+            print(f'Cannot capture {component} image inputs: the source or selected SDK release could not be verified. No application image build was started.', file=sys.stderr)
             sys.exit(2)
     elif len(sys.argv) == 5 and sys.argv[1] == 'tool':
         try:
