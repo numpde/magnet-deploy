@@ -23,7 +23,8 @@ from provider_core.conversation import independent_interruption_failure
 from provider_core.task_boundary import contain_task_exit
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.runner_session import (
-    NativeWorkerExited, RunnerRequestIndeterminate, RunnerRetirementFailed,
+    NativeWorkerExited,
+    RunnerExecutionFailed, RunnerRequestIndeterminate, RunnerRetirementFailed,
 )
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import encode_model_input
 
@@ -401,10 +402,7 @@ class AnalysisProcessor:
                     diagnostic,
                 )
             case GenerationExecutionFailed(diagnostic=diagnostic):
-                return ClassifiedAnalysisFailure(
-                    FailureKind.RUNNER_EXECUTION_FAILED.value,
-                    diagnostic,
-                )
+                raise RunnerExecutionFailed(diagnostic)
             case GenerationTooLarge():
                 return ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value)
             case GenerationSucceeded():

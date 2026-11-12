@@ -438,12 +438,6 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                     "runner_request_rejected", "runner request evidence"
                 ),
             ),
-            (
-                GenerationExecutionFailed("runner execution evidence"),
-                ClassifiedAnalysisFailure(
-                    "runner_execution_failed", "runner execution evidence"
-                ),
-            ),
         )
         interpretation = InterpretationResult(
             value=_client_input(),
@@ -462,6 +456,24 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 admitted = await processor._interpret_request(request, _TEST_PERMISSION)
                 outcome = await processor._generate_interpretation(request, admitted, _TEST_PERMISSION)
             self.assertEqual(outcome, expected)
+
+    async def test_execution_failure_retains_admitted_diagnostic(self):
+        from magnet_provider.runner_session import RunnerExecutionFailed
+
+        diagnostic = ProviderDiagnosticText("runner execution evidence")
+        interpretation = InterpretationResult(
+            value=_client_input(), verbosity=ResultVerbosity.MEDIUM,
+            configuration_id="primary", model="interpreter-model",
+            attempted_configuration_ids=("primary",),
+        )
+        with patch(f"{_MODULE}.interpret", new=AsyncMock(return_value=interpretation)):
+            processor = _processor(_Backend(GenerationExecutionFailed(diagnostic)))
+            request = _request()
+            admitted = await processor._interpret_request(request, _TEST_PERMISSION)
+            with self.assertRaises(RunnerExecutionFailed) as caught:
+                await processor._generate_interpretation(request, admitted, _TEST_PERMISSION)
+        self.assertIs(diagnostic, caught.exception.diagnostic)
+        self.assertIsNone(caught.exception.__cause__)
 
     async def test_exhausted_model_input_repair_never_starts_generation(
         self,

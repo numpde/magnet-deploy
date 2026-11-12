@@ -34,6 +34,7 @@ from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.runner_session import (
     NativeWorkerExited,
+    RunnerExecutionFailed,
     RunnerRequestIndeterminate,
     RunnerRetirementFailed,
     RunnerTerminalOutcome,
@@ -239,10 +240,7 @@ class AnalysisProcessor:
                     ProviderDiagnosticText(response["diagnostic"]),
                 )
             case RunnerTerminalOutcome.EXECUTION_FAILED:
-                return ClassifiedAnalysisFailure(
-                    FailureKind.RUNNER_EXECUTION_FAILED.value,
-                    ProviderDiagnosticText(response["diagnostic"]),
-                )
+                raise RunnerExecutionFailed(ProviderDiagnosticText(response["diagnostic"]))
             case RunnerTerminalOutcome.SUCCEEDED:
                 document: dict[str, JsonValue] = {
                     "schema_id": RESULT_SCHEMA_ID,

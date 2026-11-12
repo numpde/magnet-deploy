@@ -87,6 +87,14 @@ class RunnerRequestIndeterminate(RuntimeError):
         super().__init__(message)
 
 
+class RunnerExecutionFailed(RuntimeError):
+    """Retain the admitted diagnostic from a known remote execution failure."""
+
+    def __init__(self, diagnostic: str) -> None:
+        self.diagnostic = diagnostic
+        super().__init__("Cannot complete scientific execution: the runner reported an execution failure.")
+
+
 class RunnerPriorFailure(Exception):
     """Retain a known first runner failure when later work fails."""
 

@@ -378,11 +378,14 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.reply = lambda request: {
             **_failure(request, session.PREDICT_FAILED_SCHEMA_ID), "diagnostic": diagnostic,
         }
-        result = await self._process()
-        self.assertIs(type(result), AnalysisFailure)
-        self.assertEqual((result.code, result.message), ("runner_execution_failed", diagnostic))
-        self.assertEqual(self.client.fileno(), -1)
-        self.assertEqual(len(self.requests), 1)
+        from magnet_provider.runner_session import RunnerExecutionFailed
+
+        with self.assertRaises(RunnerExecutionFailed) as caught:
+            await self._process()
+        self.assertEqual(diagnostic, caught.exception.diagnostic)
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertEqual(-1, self.client.fileno())
+        self.assertEqual(1, len(self.requests))
 
     async def test_lost_reply_is_indeterminate_and_never_replayed(self):
         self.reply = lambda request: "close"

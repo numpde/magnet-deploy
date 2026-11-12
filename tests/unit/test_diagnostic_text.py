@@ -7,6 +7,32 @@ from magnet_provider.diagnostic_text import core_failure_diagnostic, diagnostic_
 
 
 class DiagnosticTextTests(unittest.TestCase):
+    def test_remote_execution_failure_survives_controller_projection_privately(self):
+        from magnet_provider.runner_session import RunnerExecutionFailed
+        from provider_core.controller import ControllerFailed
+        from provider_core.execution import ExecutionFailed
+
+        key = "fixture-unlabelled-runner-secret"
+        diagnostic = "Predicted value is not finite. " + key + "\x1b" + " details" * 100
+        original = RunnerExecutionFailed(diagnostic)
+        execution = ExecutionFailed(cause=original, outcome=None, api_failure=None,
+                                    cleanup_failures=(), attempt=None)
+        failure = ControllerFailed(execution, ())
+        self.assertIs(original, failure.cause.cause)
+        self.assertIs(diagnostic, original.diagnostic)
+        self.assertIsNone(original.__cause__)
+        self.assertNotIn(diagnostic, str(original))
+        for maximum in (512, 4096):
+            with self.subTest(maximum=maximum):
+                rendered = core_failure_diagnostic(failure, secrets=(key,), maximum_chars=maximum)
+                self.assertIn("RunnerExecutionFailed", rendered)
+                self.assertNotIn(key, rendered)
+                self.assertNotIn("\x1b", rendered)
+                self.assertLessEqual(len(rendered), maximum)
+                if maximum == 4096:
+                    self.assertIn("Predicted value is not finite", rendered)
+                    self.assertIn("[redacted]", rendered)
+
     def test_chat_failure_shows_status_without_private_service_text(self):
         from provider_core.chat_errors import ChatFailed
         from provider_core.transport import HttpResponse

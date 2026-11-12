@@ -21,7 +21,7 @@ def core_failure_diagnostic(
     from provider_core.failure_projection import owned_details
     from provider_core.transport import ExchangeFailed, HttpResponse
     from magnet_provider.analysis_implementation import ScientificRetryPolicyError
-    from magnet_provider.runner_session import RunnerPriorFailure, ScientificRetryRequiresCpu
+    from magnet_provider.runner_session import RunnerExecutionFailed, RunnerPriorFailure, ScientificRetryRequiresCpu
 
     admitted_details = {
         ApiFailure, ApiConfigurationRejected, ExchangeFailed,
@@ -33,6 +33,8 @@ def core_failure_diagnostic(
         # Other core projections can contain scientific input or model replies.
         if type(current) in (ScientificRetryPolicyError, RunnerPriorFailure, ScientificRetryRequiresCpu):
             return {"message": str(current)}
+        if type(current) is RunnerExecutionFailed:
+            return {"message": str(current), "runner_diagnostic": _window(current.diagnostic)}
         if type(current) is ChatFailed:
             details = {}
             if type(current.reason) is str and current.reason in {

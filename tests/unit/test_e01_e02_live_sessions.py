@@ -225,13 +225,20 @@ class _SessionContract:
         self.retry.assert_not_awaited()
         await self.session.retire()
 
-    async def test_selected_failure_uses_frozen_publication_policy(self):
-        prepared = await self.prepare()
-        self.backend.generate.return_value = self.failed(ProviderDiagnosticText('private runner evidence'))
-        result = await self.session.execute(prepared, report_condition=AsyncMock())
-        self.assertIs(type(result), AnalysisFailure)
-        self.assertEqual((result.code, result.message), ('execution_failed', 'Reviewed failure'))
-        await self.session.retire()
+    async def test_execution_failure_propagates_without_publication_policy(self):
+        from magnet_provider.runner_session import RunnerExecutionFailed
+
+        diagnostic = ProviderDiagnosticText('private runner evidence')
+        try:
+            prepared = await self.prepare()
+            self.backend.generate.return_value = self.failed(diagnostic)
+            with self.assertRaises(RunnerExecutionFailed) as caught:
+                await self.session.execute(prepared, report_condition=AsyncMock())
+            self.assertIs(diagnostic, caught.exception.diagnostic)
+            self.assertIsNone(caught.exception.__cause__)
+            self.backend.generate.assert_awaited_once()
+        finally:
+            await self.session.retire()
 
     async def test_native_carrier_binds_original_attempt_before_cleanup_finishes(self):
         prepared = await self.prepare()
