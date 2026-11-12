@@ -122,9 +122,7 @@ while IFS= read -r line; do
 done < "$build_lock"
 
 dockerfile="$runner_root/Dockerfile.runner"
-grep -q '^FROM ' "$dockerfile" || fail "runner image has no base: $dockerfile"
-[[ -z "$(grep '^FROM ' "$dockerfile" | grep -v '@sha256:' || true)" ]] ||
-    fail "runner image bases must be digest-pinned: $dockerfile"
+python3 -B -P "$model_root/../../scripts/check-dockerfile-bases.py" "$dockerfile"
 [[ "$(grep -Fxc 'ARG RUNNER_TARGET' "$dockerfile")" == 1 ]] ||
     fail "runner image must declare one RUNNER_TARGET selector: $dockerfile"
 [[ "$(grep -Fxc 'ARG RUNNER_REF' "$dockerfile")" == 1 && \

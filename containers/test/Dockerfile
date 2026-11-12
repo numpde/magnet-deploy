@@ -146,6 +146,7 @@ COPY --chown=65532:65532 scripts/download-wheels.sh /reviewed-root/scripts/downl
 COPY --chown=65532:65532 scripts/acquire-wheelhouse-tool.py /reviewed-root/scripts/acquire-wheelhouse-tool.py
 COPY --chown=65532:65532 scripts/provider-wheel-report.py /reviewed-root/scripts/provider-wheel-report.py
 COPY --chown=65532:65532 scripts/runner-wheel-report.py /reviewed-root/scripts/runner-wheel-report.py
+COPY --chown=65532:65532 scripts/check-dockerfile-bases.py /reviewed-root/scripts/check-dockerfile-bases.py
 COPY --chown=65532:65532 scripts/install-native-sdk.py /reviewed-root/scripts/install-native-sdk.py
 COPY --chown=65532:65532 dependencies/provider-core-api.lock dependencies/provider-core-native.lock /reviewed-root/dependencies/
 COPY --chown=65532:65532 wheelhouse-tool-release.json /reviewed-root/
