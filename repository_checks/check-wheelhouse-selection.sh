@@ -16,6 +16,8 @@ trap cleanup_work EXIT
 fixture="$work/repo"
 mkdir -p "$fixture/scripts" "$fixture/dependencies" "$fixture/containers/test" "$fixture/containers/provider" "$fixture/containers/runner-lock" "$work/bin"
 mkdir -p "$fixture/bootstrap/acquisition/acquisition_tool"
+cp -a "$source_root/bootstrap/acquisition/acquisition_tool/installer" \
+    "$fixture/bootstrap/acquisition/acquisition_tool/"
 cp "$source_root/Makefile" "$source_root/pyproject.toml" "$source_root/requirements.lock" \
     "$source_root/wheelhouse-tool-release.json" "$fixture/"
 cp "$source_root/dependencies/provider-core-api.lock" "$source_root/dependencies/provider-core-native.lock" \
@@ -23,7 +25,7 @@ cp "$source_root/dependencies/provider-core-api.lock" "$source_root/dependencies
 cp "$source_root/containers/test/Dockerfile.base" "$fixture/containers/test/"
 cp "$source_root/containers/provider/Dockerfile" "$fixture/containers/provider/"
 cp "$source_root/containers/runner-lock/torch-sources.json" "$fixture/containers/runner-lock/"
-for name in operator-input.sh list-runner-targets.sh download-wheels.sh download-wheels.py acquire-wheelhouse-tool.py provider-wheel-report.py stage-wheels.py test-base-image.sh select-docker-endpoint.py; do
+for name in operator-input.sh image-operation-lock.sh list-runner-targets.sh download-wheels.sh download-wheels.py acquire-wheelhouse-tool.py provider-wheel-report.py stage-wheels.py test-base-image.sh select-docker-endpoint.py; do
     cp "$source_root/scripts/$name" "$fixture/scripts/"
 done
 
@@ -80,11 +82,16 @@ if [[ "$1 ${2:-}" == 'context ls' ]]; then
     printf '%s\t%s\n' selection-test unix:///tmp/magnet-wheelhouse-selection.sock
     exit 0
 fi
+if [[ "$1 ${2:-} ${3:-}" == '--host unix:///tmp/magnet-wheelhouse-selection.sock build' && \
+      " $* " == *' --target installer '* ]]; then
+    exec "$FAKE_INSTALLER_DOCKER" "$@"
+fi
 printf 'Unexpected Docker operation in selection fixture: %s\n' "$1" >&2
 exit 2
 SHDOCKER
 chmod 0755 "$work/bin/docker"
 export PATH="$work/bin:$PATH" SELECTION_LOG="$work/selection.log"
+export FAKE_INSTALLER_DOCKER="$source_root/repository_checks/fixtures/fake-docker.sh"
 export SHELL=/bin/bash
 export DOCKER_HOST=unix:///tmp/magnet-wheelhouse-selection.sock
 export MAGNET_DOCKER_ENDPOINT="$DOCKER_HOST"
@@ -95,6 +102,7 @@ declare_pair() {
     mkdir -p "$directory/targets/$target"
     printf '[project]\nname = "%s"\n' "$runner" > "$directory/pyproject.toml"
     cp "$source_root/models/e_01_jvae_nmrexp/runner/build-requirements.lock" "$directory/"
+    cp "$source_root/models/e_01_jvae_nmrexp/runner/Dockerfile.runner" "$directory/"
     cp "$source_root/models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/Dockerfile.lock" \
         "$source_root/models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/Dockerfile.lock.dockerignore" \
         "$directory/targets/$target/"
@@ -110,7 +118,13 @@ declare_pair newly_declared added-target
 # Exercise the existing real TTY prompts: all runners, then all eligible targets.
 printf -v command '%q ' make --no-print-directory -C "$fixture" packages/wheelhouse \
     WHEELHOUSE=cache DOCKER_CONTEXT=selection-test
-printf '1\n1\n' | timeout 20s script --quiet --return --command "$command" /dev/null > "$work/menu.log"
+if printf '1\n1\n' | timeout 20s script --quiet --return --command "$command" /dev/null > "$work/menu.log"; then
+    :
+else
+    menu_status=$?
+    cat "$work/menu.log" >&2
+    exit "$menu_status"
+fi
 grep -Fq 'Select RUNNER:' "$work/menu.log"
 grep -Fq 'newly_declared' "$work/menu.log"
 grep -Fq 'Select TARGET:' "$work/menu.log"

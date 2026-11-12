@@ -234,16 +234,17 @@ class G01LiveSessionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.predict.assert_awaited_once()
         await self.session.retire()
 
-    async def test_retry_safe_preparation_reports_condition_then_recovers(self):
+    async def test_preparation_failure_propagates_without_retry(self):
         condition = AsyncMock()
         unavailable = InterpreterUnavailable(InterpreterUnavailableReason.PROMPT_UNAVAILABLE, ("fixture",))
-        with patch.object(g01, "interpret", autospec=True, side_effect=(unavailable, self.interpretation)) as interpret:
-            prepared = await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
-        self.assertIs(type(prepared), PreparedAnalysis)
-        self.assertEqual([call.args[0] for call in condition.await_args_list], ["interpreter_prompt_unavailable", None])
-        self.assertEqual([call.args[0] for call in self.availability.await_args_list], [False, True])
-        self.retry.assert_awaited_once()
-        self.assertEqual(interpret.await_count, 2)
+        with patch.object(g01, "interpret", autospec=True, side_effect=unavailable) as interpret:
+            with self.assertRaises(InterpreterUnavailable) as caught:
+                await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
+        self.assertIs(caught.exception, unavailable)
+        condition.assert_not_awaited()
+        self.availability.assert_not_awaited()
+        self.retry.assert_not_awaited()
+        interpret.assert_awaited_once()
         self.backend.predict.assert_not_awaited()
         await self.session.retire()
 

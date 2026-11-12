@@ -292,8 +292,8 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
             interpreter_endpoints=authored_endpoints("g01-test", "scripted", reply, tool_owner=_G01_TOOLS),
             interpretation_timeout_seconds=1, runner_backend=self.backend,
         )
-        result = await self._process(json.dumps(self.interpretation_value))
-        self.assertEqual(result.code, "interpretation_failed")
+        with self.assertRaises(InterpreterUnavailable):
+            await self._process(json.dumps(self.interpretation_value))
         self.assertEqual(self.requests, [])
         self.assertEqual(len(prompts), 2)
         feedback = " ".join(message.get("content") or "" for message in prompts[1][3:])
@@ -320,34 +320,32 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unverified_report_does_not_invoke_prediction_or_publish_report(self):
         self.input_problem = "Cannot predict NMR properties: provide explicit SMILES and one shared solvent."
-        for text in ("ethanol in CDCl3", "SMILES: CCO", "SMILES: CCO; 1H solvent: CDCl3; 13C solvent: DMSO-d6"):
-            result = await self._process(text)
-            self.assertEqual(result.code, "interpretation_failed")
-            self.assertNotIn(self.input_problem, result.message)
+        sources = ("ethanol in CDCl3", "SMILES: CCO", "SMILES: CCO; 1H solvent: CDCl3; 13C solvent: DMSO-d6")
+        for text in sources:
+            with self.assertRaises(InterpreterUnavailable) as caught:
+                await self._process(text)
+            self.assertIs(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, caught.exception.reason)
+        self.assertEqual(list(sources), self.interpreter_sources)
         self.assertEqual(self.requests, [])
 
-    async def test_interpreter_unavailability_is_retryable_before_prediction(self):
-        """Prove G01 outcome mapping; shared interpreter tests own deadline/fallback mechanics."""
-
-        for reason, kind in (
-            (InterpreterUnavailableReason.PROMPT_UNAVAILABLE, "interpreter_prompt_unavailable"),
-        ):
-            with patch.object(processor, "interpret", autospec=True, side_effect=InterpreterUnavailable(
-                reason, attempted_configuration_ids=("g01-test",),
-            )):
-                with self.assertRaises(AnalysisOutcomeUnresolved):
-                    await self._process()
-            self.assertEqual([call.args[0] for call in self.conditions.await_args_list], [kind])
-            self.retry.assert_awaited_once()
-        self.assertEqual(self.requests, [])
-
-    async def test_exhausted_interpretation_fails_without_prediction(self):
-        for reason in (InterpreterUnavailableReason.DEADLINE_EXCEEDED, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED):
-            with patch.object(processor, "interpret", autospec=True, side_effect=InterpreterUnavailable(reason, ("g01-test",))) as interpret:
-                result = await self._process()
-            self.assertEqual(result.code, "interpretation_failed")
-            interpret.assert_awaited_once()
-            self.retry.assert_not_awaited()
+    async def test_interpreter_failures_propagate_without_retry_or_prediction(self):
+        for reason in InterpreterUnavailableReason:
+            with self.subTest(reason=reason):
+                failure = InterpreterUnavailable(reason, ("g01-test",))
+                cause = RuntimeError("original interpreter failure")
+                failure.__cause__ = cause
+                with patch.object(processor, "interpret", autospec=True, side_effect=failure) as interpret:
+                    with self.assertLogs("magnet_provider", level="DEBUG") as logs:
+                        with self.assertRaises(InterpreterUnavailable) as caught:
+                            await self._process()
+                self.assertIs(caught.exception, failure)
+                self.assertIs(caught.exception.__cause__, cause)
+                self.assertIn("unavailable", "\n".join(logs.output))
+                self.assertIn("g01-test", "\n".join(logs.output))
+                interpret.assert_awaited_once()
+                self.retry.assert_not_awaited()
+                self.availability.assert_not_awaited()
+                self.conditions.assert_not_awaited()
         self.assertEqual(self.requests, [])
 
     async def test_interpreter_route_events_do_not_publish_source_text(self):
@@ -378,11 +376,14 @@ class G01ProviderProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.reply = lambda request: {
             **_failure(request, session.PREDICT_FAILED_SCHEMA_ID), "diagnostic": diagnostic,
         }
-        result = await self._process()
-        self.assertIs(type(result), AnalysisFailure)
-        self.assertEqual((result.code, result.message), ("runner_execution_failed", diagnostic))
-        self.assertEqual(self.client.fileno(), -1)
-        self.assertEqual(len(self.requests), 1)
+        from magnet_provider.runner_session import RunnerExecutionFailed
+
+        with self.assertRaises(RunnerExecutionFailed) as caught:
+            await self._process()
+        self.assertEqual(diagnostic, caught.exception.diagnostic)
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertEqual(-1, self.client.fileno())
+        self.assertEqual(1, len(self.requests))
 
     async def test_lost_reply_is_indeterminate_and_never_replayed(self):
         self.reply = lambda request: "close"

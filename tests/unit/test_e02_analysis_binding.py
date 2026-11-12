@@ -31,6 +31,8 @@ from provider_core.attempt_request import fail_body
 from magnet_provider.interpreter import (
     InterpretationResult,
     InterpreterProtocolError,
+    InterpreterUnavailable,
+    InterpreterUnavailableReason,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from provider_core.job_input import VerifiedJobInput
@@ -438,12 +440,6 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                     "runner_request_rejected", "runner request evidence"
                 ),
             ),
-            (
-                GenerationExecutionFailed("runner execution evidence"),
-                ClassifiedAnalysisFailure(
-                    "runner_execution_failed", "runner execution evidence"
-                ),
-            ),
         )
         interpretation = InterpretationResult(
             value=_client_input(),
@@ -462,6 +458,24 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 admitted = await processor._interpret_request(request, _TEST_PERMISSION)
                 outcome = await processor._generate_interpretation(request, admitted, _TEST_PERMISSION)
             self.assertEqual(outcome, expected)
+
+    async def test_execution_failure_retains_admitted_diagnostic(self):
+        from magnet_provider.runner_session import RunnerExecutionFailed
+
+        diagnostic = ProviderDiagnosticText("runner execution evidence")
+        interpretation = InterpretationResult(
+            value=_client_input(), verbosity=ResultVerbosity.MEDIUM,
+            configuration_id="primary", model="interpreter-model",
+            attempted_configuration_ids=("primary",),
+        )
+        with patch(f"{_MODULE}.interpret", new=AsyncMock(return_value=interpretation)):
+            processor = _processor(_Backend(GenerationExecutionFailed(diagnostic)))
+            request = _request()
+            admitted = await processor._interpret_request(request, _TEST_PERMISSION)
+            with self.assertRaises(RunnerExecutionFailed) as caught:
+                await processor._generate_interpretation(request, admitted, _TEST_PERMISSION)
+        self.assertIs(diagnostic, caught.exception.diagnostic)
+        self.assertIsNone(caught.exception.__cause__)
 
     async def test_exhausted_model_input_repair_never_starts_generation(
         self,
@@ -488,21 +502,15 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 },
             }]}
 
-        outcome = await _processor(backend, endpoint=endpoint)._interpret_request(_request(), _TEST_PERMISSION)
+        with self.assertRaises(InterpreterUnavailable) as caught:
+            await _processor(backend, endpoint=endpoint)._interpret_request(_request(), _TEST_PERMISSION)
 
-        self.assertEqual(outcome.kind, "interpretation_exhausted")
+        self.assertIs(caught.exception.reason, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED)
         self.assertEqual(len(prompts), 3)
         self.assertEqual(backend.validated, [_client_input()] * 3)
         self.assertEqual(backend.calls, [])
         self.assertIn(diagnostics[0], json.dumps(prompts[-1]))
         self.assertIn(diagnostics[1], json.dumps(prompts[-1]))
-        policy = parse_analysis_failure_policy(
-            IMPLEMENTATION.failure_policy_path.read_bytes()
-        )
-        self.assertEqual(
-            policy.resolve(outcome),
-            AnalysisFailed("interpretation_failed", "The provider could not interpret the request with its available models."),
-        )
 
 
 class BindingContractTests(unittest.TestCase):

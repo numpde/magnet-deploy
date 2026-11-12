@@ -13,6 +13,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -419,6 +420,66 @@ class RunnerDeclarationTests(unittest.TestCase):
                 self.assertEqual(len(invocation_projects), 1)
                 projects.extend(invocation_projects)
             self.assertEqual(len(set(projects)), 2)
+
+
+class RunnerDockerfileBaseTests(unittest.TestCase):
+    def check_dockerfile(self, dockerfile: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", "-P", str(REVIEWED_ROOT / "scripts/check-dockerfile-bases.py"), str(dockerfile)],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+
+    def test_current_runner_dockerfiles_have_pinned_external_bases(self) -> None:
+        for runner in ("e_01_jvae_nmrexp", "e_02_ch_nmrexp", "g_01_nmr_forward"):
+            with self.subTest(runner=runner):
+                result = self.check_dockerfile(MODELS_ROOT / runner / "runner/Dockerfile.runner")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_pinned_base_and_prior_named_stages_are_accepted(self) -> None:
+        base = "docker.io/library/python:fixture@sha256:" + "a" * 64
+        for source in (
+            f"FROM {base}\n",
+            f"FROM {base} AS installer\nFROM installer AS runner\nFROM runner\n",
+            "# escape=\\\nFRO\\\nM " + base + " AS installer\nFROM installer\n",
+            f"FROM {base} AS installer\nRUN echo \\\n    continued\nFROM installer\n",
+        ):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                dockerfile = Path(tmp) / "Dockerfile.runner"
+                dockerfile.write_text(source, encoding="utf-8")
+                result = self.check_dockerfile(dockerfile)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unpinned_unresolved_and_unsupported_bases_are_rejected(self) -> None:
+        base = "docker.io/library/python:fixture@sha256:" + "a" * 64
+        cases = (
+            ("external_unpinned", "FROM python:fixture\n", "prior named stage or an external image pinned"),
+            ("unresolved_stage", "FROM installer AS runner\n", "prior named stage or an external image pinned"),
+            ("forward_stage", f"FROM installer\nFROM {base} AS installer\n", "prior named stage or an external image pinned"),
+            ("stage_case_mismatch", f"FROM {base} AS installer\nFROM INSTALLER\n", "prior named stage or an external image pinned"),
+            ("short_digest", "FROM python@sha256:" + "a" * 63 + "\n", "64 lowercase hexadecimal digits"),
+            ("long_digest", "FROM python@sha256:" + "a" * 65 + "\n", "64 lowercase hexadecimal digits"),
+            ("nonhex_digest", "FROM python@sha256:" + "g" * 64 + "\n", "64 lowercase hexadecimal digits"),
+            ("digest_suffix", f"FROM {base}:latest\n", "64 lowercase hexadecimal digits"),
+            ("variable_image", "FROM ${IMAGE}@sha256:" + "a" * 64 + "\n", "prior named stage or an external image pinned"),
+            ("platform_option", f"FROM --platform=linux/amd64 {base}\n", "unsupported FROM form"),
+            ("missing_base", "FROM\n", "unsupported FROM form"),
+            ("missing_from", "# FROM python:fixture\nRUN true\n", "no FROM declaration"),
+            ("split_unpinned_from", f"FROM {base}\nFRO\\\nM python:fixture AS final\n", "prior named stage or an external image pinned"),
+            ("forged_continued_alias", f"FROM {base}\nRUN echo \\\nFROM {base} AS forged\nFROM forged\n", "prior named stage or an external image pinned"),
+            ("heredoc_alias", f"FROM {base}\nRUN <<EOF\nFROM {base} AS forged\nEOF\nFROM forged\n", "heredoc syntax is unsupported"),
+            ("backtick_escape", f"# escape=`\nFROM {base}\nFRO`\nM python:fixture AS final\n", "non-default escape directives are unsupported"),
+            ("repeated_escape", f"FROM {base}\nRUN echo " + "\\\\" + "\nFROM forged\n", "repeated trailing escapes are unsupported"),
+            ("unfinished_continuation", f"FROM {base}\nRUN echo \\\n", "unfinished continuation"),
+        )
+        for (label, source, diagnostic) in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                dockerfile = Path(tmp) / "Dockerfile.runner"
+                dockerfile.write_text(source, encoding="utf-8")
+                result = self.check_dockerfile(dockerfile)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(str(dockerfile), result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+                print(f"EXPECTED REJECTION: runner base {label}")
 
 
 def _declarations() -> list[Path]:

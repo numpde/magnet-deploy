@@ -30,6 +30,7 @@ from provider_core.signing import SigningIdentity
 from magnet_provider.analysis_contract import AnalysisFailed, AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_lane_service import _admit_serially
+from magnet_provider.interpreter import InterpreterUnavailable, InterpreterUnavailableReason
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec, bind_openai_chat_endpoints
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_status import ProviderStatusBoard
@@ -260,7 +261,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(scenario.settled_reports, 1)
             self.assertTrue(scenario.status.stop_event.is_set())
 
-    async def test_lane_retains_retry_after_across_jobs_and_resumes_without_a_command(self):
+    async def test_lane_recovers_within_original_interpretation_without_a_command(self):
         for backlog in (80, 800):
             with self.subTest(backlog=backlog):
                 await self._run_outage(backlog)
@@ -268,7 +269,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
     async def test_restored_service_drains_every_original_job_in_a_finite_backlog(self):
         await self._run_outage(8, drain_all=True)
 
-    async def test_known_prose_service_wait_keeps_the_next_job_unstarted(self):
+    async def test_exhausted_prose_service_wait_stops_before_the_next_job(self):
         """Require a live SDK cooldown after the parent reports the 503."""
         restored, received_status = asyncio.Event(), asyncio.Event()
 
@@ -288,9 +289,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
                 report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
             with tempfile.TemporaryDirectory() as directory:
-                first_settled = asyncio.Event()
-                scenario = LaneScenario(directory, endpoints, 8,
-                    on_terminal_settled=lambda _: first_settled.set())
+                scenario = LaneScenario(directory, endpoints, 8)
                 events = []
                 cooldowns_at_refusal = []
 
@@ -311,24 +310,22 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                             describe=lambda: f"HTTP 503 not classified; requests={len(peer.requests)}, events={events!r}")
                         self.assertGreater(cooldowns_at_refusal[0], 0.3,
                             "The parent classified HTTP 503 without retaining the service cooldown")
-                        await _require_observation(first_settled, run, timeout=8,
-                            describe=lambda: (
-                                "Original Attempt did not settle after the classified HTTP 503; "
-                                f"starts={scenario.order!r}, events={events!r}"
-                            ))
-                        # The service cooldown may naturally expire before
-                        # settlement. START-time snapshots, below, prove that
-                        # no subsequent Job bypassed it.
-                        restored.set()
-                        self.assertEqual(0, await asyncio.wait_for(asyncio.shield(run), 12), repr(events))
-                        self.assertEqual(2, len(scenario.controllers))
-                        self.assertEqual([0.0] * len(scenario.start_retry_seconds),
-                                         scenario.start_retry_seconds,
-                                         "START occurred while the SDK still retained a prose-service wait")
-                        self.assertEqual(1, len(scenario.backend.generated))
+                        self.assertEqual(1, await asyncio.wait_for(asyncio.shield(run), 12), repr(events))
+                        controller, = scenario.controllers
+                        original = controller.last_failure.cause.cause
+                        self.assertIsInstance(original, InterpreterUnavailable)
+                        self.assertIs(original.reason, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED)
+                        self.assertIsNotNone(original.__cause__)
+                        self.assertEqual([0.0], scenario.start_retry_seconds)
+                        self.assertEqual(0, len(scenario.backend.validated))
+                        self.assertEqual(0, len(scenario.backend.generated))
+                        self.assertEqual([], scenario.accepted_terminal_operations)
+                        self.assertEqual(0, scenario.settled_reports)
+                        self.assertEqual([], scenario.deliveries[0]._transport.requests)
+                        self.assertEqual(set(), endpoints._interpretations)
                         self.assertFalse(scenario.backend.closed)
-                        self.assertEqual((), scenario.claims.live_owners())
-                        self.assertTrue(all(controller.shutdown_ready for controller in scenario.controllers))
+                        self.assertEqual((controller,), scenario.claims.live_owners())
+                        self.assertTrue(controller.shutdown_ready)
                     finally:
                         restored.set()
                         scenario.status.stop_event.set()
@@ -402,16 +399,19 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                     await healthy_endpoints.retire()
 
     async def _run_outage(self, backlog, *, drain_all=False):
-        # End the outage after two distinct original Attempts have settled.
-        # Retry-After governs request spacing; it is not an outage-duration clock.
         retry_after_seconds = 1
         restored, progress = asyncio.Event(), asyncio.Event()
         restored_at = None
-        outage_snapshots = []
 
         def reply(body):
+            nonlocal restored_at
             self.assertEqual("local-prose-test-model", json.loads(body)["model"])
             if not restored.is_set():
+                # Choose the first refusal before restoring the peer. The
+                # original interpretation must honor Retry-After and recover
+                # within its own bounded HTTP campaign.
+                restored_at = monotonic()
+                restored.set()
                 return 503, ((b"retry-after", b"1"),), b'{"error":"Temporarily unavailable"}'
             return 200, (), interpretation_reply()
 
@@ -426,24 +426,12 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
             with tempfile.TemporaryDirectory() as directory:
                 events = []
 
-                def on_terminal_settled(scenario):
-                    nonlocal restored_at
+                def on_terminal_settled(_scenario):
                     progress.set()
-                    if restored.is_set():
-                        return
-                    # This callback follows SDK controller settlement and claim
-                    # release, not merely relay ACK. The lane is serial, so
-                    # request/event deltas identify the preceding original Job.
-                    outage_snapshots.append((
-                        len(peer.requests),
-                        sum("failure_reason='http_status'" in event for event in events),
-                    ))
-                    if scenario.settled_reports == 2:
-                        restored_at = monotonic()
-                        restored.set()
 
                 scenario = LaneScenario(directory, endpoints, backlog, drain_all=drain_all,
                     on_terminal_settled=on_terminal_settled)
+                scenario.processor._interpretation_timeout_seconds = 8
 
                 with patch("magnet_provider.provider_event_logging.ProviderEventLogging.load",
                            return_value=ProviderEventLogging(_destinations={
@@ -452,7 +440,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                     try:
                         await _require_observation(restored, run, timeout=16,
                             describe=lambda: (
-                                "Two distinct original Attempts did not settle during the HTTPS outage; "
+                                "The original Attempt never reached the HTTPS refusal; "
                                 f"backlog={backlog}, settled={scenario.settled_reports}, "
                                 f"requests={len(peer.requests)}, starts={len(scenario.controllers)}, "
                                 f"events={events!r}"
@@ -475,11 +463,13 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                 self.assertGreater(scenario.settled_reports, previous)
                         outcome = await run
                         self.assertEqual(0, outcome, repr(events))
+                        self.assertEqual(len(scenario.controllers) + 1, len(peer.requests))
+                        self.assertEqual(len(scenario.controllers), scenario.settled_reports)
+                        self.assertEqual(set(), endpoints._interpretations)
                         evidence = json.dumps({
                             "backlog": backlog,
                             "started_jobs": len(scenario.controllers),
                             "settled_jobs": scenario.settled_reports,
-                            "outage_snapshots": outage_snapshots,
                             "request_seconds": [request.received_at - peer.requests[0].received_at
                                                 for request in peer.requests],
                             "restored_seconds": restored_at - peer.requests[0].received_at,
@@ -489,24 +479,16 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                             if earlier.received_at < restored_at:
                                 self.assertGreaterEqual(later.received_at - earlier.received_at,
                                     retry_after_seconds - 0.02,
-                                    "A later Magnet Job bypassed the prose service's Retry-After: " + evidence)
+                                    "The original interpretation bypassed the prose service's Retry-After: " + evidence)
                         outage_requests = sum(request.received_at < restored_at for request in peer.requests)
                         outage_starts = sum(started < restored_at for started in scenario.start_times)
                         self.assertEqual([0.0] * len(scenario.start_retry_seconds),
                                          scenario.start_retry_seconds,
                                          "START occurred while a previously refused prose service still asked to wait: " + evidence)
-                        self.assertGreaterEqual(outage_starts, 2,
-                            "The outage must reach more than one original Job, not only retry within one Job: " + evidence)
-                        self.assertEqual(len(outage_snapshots), 2, evidence)
-                        self.assertGreater(outage_snapshots[0][0], 0, evidence)
-                        self.assertGreater(outage_snapshots[1][0], outage_snapshots[0][0],
-                            "The second original Job did not reach the real HTTPS service: " + evidence)
-                        self.assertGreater(outage_snapshots[0][1], 0, evidence)
-                        self.assertGreater(outage_snapshots[1][1], outage_snapshots[0][1],
-                            "The second original Job had no parent-classified HTTP refusal: " + evidence)
-                        self.assertEqual(["fail", "fail"], scenario.accepted_terminal_operations[:2],
-                            "The two outage Attempts must settle as failures before restoration: " + evidence)
-                        self.assertGreaterEqual(outage_requests, 2, evidence)
+                        self.assertEqual(1, outage_starts, evidence)
+                        self.assertEqual(1, outage_requests, evidence)
+                        self.assertEqual(["complete"] * len(scenario.controllers),
+                                         scenario.accepted_terminal_operations, evidence)
                         self.assertTrue(any(request.received_at >= restored_at for request in peer.requests),
                             "No model request followed service restoration: " + evidence)
                         if drain_all:
@@ -517,8 +499,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(set(scenario.inputs),
                                              {request.headers["NMR-Job-Ref"] for request in reports})
                             successful = [request for request in reports if "/complete/" in request.url.path]
-                            self.assertGreater(len(successful), 1)
-                            self.assertLess(len(successful), backlog, "Keep the original failed Job reports too")
+                            self.assertEqual(backlog, len(successful))
                             self.assertEqual(len(successful), len(scenario.backend.validated))
                             self.assertEqual(len(successful), len(scenario.backend.generated))
                             self.assertEqual(len(successful), len({request["provider_attempt_key"]
@@ -527,7 +508,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                                                            scenario.backend.generated, strict=True):
                                 self.assertIs(admitted, generated["client_input"])
                         else:
-                            self.assertLess(len(scenario.controllers), backlog)
+                            self.assertEqual(1, len(scenario.controllers))
                             self.assertEqual(1, len(scenario.backend.validated))
                             self.assertEqual(1, len(scenario.backend.generated))
                             self.assertIs(scenario.backend.validated[0], scenario.backend.generated[0]["client_input"])

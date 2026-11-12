@@ -23,7 +23,8 @@ from provider_core.conversation import independent_interruption_failure
 from provider_core.task_boundary import contain_task_exit
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.runner_session import (
-    NativeWorkerExited, RunnerRequestIndeterminate, RunnerRetirementFailed,
+    NativeWorkerExited,
+    RunnerExecutionFailed, RunnerRequestIndeterminate, RunnerRetirementFailed,
 )
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import encode_model_input
 
@@ -42,7 +43,6 @@ from magnet_provider.analysis_contract import (
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.interpreter import (
     InterpretationCandidateRejected,
@@ -50,7 +50,6 @@ from magnet_provider.interpreter import (
     InterpreterRetirementError,
     InterpretingSession,
     InterpreterUnavailable,
-    InterpreterUnavailableReason,
     interpret,
 )
 import magnet_provider.provider_events as _events
@@ -202,17 +201,6 @@ SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
 }
 
 
-def _analysis_unavailability_kind(unavailable: InterpreterUnavailable) -> str:
-    match unavailable.reason:
-        case InterpreterUnavailableReason.PROMPT_UNAVAILABLE:
-            return "interpreter_prompt_unavailable"
-        case InterpreterUnavailableReason.DEADLINE_EXCEEDED:
-            return "interpreter_deadline_exceeded"
-        case InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED:
-            return "interpreter_endpoints_exhausted"
-    raise AssertionError("interpreter unavailable reason was not closed")
-
-
 class InterpretationCapability:
     """Admit only the exact combined-NMR input promised by this analysis kind."""
 
@@ -330,8 +318,6 @@ class AnalysisProcessor:
                 wait_for_interpreter_retirement=wait_for_interpreter_retirement,
                 admit_interpretation=partial(self._admit_model_input, report_condition=report_condition),
             )
-        except GenerationUnavailable:
-            return AnalysisUnavailable("runner_validation_unavailable")
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
                 event_logging=event_logging,
@@ -342,22 +328,7 @@ class AnalysisProcessor:
                     unavailable.attempted_configuration_ids
                 ),
             )
-            if unavailable.reason is InterpreterUnavailableReason.INPUT_CONTEXT_REJECTED:
-                return ClassifiedAnalysisFailure(
-                    FailureKind.INTERPRETATION_CONTEXT_REJECTED.value,
-                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
-                )
-            if unavailable.reason in (
-                InterpreterUnavailableReason.DEADLINE_EXCEEDED,
-                InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
-            ):
-                return ClassifiedAnalysisFailure(
-                    FailureKind.INTERPRETATION_EXHAUSTED.value,
-                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
-                )
-            return AnalysisUnavailable(
-                _analysis_unavailability_kind(unavailable)
-            )
+            raise
 
         _report_interpreter_route(
             event_logging=event_logging,
@@ -401,10 +372,7 @@ class AnalysisProcessor:
                     diagnostic,
                 )
             case GenerationExecutionFailed(diagnostic=diagnostic):
-                return ClassifiedAnalysisFailure(
-                    FailureKind.RUNNER_EXECUTION_FAILED.value,
-                    diagnostic,
-                )
+                raise RunnerExecutionFailed(diagnostic)
             case GenerationTooLarge():
                 return ClassifiedAnalysisFailure(FailureKind.RESULT_TOO_LARGE.value)
             case GenerationSucceeded():

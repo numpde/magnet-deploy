@@ -102,7 +102,7 @@ except OSError:
 
 
 @asynccontextmanager
-async def _native_backend(stage, stage_name):
+async def _native_backend(stage, stage_name, *, max_retries=1):
     with tempfile.TemporaryDirectory(prefix="cpu-retry-native-") as directory:
         root = Path(directory)
         for name in ("scratch", "status"):
@@ -111,7 +111,7 @@ async def _native_backend(stage, stage_name):
         worker = root / "worker.py"
         worker.write_text(_WORKER)
         config_path = Path("/reviewed-root/models") / stage_name / "provider" / f"{stage.name}.toml.example"
-        config = stage.parse(config_path.read_bytes().replace(b"max_retries = 0", b"max_retries = 1"))
+        config = stage.parse(config_path.read_bytes().replace(b"max_retries = 0", f"max_retries = {max_retries}".encode("ascii")))
         backend = stage.backend(socket_path=str(root / "runner.sock"), startup_timeout=5,
                                 request_timeout=3, max_retries=config.max_retries)
         output = (root / "supervisor.log").open("wb")
@@ -262,6 +262,75 @@ class NativeCpuRetryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue((root / "request-0.json").exists())
                     self.assertTrue((root / "request-1.json").exists())
                     self.assertEqual(len(scenario.deliveries[0]._transport.requests), 1)
+
+    async def test_received_execution_failure_reaches_controller_without_publication(self):
+        import os
+        import test_live_attempt_controller as live_fixture
+        from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+        from magnet_provider.diagnostic_text import core_failure_diagnostic
+        from magnet_provider.runner_session import RunnerExecutionFailed
+        from provider_core.controller import ControllerFailed
+        from test_live_attempt_controller import _Scenario
+
+        for stage, stage_name in zip(_STAGES, ("e_01_jvae_nmrexp", "e_02_ch_nmrexp"), strict=True):
+            with self.subTest(stage=stage.name), tempfile.TemporaryDirectory(prefix="execution-controller-") as directory:
+                async with _native_backend(stage, stage_name, max_retries=0) as (root, backend):
+                    processor = stage.processor_type(interpreter_endpoints=SimpleNamespace(retry_seconds=0),
+                        interpretation_timeout_seconds=1, generation_backend=backend)
+                    scenario = _Scenario(directory)
+                    scenario.processor = processor
+                    implementation = replace(scenario.lane.configured.implementation,
+                        identity=AnalysisImplementationIdentity("fixture", processor.analysis_kind_ref),
+                        result_schema_id=stage.module.RESULT_SCHEMA_ID, maximum_result_bytes=stage.module.MAX_RESULT_BYTES)
+                    generation = replace(scenario.lane.authority.generation, analysis_kind_ref=processor.analysis_kind_ref)
+                    scenario.lane = replace(scenario.lane, processor=processor,
+                        configured=replace(scenario.lane.configured, implementation=implementation),
+                        authority=replace(scenario.lane.authority, generation=generation,
+                            result_schema_id=stage.module.RESULT_SCHEMA_ID, maximum_result_bytes=stage.module.MAX_RESULT_BYTES))
+                    interpretation = InterpretationResult(stage.client_input, ResultVerbosity.MEDIUM,
+                        "primary", "fixture-model", ("primary",))
+
+                    async def interpreted_with_validation(_request, report_condition, *, retain_interpretation, retain_diagnostic_failure, wait_for_interpreter_retirement):
+                        await processor._admit_model_input(stage.client_input, report_condition=report_condition)
+                        return interpretation
+
+                    processor._interpret_request = interpreted_with_validation
+                    observed = []
+                    create_session = processor.create_session
+
+                    def observe_session(**settings):
+                        session = create_session(**settings)
+                        execute = session.execute
+
+                        async def observe_execution(*args, **kwargs):
+                            try:
+                                return await execute(*args, **kwargs)
+                            except RunnerExecutionFailed as error:
+                                observed.append(error)
+                                raise
+
+                        session.execute = observe_execution
+                        return session
+
+                    processor.create_session = observe_session
+                    with patch.object(live_fixture, "KIND", processor.analysis_kind_ref):
+                        with self.assertRaises(ControllerFailed) as caught:
+                            await asyncio.wait_for(scenario.run(kind=processor.analysis_kind_ref), 10)
+                    controller, = scenario.controllers
+                    original, = observed
+                    self.assertIs(caught.exception, controller.last_failure)
+                    self.assertIs(original, caught.exception.cause.cause)
+                    self.assertEqual("Synthetic model invocation failed.", original.diagnostic)
+                    self.assertIsNone(original.__cause__)
+                    self.assertTrue(controller.shutdown_ready)
+                    self.assertEqual((controller,), scenario.claims.live_owners())
+                    self.assertEqual([], scenario.deliveries[0]._transport.requests)
+                    self.assertEqual(1, len(list(root.glob("validation-*"))))
+                    self.assertEqual(1, len(list(root.glob("request-*.json"))))
+                    request = json.loads((root / "request-0.json").read_text())
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(request["pid"], 0)
+                    self.assertIn("Synthetic model invocation failed.", core_failure_diagnostic(original))
 
     async def test_actual_controller_stop_before_preparation_validation_prevents_submission(self):
         from provider_core.controller import ControllerFailed

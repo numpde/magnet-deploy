@@ -89,13 +89,30 @@ class E01InterpretationTests(unittest.TestCase):
 
 
 class E01GenerationMappingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_execution_failure_retains_admitted_diagnostic(self):
+        from magnet_provider.runner_session import RunnerExecutionFailed
+
+        diagnostic = ProviderDiagnosticText('runner execution evidence')
+        backend = SimpleNamespace(ensure_ready=AsyncMock(), validate_model_input=AsyncMock(),
+                                  generate=AsyncMock(return_value=E01GenerationFailed(diagnostic)), aclose=AsyncMock())
+        processor = E01AnalysisProcessor(interpreter_endpoints=object(), interpretation_timeout_seconds=30,
+                                         generation_backend=backend)
+        value = Client1HNmrInput.from_json_dict(_semantic_input())
+        interpretation = InterpretationResult(value, ResultVerbosity.MAX, 'primary', 'model', ('primary',))
+        with self.assertRaises(RunnerExecutionFailed) as caught:
+            await processor._generate_interpretation(SimpleNamespace(provider_attempt_key='fixture'),
+                                                      interpretation, AsyncMock())
+        self.assertIs(diagnostic, caught.exception.diagnostic)
+        self.assertIsNone(caught.exception.__cause__)
+        backend.generate.assert_awaited_once()
+        self.assertIs(value, backend.generate.await_args.kwargs['client_input'])
+        self.assertIs(ResultVerbosity.MAX, backend.generate.await_args.kwargs['verbosity'])
+
     async def test_generation_outcomes_preserve_their_owners_and_verbosity(self):
         rejected = ProviderDiagnosticText('runner request evidence')
-        failed = ProviderDiagnosticText('runner execution evidence')
         for generation, expected_type, kind, diagnostic in (
             (E01GenerationTooLarge(), ClassifiedAnalysisFailure, 'result_too_large', None),
             (E01GenerationRejected(rejected), ClassifiedAnalysisFailure, 'runner_request_rejected', rejected),
-            (E01GenerationFailed(failed), ClassifiedAnalysisFailure, 'runner_execution_failed', failed),
             (E01ModelInputRejected(ProviderDiagnosticText('drift')), AnalysisUnavailable, 'runner_admission_changed', None),
         ):
             with self.subTest(generation=type(generation).__name__):
