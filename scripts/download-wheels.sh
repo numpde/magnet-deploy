@@ -50,7 +50,7 @@ case "$wheelhouse" in
     *','*|*$'\n'*|*$'\r'*) printf '%s\n' 'Cannot mount WHEELHOUSE: this download lane requires a path without commas or line breaks.' >&2; exit 2 ;;
 esac
 
-python3 -B scripts/acquisition-bootstrap.py
+python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir bootstrap/acquisition
 owner="$repo_root/bootstrap/acquisition/acquisition_tool/owner.sh"
 [[ -f "$owner" && ! -L "$owner" ]] || {
     printf '%s\n' 'Cannot prepare WHEELHOUSE: the verified shared acquisition owner is missing; refresh the SDK bootstrap.' >&2

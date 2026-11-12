@@ -77,9 +77,9 @@ class SharedIdentityMappingTests(unittest.TestCase):
         for name in ("__init__.py", "core.py"):
             shutil.copyfile(ROOT / "bootstrap/acquisition/linux_idmap" / name, package / name)
         (package / "probe.py").write_text(FAKE_PROBE)
-        scripts = self.root / "scripts"
-        scripts.mkdir()
-        (scripts / "acquisition-bootstrap.py").write_text(
+        updater = self.root / "bootstrap/acquisition/acquisition_tool/source_update.py"
+        updater.parent.mkdir()
+        updater.write_text(
             "import os, sys\nsys.exit(1 if os.getenv('IDMAP_BAD_RELEASE') else 0)\n"
         )
         self.request_log = self.root / "probe-request.json"

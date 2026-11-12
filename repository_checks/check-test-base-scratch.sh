@@ -5,7 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 repo="$work/repo"
 mkdir -p "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
-cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py scripts/acquisition-bootstrap.py "$repo/scripts/"
+cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py "$repo/scripts/"
 mkdir -p "$repo/bootstrap"
 cp -a bootstrap/acquisition "$repo/bootstrap/"
 cat > "$repo/scripts/operator-input.sh" <<'EOF'

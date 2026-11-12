@@ -134,7 +134,7 @@ assert_context_paths() {
     diff -u "$work/expected-paths" "$work/actual-paths" || fail "$message"
 }
 
-write_fixture scripts/acquisition-bootstrap.py $'import sys\nraise SystemExit(0)\n'
+write_fixture bootstrap/acquisition/acquisition_tool/source_update.py $'import sys\nraise SystemExit(0)\n'
 write_fixture bootstrap/acquisition/acquisition_tool/installer/tools/installer.py $'# SDK installer fixture\n'
 write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and

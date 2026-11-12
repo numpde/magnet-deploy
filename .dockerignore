@@ -15,6 +15,7 @@ dependencies/*
 bootstrap/*
 !bootstrap/acquisition/
 !bootstrap/acquisition/**
+!requirements.provider-tools-source.json
 !wheelhouse-tool-release.json
 !.wheelhouse/
 !.wheelhouse/*.whl
@@ -91,7 +92,6 @@ scripts/*
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
 !scripts/provider-product-admission.sh
-!scripts/acquisition-bootstrap.py
 !scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py
 !products/

@@ -31,7 +31,7 @@ done
 
 # This stand-in exercises only Magnet's selection and pool contract. Container
 # ownership, cancellation and retirement are tested by the shared owner.
-cat > "$fixture/scripts/acquisition-bootstrap.py" <<'PYOWNER'
+cat > "$fixture/bootstrap/acquisition/acquisition_tool/source_update.py" <<'PYOWNER'
 # Archive verification has its own test suite.
 PYOWNER
 cat > "$fixture/bootstrap/acquisition/acquisition_tool/owner.sh" <<'SHOWNER'

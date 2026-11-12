@@ -33,7 +33,7 @@ acquisition_worker() {
     [[ "$1 $2" == '--timeout 21600' ]] || return 91
     local phase=$3 result_name=$4 image=$5 create_name=$6 app_name=$7
     local -n create_ref=$create_name app_ref=$app_name
-    [[ "$image" == docker.io/library/python:*@sha256:* ]] || return 92
+    [[ "$image" == "$FAKE_DOCKER_IMAGE_ID" ]] || return 92
     printf '%s\n' "$image" >> "$FAKE_IMAGES"
     [[ " ${create_ref[*]} " != *' --network '* && " ${create_ref[*]} " != *' --user '* ]] || return 93
     [[ "${app_ref[2]}" == '-B' ]] || return 94
@@ -60,7 +60,7 @@ class AcquisitionAdapterTests(unittest.TestCase):
             (root / name).mkdir(parents=True, exist_ok=True)
         for name in ('download-wheels.sh', 'download-wheels.py', 'operator-input.sh',
                      'list-runner-targets.sh', 'acquire-wheelhouse-tool.py',
-                     'provider-wheel-report.py', 'stage-wheels.py'):
+                     'provider-wheel-report.py', 'stage-wheels.py', 'image-operation-lock.sh'):
             shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
         (root / 'scripts/list-runner-targets.sh').chmod(0o755)
         for name in ('pyproject.toml', 'requirements.lock', 'dependencies/provider-core-api.lock',
@@ -75,16 +75,21 @@ class AcquisitionAdapterTests(unittest.TestCase):
         (target / 'Dockerfile.lock').write_text('FROM docker.io/library/python:3.12-fixture@sha256:' + 'a' * 64 + '\n')
         (target / 'Dockerfile.lock.dockerignore').write_text('*\n')
         (target / 'requirements.lock').write_text('# fixture\n')
+        shutil.copyfile(target / 'Dockerfile.lock', runner / 'Dockerfile.runner')
+        shutil.copytree(ROOT / 'bootstrap/acquisition/acquisition_tool/installer',
+                        root / 'bootstrap/acquisition/acquisition_tool/installer')
         (root / 'bootstrap/acquisition/acquisition_tool/owner.sh').write_text(OWNER)
-        (root / 'scripts/acquisition-bootstrap.py').write_text('# The verifier has independent tests.\n')
+        (root / 'bootstrap/acquisition/acquisition_tool/source_update.py').write_text('# The verifier has independent tests.\n')
 
     def invoke(self, root, **additions):
         environment = os.environ | {
+            'PATH': '/test-tools:' + os.environ['PATH'],
             'RUNNER_INPUT_ORIGIN': 'command line', 'RUNNER_INPUT': 'e_01_jvae_nmrexp',
             'TARGET_INPUT_ORIGIN': 'command line', 'TARGET_INPUT': 'cpu-x86_64',
             'WHEELHOUSE_INPUT_ORIGIN': 'command line', 'WHEELHOUSE_INPUT': str(root / 'pool'),
             'NETWORK_INTERFACE_INPUT_ORIGIN': 'command line', 'NETWORK_INTERFACE_INPUT': 'system',
-            'DOCKER_HOST': 'unix:///fixture.sock', 'TMPDIR': str(root / 'tmp'),
+            'DOCKER_HOST': 'unix:///fixture.sock', 'MAGNET_DOCKER_ENDPOINT': 'unix:///fixture.sock',
+            'FAKE_DOCKER_IMAGE_ID': 'sha256:' + '1' * 64, 'TMPDIR': str(root / 'tmp'),
             'FAKE_EVENTS': str(root / 'events'), 'FAKE_ACQUIRED': str(root / 'acquired'),
             'FAKE_IMAGES': str(root / 'images'),
         } | additions
@@ -100,13 +105,7 @@ class AcquisitionAdapterTests(unittest.TestCase):
             self.assertEqual((root / 'events').read_text().splitlines(),
                              ['offline common check', 'offline native check'])
             images = (root / 'images').read_text().splitlines()
-            self.assertEqual(images, [
-                next(line.split()[1] for line in (root / 'containers/provider/Dockerfile').read_text().splitlines()
-                     if line.startswith('FROM docker.io/library/python:')),
-                next(line.split()[1] for line in (root / 'models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/Dockerfile.lock').read_text().splitlines()
-                     if line.startswith('FROM docker.io/library/python:')),
-            ])
-            self.assertNotEqual(images[0], images[1])
+            self.assertEqual(images, ['sha256:' + '1' * 64] * 2)
             (root / 'events').unlink()
             result = self.invoke(root, FAKE_MISSING='1')
             self.assertEqual(result.returncode, 0, result.stderr)

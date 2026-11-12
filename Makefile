@@ -32,14 +32,6 @@ export TEST_BASE_IMAGE IMAGE_PLATFORM
 # once; operation owners validate them before using them as paths or selectors.
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
-override ACQUISITION_ARCHIVE_INPUT := $(value ACQUISITION_ARCHIVE)
-override ACQUISITION_ARCHIVE_INPUT_ORIGIN := $(origin ACQUISITION_ARCHIVE)
-unexport ACQUISITION_ARCHIVE
-export ACQUISITION_ARCHIVE_INPUT ACQUISITION_ARCHIVE_INPUT_ORIGIN
-override ACQUISITION_ISSUER_INPUT := $(value ACQUISITION_ISSUER)
-override ACQUISITION_ISSUER_INPUT_ORIGIN := $(origin ACQUISITION_ISSUER)
-unexport ACQUISITION_ISSUER
-export ACQUISITION_ISSUER_INPUT ACQUISITION_ISSUER_INPUT_ORIGIN
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
 ifneq ($(origin SHARED_SETTINGS),undefined)
@@ -283,10 +275,11 @@ help:
 		'                                Choose a runner or all, then a target or all; omitted choices prompt interactively.' \
 		'                                Includes common provider/test dependencies and each selected declared pair independently.' \
 		'                                The additive pool is shared across targets; relative paths use the current directory.' \
-		'  make packages/acquisition-bootstrap/check' \
-		'                                Verify the offline shared acquisition owner against its release record.' \
-		'  make packages/acquisition-bootstrap/refresh ACQUISITION_ARCHIVE=<path> ACQUISITION_ISSUER=<record>' \
-		'                                Refresh the owner from the pinned SDK release archive.' \
+		'  make provider-tools/verify-checked-in-source-hashes' \
+		'                                Verify acquisition source offline against its embedded manifest.' \
+		'  make provider-tools/update-checked-in-source-from-pinned-release' \
+		'  make provider-tools/import-checked-in-source INPUT_RELEASE_ARCHIVE=<path>' \
+		'                                With acquisitions/builds quiescent, replace source using its reviewed acquisition pin.' \
 		'  make provider/image/build WHEELHOUSE=<directory>' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                PRODUCT selects a declared product; omitted means default.' \
@@ -447,14 +440,17 @@ runner/list:
 packages/wheelhouse:
 	@bash scripts/download-wheels.sh
 
-.PHONY: packages/acquisition-bootstrap/check packages/acquisition-bootstrap/refresh
-packages/acquisition-bootstrap/check:
-	@python3 -B scripts/acquisition-bootstrap.py
+.PHONY: provider-tools/verify-checked-in-source-hashes provider-tools/update-checked-in-source-from-pinned-release provider-tools/import-checked-in-source
+provider-tools/verify-checked-in-source-hashes:
+	@python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir bootstrap/acquisition
 
-packages/acquisition-bootstrap/refresh:
-	@[[ "$$ACQUISITION_ARCHIVE_INPUT_ORIGIN" == 'command line' && -n "$$ACQUISITION_ARCHIVE_INPUT" ]] || { printf '%s\n' 'Cannot refresh acquisition bootstrap: set ACQUISITION_ARCHIVE to the pinned archive on the make command line.' >&2; exit 2; }
-	@[[ "$$ACQUISITION_ISSUER_INPUT_ORIGIN" == 'command line' && -n "$$ACQUISITION_ISSUER_INPUT" ]] || { printf '%s\n' 'Cannot refresh acquisition bootstrap: set ACQUISITION_ISSUER to the incoming release record on the make command line.' >&2; exit 2; }
-	@python3 -B scripts/acquisition-bootstrap.py --archive "$$ACQUISITION_ARCHIVE_INPUT" --issuer "$$ACQUISITION_ISSUER_INPUT"
+provider-tools/update-checked-in-source-from-pinned-release:
+	@python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py update --source-dir bootstrap/acquisition --pin-file requirements.provider-tools-source.json
+
+provider-tools/import-checked-in-source: private export SOURCE_ARCHIVE_INPUT := $(if $(filter command line,$(origin INPUT_RELEASE_ARCHIVE)),$(value INPUT_RELEASE_ARCHIVE))
+provider-tools/import-checked-in-source:
+	@test -n "$${SOURCE_ARCHIVE_INPUT}" || { printf '%s\n' 'Set INPUT_RELEASE_ARCHIVE=<archive path> on the Make command line.' >&2; exit 2; }
+	@python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py import --source-dir bootstrap/acquisition --pin-file requirements.provider-tools-source.json --archive "$${SOURCE_ARCHIVE_INPUT}"
 
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
@@ -950,7 +946,7 @@ interpreter/model-behavior:
 		--config-dir /run/interpreter-config \
 		"$${model_behavior_args[@]}"
 
-test: check/test-selection check/script-execution packages/acquisition-bootstrap/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/test-selection check/script-execution provider-tools/verify-checked-in-source-hashes check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:

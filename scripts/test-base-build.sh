@@ -62,9 +62,9 @@ cp dependencies/provider-core-api.lock dependencies/provider-core-release.json "
 cp wheelhouse-tool-release.json "$work/source/"
 cp scripts/stage-wheels.py scripts/provider-wheel-report.py "$work/source/scripts/"
 cp containers/test/Dockerfile.base "$work/source/Dockerfile"
-python3 -B scripts/acquisition-bootstrap.py
-mkdir -p "$work/source/bootstrap/acquisition/acquisition_tool"
-cp -a bootstrap/acquisition/acquisition_tool/installer "$work/source/bootstrap/acquisition/acquisition_tool/"
+python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir bootstrap/acquisition
+mkdir -p "$work/source/bootstrap"
+cp -a bootstrap/acquisition "$work/source/bootstrap/"
 [[ "$(scripts/test-base-image.sh)" == "$TEST_BASE_IMAGE" ]] && \
     cmp -s requirements.lock "$work/source/requirements.lock" && \
     cmp -s dependencies/provider-core-api.lock "$work/source/dependencies/provider-core-api.lock" && \
@@ -73,16 +73,9 @@ cp -a bootstrap/acquisition/acquisition_tool/installer "$work/source/bootstrap/a
         printf '%s\n' 'Cannot build the test base: its inputs changed during capture; retry from a stable checkout.' >&2
         exit 2
     }
-python3 -I -B - "$repo_root/scripts/acquisition-bootstrap.py" "$work/source" <<'PYCODE'
-import json, pathlib, runpy, sys
-owner = runpy.run_path(sys.argv[1])
-source = pathlib.Path(sys.argv[2])
-prefix = 'acquisition_tool/installer/'
-record = json.loads((source / 'dependencies/provider-core-release.json').read_text())
-entries = {name.removeprefix(prefix): entry for name, entry in record['acquisition_source_files'].items()
-           if name.startswith(prefix)}
-owner['verify_snapshot'](source / 'bootstrap/acquisition/acquisition_tool/installer', entries)
-PYCODE
+# Verify the complete captured closure using the previously admitted updater.
+python3 -I -S -B "$repo_root/bootstrap/acquisition/acquisition_tool/source_update.py" verify \
+    --source-dir "$work/source/bootstrap/acquisition"
 python3 -I -B "$work/source/scripts/stage-wheels.py" verify "$work/source" >/dev/null
 pin=$(python3 -I -B - "$work/source/scripts/stage-wheels.py" "$work/source/dependencies/provider-core-release.json" 2>/dev/null <<'PY'
 import pathlib, runpy, sys

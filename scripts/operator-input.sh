@@ -18,7 +18,7 @@ selected_engine_identity_map() (
         printf 'Cannot determine %s identities: no local Docker endpoint was selected by Make.\n' "$operation" >&2
         return 2
     }
-    python3 -B -P "$repo_root/scripts/acquisition-bootstrap.py" || {
+    python3 -I -S -B "$repo_root/bootstrap/acquisition/acquisition_tool/source_update.py" verify --source-dir "$repo_root/bootstrap/acquisition" || {
         printf 'Cannot determine %s identities: the pinned linux-idmap release snapshot failed verification; no probe was started.\n' "$operation" >&2
         return 2
     }
