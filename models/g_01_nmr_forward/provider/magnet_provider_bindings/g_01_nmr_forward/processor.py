@@ -41,10 +41,9 @@ from magnet_provider.runner_session import (
 )
 from magnet_provider.native_runner_boot_owner import NativeRunnerBootOwner
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.interpreter import (
     InterpreterProtocolError, InterpreterRetirementError, InterpretingSession, InterpreterUnavailable,
-    InterpreterUnavailableReason, interpret,
+    interpret,
 )
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
@@ -199,29 +198,7 @@ class AnalysisProcessor:
                 disposition="unavailable", configuration_id=None,
                 attempted_configuration_ids=unavailable.attempted_configuration_ids,
             )
-            if unavailable.reason is InterpreterUnavailableReason.INPUT_CONTEXT_REJECTED:
-                return ClassifiedAnalysisFailure(
-                    FailureKind.INTERPRETATION_CONTEXT_REJECTED.value,
-                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
-                )
-            if unavailable.reason in (
-                InterpreterUnavailableReason.DEADLINE_EXCEEDED,
-                InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
-            ):
-                return ClassifiedAnalysisFailure(
-                    FailureKind.INTERPRETATION_EXHAUSTED.value,
-                    ProviderDiagnosticText(core_failure_diagnostic(unavailable, maximum_chars=1024)),
-                )
-            match unavailable.reason:
-                case InterpreterUnavailableReason.PROMPT_UNAVAILABLE:
-                    kind = "interpreter_prompt_unavailable"
-                case InterpreterUnavailableReason.DEADLINE_EXCEEDED:
-                    kind = "interpreter_deadline_exceeded"
-                case InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED:
-                    kind = "interpreter_endpoints_exhausted"
-                case _:
-                    raise AssertionError("G01 interpreter unavailability reason is not closed.")
-            return AnalysisUnavailable(kind)
+            raise
 
         _report_interpreter_route(
             event_logging=event_logging, provider_attempt_key=request.provider_attempt_key,

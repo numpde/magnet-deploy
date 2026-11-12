@@ -31,6 +31,8 @@ from provider_core.attempt_request import fail_body
 from magnet_provider.interpreter import (
     InterpretationResult,
     InterpreterProtocolError,
+    InterpreterUnavailable,
+    InterpreterUnavailableReason,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from provider_core.job_input import VerifiedJobInput
@@ -500,21 +502,15 @@ class AnalysisProcessorTests(unittest.IsolatedAsyncioTestCase):
                 },
             }]}
 
-        outcome = await _processor(backend, endpoint=endpoint)._interpret_request(_request(), _TEST_PERMISSION)
+        with self.assertRaises(InterpreterUnavailable) as caught:
+            await _processor(backend, endpoint=endpoint)._interpret_request(_request(), _TEST_PERMISSION)
 
-        self.assertEqual(outcome.kind, "interpretation_exhausted")
+        self.assertIs(caught.exception.reason, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED)
         self.assertEqual(len(prompts), 3)
         self.assertEqual(backend.validated, [_client_input()] * 3)
         self.assertEqual(backend.calls, [])
         self.assertIn(diagnostics[0], json.dumps(prompts[-1]))
         self.assertIn(diagnostics[1], json.dumps(prompts[-1]))
-        policy = parse_analysis_failure_policy(
-            IMPLEMENTATION.failure_policy_path.read_bytes()
-        )
-        self.assertEqual(
-            policy.resolve(outcome),
-            AnalysisFailed("interpretation_failed", "The provider could not interpret the request with its available models."),
-        )
 
 
 class BindingContractTests(unittest.TestCase):

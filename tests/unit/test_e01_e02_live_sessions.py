@@ -25,12 +25,12 @@ from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationSucceeded, E01GenerationIndeterminate, E01ModelInputRejected,
-    E01GenerationFailed,
+    E01GenerationFailed, E01GenerationUnavailable,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
 from magnet_provider_bindings.e_02_ch_nmrexp.generation_backend import (
     GenerationSucceeded, GenerationIndeterminate, GenerationInputRejected,
-    GenerationExecutionFailed,
+    GenerationExecutionFailed, GenerationUnavailable,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import E01UnixRunnerBackend
 from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import UnixRunnerBackend
@@ -136,32 +136,59 @@ class _SessionContract:
         self.backend.generate.assert_awaited_once()
         await self.session.retire()
 
-    async def test_preparation_retries_unavailability_then_clears_condition(self):
-        condition = AsyncMock()
-        unavailable = InterpreterUnavailable(InterpreterUnavailableReason.PROMPT_UNAVAILABLE, ('primary',))
-        with patch.object(self.module, 'interpret', autospec=True, side_effect=(unavailable, self.interpretation)) as interpret:
-            await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
-        self.assertEqual(interpret.await_count, 2)
-        self.assertEqual([call.args[0] for call in condition.await_args_list], ['interpreter_prompt_unavailable', None])
-        self.assertEqual([call.args[0] for call in self.availability.await_args_list], [False, True])
-        self.retry.assert_awaited_once()
+    async def test_preparation_failures_propagate_without_retry_or_generation(self):
+        for reason in InterpreterUnavailableReason:
+            with self.subTest(reason=reason):
+                owned = self.new_session()
+                condition = AsyncMock()
+                failure = InterpreterUnavailable(reason, ('primary',))
+                cause = RuntimeError('original interpreter failure')
+                failure.__cause__ = cause
+                try:
+                    with patch.object(self.module, 'interpret', autospec=True, side_effect=failure) as interpret:
+                        with self.assertRaises(InterpreterUnavailable) as caught:
+                            await owned.prepare(self.acknowledged, self.instructions, report_condition=condition)
+                    self.assertIs(caught.exception, failure)
+                    self.assertIs(caught.exception.__cause__, cause)
+                    interpret.assert_awaited_once()
+                    condition.assert_not_awaited()
+                    self.availability.assert_not_awaited()
+                    self.retry.assert_not_awaited()
+                finally:
+                    await owned.retire()
         self.backend.generate.assert_not_awaited()
-        await self.session.retire()
 
-    async def test_exhausted_interpretation_finishes_without_restarting(self):
-        failure = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ('primary',))
-        failure.__cause__ = RuntimeError('private interpreter response')
-        with patch.object(self.module, 'interpret', autospec=True, side_effect=failure) as interpret:
-            result = await self.session.prepare(self.acknowledged, self.instructions, report_condition=AsyncMock())
-        self.assertEqual(result.code, 'interpretation_failed')
-        evidence = json.loads(result.evidence.content)
-        self.assertIn('interpreter_failure', evidence)
-        self.assertNotIn('private interpreter response', result.message)
-        self.assertNotIn('private interpreter response', evidence['interpreter_failure'])
-        interpret.assert_awaited_once()
-        self.retry.assert_not_awaited()
+    async def test_validation_unavailability_propagates_without_retry(self):
+        failure = self.unavailable()
+        cause = TimeoutError('original validation timeout')
+        failure.__cause__ = cause
+        self.backend.validate_model_input.side_effect = failure
+
+        async def interpret_with_admission(**arguments):
+            await arguments['admit_interpretation'](self.value)
+            return self.interpretation
+
+        condition = AsyncMock()
+        try:
+            with patch.object(self.module, 'interpret', autospec=True, side_effect=interpret_with_admission) as interpret:
+                with self.assertRaises(self.unavailable) as caught:
+                    await self.session.prepare(self.acknowledged, self.instructions, report_condition=condition)
+            self.assertIs(caught.exception, failure)
+            self.assertIs(caught.exception.__cause__, cause)
+            interpret.assert_awaited_once()
+            self.backend.validate_model_input.assert_awaited_once()
+            condition.assert_not_awaited()
+            self.availability.assert_not_awaited()
+            self.retry.assert_not_awaited()
+            self.backend.generate.assert_not_awaited()
+        finally:
+            await self.session.retire()
+
+    async def test_readiness_unavailability_remains_false_before_admission(self):
+        self.backend.ensure_ready.side_effect = self.unavailable()
+        self.assertFalse(await self.processor.ensure_ready())
+        self.backend.validate_model_input.assert_not_awaited()
         self.backend.generate.assert_not_awaited()
-        await self.session.retire()
 
     async def test_generation_unknown_never_repeats_science(self):
         prepared = await self.prepare()
@@ -438,6 +465,7 @@ class E01LiveSessionTests(_SessionContract, unittest.IsolatedAsyncioTestCase):
     indeterminate = E01GenerationIndeterminate
     rejected = E01ModelInputRejected
     failed = E01GenerationFailed
+    unavailable = E01GenerationUnavailable
     backend_type = E01UnixRunnerBackend
 
 
@@ -449,4 +477,5 @@ class E02LiveSessionTests(_SessionContract, unittest.IsolatedAsyncioTestCase):
     indeterminate = GenerationIndeterminate
     rejected = GenerationInputRejected
     failed = GenerationExecutionFailed
+    unavailable = GenerationUnavailable
     backend_type = UnixRunnerBackend

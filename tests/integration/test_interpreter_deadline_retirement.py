@@ -2,7 +2,6 @@
 
 import asyncio
 from dataclasses import replace
-import json
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -62,9 +61,9 @@ class InterpreterDeadlineRetirementTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await endpoints.retire()
 
-    async def test_deadline_delivers_failure_and_allows_the_next_job(self):
+    async def test_deadline_propagates_after_retirement_without_terminal_handoff(self):
+        from provider_core.controller import ControllerFailed
         from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
-        from magnet_provider.controller import SelectedJobDisposition
         from test_live_attempt_controller import _Scenario
         import test_live_attempt_controller as live_fixture
 
@@ -98,26 +97,26 @@ class InterpreterDeadlineRetirementTests(unittest.IsolatedAsyncioTestCase):
                 )
                 try:
                     with patch.object(live_fixture, "KIND", processor.analysis_kind_ref):
-                        first = await asyncio.wait_for(scenario.run(kind=processor.analysis_kind_ref), 15)
-                        second = await asyncio.wait_for(scenario.run(
-                            job="job:two", kind=processor.analysis_kind_ref), 15)
-                    self.assertIs(first, SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL)
-                    self.assertIs(second, SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL)
-                    self.assertGreaterEqual(len(peer.requests), 1)
-                    self.assertEqual(2, len(scenario.controllers))
-                    self.assertTrue(all(owner.shutdown_ready for owner in scenario.controllers))
-                    self.assertEqual(len(scenario.deliveries), 2)
+                        with self.assertRaises(ControllerFailed) as caught:
+                            await asyncio.wait_for(scenario.run(kind=processor.analysis_kind_ref), 15)
+                    controller, = scenario.controllers
+                    original = caught.exception.cause.cause
+                    self.assertIs(caught.exception, controller.last_failure)
+                    self.assertIsInstance(original, InterpreterUnavailable)
+                    self.assertIs(original.reason, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED)
+                    self.assertIsNotNone(original.__cause__)
+                    self.assertEqual(1, len(peer.requests))
+                    self.assertEqual(set(), endpoints._interpretations)
+                    self.assertTrue(controller.shutdown_ready)
+                    self.assertEqual((controller,), scenario.claims.live_owners())
                     self.assertEqual(
                         [item for item in scenario.order if item.startswith("start:")],
-                        ["start:job:one", "start:job:two"])
+                        ["start:job:one"])
                     self.assertEqual(
                         [item for item in scenario.order if item.startswith("ack:")],
-                        ["ack:job:one", "ack:job:two"])
-                    for delivery in scenario.deliveries:
-                        self.assertEqual(len(delivery._transport.requests), 1)
-                        request = delivery._transport.requests[0]
-                        self.assertIn("/fail/", request.url.path)
-                        self.assertEqual(json.loads(request.content)["failure_code"], "interpretation_failed")
+                        [])
+                    self.assertEqual(1, len(scenario.deliveries))
+                    self.assertEqual([], scenario.deliveries[0]._transport.requests)
                     backend.validate_model_input.assert_not_awaited()
                     backend.generate.assert_not_awaited()
                 finally:
