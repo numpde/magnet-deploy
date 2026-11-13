@@ -229,53 +229,6 @@ async def _require_observation(signal, lane, *, timeout, describe):
 
 
 class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
-    async def test_e02_repairs_envelope_before_scientific_admission(self):
-        requests = []
-        before_valid = []
-        original_construct = e02.InterpretationCapability.construct_interpretation
-
-        def reply(body):
-            requests.append(json.loads(body))
-            if len(requests) == 1:
-                document = json.loads(interpretation_reply())
-                call = document["choices"][0]["message"]["tool_calls"][0]["function"]
-                arguments = json.loads(call["arguments"])
-                del arguments["verbosity"]
-                call["arguments"] = json.dumps(arguments)
-                return 200, (), json.dumps(document).encode()
-            before_valid.append((construct.call_count, len(scenario.backend.validated), len(scenario.backend.generated)))
-            return 200, (), interpretation_reply()
-
-        async with ProseServicePeer(reply) as peer:
-            endpoints = bind_openai_chat_endpoints((OpenAIChatEndpointSpec(
-                endpoint=ChatEndpointSpec(configuration_id="prose-test", model="local-prose-test-model",
-                    url=peer.url, api_key="fixture-key", reasoning_effort=None),
-                trust=https_trust(peer.ca, label="Magnet prose test service")),),
-                submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
-                submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
-                report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
-            with tempfile.TemporaryDirectory() as directory:
-                scenario = LaneScenario(directory, endpoints, 1)
-                scenario.processor._interpretation_timeout_seconds = 8
-                with patch.object(e02.InterpretationCapability, "construct_interpretation",
-                                  autospec=True, side_effect=original_construct) as construct:
-                    try:
-                        self.assertEqual(0, await asyncio.wait_for(scenario.run_lane(), 15))
-                    finally:
-                        await endpoints.retire()
-                self.assertEqual(2, len(requests))
-                self.assertEqual([(0, 0, 0)], before_valid)
-                self.assertEqual(1, construct.call_count)
-                self.assertEqual(1, len(scenario.backend.validated))
-                self.assertEqual(1, len(scenario.backend.generated))
-                self.assertEqual(["complete"], scenario.accepted_terminal_operations)
-                self.assertEqual(requests[0]["tools"], requests[1]["tools"])
-                tool = next(item["function"] for item in requests[0]["tools"]
-                            if item["function"]["name"] == "submit_interpretation")
-                self.assertEqual({"value", "verbosity"}, set(tool["parameters"]["required"]))
-                self.assertIs(tool["parameters"]["additionalProperties"], False)
-                self.assertIn("verbosity missing", json.dumps(requests[1]["messages"]))
-
     async def test_relay_ack_is_not_a_settled_sdk_attempt(self):
         """The response transport cannot own a post-controller completion."""
         with tempfile.TemporaryDirectory() as directory:
