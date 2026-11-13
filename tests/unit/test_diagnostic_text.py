@@ -7,6 +7,68 @@ from magnet_provider.diagnostic_text import core_failure_diagnostic, diagnostic_
 
 
 class DiagnosticTextTests(unittest.TestCase):
+    def test_interpreter_exhaustion_shows_reason_and_recorded_failure_counts(self):
+        from magnet_provider.interpreter import InterpreterUnavailable, InterpreterUnavailableReason
+        from provider_core.conversation import ToolRejected
+        from provider_core.interpreter import InterpretationFailed, ModelReportedInterpretationProblem
+
+        report = ModelReportedInterpretationProblem(model_summary="private model claim")
+        rejected = ToolRejected("private correction text")
+        exhausted = InterpretationFailed(((1, report),), ((1, 1, rejected), (1, 2, rejected)))
+        failure = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ("10-openai.codah",))
+        failure.__cause__ = exhausted
+        evidence = json.loads(core_failure_diagnostic(failure))
+        self.assertEqual(evidence["reason"], "endpoints_exhausted")
+        self.assertEqual(evidence["attempted_endpoint_count"], 1)
+        owner = evidence["relationships"][0]["failure"]
+        self.assertIn("interpretation", owner["message"])
+        self.assertEqual(owner["model_failure_count"], 1)
+        self.assertEqual(owner["correction_failure_count"], 2)
+        self.assertNotIn("private", json.dumps(evidence))
+
+    def test_interpreter_details_do_not_render_mutated_messages_or_endpoint_values(self):
+        from magnet_provider.interpreter import InterpreterUnavailable, InterpreterUnavailableReason
+        from provider_core.interpreter import InterpretationFailed
+
+        class PrivateValue:
+            def __str__(self):
+                raise AssertionError("private values must not be rendered")
+
+        exhausted = InterpretationFailed((), ())
+        exhausted.args = (PrivateValue(),)
+        failure = InterpreterUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED)
+        failure.reason = "private reason"
+        failure.attempted_configuration_ids = (PrivateValue(),)
+        failure.__cause__ = exhausted
+        evidence = json.loads(core_failure_diagnostic(failure))
+        self.assertNotIn("reason", evidence)
+        self.assertEqual(evidence["attempted_endpoint_count"], 1)
+        self.assertNotIn("private", json.dumps(evidence))
+        self.assertEqual(evidence["relationships"][0]["failure"]["model_failure_count"], 0)
+
+    def test_interpreter_subclasses_do_not_inherit_reviewed_diagnostic_details(self):
+        from magnet_provider.interpreter import InterpreterUnavailable, InterpreterUnavailableReason
+        from provider_core.interpreter import InterpretationFailed
+
+        class UnreviewedUnavailable(InterpreterUnavailable):
+            pass
+
+        class UnreviewedExhaustion(InterpretationFailed):
+            pass
+
+        failures = (
+            UnreviewedUnavailable(InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED, ("private endpoint",)),
+            UnreviewedExhaustion((), ()),
+        )
+        for failure in failures:
+            with self.subTest(kind=type(failure).__name__):
+                evidence = json.loads(core_failure_diagnostic(failure))
+                self.assertNotIn("message", evidence)
+                self.assertNotIn("reason", evidence)
+                self.assertNotIn("attempted_endpoint_count", evidence)
+                self.assertNotIn("model_failure_count", evidence)
+                self.assertNotIn("private", json.dumps(evidence))
+
     def test_remote_execution_failure_survives_controller_projection_privately(self):
         from magnet_provider.runner_session import RunnerExecutionFailed
         from provider_core.controller import ControllerFailed

@@ -19,9 +19,10 @@ def core_failure_diagnostic(
     from provider_core.delivery_store import DeliveryConflict, DeliveryFull, DeliveryStorageFailed
     from provider_core.diagnostics import failure_evidence
     from provider_core.failure_projection import owned_details
+    from provider_core.interpreter import InterpretationFailed
     from provider_core.transport import ExchangeFailed, HttpResponse
     from magnet_provider.analysis_implementation import ScientificRetryPolicyError
-    from magnet_provider.interpreter import InterpreterEnvelopeError
+    from magnet_provider.interpreter import InterpreterEnvelopeError, InterpreterUnavailable, InterpreterUnavailableReason
     from magnet_provider.runner_session import RunnerExecutionFailed, RunnerPriorFailure, ScientificRetryRequiresCpu
 
     admitted_details = {
@@ -42,6 +43,20 @@ def core_failure_diagnostic(
                 extra = "present" if flags[2] else "absent"
                 return {"message": f"Interpretation envelope: value {value}; verbosity {verbosity}; extra fields {extra}."}
             return {}
+        if type(current) is InterpreterUnavailable:
+            details = {}
+            if type(current.reason) is InterpreterUnavailableReason:
+                details["reason"] = current.reason.value
+            if type(current.attempted_configuration_ids) is tuple:
+                details["attempted_endpoint_count"] = len(current.attempted_configuration_ids)
+            return details
+        if type(current) is InterpretationFailed:
+            details = {"message": "No interpreter model produced an accepted interpretation."}
+            if type(current.failures) is tuple:
+                details["model_failure_count"] = len(current.failures)
+            if type(current.correction_failures) is tuple:
+                details["correction_failure_count"] = len(current.correction_failures)
+            return details
         if type(current) is RunnerExecutionFailed:
             return {"message": str(current), "runner_diagnostic": _window(current.diagnostic)}
         if type(current) is ChatFailed:
