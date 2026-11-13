@@ -7,13 +7,14 @@ provider composition, privacy and cancellation are exercised separately.
 from importlib.resources import files
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput, ClientInputError
 from provider_core.result_verbosity import ResultVerbosity
 
 from magnet_provider.analysis_contract import AnalysisFailed, AnalysisUnavailable, ClassifiedAnalysisFailure
-from magnet_provider.interpreter import InterpretationResult, InterpreterProtocolError, require_interpreter_endpoint_identity
+from magnet_provider.interpreter import InterpretationResult, InterpreterProtocolError, InterpreterTool, _dispatch, require_interpreter_endpoint_identity
+from magnet_provider.diagnostic_text import core_failure_diagnostic
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import E01FailureKind, parse_e01_analysis_failure_policy
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
@@ -33,6 +34,28 @@ def _semantic_input():
 
 
 class E01InterpretationTests(unittest.TestCase):
+    def test_bad_tool_envelope_explains_known_field_presence_without_private_values(self):
+        capability = Mock()
+        for arguments, expected in (
+            ({"value": {"private-scientific-value": "secret"}}, ("value present", "verbosity missing", "extra fields absent")),
+            ({"verbosity": "secret", "private-field-name": "secret"}, ("value missing", "verbosity present", "extra fields present")),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaises(InterpreterProtocolError) as caught:
+                    _dispatch(InterpreterTool.SUBMIT_INTERPRETATION, arguments, capability=capability)
+                diagnostic = core_failure_diagnostic(caught.exception)
+                for fact in expected:
+                    self.assertIn(fact, diagnostic)
+                    self.assertIn(fact, caught.exception.reason)
+                self.assertNotIn("private-scientific-value", diagnostic)
+                self.assertNotIn("private-field-name", diagnostic)
+                self.assertNotIn("secret", diagnostic)
+        capability.construct_interpretation.assert_not_called()
+
+    def test_other_protocol_error_text_remains_private(self):
+        failure = InterpreterProtocolError("private-scientific-value")
+        self.assertNotIn("private-scientific-value", core_failure_diagnostic(failure))
+
     def test_model_internal_unknown_solvent_is_not_accepted(self):
         value = _semantic_input()
         value['nmr']['solvent'] = 'not_known'
