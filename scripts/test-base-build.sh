@@ -120,9 +120,10 @@ prepare_installer_image "$work/source" Dockerfile \
     bootstrap/acquisition/acquisition_tool/installer "$work/installer.id" "$IMAGE_PLATFORM"
 image=$installer_image
 retain=0
-identity="$(selected_engine_identity_map "$image" 'test-base wheel selection' \
-    "$(id -u)" "$(id -g)" 0 0)" || exit $?
-IFS=$'\t' read -r worker_uid worker_gid _provider_uid _provider_gid <<< "$identity"
+identity=()
+selected_engine_identity_map identity "$image" 'test-base wheel selection' \
+    "$(id -u)" "$(id -g)" 0 0 || exit $?
+worker_uid=${identity[0]} worker_gid=${identity[1]}
 [[ "$worker_uid" =~ ^(0|[1-9][0-9]*)$ && "$worker_gid" =~ ^(0|[1-9][0-9]*)$ ]] || {
     printf '%s\n' 'Cannot select test-base wheels: the selected engine returned an invalid operator identity.' >&2
     exit 2

@@ -2273,14 +2273,16 @@ except (AttributeError, KeyError, TypeError, ValueError):
         'Cannot begin provider proof: a private fixture directory could not be created. No disposable service was started.'
 
     # One engine probe supplies both private-fixture and provider host identities.
-    local fixture_identity_map fixture_helper_uid fixture_helper_gid
+    local fixture_helper_uid fixture_helper_gid
+    local -a fixture_identity_map=()
     local provider_host_uid provider_host_gid
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
     source "$secret_access"
-    fixture_identity_map="$(selected_engine_identity_map "$fixture_image_id" 'provider proof' \
-        "$operator_uid" "$operator_gid" "$provider_secret_uid" "$provider_secret_uid")" || return
-    IFS=$'\t' read -r fixture_helper_uid fixture_helper_gid provider_host_uid provider_host_gid <<< "$fixture_identity_map"
+    selected_engine_identity_map fixture_identity_map "$fixture_image_id" 'provider proof' \
+        "$operator_uid" "$operator_gid" "$provider_secret_uid" "$provider_secret_uid" || return
+    fixture_helper_uid=${fixture_identity_map[0]} fixture_helper_gid=${fixture_identity_map[1]}
+    provider_host_uid=${fixture_identity_map[2]} provider_host_gid=${fixture_identity_map[3]}
     for id in "$fixture_helper_uid" "$fixture_helper_gid" "$provider_host_uid" "$provider_host_gid"; do
         [[ "$id" =~ ^(0|[1-9][0-9]*)$ ]] || fail \
             'Cannot begin provider proof: the shared identity probe returned an invalid ID. No disposable service was started.'
@@ -3178,7 +3180,8 @@ stage_deployment_input_bundle() {
     local secret_root="$repo_root/secrets/deployments/$deployment"
     local bundle_root="$secret_root/bundles"
     local live_config="$repo_root/config/deployments/$deployment"
-    local identity_map helper_uid helper_gid provider_host_uid provider_host_gid
+    local helper_uid helper_gid provider_host_uid provider_host_gid
+    local -a identity_map=()
     command -v setfacl >/dev/null && command -v getfacl >/dev/null || fail \
         'Cannot freeze provider inputs: host commands setfacl and getfacl are required to grant the mapped provider access to private directories; install the acl package.'
     if [[ -e "$bundle_root" || -L "$bundle_root" ]]; then
@@ -3190,9 +3193,10 @@ stage_deployment_input_bundle() {
     [[ "$(stat -Lc '%u %a' -- "$bundle_root")" == "$operator_uid 700" ]] ||
         fail "provider input bundle root must be operator-owned mode 0700: $bundle_root"
 
-    identity_map="$(selected_engine_identity_map "$provider_image" 'provider input staging' \
-        "$operator_uid" "$operator_gid" "$provider_secret_uid" "$provider_secret_uid")" || return
-    IFS=$'\t' read -r helper_uid helper_gid provider_host_uid provider_host_gid <<< "$identity_map"
+    selected_engine_identity_map identity_map "$provider_image" 'provider input staging' \
+        "$operator_uid" "$operator_gid" "$provider_secret_uid" "$provider_secret_uid" || return
+    helper_uid=${identity_map[0]} helper_gid=${identity_map[1]}
+    provider_host_uid=${identity_map[2]} provider_host_gid=${identity_map[3]}
     [[ "$helper_uid" =~ ^(0|[1-9][0-9]*)$ && \
         "$helper_gid" =~ ^(0|[1-9][0-9]*)$ && \
         "$provider_host_uid" =~ ^(0|[1-9][0-9]*)$ && \

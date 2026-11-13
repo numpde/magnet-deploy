@@ -11,9 +11,9 @@ operator_input_error() {
 # The pinned acquisition release carries linux-idmap. Use its positively retired
 # selected-engine probe for wheel selection, composition proofs and deployment
 # input capture.
-selected_engine_identity_map() (
-    [[ $# -eq 6 ]] || return 2
-    local image=$1 operation=$2 host_uid=$3 host_gid=$4 target_uid=$5 target_gid=$6
+selected_engine_identity_map() {
+    [[ $# -eq 7 ]] || return 2
+    local output_name=$1 image=$2 operation=$3 host_uid=$4 host_gid=$5 target_uid=$6 target_gid=$7
     [[ "${MAGNET_DOCKER_ENDPOINT:-}" == unix:///* ]] || {
         printf 'Cannot determine %s identities: no local Docker endpoint was selected by Make.\n' "$operation" >&2
         return 2
@@ -22,59 +22,30 @@ selected_engine_identity_map() (
         printf 'Cannot determine %s identities: the pinned linux-idmap release snapshot failed verification; no probe was started.\n' "$operation" >&2
         return 2
     }
-    python3 -I -B - "$repo_root/bootstrap/acquisition" "$MAGNET_DOCKER_ENDPOINT" \
-        "$image" "$host_uid" "$host_gid" "$target_uid" "$target_gid" "$operation" <<'PY'
-import json
-import signal
-import sys
-
-_, source, endpoint, image, uid, gid, target_uid, target_gid, operation = sys.argv
-sys.path.insert(0, source)
-from linux_idmap.probe import ProbeFailure, ProbeRequest, ResourceState, StepError, probe_identity
-host_uid, host_gid, target_uid, target_gid = map(int, (uid, gid, target_uid, target_gid))
-
-
-class Cancellation:
-    requested = False
-
-    def request(self, _signal, _frame):
-        self.requested = True
-
-    def is_set(self):
-        return self.requested
-
-
-cancellation = Cancellation()
-handlers = {number: signal.signal(number, cancellation.request)
-            for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-try:
-    request = ProbeRequest(endpoint=endpoint, image=image,
-                           interpreter="/usr/local/bin/python3", user_uid=0, user_gid=0)
-    observation = probe_identity(request, cancel=cancellation)
-    # The shared IdMap owns all translation; no custom /proc or offset parser.
-    identities = (observation.uid_map.translate_inverse(host_uid),
-                  observation.gid_map.translate_inverse(host_gid),
-                  observation.uid_map.translate(target_uid),
-                  observation.gid_map.translate(target_gid))
-except ProbeFailure as failure:
-    print(f"Cannot determine {operation} identities: "
-          + json.dumps(failure.as_dict(), sort_keys=True), file=sys.stderr)
-    raise SystemExit(3 if failure.retirement.state == ResourceState.UNRESOLVED
-                     else 130 if failure.problem.category == "cancelled" else 2) from None
-except (StepError, ValueError, TypeError, OSError) as failure:
-    print(f"Cannot determine {operation} identities: {failure}. "
-          "No host ownership policy was changed.", file=sys.stderr)
-    raise SystemExit(2) from None
-finally:
-    for number, handler in handlers.items():
-        signal.signal(number, handler)
-if cancellation.is_set():
-    print(f"Cannot determine {operation} identities: cancelled after probe retirement.",
-          file=sys.stderr)
-    raise SystemExit(130)
-print("\t".join(str(value) for value in identities))
-PY
-)
+    local identity_dir identity_status=0
+    local -a identity_values=()
+    identity_dir=$(umask 077; mktemp -d /tmp/magnet-identity.XXXXXXXX) || return 2
+    source "$repo_root/bootstrap/acquisition/acquisition_tool/owner.sh"
+    acquisition_project_ids identity_values 4 "$MAGNET_DOCKER_ENDPOINT" "$image" "$identity_dir/retired" \
+        --interpreter /usr/local/bin/python3 --user-uid 0 --user-gid 0 \
+        --memory-bytes 67108864 --pids-limit 16 --nano-cpus 1000000000 \
+        --map uid inverse "$host_uid" --map gid inverse "$host_gid" \
+        --map uid forward "$target_uid" --map gid forward "$target_gid" || identity_status=$?
+    if ! cmp -s "$identity_dir/retired" <(printf 'retired\n'); then
+        if ! rmdir -- "$identity_dir"; then
+            printf 'Cannot remove identity receipt directory %s; inspect its contents.\n' "$identity_dir" >&2
+        fi
+        printf 'Cannot determine %s identities: probe retirement is unconfirmed; inspect any preceding probe diagnostic.\n' "$operation" >&2
+        [[ $identity_status != 0 ]] || identity_status=2
+        return "$identity_status"
+    fi
+    if ! rm -rf -- "$identity_dir"; then
+        [[ $identity_status != 0 ]] || identity_status=2
+    fi
+    [[ $identity_status == 0 ]] || return "$identity_status"
+    local -n identity_output=$output_name
+    identity_output=("${identity_values[@]}")
+}
 
 resolve_wheelhouse_input() {
     local -n wheelhouse_output=$1
