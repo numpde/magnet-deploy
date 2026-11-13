@@ -68,7 +68,8 @@ class InterpreterEnvelopeError(InterpreterProtocolError):
         extra = "present" if self.extra_fields_present else "absent"
         super().__init__(
             "Cannot submit interpretation: provide value and verbosity as sibling top-level arguments. "
-            "value contains only the scientific input. "
+            "value contains only the scientific input. Set verbosity to low, medium, or max; "
+            "use medium unless the source explicitly requests another level. "
             f"Received value {value}; verbosity {verbosity}; extra fields {extra}."
         )
 

@@ -47,6 +47,7 @@ class E01InterpretationTests(unittest.TestCase):
                 for fact in expected:
                     self.assertIn(fact, diagnostic)
                     self.assertIn(fact, caught.exception.reason)
+                self.assertIn("low, medium, or max", caught.exception.reason)
                 self.assertNotIn("private-scientific-value", diagnostic)
                 self.assertNotIn("private-field-name", diagnostic)
                 self.assertNotIn("secret", diagnostic)
