@@ -6,9 +6,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
-from magnet_provider.interpreter import InterpreterUnavailable, InterpreterUnavailableReason, interpret
+from provider_core.result_verbosity import ResultVerbosity
+
+from magnet_provider.interpreter import (
+    InterpreterProtocolError, InterpreterUnavailable, InterpreterUnavailableReason, _dispatch, interpret,
+)
 from magnet_provider.openai_chat_interpreter import bind_openai_chat_endpoints, load_openai_chat_endpoint_specs
 from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
@@ -31,7 +35,8 @@ def _completion(name, arguments, call_id):
 
 class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def route(self, implementation, module, capability_factory, *, handoff, repair=False, unavailable=False):
+    async def route(self, implementation, module, capability_factory, *, handoff, repair=False, unavailable=False,
+                    first_submission=None):
         corpus = json.loads((_FIXTURES / "interpreter_cases.json").read_text())
         scenario = next(item for item in corpus["scenarios"] if item["id"] == "ethanol__clear_table")
         fixture = scenario["variants"][implementation]
@@ -58,9 +63,10 @@ class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
                             value["atom_inventory"].append({
                                 "atomic_number": 1, "isotope": 0, "formal_charge": 0, "count": 6,
                             })
-                    payload = _completion("submit_interpretation", {
-                        "value": value, "verbosity": "medium",
-                    }, f"call-{len(requests)}")
+                    arguments = {"value": value, "verbosity": "medium"}
+                    if first_submission is not None and len(requests) == 1:
+                        arguments = first_submission
+                    payload = _completion("submit_interpretation", arguments, f"call-{len(requests)}")
                 return 200, (), payload
             return send
 
@@ -125,6 +131,40 @@ class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([route for route, _ in requests], ["primary"] * 2)
             self.assertIn("hydrogen is implicit", json.dumps(requests[-1][1]))
             admission.assert_awaited_once_with(expected)
+
+    async def test_e02_envelope_correction_precedes_scientific_construction_and_admission(self):
+        malformed = {"value": {"private-scientific-field": "fixture-private-value"}}
+        with self.assertRaises(InterpreterProtocolError) as rejected:
+            _dispatch("submit_interpretation", malformed, capability=e02.InterpretationCapability())
+        construct = e02.InterpretationCapability.construct_interpretation
+        with patch.object(e02.InterpretationCapability, "construct_interpretation",
+                          autospec=True, side_effect=construct) as construction:
+            async with self.route(*_BINDINGS[1], handoff=False, first_submission=malformed) as (
+                result, expected, requests, _, admission
+            ):
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.configuration_id, "05-primary")
+                self.assertIs(result.verbosity, ResultVerbosity.MEDIUM)
+                self.assertEqual([route for route, _ in requests], ["primary", "primary"])
+                first, corrected = [request for _, request in requests]
+                self.assertEqual(first["tools"], corrected["tools"])
+                parameters = first["tools"][0]["function"]["parameters"]
+                self.assertEqual(set(parameters["required"]), {"value", "verbosity"})
+                self.assertEqual(set(parameters["properties"]), {"value", "verbosity"})
+                self.assertFalse(parameters["additionalProperties"])
+                corrections = corrected["messages"][len(first["messages"]):]
+                feedback = [message for message in corrections if message["role"] == "tool"]
+                self.assertEqual(len(feedback), 1)
+                self.assertEqual(feedback[0]["tool_call_id"], "call-1")
+                self.assertEqual(feedback[0]["content"], rejected.exception.reason)
+                self.assertNotIn("private-scientific-field", feedback[0]["content"])
+                self.assertNotIn("fixture-private-value", feedback[0]["content"])
+                # The route constructs its expected specimen once; only the
+                # corrected submission may reach the scientific constructor.
+                self.assertEqual(construction.call_count, 2)
+                self.assertEqual(construction.call_args_list[0].args[1],
+                                 construction.call_args_list[1].args[1])
+                admission.assert_awaited_once_with(expected)
 
     async def test_e01_scientific_correction_precedes_admission(self):
         async with self.route(*_BINDINGS[0], handoff=False, repair=True) as (result, expected, requests, _, admission):
