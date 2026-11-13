@@ -197,10 +197,14 @@ class G01RunnerCompositionTests(unittest.TestCase):
     def test_execution_failure_is_not_success_or_loaded_rejection(self) -> None:
         for request_id in (1, 7):
             with self.subTest(request_id=request_id):
-                with self.assertRaises(AssertionError) as caught:
+                expected = _PROCESSOR.RunnerExecutionFailed if request_id == 1 else AssertionError
+                with self.assertRaises(expected) as caught:
                     self._run_main(fail_at=request_id)
                 message = "".join(traceback.format_exception(caught.exception))
-                self.assertIn(f"request {request_id}", message)
+                if request_id == 1:
+                    self.assertIn("runner reported an execution failure", message)
+                else:
+                    self.assertIn("request 7", message)
                 self.assertNotIn(_PRIVATE, message)
 
     def test_cleanup_omission_is_not_hidden_by_fixture_cleanup(self) -> None:

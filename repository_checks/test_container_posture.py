@@ -2099,6 +2099,7 @@ exit 7
             "pyproject.toml",
             "repository_checks",
             "requirements.lock",
+            "requirements.provider-tools-source.json",
             "scripts",
             "tests",
         }
