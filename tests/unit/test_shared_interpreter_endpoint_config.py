@@ -78,6 +78,7 @@ class EndpointConfigTests(unittest.TestCase):
             endpoints = bind_openai_chat_endpoints(
                 specs, submit_interpretation_description='Submit.',
                 submit_interpretation_value_schema=schema,
+                submit_interpretation_strict=False,
                 report_interpretation_problem_description='Report difficulty.',
             )
             schema['properties']['answer']['type'] = 'string'
@@ -99,6 +100,7 @@ class EndpointConfigTests(unittest.TestCase):
                 bind_openai_chat_endpoints(
                     (), submit_interpretation_description=submit,
                     submit_interpretation_value_schema=schema,
+                    submit_interpretation_strict=False,
                     report_interpretation_problem_description=report,
                 )
 

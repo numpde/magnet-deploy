@@ -39,6 +39,7 @@ class _Endpoints:
         self.tools = _interpreter_tools(
             submit_interpretation_description="Submit the value.",
             submit_interpretation_value_schema={"type": "object"},
+            submit_interpretation_strict=False,
             report_interpretation_problem_description="Report an interpretation problem.",
         )
         self.owner = None

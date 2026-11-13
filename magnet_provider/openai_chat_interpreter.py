@@ -113,11 +113,13 @@ def load_openai_chat_endpoint_specs(
 
 def bind_openai_chat_endpoints(
     specs, /, *, submit_interpretation_description,
-    submit_interpretation_value_schema, report_interpretation_problem_description,
+    submit_interpretation_value_schema, submit_interpretation_strict,
+    report_interpretation_problem_description,
 ) -> OpenAIChatEndpoints:
     tools = _interpreter_tools(
         submit_interpretation_description=submit_interpretation_description,
         submit_interpretation_value_schema=submit_interpretation_value_schema,
+        submit_interpretation_strict=submit_interpretation_strict,
         report_interpretation_problem_description=report_interpretation_problem_description,
     )
     secrets = tuple(spec.endpoint.api_key for spec in specs)
@@ -153,8 +155,11 @@ def _interpreter_tools(
     *,
     submit_interpretation_description: str,
     submit_interpretation_value_schema: dict[str, object],
+    submit_interpretation_strict: bool,
     report_interpretation_problem_description: str,
 ) -> tuple[dict[str, object], dict[str, object]]:
+    if type(submit_interpretation_strict) is not bool:
+        raise TypeError("submit_interpretation_strict must be a boolean")
     for name, description in (
         ("submit_interpretation_description", submit_interpretation_description),
         ("report_interpretation_problem_description", report_interpretation_problem_description),
@@ -181,6 +186,7 @@ def _interpreter_tools(
             "type": "function",
             "function": {
                 "name": InterpreterTool.SUBMIT_INTERPRETATION,
+                "strict": submit_interpretation_strict,
                 "description": submit_interpretation_description,
                 "parameters": {
                     "type": "object",
@@ -201,6 +207,7 @@ def _interpreter_tools(
             "type": "function",
             "function": {
                 "name": InterpreterTool.REPORT_INTERPRETATION_PROBLEM,
+                "strict": True,
                 "description": report_interpretation_problem_description,
                 "parameters": {
                     "type": "object",

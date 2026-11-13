@@ -23,6 +23,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
     REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION,
+    SUBMIT_INTERPRETATION_STRICT,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 
@@ -219,6 +220,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
+            submit_interpretation_strict=SUBMIT_INTERPRETATION_STRICT,
             report_interpretation_problem_description=(
                 REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),
@@ -326,6 +328,7 @@ class E01BindingTests(unittest.IsolatedAsyncioTestCase):
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
+            submit_interpretation_strict=SUBMIT_INTERPRETATION_STRICT,
             report_interpretation_problem_description=(
                 REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),

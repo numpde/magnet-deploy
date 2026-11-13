@@ -10,8 +10,11 @@ from unittest.mock import AsyncMock, patch
 
 from magnet_provider.local_input import LocalInputFailureReason, LocalInputSnapshotError
 from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatEndpoints, bind_openai_chat_endpoints, load_openai_chat_endpoint_specs,
+    OpenAIChatEndpoints, _interpreter_tools, bind_openai_chat_endpoints, load_openai_chat_endpoint_specs,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp import processor as e01
+from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
+from magnet_provider_bindings.g_01_nmr_forward import processor as g01
 
 
 class EndpointAdmissionTests(unittest.TestCase):
@@ -78,6 +81,7 @@ class EndpointAdmissionTests(unittest.TestCase):
         endpoints = bind_openai_chat_endpoints(
             specs, submit_interpretation_description='Submit the value.',
             submit_interpretation_value_schema=schema,
+            submit_interpretation_strict=False,
             report_interpretation_problem_description='Report interpretation difficulty.',
         )
         functions = [tool['function'] for tool in endpoints.tools]
@@ -86,7 +90,55 @@ class EndpointAdmissionTests(unittest.TestCase):
         self.assertEqual(functions[0]['parameters']['properties']['value'], schema)
         self.assertEqual(functions[0]['description'], 'Submit the value.')
         self.assertEqual(functions[1]['description'], 'Report interpretation difficulty.')
+        self.assertIs(functions[0]['strict'], False)
+        self.assertIs(functions[1]['strict'], True)
         self.assertNotIn('fixture-secret', repr(specs))
+
+    def assert_strict_objects(self, schema):
+        if schema.get('type') == 'object':
+            self.assertIs(schema['additionalProperties'], False)
+            self.assertEqual(set(schema['required']), set(schema['properties']))
+            for child in schema['properties'].values():
+                self.assert_strict_objects(child)
+        if schema.get('type') == 'array':
+            self.assert_strict_objects(schema['items'])
+        for alternative in schema.get('anyOf', ()):
+            self.assert_strict_objects(alternative)
+
+    def test_real_capabilities_request_strict_submission_only_for_compatible_schemas(self):
+        for module, schema, strict in (
+            (e01, e01.SUBMIT_INTERPRETATION_VALUE_SCHEMA, False),
+            (e02, e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA, True),
+            (g01, g01.submit_interpretation_value_schema(), True),
+        ):
+            with self.subTest(capability=module.__name__):
+                self.assertIs(module.SUBMIT_INTERPRETATION_STRICT, strict)
+                tools = _interpreter_tools(
+                    submit_interpretation_description=module.SUBMIT_INTERPRETATION_DESCRIPTION,
+                    submit_interpretation_value_schema=schema,
+                    submit_interpretation_strict=module.SUBMIT_INTERPRETATION_STRICT,
+                    report_interpretation_problem_description=module.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
+                )
+                submit, report = [tool['function'] for tool in tools]
+                self.assertIs(submit['strict'], strict)
+                self.assertIs(report['strict'], True)
+                parameters = submit['parameters']
+                self.assertEqual(parameters['properties']['value'], schema)
+                self.assertEqual(set(parameters['required']), {'value', 'verbosity'})
+                self.assertIs(parameters['additionalProperties'], False)
+                self.assert_strict_objects(report['parameters'])
+                if strict:
+                    self.assert_strict_objects(parameters)
+
+    def test_submission_strictness_requires_an_explicit_boolean(self):
+        for strict in (None, 1, 'true'):
+            with self.subTest(strict=strict), self.assertRaises(TypeError):
+                _interpreter_tools(
+                    submit_interpretation_description='Submit.',
+                    submit_interpretation_value_schema={'type': 'object'},
+                    submit_interpretation_strict=strict,
+                    report_interpretation_problem_description='Report.',
+                )
 
 
 class EndpointOwnershipTests(unittest.IsolatedAsyncioTestCase):
@@ -98,6 +150,7 @@ class EndpointOwnershipTests(unittest.IsolatedAsyncioTestCase):
             endpoints = bind_openai_chat_endpoints(
                 load_openai_chat_endpoint_specs(root), submit_interpretation_description='Submit.',
                 submit_interpretation_value_schema={'type': 'object'},
+                submit_interpretation_strict=False,
                 report_interpretation_problem_description='Report difficulty.',
             )
         owner = endpoints.new_interpretation(timeout_seconds=1)

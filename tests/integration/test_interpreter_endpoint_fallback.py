@@ -97,6 +97,7 @@ class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
                     specs,
                     submit_interpretation_description=module.SUBMIT_INTERPRETATION_DESCRIPTION,
                     submit_interpretation_value_schema=module.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                    submit_interpretation_strict=module.SUBMIT_INTERPRETATION_STRICT,
                     report_interpretation_problem_description=module.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
                 )
                 admission = AsyncMock()
@@ -149,6 +150,10 @@ class InterpreterEndpointFallbackTests(unittest.IsolatedAsyncioTestCase):
                 first, corrected = [request for _, request in requests]
                 self.assertEqual(first["tools"], corrected["tools"])
                 parameters = first["tools"][0]["function"]["parameters"]
+                self.assertIs(first["tools"][0]["function"]["strict"], True)
+                report = next(tool["function"] for tool in first["tools"]
+                              if tool["function"]["name"] == "report_interpretation_problem")
+                self.assertIs(report["strict"], True)
                 self.assertEqual(set(parameters["required"]), {"value", "verbosity"})
                 self.assertEqual(set(parameters["properties"]), {"value", "verbosity"})
                 self.assertFalse(parameters["additionalProperties"])

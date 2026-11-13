@@ -59,6 +59,7 @@ class _AuthoredContext:
         self.identity = json.dumps({"configuration_id": configuration_id, "model": model}).encode()
         self.tools = _interpreter_tools(
             submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
+            submit_interpretation_strict=tool_owner.SUBMIT_INTERPRETATION_STRICT,
             submit_interpretation_value_schema=tool_owner.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
             report_interpretation_problem_description=tool_owner.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         )

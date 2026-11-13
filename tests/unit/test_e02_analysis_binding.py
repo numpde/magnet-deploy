@@ -668,6 +668,7 @@ class BindingActivationTests(unittest.IsolatedAsyncioTestCase):
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),
+            submit_interpretation_strict=tool_owner.SUBMIT_INTERPRETATION_STRICT,
             report_interpretation_problem_description=(
                 REPORT_INTERPRETATION_PROBLEM_DESCRIPTION
             ),

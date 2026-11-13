@@ -37,18 +37,21 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01InterpretationCapability,
     REPORT_INTERPRETATION_PROBLEM_DESCRIPTION as E01_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as E01_SUBMIT_DESCRIPTION,
+    SUBMIT_INTERPRETATION_STRICT as E01_SUBMIT_STRICT,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA as E01_SUBMIT_SCHEMA,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     InterpretationCapability as E02InterpretationCapability,
     REPORT_INTERPRETATION_PROBLEM_DESCRIPTION as E02_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as E02_SUBMIT_DESCRIPTION,
+    SUBMIT_INTERPRETATION_STRICT as E02_SUBMIT_STRICT,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA as E02_SUBMIT_SCHEMA,
 )
 from magnet_provider_bindings.g_01_nmr_forward.processor import (
     InterpretationCapability as G01InterpretationCapability,
     REPORT_INTERPRETATION_PROBLEM_DESCRIPTION as G01_REPORT_DESCRIPTION,
     SUBMIT_INTERPRETATION_DESCRIPTION as G01_SUBMIT_DESCRIPTION,
+    SUBMIT_INTERPRETATION_STRICT as G01_SUBMIT_STRICT,
     submit_interpretation_value_schema as g01_submit_schema,
 )
 
@@ -81,6 +84,7 @@ class _Binding:
     implementation: str
     report_description: str
     submit_description: str
+    submit_strict: bool
     submit_schema: dict[str, object]
 
 
@@ -272,6 +276,7 @@ def _binding(implementation: str) -> _Binding:
             implementation=implementation,
             report_description=E01_REPORT_DESCRIPTION,
             submit_description=E01_SUBMIT_DESCRIPTION,
+            submit_strict=E01_SUBMIT_STRICT,
             submit_schema=E01_SUBMIT_SCHEMA,
         )
     if implementation == "e02":
@@ -283,6 +288,7 @@ def _binding(implementation: str) -> _Binding:
             implementation=implementation,
             report_description=E02_REPORT_DESCRIPTION,
             submit_description=E02_SUBMIT_DESCRIPTION,
+            submit_strict=E02_SUBMIT_STRICT,
             submit_schema=E02_SUBMIT_SCHEMA,
         )
     if implementation == "g01":
@@ -291,6 +297,7 @@ def _binding(implementation: str) -> _Binding:
             implementation=implementation,
             report_description=G01_REPORT_DESCRIPTION,
             submit_description=G01_SUBMIT_DESCRIPTION,
+            submit_strict=G01_SUBMIT_STRICT,
             submit_schema=g01_submit_schema(),
         )
     raise ValueError("implementation must be e01, e02 or g01")
@@ -841,6 +848,7 @@ async def _run(
         for spec in endpoint_specs:
             product = bind_openai_chat_endpoints((spec,),
                 submit_interpretation_description=binding.submit_description,
+                submit_interpretation_strict=binding.submit_strict,
                 submit_interpretation_value_schema=binding.submit_schema,
                 report_interpretation_problem_description=binding.report_description)
             stack.push_async_callback(product.retire)

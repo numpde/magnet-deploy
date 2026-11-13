@@ -287,6 +287,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 trust=https_trust(peer.ca, label="Magnet prose test service")),),
                 submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
                 submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                submit_interpretation_strict=e02.SUBMIT_INTERPRETATION_STRICT,
                 report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
             with tempfile.TemporaryDirectory() as directory:
                 scenario = LaneScenario(directory, endpoints, 8)
@@ -350,6 +351,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
             ),),
                 submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
                 submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                submit_interpretation_strict=e02.SUBMIT_INTERPRETATION_STRICT,
                 report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
 
         async with ProseServicePeer(stalled_reply) as stalled_peer, ProseServicePeer(
@@ -422,6 +424,7 @@ class ProseServiceOutageTests(unittest.IsolatedAsyncioTestCase):
                 trust=https_trust(peer.ca, label="Magnet prose test service")),),
                 submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
                 submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+                submit_interpretation_strict=e02.SUBMIT_INTERPRETATION_STRICT,
                 report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION)
             with tempfile.TemporaryDirectory() as directory:
                 events = []

@@ -138,6 +138,8 @@ class G01BindingLifetimeTests(unittest.IsolatedAsyncioTestCase):
             processor = prepared.activate_owner(owner)
             self.assertIsNot(processor, owner)
             self.assertEqual(processor.analysis_kind_ref, "peaks_from_mol")
+            for tool in processor._interpreter_endpoints.tools:
+                self.assertIs(tool["function"]["strict"], True)
         finally:
             await owner.aclose()
 

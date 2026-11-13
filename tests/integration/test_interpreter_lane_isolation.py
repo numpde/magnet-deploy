@@ -143,6 +143,7 @@ def _endpoints(label):
         (spec,),
         submit_interpretation_description=e02.SUBMIT_INTERPRETATION_DESCRIPTION,
         submit_interpretation_value_schema=e02.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+        submit_interpretation_strict=e02.SUBMIT_INTERPRETATION_STRICT,
         report_interpretation_problem_description=e02.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     )
 

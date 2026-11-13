@@ -20,6 +20,7 @@ def authored_endpoint(configuration_id, model, complete, *, tool_owner):
     tools = _interpreter_tools(
         submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
         submit_interpretation_value_schema=tool_owner.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
+        submit_interpretation_strict=tool_owner.SUBMIT_INTERPRETATION_STRICT,
         report_interpretation_problem_description=tool_owner.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     )
     async def send(messages, definitions, *, not_after):

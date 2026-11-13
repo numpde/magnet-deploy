@@ -51,6 +51,7 @@ from magnet_provider_bindings.e_02_ch_nmrexp.processor import (
     REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
     RESULT_SCHEMA_ID,
     SUBMIT_INTERPRETATION_DESCRIPTION,
+    SUBMIT_INTERPRETATION_STRICT,
     SUBMIT_INTERPRETATION_VALUE_SCHEMA,
 )
 from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
@@ -90,6 +91,7 @@ def _activate_owner(
             submit_interpretation_description=(
                 SUBMIT_INTERPRETATION_DESCRIPTION
             ),
+            submit_interpretation_strict=SUBMIT_INTERPRETATION_STRICT,
             submit_interpretation_value_schema=(
                 SUBMIT_INTERPRETATION_VALUE_SCHEMA
             ),

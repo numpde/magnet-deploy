@@ -153,6 +153,7 @@ _SPECTRUM_SCHEMA = {
     "required": ["solvent", "mhz", "peaks"],
     "additionalProperties": False,
 }
+SUBMIT_INTERPRETATION_STRICT = True
 SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {

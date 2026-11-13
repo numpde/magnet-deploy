@@ -30,7 +30,7 @@ from magnet_provider.openai_chat_interpreter import (
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF, IMPLEMENTATION_REF
 from magnet_provider_bindings.g_01_nmr_forward.processor import (
     AnalysisProcessor, UnixRunnerBackend, MAX_RESULT_BYTES, RESULT_SCHEMA_ID,
-    SUBMIT_INTERPRETATION_DESCRIPTION, submit_interpretation_value_schema,
+    SUBMIT_INTERPRETATION_DESCRIPTION, SUBMIT_INTERPRETATION_STRICT, submit_interpretation_value_schema,
     REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
 )
 from magnet_runner_contracts.runner_g_01_nmr_forward.identity import (
@@ -71,6 +71,7 @@ def _activate_owner(
         bind_interpreter_endpoints=partial(
             bind_openai_chat_endpoints, endpoint_specs,
             submit_interpretation_description=SUBMIT_INTERPRETATION_DESCRIPTION,
+            submit_interpretation_strict=SUBMIT_INTERPRETATION_STRICT,
             submit_interpretation_value_schema=submit_interpretation_value_schema(),
             report_interpretation_problem_description=REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
         ),

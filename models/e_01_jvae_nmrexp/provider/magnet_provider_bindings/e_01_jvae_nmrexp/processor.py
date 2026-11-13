@@ -90,6 +90,9 @@ REPORT_INTERPRETATION_PROBLEM_DESCRIPTION = (
     "Explain the difficulty, including any molecular formula, solvent, frequency "
     "or proton-NMR peak information that needs clarification."
 )
+# Strict tool generation cannot represent the existing dynamic atom-count map.
+# Keep that scientific wire contract and validate submitted values locally.
+SUBMIT_INTERPRETATION_STRICT = False
 SUBMIT_INTERPRETATION_VALUE_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {

@@ -58,6 +58,7 @@ from magnet_runner_contracts.runner_g_01_nmr_forward.session import (
 RESULT_SCHEMA_ID = "magnet.g01.prediction_observation.v2"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+SUBMIT_INTERPRETATION_STRICT = True
 SUBMIT_INTERPRETATION_DESCRIPTION = (
     "Submit one molecular SMILES and one shared solvent. Resolve unambiguous molecule "
     "names/formulas and solvent aliases without changing scientific meaning or deuteration; "
