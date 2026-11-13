@@ -21,6 +21,7 @@ def core_failure_diagnostic(
     from provider_core.failure_projection import owned_details
     from provider_core.transport import ExchangeFailed, HttpResponse
     from magnet_provider.analysis_implementation import ScientificRetryPolicyError
+    from magnet_provider.interpreter import InterpreterEnvelopeError
     from magnet_provider.runner_session import RunnerExecutionFailed, RunnerPriorFailure, ScientificRetryRequiresCpu
 
     admitted_details = {
@@ -33,6 +34,14 @@ def core_failure_diagnostic(
         # Other core projections can contain scientific input or model replies.
         if type(current) in (ScientificRetryPolicyError, RunnerPriorFailure, ScientificRetryRequiresCpu):
             return {"message": str(current)}
+        if type(current) is InterpreterEnvelopeError:
+            flags = (current.value_present, current.verbosity_present, current.extra_fields_present)
+            if all(type(flag) is bool for flag in flags):
+                value = "present" if flags[0] else "missing"
+                verbosity = "present" if flags[1] else "missing"
+                extra = "present" if flags[2] else "absent"
+                return {"message": f"Interpretation envelope: value {value}; verbosity {verbosity}; extra fields {extra}."}
+            return {}
         if type(current) is RunnerExecutionFailed:
             return {"message": str(current), "runner_diagnostic": _window(current.diagnostic)}
         if type(current) is ChatFailed:

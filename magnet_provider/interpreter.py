@@ -56,6 +56,23 @@ class InterpreterProtocolError(ValueError):
         super().__init__(reason)
 
 
+class InterpreterEnvelopeError(InterpreterProtocolError):
+    """Report only the presence of the two known tool-envelope fields."""
+
+    def __init__(self, arguments: dict[str, object]) -> None:
+        self.value_present = "value" in arguments
+        self.verbosity_present = "verbosity" in arguments
+        self.extra_fields_present = bool(set(arguments) - {"value", "verbosity"})
+        value = "present" if self.value_present else "missing"
+        verbosity = "present" if self.verbosity_present else "missing"
+        extra = "present" if self.extra_fields_present else "absent"
+        super().__init__(
+            "Cannot submit interpretation: provide value and verbosity as sibling top-level arguments. "
+            "value contains only the scientific input. "
+            f"Received value {value}; verbosity {verbosity}; extra fields {extra}."
+        )
+
+
 class InterpreterRetirementError(RuntimeError):
     """An endpoint remains unsafe to replace; the diagnostic excludes private text."""
 
@@ -503,10 +520,7 @@ def _dispatch(
     match name:
         case InterpreterTool.SUBMIT_INTERPRETATION:
             if set(arguments) != {"value", "verbosity"}:
-                raise InterpreterProtocolError(
-                    "Cannot submit interpretation: provide value and verbosity as "
-                    "sibling top-level arguments. value contains only the scientific input."
-                )
+                raise InterpreterEnvelopeError(arguments)
             try:
                 verbosity = ResultVerbosity(arguments["verbosity"])
             except (ValueError, TypeError):

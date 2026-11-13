@@ -50,6 +50,8 @@ class E01InterpretationTests(unittest.TestCase):
                 self.assertNotIn("private-scientific-value", diagnostic)
                 self.assertNotIn("private-field-name", diagnostic)
                 self.assertNotIn("secret", diagnostic)
+                caught.exception.reason = "private-overwritten-reason"
+                self.assertNotIn("private-overwritten-reason", core_failure_diagnostic(caught.exception))
         capability.construct_interpretation.assert_not_called()
 
     def test_other_protocol_error_text_remains_private(self):
