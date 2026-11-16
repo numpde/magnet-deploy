@@ -132,6 +132,11 @@ def main() -> None:
         raise SystemExit("nmrexp_snapshot.py takes no arguments")
 
     sys.path.insert(0, str(MAGNET_ROOT / "src"))
+    from magnet.stairway.e_02_ch_nmrexp.main import apply_envs, load_config
+
+    cfg = load_config(overrides=["data=nmrexp-hc"])
+    apply_envs(cfg)
+
     import polars as pl
     import pyarrow.parquet as pq
     from omegaconf import OmegaConf
@@ -142,11 +147,10 @@ def main() -> None:
         data_metadata, git_metadata, prepare_analysis_out_dir, write_json,
     )
     from magnet.stairway.e_02_ch_nmrexp.data.dataset import E02ChNmrexpDataset
-    from magnet.stairway.e_02_ch_nmrexp.main import apply_envs, load_config
     from magnet.utils.files import resolve_path
 
-    cfg = load_config(overrides=["data=nmrexp-hc"])
-    apply_envs(cfg)
+    # Stable source order is required when examples are chosen by first occurrence.
+    cfg.dataset.polars.collect_maintain_order = True
     source = Path(resolve_path(cfg.dataset.source.nmrexp.init.path, base=PATHS.DATASETS))
     vocab_path = Path(resolve_path(cfg.nmr_vocab.path, base=PATHS.DATASETS))
     meta_path = source.with_name("meta.json")
@@ -155,7 +159,7 @@ def main() -> None:
         raise ValueError("NMRexp parser metadata must identify exactly one original source file")
     original = Path(meta["source_files"][0])
     vocab = json.loads(vocab_path.read_text(encoding="utf-8"))
-    parsed = NMRExpDataset(**cfg.dataset.source.nmrexp.init)
+    parsed = NMRExpDataset(path=source, assume_sorted=cfg.dataset.source.nmrexp.init.assume_sorted)
     source_file = pq.ParquetFile(original)
 
     rows = parsed.rows.select("smiles", "n_entries", "n_peaks")
