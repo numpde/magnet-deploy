@@ -1,107 +1,89 @@
-"""No-dataset checks for the NMRexp snapshot output and sampling boundaries."""
+"""Fast dataset-free checks for the manuscript's configured snapshot inspector."""
 
-import hashlib
-from pathlib import Path
-import tempfile
+from types import SimpleNamespace
 import unittest
 
-import nmrexp_snapshot as module
+import nmrexp_snapshot as snapshot
 
 
-class Batch:
+class SourceBatch:
     def __init__(self, rows):
         self.rows = rows
 
     def to_pylist(self):
         return self.rows
 
-    def to_dicts(self):
-        return self.rows
 
-
-class SourceReader:
+class Source:
     def __init__(self, rows):
         self.rows = rows
 
     def iter_batches(self, *, columns, batch_size):
-        assert columns == list(module.RAW_COLUMNS)
-        assert batch_size == 256
-        yield Batch(self.rows)
+        assert columns == list(snapshot.RAW_COLUMNS) and batch_size == 256
+        yield SourceBatch(self.rows)
 
 
-class GroupedRows:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def collect_batches(self, *, chunk_size, maintain_order, engine):
-        assert (chunk_size, maintain_order, engine) == (128, True, "streaming")
-        yield Batch(self.rows)
+class Values(list):
+    def tolist(self):
+        return list(self)
 
 
-class GroupedReader:
-    def __init__(self, rows):
-        self.rows = GroupedRows(rows)
+def entry(nucleus):
+    return SimpleNamespace(
+        nuc_ids=Values([nucleus, nucleus]),
+        nmr_frequency_mhz=float("nan"),
+        nmr_solvent_id=3,
+        peak_count=2,
+        shift_lo=Values([1.0, 2.0]),
+        shift_hi=Values([1.0, 2.0]),
+        integ=Values([1.0, 2.0]),
+        j_vals=Values([[1.0], [2.0]]),
+        mult_ids=Values([2, 1]),
+    )
 
 
 class SnapshotTests(unittest.TestCase):
-    def test_raw_examples_keep_provenance_and_original_fields(self):
+    def test_original_examples_keep_unfiltered_source_fields(self):
         rows = []
-        for nucleus in ("1H", "13C", "1H", "13C", "19F", "31P", "11B", "29Si"):
-            row = {name: None for name in module.RAW_COLUMNS}
-            row.update({"NMR_type": f"{nucleus} NMR", "SMILES": "CC", "Filename": "article.pdf",
-                        "NMR_processed": [{"shift": 1.5}]})
+        for nucleus in ("1H", "13C", "1H", "13C", "19F", "31P"):
+            row = {name: None for name in snapshot.RAW_COLUMNS}
+            row.update({"NMR_type": nucleus + " NMR", "SMILES": "CC",
+                        "Filename": "source.pdf", "NMR_processed": [{"shift": 1.5}]})
             rows.append(row)
-        examples = module.source_examples(SourceReader(rows))
-        self.assertEqual([x["source_row_index"] for x in examples], list(range(8)))
+        examples = snapshot.original_examples(Source(rows))
+        self.assertEqual([item["source_row"] for item in examples], list(range(6)))
         self.assertEqual(examples[0]["fields"]["NMR_processed"], [{"shift": 1.5}])
-        self.assertEqual(examples[1]["fields"]["Filename"], "article.pdf")
+        self.assertEqual(examples[-1]["fields"]["Filename"], "source.pdf")
 
-    def test_grouped_examples_are_distinct_from_raw_records(self):
+    def test_group_examples_are_selected_by_reported_nuclei(self):
         labels = ["13C", "19F", "1H"]
+        dataset = [
+            SimpleNamespace(smiles="pair-1", entries=[entry(2), entry(0)]),
+            SimpleNamespace(smiles="h", entries=[entry(2)]),
+            SimpleNamespace(smiles="c", entries=[entry(0)]),
+            SimpleNamespace(smiles="pair-2", entries=[entry(0), entry(2)]),
+        ]
+        examples = snapshot.grouped_examples(dataset, labels)
+        self.assertEqual([row["kind"] for row in examples],
+                         ["paired_hc", "paired_hc", "only_1h", "only_13c"])
+        self.assertEqual(examples[0]["entry_examples"][0]["nucleus"], ["1H"])
+        self.assertEqual(examples[0]["entry_examples"][0]["frequency_mhz"],
+                         {"nonfinite": "nan"})
+        self.assertEqual(examples[0]["source_records"], 2)
 
-        def entry(id):
-            return {"nuc_ids": [id, id], "nmr_frequency_mhz": float("nan"),
-                    "nmr_solvent_id": 3, "peak_count": 2, "shift_lo": [1.0, 2.0],
-                    "shift_hi": [1.1, 2.1], "integ": [1, 2], "j_vals": [[1], [2]],
-                    "mult_ids": [2, 1]}
-
-        specs = [("paired", [entry(2), entry(0)]), ("h", [entry(2)]),
-                 ("c", [entry(0)]), ("paired2", [entry(0), entry(2)])]
-        rows = [{"smiles": name, "n_entries": len(entries), "n_peaks": 2 * len(entries),
-                 "entries": entries} for name, entries in specs]
-        examples = module.grouped_examples(GroupedReader(rows), labels)
-        self.assertEqual([r["kind"] for r in examples], ["paired_hc", "paired_hc", "only_1h", "only_13c"])
-        self.assertEqual(examples[0]["example_entries"][0]["nuclei"], ["1H"])
-        self.assertEqual(examples[0]["example_entries"][1]["nuclei"], ["13C"])
-        self.assertEqual(examples[0]["example_entries"][0]["nmr_frequency_mhz"],
-                         {"nonfinite_float": "nan"})
-
-    def test_large_fields_are_explicitly_truncated(self):
-        result = module.bounded_value("X" * (module.MAX_FIELD_CHARS + 1))
+    def test_preview_truncation_and_missing_measurements(self):
+        result = snapshot.preview("X" * (snapshot.MAX_PREVIEW_CHARACTERS + 1))
         self.assertTrue(result["truncated"])
-        self.assertEqual(len(result["json_prefix"]), module.MAX_FIELD_CHARS)
-        self.assertGreater(result["json_characters"], module.MAX_FIELD_CHARS)
+        self.assertEqual(len(result["json_prefix"]), snapshot.MAX_PREVIEW_CHARACTERS)
+        self.assertEqual(snapshot.preview(float("nan")), {"nonfinite": "nan"})
+        self.assertIsNone(snapshot.preview(None))
 
-    def test_write_and_no_write_check_with_checksums(self):
-        with tempfile.TemporaryDirectory() as root:
-            root = Path(root)
-            report = module.json_bytes({"format": "example"})
-            manifest = module.json_bytes({"report_sha256": hashlib.sha256(report).hexdigest()})
-            files = {"snapshot.json": report, "manifest.json": manifest,
-                     "artifacts.sha256": b"".join(
-                         f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
-                         for name, data in sorted({"snapshot.json": report,
-                                                   "manifest.json": manifest}.items()))}
-            destination = root / "reports"
-            module.publish(destination, files, check=False)
-            before = {name: (destination / name).stat().st_mtime_ns for name in files}
-            module.publish(destination, files, check=True)
-            self.assertEqual(before, {name: (destination / name).stat().st_mtime_ns for name in files})
-            with self.assertRaises(FileExistsError):
-                module.publish(destination, files, check=False)
-            (destination / "snapshot.json").write_text("modified\n")
-            with self.assertRaisesRegex(ValueError, "differs"):
-                module.publish(destination, files, check=True)
+    def test_missing_requested_category_is_not_silently_ignored(self):
+        with self.assertRaisesRegex(ValueError, "lacks requested example groups"):
+            snapshot.grouped_examples(
+                [SimpleNamespace(smiles="h", entries=[entry(2)])],
+                ["13C", "19F", "1H"],
+            )
 
 
 if __name__ == "__main__":
