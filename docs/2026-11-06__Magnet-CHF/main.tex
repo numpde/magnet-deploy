@@ -1257,7 +1257,7 @@ historical candidate order.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 
-\TODO{Experiment: train matched peak-plus-inventory and inventory-only models from fresh initialization; control the inventory representation, training schedule, seeds and candidate budget to isolate the contribution of peaks.}
+\TODO{Experiment: evaluate held-out constitutional-isomer pairs sharing identical encoded atom inventories with the frozen checkpoint. Supply each isomer's \IH/\IC peak evidence in turn, hold the inventory, model, decoding seeds and candidate budget fixed, and measure whether candidate frequencies shift toward the structure matching the peaks. Report both pairwise discrimination and recovery, including pairs with no matching draws.}
 
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
@@ -1411,6 +1411,10 @@ beyond the shared decoder?
 Does graph self-recovery predict \NMR recovery after accounting for molecule size
 and structural similarity to the training set?
 \paragraph*{Which spectral measurements carry discriminative information?}
+For held-out constitutional isomers with the same encoded atom inventory,
+does the frozen model's candidate preference change appropriately when only
+the observed \IH/\IC peaks change?
+%
 How much recovery is attributable to the atom inventory, each nucleus,
 multiplicities and $J$ couplings?
 %
@@ -1442,14 +1446,20 @@ it is a reconstruction reference, not independent \NMR elucidation.
 This comparison does not isolate spectral information, encoder capacity,
 supervision or decoding.
 %
-A key missing control is a separately trained, matched inventory-only
-comparator. If it achieves similar recovery, the present results do not
-establish that the peaks improve identification beyond the inventory.
+A direct test with the frozen checkpoint is to compare held-out
+constitutional isomers with identical encoded atom inventories. With
+only the \IH/\IC peak evidence changed, the candidate distribution should
+shift toward the isomer matching the supplied peaks, rather than favoring
+the same structure regardless of spectrum.
 %
-Matched one-hot versus distributional-target and spectral-only versus
-joint-training controls would test the respective learning benefits.
-A negligible effect would narrow the corresponding methodological claim
-without changing the saved checkpoint's descriptive recovery.
+Such a result would demonstrate spectral discrimination within the tested
+pairs; it would not quantify the population-wide improvement from training
+with peaks. That broader claim would require a matched inventory-only
+training comparison.
+%
+Matched one-hot versus distributional-target training would test the
+benefit of \GRIMACE supervision. Spectral-only versus joint training
+remains a separate question about the graph route's contribution.
 
 Teacher-forced validation measures predictions on reference-derived
 \GRIMACE prefixes, not molecular identity in free generation.
