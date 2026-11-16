@@ -58,18 +58,20 @@ class SnapshotTests(unittest.TestCase):
     def test_group_examples_are_selected_by_reported_nuclei(self):
         labels = ["13C", "19F", "1H"]
         dataset = [
-            SimpleNamespace(smiles="pair-1", entries=[entry(2), entry(0)]),
+            SimpleNamespace(smiles="pair-1", entries=[entry(2), entry(2), entry(0)]),
             SimpleNamespace(smiles="h", entries=[entry(2)]),
             SimpleNamespace(smiles="c", entries=[entry(0)]),
             SimpleNamespace(smiles="pair-2", entries=[entry(0), entry(2)]),
         ]
         examples = snapshot.grouped_examples(dataset, labels)
         self.assertEqual([row["kind"] for row in examples],
-                         ["paired_hc", "paired_hc", "only_1h", "only_13c"])
-        self.assertEqual(examples[0]["entry_examples"][0]["nucleus"], ["1H"])
+                         ["paired_hc", "paired_hc", "h_without_c", "c_without_h"])
+        self.assertEqual(examples[0]["entry_examples"][0]["nucleus"], "1H")
+        self.assertEqual(examples[0]["entry_examples"][1]["nucleus"], "13C")
+        self.assertEqual(examples[0]["entry_examples"][1]["source_entry_index"], 2)
         self.assertEqual(examples[0]["entry_examples"][0]["frequency_mhz"],
                          {"nonfinite": "nan"})
-        self.assertEqual(examples[0]["source_records"], 2)
+        self.assertEqual(examples[0]["source_records"], 3)
 
     def test_preview_truncation_and_missing_measurements(self):
         result = snapshot.preview("X" * (snapshot.MAX_PREVIEW_CHARACTERS + 1))
