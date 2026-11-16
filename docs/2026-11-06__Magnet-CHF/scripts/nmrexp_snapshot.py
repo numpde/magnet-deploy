@@ -177,7 +177,7 @@ def main() -> None:
     split = {}
     for phase in ("train", "val", "test"):
         view = cfg.dataset.views[phase]
-        selected = apply_hash_selection(rows, partition=view.partition, subsample=view.subsample)
+        selected = apply_hash_selection(rows, partition=view.partition)
         split[phase] = selected.select(pl.len()).collect(engine="streaming").item()
     if sum(split.values()) != totals["distinct_molecular_keys"]:
         raise ValueError("Configured molecular split does not cover the grouped source")
