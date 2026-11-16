@@ -27,7 +27,7 @@ RAW_COLUMNS = (
     "NMR_frequency", "NMR_solvent", "NMR_processed",
 )
 RAW_QUOTA = {"1H": 2, "13C": 2, "19F": 1, "31P": 1}
-GROUP_QUOTA = {"paired_hc": 2, "only_1h": 1, "only_13c": 1}
+GROUP_QUOTA = {"paired_hc": 2, "h_without_c": 1, "c_without_h": 1}
 MAX_PREVIEW_CHARACTERS = 2048
 
 
@@ -89,22 +89,23 @@ def grouped_examples(dataset, labels: list[str]) -> list[dict]:
         if {h_id, c_id} <= present:
             kind = "paired_hc"
         elif h_id in present:
-            kind = "only_1h"
+            kind = "h_without_c"
         elif c_id in present:
-            kind = "only_13c"
+            kind = "c_without_h"
         else:
             continue
         if len(selected[kind]) == GROUP_QUOTA[kind]:
             continue
         entry_examples = []
-        for index, entry in enumerate(sample.entries):
-            if len(entry_examples) == 2:
-                break
-            if not ({h_id, c_id} & {int(n) for n in entry.nuc_ids}):
-                continue
+        needed = (h_id, c_id) if kind == "paired_hc" else (h_id,) if kind == "h_without_c" else (c_id,)
+        for source_nucleus in needed:
+            index, entry = next(
+                (index, entry) for index, entry in enumerate(sample.entries)
+                if source_nucleus in {int(n) for n in entry.nuc_ids}
+            )
             entry_examples.append({
                 "source_entry_index": index,
-                "nucleus": sorted({labels[int(n)] for n in entry.nuc_ids}),
+                "nucleus": labels[source_nucleus],
                 "peak_count": int(entry.peak_count),
                 "solvent_id": int(entry.nmr_solvent_id),
                 "frequency_mhz": preview(float(entry.nmr_frequency_mhz)),
@@ -196,6 +197,7 @@ def main() -> None:
             "examples": raw_samples,
         },
         "parsed_source": {
+            "schema": str(parsed.rows.collect_schema()),
             "counts": totals,
             "configured_pre_eligibility_split": split,
             "examples_from_train_partition_before_filters": grouped_samples,
