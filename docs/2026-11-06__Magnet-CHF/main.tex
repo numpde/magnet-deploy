@@ -511,9 +511,6 @@ chemical correctness. Historical candidate ordering has a separate
 scoring limitation (\S\ref{s:evaluation}). SECS combines retrieval and
 refinement criteria in its scores.
 %
-\TODO{Experiment: verify ranking and evaluate uncertainty calibration
-separately from token likelihood and candidate-set recovery.}
-%
 We therefore cannot interpret scores from different workflows
 as comparable confidence values.
 %
@@ -758,9 +755,6 @@ acquisition: they need not share a source document or solvent.
 This is a provisional data-construction policy, not an assumption that
 independently recorded spectra form one experimentally coherent measurement.
 %
-\TODO{Experiment: compare independent and experimentally matched \IH/\IC
-record selection, retaining source and solvent provenance, to measure
-effects on recovery and coverage.}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
 During training and evaluation, we derive the atom inventory from the
@@ -831,8 +825,6 @@ Keeping missing, invalid and absent measurements distinct is intentional;
 the numerical cutoffs and eight-coupling capacity are choices of the
 evaluated configuration, not established universal limits.
 %
-\TODO{Experiment: quantify annotation and preprocessing errors, including
-the effect of missing, invalid and absent fields and the chosen numeric bounds.}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 
 \subsection{Model architecture and conditioning}
@@ -1039,7 +1031,7 @@ balance are experimental choices; their independent benefits have not
 been established.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
-\TODO{Experiment: compare full-distribution targets with matched sampled one-hot targets and ablate the off-support penalty; control prefixes, training exposure, seeds and candidate budgets.}
+\TODO{Experiment: compare full-distribution and matched sampled one-hot targets on identical prefixes, with the off-support penalty disabled and training exposure, seeds and candidate budgets controlled.}
 
 \subsubsection{Structural reference and regularization}
 
@@ -1067,8 +1059,6 @@ This distributional regularization does not align individual molecule--spectrum 
 %
 A related structural-reference strategy appears in DiffNMR, which contrastively
 aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
-
-\TODO{Experiment: compare joint graph/spectral training against spectral-only training at matched spectral exposure, updates, decoder capacity and evaluation budget.}
 
 \subsubsection{Training procedure}
 
@@ -1111,9 +1101,6 @@ with truncated sequences lacking an end-token target.
 The length cap limits this training run; it does not establish which
 sequence length is adequate for larger or more complex molecules.
 %
-\TODO{Experiment: characterize recovery and truncation as molecule size and
-sequence length increase; evaluate consistent training and inference limits.}
-%
 The final continuation used Muon for selected matrix parameters and
 AdamW for the remainder; exact optimizer settings are retained in the
 resolved release configuration.%
@@ -1141,9 +1128,6 @@ or agreement with the atom inventory.
 %
 Chemically constrained generation would have to use the evidence available
 for an unknown structure, not the reference-specific \GRIMACE writer.
-%
-\TODO{Experiment: compare unconstrained decoding with grammar, valence and
-inventory-aware constraints; measure validity, recovery, diversity and cost.}
 
 \subsubsection{Molecular self-recovery}
 \label{s:self-recovery}
@@ -1232,7 +1216,7 @@ nor does it force exact and stereo-ignored comparisons to agree
 when generated candidates carry stereochemical notation.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
-\TODO{Experiment: measure leakage under stereo-sensitive and stereo-ignored identities, construct matched test panels, and compare other methods with equal inputs and candidate budgets.}
+\TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
@@ -1272,10 +1256,8 @@ it did not produce, and does not retrospectively validate, the
 historical candidate order.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
-%
-\TODO{Action: correct historical non-beam transition-score aggregation, verify mixed-length cases, regenerate ranked pools and distinguish reranking ten draws from generating fewer candidates.}
 
-\TODO{Experiment: train an inventory-only baseline with the same inventory representation, training exposure and candidate budget to isolate the information contributed by peaks.}
+\TODO{Experiment: train matched peak-plus-inventory and inventory-only models from fresh initialization; control the inventory representation, training schedule, seeds and candidate budget to isolate the contribution of peaks.}
 
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
@@ -1503,10 +1485,6 @@ a different target.
 An evidence-aware result should preserve unresolved stereochemical
 alternatives rather than assert distinctions unsupported by its inputs.
 %
-\TODO{Experiment: evaluate stereochemical identification separately on
-cases with discriminating evidence, and report unresolved alternatives
-where the supplied observations cannot distinguish them.}
-%
 Reference structures may also contain extraction errors.
 %
 In the NMRexp authors' 300-entry manual audit, 98\% of molecular
@@ -1583,8 +1561,6 @@ a validated consensus engine.
 \TODO{Author decision: specify which evidence-aware composition and
 uncertainty capabilities belong to the Hub's planned scope, rather than
 presenting them as currently implemented.}
-
-\TODO{Experiment: evaluate the deployed interpretation and provider workflow on held-out user-like submissions, reporting input parsing, inference accuracy and service failures separately.}
 
 \section*{Reproducibility and availability}
 
