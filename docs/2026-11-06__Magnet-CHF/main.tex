@@ -43,8 +43,9 @@
   on next-token targets derived by \GRIMACE from the reference molecular
   graph, rather than from a single \SMILES serialization.
   %
-  Its peak encoder reads unassigned experimental \IH and \IC annotations,
-  while an atom inventory specifies element, isotope and formal-charge counts.
+  Its peak encoder reads experimental \IH and \IC peak lists without
+  peak-to-atom assignments, while an atom inventory specifies element,
+  isotope and formal-charge counts.
   In a separate graph-conditioned pass, we train the same decoder
   to reconstruct reference molecules.
   %
@@ -83,7 +84,7 @@ Given experimental measurements, structure elucidation instead seeks
 molecules consistent with those observations.
 %
 The tasks require different inputs: atom-resolved geometry, a
-molecular graph, unassigned peak annotations or a sampled spectrum.
+molecular graph, unassigned peak annotations or a digitized spectrum.
 %
 For a researcher interpreting unassigned \IH/\IC peak annotations
 from one compound, structure generators and forward predictors need
@@ -135,8 +136,8 @@ Evidence-aware combinations of those methods remain a separate goal,
 not an evaluated capability of this Hub release.
 
 We also present Magnet-CHF, a molecular generator conditioned on
-unassigned experimental \IH and \IC \NMR peak lists and a specified
-atom inventory.
+experimental \IH and \IC \NMR peak lists used without peak-to-atom
+assignments, and a specified atom inventory.
 %
 The C, H and F in its name refer to carbon-13, proton and formula-derived
 composition. The network receives an atom inventory rather than a
@@ -329,7 +330,7 @@ establish equivalent validation or rights to redistribute model artifacts.
       Candidate \SMILES & \cite{Xu-2026-CrossModalNMR} &
       \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
       \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
-    SECS & Dense \IH spectrum and molecular formula &
+    SECS & Digitized \IH intensity spectrum and molecular formula &
       Ranked candidate \SMILES and search evidence &
       \cite{Mirza-2026-SECS} &
       \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{File: AGPLv3};
@@ -338,7 +339,7 @@ establish equivalent validation or rights to redistribute model artifacts.
   \end{tabular}
   \caption{%
     Current \NMR Hub scientific offerings, grouped by inference direction.
-    G01 is in development; SECS requires dense spectral samples rather
+    G01 is in development; SECS requires digitized spectral intensities rather
     than peak annotations. For NMRPeak, HF denotes molecular formula
     and proton (\IH) input; CHF additionally includes carbon-13 (\IC).
     For Magnet-CHF, the service converts supplied
@@ -402,8 +403,9 @@ submission text; it does not issue a calibrated identification
 confidence score.%
 \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
 %
-SECS uses a dense proton spectrum from supported processed-spectrum
-or free-induction-decay formats, together with formula evidence.
+SECS uses a digitized proton intensity-versus-chemical-shift spectrum,
+obtained from supported processed-spectrum or free-induction-decay formats,
+together with formula evidence.
 %
 It retrieves initial molecular candidates from an index and refines
 them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
@@ -736,12 +738,13 @@ reported peak list for one nucleus. Proton and carbon spectra of the
 same compound therefore appear as separate records. A compound can
 also have several records for the same nucleus.
 
-The peak lists give chemical shifts or shift ranges and, where reported,
+Each peak-list entry describes one reported \NMR signal, which may be
+a multiplet or a chemical-shift range rather than one resolved spectral line.
+The entries give chemical shifts or shift ranges and, where reported,
 integrals, multiplicities and coupling constants. The dataset also
 records solvent, observation frequency and the location of the structure
-and spectral description in the source document. These are annotations
-extracted from published spectra, not raw instrument data or sampled
-intensity traces.
+and spectral description in the source document. These are reported
+spectral annotations, not raw instrument data or digitized intensity traces.
 %
 The source contains \num{1667135} \IH records and \num{1455670} \IC
 records, as well as fluorine, phosphorus, boron and silicon records.
@@ -761,14 +764,14 @@ not a sample of the dataset's chemical diversity.%
 
 We parse the peak annotations and group records with the same canonical
 isomeric \SMILES, retaining specified stereochemistry. The grouped
-dataset contains \num{1499720} molecular structures. Across all spectrum
-records, there are \num{37019275} parsed peak annotations; a peak
-reported in several records is counted in each one.
+dataset contains \num{1499720} molecular structures under this grouping rule.
+Across all spectrum records, there are \num{37019275} parsed signal entries;
+a signal reported in several records is counted in each one.
 %
 We split the molecular groups into approximately 80\% training, 10\%
-validation and 10\% test sets using a fixed hash of the canonical
+validation and 10\% test partitions using a fixed hash of the canonical
 isomeric \SMILES. All records with the same \SMILES remain in the same
-set. \Tab{t:nmrexp-source} summarizes the source data and this split.%
+partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L184-L189}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
@@ -781,44 +784,45 @@ set. \Tab{t:nmrexp-source} summarizes the source data and this split.%
     Dataset component & Count \\
     \midrule
     Structure--spectrum records & \num{3372987} \\
-    Peak annotations across all records & \num{37019275} \\
+    Parsed signal entries across all records & \num{37019275} \\
     Distinct molecular structures & \num{1499720} \\
     \midrule
-    Structures in the training set & \num{1199620} \\
-    Structures in the validation set & \num{150218} \\
-    Structures in the test set & \num{149882} \\
+    Structures in the training partition & \num{1199620} \\
+    Structures in the validation partition & \num{150218} \\
+    Structures in the test partition & \num{149882} \\
     \bottomrule
   \end{tabular}
   \caption{%
     \NMRexp before selection for Magnet-CHF training. Structures are
     distinguished by canonical isomeric \SMILES, including specified
-    stereochemistry. The counts precede the requirements for both nuclei,
-    the 32-atom limit and molecular preparation; they are not final
-    training-set sizes.
+    stereochemistry. These counts precede selection for proton and carbon
+    records, the 32-atom limit and molecular-structure preprocessing;
+    they are not the final numbers of eligible training molecules.
   }
   \label{t:nmrexp-source}
 \end{table}
 
 For Magnet-CHF, we retain molecules with both \HNMR and \CNMR records,
 no more than 32 atoms in the graph representation, and successful
-molecular preparation. Ordinary hydrogens remain implicit when applying
-the atom-count limit.%
+molecular-structure preprocessing. Ordinary hydrogens remain implicit
+when applying the atom-count limit.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}
 %
-A training example combines one proton peak list, one carbon peak list
-and an atom inventory, with the known structure providing the target.
-When several records are available, we select one per nucleus using a
-reproducible hash ranking. We repeat the selection each training epoch
-and keep the evaluation choices fixed.
+A molecular training example combines one proton peak list, one carbon
+peak list and an atom inventory, with the known structure providing the
+training targets. When several spectrum records are available, we select
+one per nucleus using a reproducible hash ranking. We repeat this record
+selection each training epoch and keep the evaluation choices fixed.
 %
 The selected proton and carbon records describe the same structure but
 may come from different publications or solvents. Pairing is by structure,
 not by matched acquisition conditions.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 %
-The training stages and the numbers of examples used per epoch are
-reported in \S\ref{s:training}. Those counts also reflect failures to
-construct \GRIMACE training targets.
+The training stages and the numbers of molecular examples used per epoch
+are reported in \S\ref{s:training}. These are not counts of token-prediction
+positions or decoder passes; they also reflect failures to construct
+\GRIMACE training targets.
 
 We derive the atom inventory from the known structure during training
 and evaluation. It counts atoms by element, isotope and formal charge,
@@ -841,36 +845,43 @@ charge evidence.%
 
 \subsubsection{Peak features and numerical preprocessing}
 
-For each peak, the model can use a chemical-shift interval, integral,
-multiplicity and up to eight $J$-coupling values. Unreported measurements
-remain missing. The nucleus, solvent and observation frequency accompany
-each peak, and shift intervals are represented by their midpoint and width.
+For each reported signal entry, the model can use a chemical-shift range,
+integral, multiplicity and up to eight $J$-coupling values. Unreported
+measurements remain missing. The nucleus, solvent and observation frequency
+accompany each entry. We represent a shift range by its midpoint and the
+difference between its upper and lower limits, not by a linewidth or an
+estimate of measurement uncertainty.
 %
-We retain all parsed peaks, distinguishing unreported measurements from
-values that fail numerical checks rather than discarding the whole peak.
+We retain all parsed signal entries. Numerical checks assign a status to
+each measurement rather than discarding the whole entry.
 The accepted shift bounds are $[-30,30]$ ppm for \IH and $[-200,400]$ ppm
-for \IC, with a maximum interval width of 5 ppm. Frequency bounds are
+for \IC, with a maximum reported-range width of 5 ppm. Frequency bounds are
 $[0,1000]$ and $[0,300]$ MHz, and the corresponding bounds on $|J|$ are
 1000 and 500 Hz.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
 %
-Unreported values are marked missing; infinities, inverted intervals and
-measurements outside these bounds are marked invalid. Unused coupling
-slots, padded with zeros, are marked absent. We do not require summed
-proton integrals to equal the molecular hydrogen count.%
+Unreported values are marked missing; infinities, inverted shift ranges
+and measurements outside these bounds are marked invalid. Unused coupling
+positions, padded with zeros, are marked absent. These labels describe
+preprocessing states: invalid does not establish physical impossibility,
+and absent padding does not establish the absence of a physical coupling.
+We do not require summed proton integrals to equal the molecular hydrogen count.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
 
-We normalize observed values separately for each nucleus using fixed
-statistics fitted on a 10\% hash subset of the training set, including
-molecules with records for only one of the two nuclei.%
+We scale reported values that pass the numerical checks separately for each
+nucleus, using fixed statistics fitted on a 10\% hash subset of the original
+training partition. This fitting population includes molecules with records
+for only one of the two nuclei, unlike the model-training population,
+which requires both proton and carbon records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
 %
-Midpoints, integrals, frequencies and couplings use z-score scaling.
-Interval widths use root-mean-square scaling without centering.%
+Shift-range midpoints, integrals, observation frequencies and couplings
+use z-score scaling. Shift-range widths use root-mean-square scaling
+without centering.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
 %
 Missing and invalid measurements have separate learned representations;
-unused coupling slots contribute zero. The numerical bounds and the
+unused coupling positions contribute zero. The numerical bounds and the
 maximum of eight coupling values are preprocessing choices for this
 model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
@@ -1110,23 +1121,25 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 
 \subsubsection{Training procedure}
 
-We first trained on all molecules in the training set that met the
-both-nuclei and 32-atom requirements (\S\ref{s:nmr}) and passed data
-preparation. The first epoch used \about{\SI{830}{\k}} examples.
-Training continued on this full eligible set before switching to fixed
-20\% and then 50\% subsets of the training partition. The 20\% subset
-was contained within the 50\% subset.%
+We first trained on eligible molecules in the training partition:
+those with proton and carbon spectrum records, at most 32 graph atoms
+(\S\ref{s:nmr}), and successful computational preprocessing.
+The first epoch used \about{\SI{830}{\k}} molecular examples.
+Training continued on this full eligible population before switching to
+fixed 20\% and then 50\% subsets of the original training partition.
+The 20\% subset was contained within the 50\% subset.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
-Subset membership was determined before the nucleus-availability and
-molecular-preparation filters. Thus, 20\% and 50\% refer to the training
-partition before those filters, not to fractions of the eligible set.
+Subset membership was determined before filtering for available spectrum
+records and successful molecular-structure preprocessing. Thus, 20\% and
+50\% refer to the training partition before those filters, not to fractions
+of the eligible population.
 
 Each continuation started from the preceding model weights with a new
 optimizer. The final checkpoint therefore retains training from the
 full eligible population, not just its final subset. The final stage
 used \about{\SI{410}{\k}} training and \about{\SI{100}{\k}} validation
-examples in one epoch.%
+molecular examples in one epoch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
 %
 These are per-epoch counts, not the total number of distinct molecules
@@ -1217,16 +1230,18 @@ molecules, decoder settings and per-molecule seeds for both encoder routes.%
 \subsubsection{Evaluation panels and metrics}
 
 \paragraph*{Evaluation panels.}
-The two archived audits each contain 128 molecules.
+The two archived evaluations each contain 128 molecules. These panels are
+selected subsets of their source datasets, not evaluations of the full
+\NMRexp test partition or the full external dataset.
 %
 For the \NMRexp panel, we reservoir-sampled molecules from the eligible test
-partition, fixed the source-spectrum selections and did not require successful
+partition, fixed the selected spectrum records and did not require successful
 \GRIMACE traversal for admission.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 %
-The split preserves specified stereochemistry in its molecule keys.
-We have not measured possible training--test overlap after ignoring
-stereochemistry.%
+The canonical isomeric \SMILES used for the split retains specified
+stereochemistry. We have not measured possible training--test overlap after
+ignoring stereochemistry.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
 We derived the external NMRBank panel from the NMRExtractor
@@ -1234,9 +1249,9 @@ dataset~\cite{Wang-2025-NMRExtractor}, using the pinned source archive
 of 156621 \SMILES records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
-We selected this panel without replacement from records reporting both nuclei
-and at most 32 graph atoms, requiring distinct articles and structures
-and excluding retracted records.
+We selected this panel without replacement from records reporting both
+\IH and \IC data and at most 32 graph atoms, requiring distinct articles
+and structures and excluding retracted records.
 %
 We excluded disconnected structures, records with explicit
 stereochemical notation, records rejected by the NMR input parser,
@@ -1250,10 +1265,12 @@ source-row selection checksum identify the material used.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 %
-The two panels therefore differ in selection criteria as well as source.
+The two panels therefore differ in selection criteria as well as source dataset.
 %
-They are descriptive checkpoint audits, not a controlled benchmark of
-source effects or out-of-distribution generalization.
+They are descriptive checkpoint evaluations, not a controlled comparison
+of source datasets or out-of-distribution generalization. Here, external
+identifies a different source dataset; the exclusions above define the
+specific overlap checks applied to the NMRBank panel.
 %
 Of the \num{128} selected \NMRexp references, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
@@ -1354,7 +1371,7 @@ Ignoring stereochemistry increased the recovered counts by eight and one,
 respectively.
 %
 The panels have different inclusion criteria (\S\ref{s:evaluation}); their
-difference does not isolate an effect of spectral source. In both panels,
+difference does not isolate an effect of source dataset. In both panels,
 we supplied the model with the reference-derived atom inventory.
 
 For comparison, the graph-conditioned route, which receives the reference
@@ -1387,9 +1404,9 @@ This differs from the per-molecule ten-candidate any-hit measure
     \toprule
     Panel & Input & Exact recovery & Stereo ignored \\
     \midrule
-    \NMRexp test & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+    \NMRexp subset & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
                 & Graph & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
-    NMRBank & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+    NMRBank subset & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
             & Graph & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
     \bottomrule
   \end{tabular}
@@ -1528,8 +1545,8 @@ atomic formal charges.
 We have not measured the effect of this input difference on recovery.
 %
 The external NMRBank panel has different eligibility criteria, so
-the difference in recovery cannot be attributed solely to spectral
-source. We have not measured possible training--test overlap under stereo-ignored
+the difference in recovery cannot be attributed solely to the source
+dataset. We have not measured possible training--test overlap under stereo-ignored
 molecular identity (\S\ref{s:evaluation}).
 
 In an achiral environment, ordinary \IH/\IC spectra do not distinguish
