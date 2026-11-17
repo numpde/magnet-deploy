@@ -1738,12 +1738,14 @@ presenting them as currently implemented.}
 
 \section*{Reproducibility and availability}
 
-The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the pinned release;
-its SHA-256 is
+The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the
+release identified by an exact source-code commit; its SHA-256 is
 \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
 %
-The release manifest identifies the resolved configuration, the
-\texttt{grimace-py} v0.1.10 token inventory and the fitted numerical normalizer.%
+The release manifest identifies the saved configuration packaged with
+the checkpoint, the \texttt{grimace-py} v0.1.10 token inventory and the
+fitted numerical normalizer. These are release artifacts, not a complete
+record of the historical training schedule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
 The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
@@ -1752,17 +1754,18 @@ records and the configuration used to obtain the source counts. The
 examples were selected in file order to illustrate the record format,
 not to represent the distribution of compounds. A manifest gives
 SHA-256 checksums for the original \nolinkurl{NMRexp_10to24_1_1004.parquet},
-the grouped dataset and the summary files. The saved configuration
-belongs to this dataset description, not to the historical training run.%
+the grouped dataset and the summary files. The saved settings describe
+this dataset inspection, not the historical training run.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
 %
 The training journal records the checkpoint ancestry. Some intermediate
 checkpoints are unavailable, so cumulative exposure cannot be verified.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 
-The paired-evaluation scripts and original per-sample reports are preserved
-at pinned revisions; a checked index gives the two report blob identities,
-sampling policies and independently recounted outcomes.%
+The paired-evaluation scripts and original per-sample report files are
+preserved at exact source-code revisions identified by Git commits.
+An index records the original report files' Git identifiers, sampling
+settings and aggregate outcomes recomputed from stored report fields.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
 %
 We separately recounted the stored fields, verified both original Git
@@ -1791,9 +1794,9 @@ a separately repeatable training procedure is a further requirement.
 At present, the cited Magnet training and archived evaluation repositories,
 and the Hub's GUI and API implementation repositories, are private.
 %
-Immutable links identify the evidence but do not give an unauthenticated
-reader access to it; a public reproduction bundle or controlled-access
-procedure remains necessary.
+Links to exact Git commits identify the cited evidence but do not provide
+access to private repositories or a runnable reproduction package.
+A public bundle or documented controlled-access procedure is still needed.
 %
 The recorded seeds and settings describe historical evaluation runs;
 we have not established bit-exact model inference or retraining of
