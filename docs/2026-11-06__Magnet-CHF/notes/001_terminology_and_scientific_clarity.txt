@@ -1,0 +1,628 @@
+001 - Terminology and scientific clarity in the Magnet-CHF manuscript
+===================================================================
+
+Date: 2026-11-17
+Repository: numpde/magnet-deploy
+Branch: docs
+Reviewed revision: 65052866b94e757de5d20d5d49c0427712cc8662
+Reviewed manuscript: docs/2026-11-06__Magnet-CHF/main.tex
+Manuscript Git blob: 6b5ea306f224b00beffa82c44d21944147cfcf7a
+Status: Proposed editorial changes; not applied to the manuscript or figures.
+
+Purpose and scope
+-----------------
+
+This note preserves the complete consolidated list from three terminology
+and scientific-clarity review passes. It contains 77 findings, with overlapping
+findings combined and the numbering retained from the consolidated review.
+The review covers the manuscript, captions, tables and editable architecture
+figure labels at the revision above. Sources are identified at the end.
+
+The purpose is to make the manuscript easier for scientists to read without
+changing the reported method, measurements or evidential limits. Suggested
+wording is an editorial recommendation, not a new experimental result or a
+substitute for inspecting the implementation when its meaning is uncertain.
+
+NEW identifies additions from the third review pass. SPECIFY identifies an
+expression that conceals a methodological choice or missing definition. Such
+items must not be resolved by an unsupported synonym or an invented method.
+They do not, by themselves, prescribe additional experiments.
+
+Not every occurrence needs expansion. Define an object clearly, name it
+consistently, and make tables and figures understandable without requiring
+readers to search the surrounding text. Avoid mechanical global replacement:
+for example, an atom inventory and a GRIMACE token inventory are different
+objects and must remain different.
+
+1. Chemical inputs and experimental measurements
+------------------------------------------------
+
+Principal locations: abstract, introduction, experimental data and
+preprocessing, and the inference diagram. Sources: [1], [3], [4].
+
+01. "Inventory", "inventories", "inventory-only", "Supplied inventory"
+    Distinguish atom inventory from GRIMACE token inventory. This applies to
+    prose, TODOs, tables and the inference figure, which still says "Supplied
+    inventory". "Inventory-only" should mean "using only the atom inventory",
+    not merely a molecular formula.
+
+02. "Peak-and-inventory route", "spectral route", "inventory-conditioned
+    molecular generator"
+    Use a consistent branch name. A workable choice is "NMR-conditioned
+    branch", explicitly defined as receiving peak lists and an atom inventory.
+    Tables should say "NMR peaks + atom inventory". The generator description
+    must not omit the NMR input.
+
+03. "Formal-charge identities", "atomic charge identities", "sort them by
+    identity"
+    These refer to atom categories, not unique atom identifiers or positions.
+    Prefer "element, isotope and formal-charge categories". Describe ordering
+    as ordering the atoms represented in the atom inventory, not necessarily
+    ordering its grouped count entries.
+
+04. "This supplies more information than a molecular formula"
+    This sounds like a strict information superset, although the text says
+    attached ordinary-hydrogen counts are omitted. Say specifically:
+    "The reference-derived atom inventory includes a formal-charge breakdown
+    not generally determined by the molecular formula and net charge."
+
+05. "Reference-derived model inputs", "prepared-input model generation"
+    These can imply that the NMR measurements were derived from the answer
+    structure. State the two sources separately: reported NMR peak annotations
+    and atom inventories constructed from reference structures. Explain that
+    evaluation bypassed conversion of user submissions into structured inputs.
+
+06. "Unassigned experimental annotations"
+    Specify "peak lists used without peak-to-atom assignments". This does not
+    imply that molecular identities were unknown during training, or that the
+    original publications necessarily lacked assignments.
+
+07. "Peak", "peak count", "parsed peak annotations"
+    Define one entry as a reported NMR signal annotation, potentially
+    describing a multiplet or chemical-shift range, not necessarily one
+    resolved spectral line. The saved example explicitly contains multiplets
+    spanning ranges: a proton entry reports a multiplet over 7.24-7.27 ppm
+    with an integral of 2H [4, lines 28-41]. This distinction determines what
+    the reported count of parsed annotations means.
+
+08. [NEW] "Sampled spectrum", "dense spectrum", "dense spectral samples"
+    "Sampled" can mean randomly selected; "dense" can suggest concentration
+    or crowded resonances. Where intensity data are intended, use "a digitized
+    intensity-versus-chemical-shift spectrum", distinguished from a peak list.
+
+09. "Chemical-shift interval", "width"
+    Clarify "reported chemical-shift range" and "width of that range".
+    Neither is necessarily a measurement-uncertainty interval or a spectral
+    linewidth. For example: "We represent each reported shift range by its
+    midpoint and the difference between its upper and lower limits."
+
+10. "Observed", "missing", "invalid", "absent"
+    These are preprocessing states. Define them operationally: reported values
+    passing checks, unreported values, values failing numerical checks, and
+    unused coupling-array positions. "Invalid" does not establish physical
+    impossibility; "absent" padding does not establish absence of a physical
+    coupling. "We scale reported values that pass the numerical checks" is
+    clearer than an unqualified "We normalize observed values."
+
+11. [NEW; SPECIFY] "Ordinary hydrogens", "32 graph atoms"
+    Specify which hydrogen representations are omitted from the graph and
+    therefore from the atom count. Do not silently replace this with "32 heavy
+    atoms" unless the implemented handling of isotope-labelled and other
+    explicit hydrogens makes that equivalent.
+
+12. [NEW] "Require both nuclei", "both-nuclei requirement"
+    The requirement concerns available proton and carbon-13 spectrum records,
+    not merely whether the molecule contains hydrogen and carbon. Expand the
+    phrase when describing eligibility.
+
+2. Dataset populations, examples and selection
+----------------------------------------------
+
+Principal locations: grouping and selection for training, normalization,
+training procedure, and evaluation panels. Sources: [1], [4].
+
+The principal risk is confusing the original molecular partition, the eligible
+training population and the small evaluation subsets.
+
+13. [NEW] "Sample", "record", "example", "per-sample report"
+    Keep physical sample, source spectrum record, molecular training example
+    and evaluation molecule distinct. "Per-molecule report" is clearer where
+    each report entry concerns one reference structure rather than one
+    laboratory sample.
+
+14. "Training set"
+    Use "training partition" before eligibility filtering, "eligible training
+    molecules" after filtering, and "training-stage subset" for the later 20%
+    and 50% selections. The normalization population also needs its own
+    explicit description. Its inclusion of molecules with only one nucleus
+    must not appear to contradict the both-nuclei model-training requirement.
+
+15. "Training example", "supervised position"
+    One molecular example supplies multiple next-token training positions and
+    is used with both conditioning branches. Epoch counts should say
+    "molecular examples", rather than leaving readers to infer whether
+    examples, token predictions or branch passes were counted.
+
+16. [NEW] "Distinct molecular structures", "same structure", "molecular key"
+    State the identity convention where it matters. Dataset grouping uses
+    canonical isomeric SMILES; evaluation uses a separately described
+    molecular comparison. Do not imply that grouping and evaluation
+    necessarily use interchangeable equivalence rules.
+
+17. [NEW] "NMRexp test", "test panel", "test set"
+    Distinguish the full test partition from the 128-molecule evaluation
+    subset. The results-table label "NMRexp test" is especially easy to read
+    as performance over the full test set.
+
+18. [NEW] "External", "held out"
+    "External" identifies a different source dataset, not automatically
+    independent acquisition, absence from all training data, or a controlled
+    generalization test. "Held out" needs the applicable identity rule and
+    training-history scope. Preserve the manuscript's stated overlap
+    uncertainties.
+
+19. "Sampling", "selection", "draws"
+    Name the object: selection of evaluation molecules, selection of spectrum
+    records, sampling of GRIMACE token sequences, or generation of candidate
+    SMILES. These are different random or deterministic procedures.
+
+20. "Source", "source effects", "spectral source"
+    Specify source dataset, publication, spectrum record or source-code
+    repository. "Source effects" should identify which distinction is being
+    investigated.
+
+21. "Paired audit", "paired generation", "paired spectra"
+    Separate comparison of two conditioning branches on the same molecules
+    from pairing proton/carbon records by structure and from spectra acquired
+    under matched experimental conditions. None of these pairings implies
+    the others.
+
+22. [NEW; SPECIFY] "Matched comparison", "matched targets", "matched
+    single-route model"
+    Specify what is matched: molecules, selected spectra, token prefixes,
+    optimization schedule, training exposure, seeds or decoding settings.
+    "Matched" alone is not an experimental design.
+
+23. [SPECIFY] "Membership in the training distribution", "molecular
+    familiarity"
+    Specify whether the intended question concerns actual training-set
+    inclusion, structural similarity to training molecules, or a defined
+    measure of typicality. These are not synonymous.
+
+24. [NEW; SPECIFY] "Retracted records"
+    Specify whether the exclusion uses a source-publication retraction flag,
+    withdrawal of a dataset record, or another annotation. Do not replace this
+    with "retracted publications" without checking which condition was
+    actually applied.
+
+3. GRIMACE, token sequences and supervision
+------------------------------------------
+
+Principal locations: the GRIMACE section, training objective, and training
+architecture labels. Sources: [1], [2].
+
+Distinguish the reference molecule, the writing algorithm, its sampled
+sequences and the neural model's predictions.
+
+25. "Target", "tokens absent from the target"
+    Distinguish reference structure, sampled next-token label and next-token
+    target distribution. Define off-support mass as probability assigned to
+    tokens with zero target probability at the current prefix, not tokens
+    absent from the whole reference SMILES.
+
+26. "Full-distribution targets", "all alternatives"
+    "Full" concerns the complete next-token target distribution at each
+    sampled prefix. It does not mean supervision at every possible prefix,
+    or a probability distribution over every complete SMILES string or
+    molecular structure.
+
+27. "Writer"
+    Introduce "the GRIMACE SMILES-writing algorithm". Thereafter "GRIMACE
+    writer" is concise and unambiguous. It is not the learned neural decoder.
+
+28. "Writer trajectory", "reference GRIMACE trajectory"
+    Prefer "sampled sequence of GRIMACE token choices" or "sampled
+    SMILES-writing sequence". "Trajectory" otherwise invites interpretations
+    involving molecular dynamics or optimization.
+
+29. "Continuation"
+    Distinguish a SMILES continuation from a resumed training stage. Replace
+    "each continuation" and "final continuation" in the training-history
+    section with explicit training-stage wording.
+
+30. "Weights", "uniform local weights", "loss balance"
+    Separate neural-network parameters, target probabilities and loss
+    coefficients. In the ethanol example, "equal probabilities for allowed
+    next tokens" is clearer than "uniform local weights".
+
+31. [NEW] "Probability distribution", "probability law"
+    Identify whether the distribution is the GRIMACE training target, the
+    model's next-token prediction, or the distribution used for candidate
+    sampling. None should be described as a calibrated probability that a
+    candidate molecule is correct.
+
+32. [NEW] "Allowed", "valid", "correct" next tokens
+    State the criterion: allowed by the configured GRIMACE writer while
+    preserving a continuation to the reference molecule. This is narrower
+    than grammatical SMILES validity and different from chemical plausibility
+    in general.
+
+33. [NEW] "Reference prefix", "current prefix"
+    In prose and diagrams, use "reference-derived SMILES prefix" during
+    teacher-forced training and "generated SMILES prefix" during inference.
+    This makes clear where the prefix comes from and whether model
+    predictions determined it.
+
+34. "Molecularly faithful training target"
+    Replace the evaluative phrase with its mechanism: "a next-token target
+    distribution restricted to continuations of the reference molecule".
+    This does not imply that the trained decoder always generates valid or
+    correct molecules.
+
+The training diagram already labels one box "Next-token target distribution",
+but other boxes shorten it to "Target distribution". Those labels should
+follow the same terminology as the text.
+
+4. Architecture and training procedure
+--------------------------------------
+
+Principal locations: model architecture, structural reference and
+regularization, training procedure, and architecture figures. Sources:
+[1], [2], [3].
+
+The main problems are overloaded representations and statements that move
+from describing an objective to asserting what learned representations do.
+
+35. "Graph", "node", "branch", "graph-informed generation"
+    Distinguish the molecular graph, GRIMACE continuation graph and
+    neural-network branches. Their nodes and branches mean different things.
+    "Graph-informed" should not suggest that the reference molecular graph
+    is supplied during NMR-conditioned inference.
+
+36. "Features", "feature table", "contextual peak table"
+    Distinguish measured peak attributes from learned representations. Prefer
+    "matrix of learned feature vectors", stating whether rows represent
+    reported signals, molecular-graph atoms or encoder slots.
+
+37. "Candidate slots", "slots beyond the inventory", "candidate slots"
+    in Results
+    Use "encoder feature slots" for the internal vectors and "generated
+    SMILES sequences" for outputs. Slots not initialized from supplied atom
+    attributes must not sound like additional proposed atoms or inactive
+    padding.
+
+38. "Refinement", "slot refinement"
+    Distinguish updates of internal feature vectors from search over
+    candidate molecular structures. The former is not structural refinement
+    in the experimental or conformational sense.
+
+39. [NEW] "Mask", "masked"
+    Identify attention-padding masks, output-vocabulary restrictions and
+    measurement-status handling separately. A vocabulary mask is not a
+    chemical-validity constraint, and a padding mask does not encode missing
+    experimental measurements.
+
+40. [NEW] "Normalize", "normalization", "fitted numerical normalizer"
+    Distinguish scaling measured numerical inputs from root-mean-square
+    normalization of learned vectors. For the stored preprocessing artifact,
+    "saved numerical scaling parameters" is clearer than "normalizer".
+
+41. [NEW] "Present atoms", "within-molecule mean"
+    State the averaging object and axis: the mean feature vector over
+    non-padding molecular-graph rows, or over all encoder slots, as applicable.
+    This is not a scalar average over every feature value or a mean of atomic
+    coordinates.
+
+42. [NEW] "During training, we evaluate the decoder"
+    "Evaluate" can suggest held-out performance measurement. Here, say:
+    "During training, we apply the decoder separately to each branch's
+    features and compute the corresponding loss."
+
+43. [NEW] "This distributional regularization does not align individual
+    molecule-spectrum pairs"
+    The supported distinction concerns the objective: it does not explicitly
+    enforce agreement between paired representations. That is not evidence
+    that similar or aligned representations cannot emerge.
+
+44. "Structural reference and regularization"
+    The heading does not identify the operation. Prefer "Auxiliary molecular
+    reconstruction and regularization".
+
+45. "Spectral-only versus joint training"
+    This could mean removing the atom inventory. The intended contrast is
+    training with versus without the auxiliary molecular-graph reconstruction
+    task, while retaining NMR peaks and atom inventories.
+
+46. [NEW] "Does the graph reconstruction route help the NMR encoder?"
+    The proposed endpoint is molecular recovery by the whole conditioned
+    generator. Prefer: "Does auxiliary molecular reconstruction improve
+    generation from NMR peaks and atom inventories?" Do not attribute a
+    system-level gain specifically to the encoder without supporting analysis.
+
+47. [NEW] "The final checkpoint therefore retains training from the full
+    eligible population"
+    "Retains" can imply preserved knowledge or memory. State the historical
+    fact: the final model descends from weights trained on the full eligible
+    population. This establishes exposure through ancestry, not retention
+    of particular learned information.
+
+48. "Checkpoint", "frozen checkpoint", "current checkpoint", "deployed model"
+    Define a checkpoint as saved trained parameters. "Frozen" means those
+    parameters remain unchanged. Distinguish the evaluated checkpoint from
+    the service implementation and its current deployment; the manuscript
+    already describes different historical and deployed scoring paths.
+
+49. [SPECIFY] "Training exposure", "controlled training budget", "learning
+    efficiency"
+    Specify the unit: molecular presentations, supervised token positions,
+    optimizer updates, elapsed time or another resource. Equal exposure and
+    equal computational cost are different controls; cleaner prose cannot
+    choose between them.
+
+5. Generation, evaluation and scientific conclusions
+----------------------------------------------------
+
+Principal locations: generation and evaluation protocol, results, open
+scientific questions, discussion, and the inference diagram. Sources:
+[1], [3].
+
+These terms determine what the results establish and deserve more attention
+than purely stylistic wording.
+
+50. [NEW] "References", "reconstruction reference", "reference errors"
+    Use "reference molecules" or "reference structures" for the answers
+    against which candidates are compared. Use "graph-conditioned
+    reconstruction comparator" for that experimental role. Bare "references"
+    also means bibliographic citations in a manuscript.
+
+51. [NEW] "Exact recovery", "exact identity", "stereo ignored"
+    Tie "exact" to the declared stereochemistry-sensitive molecular
+    comparison, not string equality or proof of complete experimental
+    identification. "With stereochemistry ignored" describes a comparison
+    rule; it does not imply that the molecules lack stereocentres.
+
+52. "Free generation"
+    Prefer "autoregressive generation without teacher forcing". The
+    generation remains conditioned on inputs and subject to the stated
+    sampling settings; "free" must not suggest unconditional or entirely
+    unrestricted generation.
+
+53. "Candidate set", "candidate pool", "ten candidates", "candidate budget"
+    Define the budget as ten generated SMILES sequences, including duplicates
+    and invalid outputs. A mathematical "set" suggests distinct members,
+    while "ten candidates" can suggest ten successfully parsed structures.
+
+54. "Parse as valid molecules", "chemical correctness"
+    Separate successful RDKit parsing, agreement with the supplied atom
+    inventory, matching the reference structure, and scientific correctness
+    for the experimental compound. Successful parsing establishes only the
+    parsing criterion used here.
+
+55. [NEW] "Terminate", "completed", "unfinished", "stop"
+    Distinguish emitting the end-token from reaching the length limit.
+    Neither status alone determines whether a sequence parses or matches
+    the reference. The inference diagram's "stop" label should be explained
+    by the caption or protocol.
+
+56. "Candidate-set recovery", "any-hit", "molecular self-recovery",
+    "completion-gated per-draw self-recovery"
+    Use two stable names: "recovery among ten candidates" for the fraction
+    of evaluation molecules with at least one match, and "per-draw
+    graph-conditioned reconstruction rate" for successful individual
+    generations. Keep all draws in the latter denominator; failed termination
+    and parsing remain failures.
+
+57. "Validation"
+    Distinguish validation-set prediction metrics from scientific validation
+    of a method, ranking or workflow. A numerical result on the validation
+    partition does not validate every interpretation of the model's outputs.
+
+58. "Mean next-token KL divergence", "batch-level position means"
+    State the actual aggregation: first average over supervised positions
+    within each batch, then combine batch values weighted by molecular-example
+    count. Do not abbreviate this to a pooled token mean or a per-molecule mean.
+
+59. "Candidate frequencies", "candidate preference", "candidate distribution"
+    For the isomer experiment, define the measurement as the fraction of
+    generated sequences matching each reference isomer, with an explicit
+    denominator. Do not interchange this with token scores, ranks or
+    calibrated molecular probabilities.
+
+60. "Ranked candidate SMILES", "token-derived scores", "intended likelihood
+    ranking"
+    State that candidates are ordered by a provider-specific score, and
+    identify that score where needed. Ranking, sequence likelihood, spectral
+    agreement and probability of correct identification are different claims.
+    Preserve the archived-ranking limitation.
+
+61. "Nominal finite-panel precision", "uncertainty statistics"
+    Name the result: Wilson intervals for the reported panel hit counts,
+    with the applicable statistical assumptions. They do not quantify
+    training-run variability, systematic selection effects or confidence in
+    an individual candidate. Avoid making the wording sound stronger than
+    the sampling design warrants.
+
+62. [NEW; SPECIFY] "Only the peaks change", "structure matching the peaks"
+    Specify whether the exchanged NMR evidence includes integrals,
+    multiplicities, couplings, solvent and observation frequency. "Matching"
+    should mean the reference isomer associated with the supplied records,
+    unless a separate spectral-fit criterion is actually calculated.
+
+63. [NEW] "Failures", especially "failures by charge ambiguity"
+    Distinguish inability to construct a justified atom inventory, rejection
+    of an input, invalid or unfinished generations, and failure to recover
+    the reference. Otherwise the practical-input experiment can mix
+    availability and accuracy in one unexplained category.
+
+64. [NEW; SPECIFY] "Formula-only selection"
+    Specify the baseline: retrieval from a molecular catalogue, generation
+    conditioned on formula, or another operation. It is not automatically
+    equivalent to an atom-inventory-only model, because the representations
+    differ.
+
+For item 56, success for a molecule within ten attempts is not the same
+quantity as success of an individual attempt. Keep this distinction visible
+in Results. Neither measure should silently become "top-10 accuracy", which
+would import a ranking interpretation that the manuscript does not establish.
+
+6. Hub functions and provider services
+--------------------------------------
+
+Principal locations: abstract, NMR Hub section, provider table, and the
+Hub/end-to-end discussion. Source: [1].
+
+The aim is to explain the operation, not reproduce every API noun without
+introduction. Software terms can have different meanings in scientific prose.
+
+65. "Interpretation", "language-model interpreter"
+    In an NMR paper, this can mean resonance assignment or structure
+    elucidation. Here, introduce "conversion of submitted text into structured
+    peak lists and an atom inventory". "Input interpretation" is then
+    acceptable shorthand.
+
+66. "Provider", "independent providers"
+    Distinguish the scientific method, service implementing it and service
+    operator. Separate implementation or operation does not establish
+    statistically independent predictions or independent scientific evidence.
+
+67. [NEW] "Project", "Job", "Upload", "execution attempt", "analysis kind"
+    Define the Hub's domain objects once in ordinary terms. In particular,
+    distinguish an analysis request from an individual provider execution.
+    Capitalization alone does not explain how these objects relate.
+
+68. [NEW] "Signed HTTP API", "public API"
+    Prefer an initial explanation such as "an authenticated HTTP API using
+    digitally signed requests". Distinguish the client-facing API from
+    provider-facing operations; "public" need not mean anonymous or
+    unrestricted access.
+
+69. [NEW; SPECIFY] "Publish" and "finalize" an Upload
+    Specify the operational meaning. These verbs can suggest public
+    dissemination or scientific publication, but appear here as workflow
+    operations. Do not infer their access-control consequences from their
+    names.
+
+70. [NEW] "Returned evidence", "accepted results", "scientific completion"
+    Separate experimental observations, model outputs, API acceptance,
+    successful execution and scientific validation. A result accepted by
+    the service is not thereby an accepted molecular identification.
+
+71. "Common execution boundary", "evidence-aware composition", "compatible
+    evidence descriptions"
+    Replace abstractions with operations: submit analyses and retrieve
+    outputs through a shared interface; combine methods while preserving
+    input requirements, provenance, score meanings and unresolved
+    uncertainties. Keep proposed composition distinct from implemented
+    capability.
+
+72. [NEW] "Checkpoints: not established", "Not stated in inspected sources"
+    in the licence column
+    Name what is unknown. "Checkpoint licence not established" does not mean
+    checkpoints are unavailable. Similarly, distinguish missing statements
+    about code, model parameters and data rather than leaving the object
+    implicit.
+
+7. Reproducibility and evidence records
+---------------------------------------
+
+Principal location: Reproducibility and availability. Source: [1].
+
+Scientists should be able to understand what was preserved and what was
+independently checked without familiarity with Git's storage terminology.
+
+73. "Pinned revisions", "immutable links"
+    Introduce "exact source-code revisions identified by commit". Explain
+    separately whether readers can access them. A version-specific citation
+    identifies material; it does not itself provide access or a runnable
+    reproduction package.
+
+74. "Resolved configuration"
+    Prefer "the complete saved settings used for this run". Identify whether
+    these are training, evaluation, deployment or dataset-inspection settings.
+    The snapshot configuration must remain distinct from the historical
+    training configuration.
+
+75. "Report blob identities", "report blobs", "checked index"
+    Prefer "original report files and their Git identifiers", and "an index
+    of the archived reports and their checksums". Retain exact identifiers in
+    the evidence record without making software-storage jargon carry the
+    scientific explanation.
+
+76. [NEW] "Hash", "identity", "checksum" across different procedures
+    Distinguish the hash used to assign molecular groups to dataset
+    partitions, the registration hash used for molecular comparisons, and
+    the checksum used to identify file contents. These establish different
+    things; a file-integrity check says nothing about chemical identity.
+
+77. "Independently recounted outcomes", "verified results", "independent
+    identity comparisons"
+    State the level of verification: recomputed aggregate statistics from
+    stored flags, recomputed molecular matches from structures, or
+    regenerated model outputs. "Independent" should identify what was
+    recomputed rather than imply that every stage was independently validated.
+
+Revision priorities and limits
+------------------------------
+
+The highest-risk ambiguities change a reader's understanding of the input,
+the denominator or the claim: atom inventory versus formula; source records
+versus molecular examples; training partitions versus eligible cohorts;
+complete next-token distributions versus complete molecular distributions;
+parsing versus correct identification; and per-molecule versus per-draw
+recovery.
+
+The strongest sentence-level corrections from the third pass are:
+
+  - "does not align" -> "does not explicitly enforce alignment";
+  - "retains training" -> a statement of checkpoint ancestry;
+  - "helps the NMR encoder" -> the end-to-end generation outcome actually
+    proposed for measurement.
+
+These are not cosmetic edits. They distinguish an objective or historical
+fact from an observed property of the trained system.
+
+Terms such as teacher forcing, cross-attention, KL divergence and canonical
+isomeric SMILES should remain where technically appropriate. The problem is
+not technical vocabulary itself; it is using one word for different objects,
+omitting a necessary qualifier, or letting a label imply more than the
+evidence supports.
+
+This is an editorial checklist, not a new experimental programme. Preserve
+reported numerical results, scientific qualifications and the existing
+essential experimental TODOs when applying it. Items marked SPECIFY remain
+unresolved until the relevant method or intended comparison is established.
+The note itself changes no manuscript prose, figures, measurements or code.
+
+Source record
+-------------
+
+The review is tied to the exact revision above, not to a moving branch tip.
+The proposed replacements are editorial recommendations based on those
+sources and the consolidated review discussion. They are not independently
+verified implementation changes. Source [4] supports the concrete signal
+annotation example and the distinctions between source and filtered data.
+
+[1] Manuscript, including tables and captions.
+    Path: docs/2026-11-06__Magnet-CHF/main.tex
+    Revision: 65052866b94e757de5d20d5d49c0427712cc8662
+    Git blob: 6b5ea306f224b00beffa82c44d21944147cfcf7a
+    https://github.com/numpde/magnet-deploy/blob/65052866b94e757de5d20d5d49c0427712cc8662/docs/2026-11-06__Magnet-CHF/main.tex
+
+[2] Editable training architecture diagram, including labels and tooltips.
+    Path: docs/2026-11-06__Magnet-CHF/figures/architecture-training.svg
+    Revision: 65052866b94e757de5d20d5d49c0427712cc8662
+    Git blob: c4f1a24f7180e96041f68983365735579e988114
+    https://github.com/numpde/magnet-deploy/blob/65052866b94e757de5d20d5d49c0427712cc8662/docs/2026-11-06__Magnet-CHF/figures/architecture-training.svg
+
+[3] Editable inference architecture diagram, including labels and tooltips.
+    Path: docs/2026-11-06__Magnet-CHF/figures/architecture-inference.svg
+    Revision: 65052866b94e757de5d20d5d49c0427712cc8662
+    Git blob: 2fcd4d311e98ec797cc7d1fae911d6ca0d8490fa
+    https://github.com/numpde/magnet-deploy/blob/65052866b94e757de5d20d5d49c0427712cc8662/docs/2026-11-06__Magnet-CHF/figures/architecture-inference.svg
+
+[4] Saved NMRexp source snapshot used for the manuscript's dataset description.
+    Revision: a817a3f8cd0b2fa718a6618d68450ac35249619d
+    Git blob: 5386cd4f7b61c94c51d2dbb5613929d34715154f
+    Relevant ranges: lines 3-7 (scope limits), 28-41 (proton example),
+    60-73 (carbon example), 108-133 (source and grouped-population counts).
+    https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json
