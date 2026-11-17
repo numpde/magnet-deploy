@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Snapshot NMRexp v2 source records and E02's configured molecular dataset.
 
 Run without arguments in the existing Magnet environment:
