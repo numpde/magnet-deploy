@@ -1,0 +1,296 @@
+002 - Main-text and appendix allocation for Magnet-CHF
+======================================================
+
+Date: 2026-11-18
+Repository: numpde/magnet-deploy
+Branch: docs
+Reviewed revision: cae2a9379b8c4893df2a1c3dd9de92bb1c08a6c7
+Reviewed manuscript: docs/2026-11-06__Magnet-CHF/main.tex
+Manuscript Git blob: 94f0f1b06d41643381079102c48ac811cae585f9
+Status: Proposed editorial allocation; no manuscript material moved.
+
+Purpose and decision
+--------------------
+
+Keep the five main sections: Introduction, NMR Hub, GRIMACE, Magnet-CHF,
+and Discussion. Preserve the human-researcher/GUI-before-agent/API order
+and a short, unnumbered Reproducibility and availability section.
+
+The main text should let a scientific reader understand what is new,
+what information the model receives, how it is trained, what was measured,
+and what the observations establish. The appendix should let that reader
+inspect the exact methods and reproduce the reported calculations.
+Moving detail must not change the apparent strength or scope of a claim.
+
+Use five lettered appendix sections as proposed below. They can form an
+appended part of the paper or a separate Supporting Information document;
+that packaging depends on the eventual venue. This note does not impose
+a word limit, new publication format or expanded experimental programme.
+The allocations are recommendations based on the inspected manuscript
+[1], not claims that the appendix already exists.
+
+A. Hub interfaces, provider catalogue and licence evidence
+---------------------------------------------------------
+
+Current locations: NMR Hub; Available scientific methods; GUI for human
+users; API for agents; Input interpretation and combined workflows.
+
+Move to the appendix:
+- The extended provider catalogue, including the detailed licence-evidence
+  column, artifact-specific declarations and exact supporting references.
+- Detailed explanations of Project, Job, Upload and execution-attempt
+  records; input immutability; provider selection; transfer capabilities;
+  publish/finalize semantics; and the distinction between request and
+  result acceptance.
+- A reproducible submission trace with structured inputs and provider
+  outputs, once a real example has been recorded. Until then, retain the
+  existing TODO rather than substitute a hypothetical success story.
+
+Keep in the main text:
+- What a researcher can do through the Hub, the GUI/API access paths, and
+  the separation between a scientific method and its provider service.
+- A compact method/input/output comparison, with enough information to
+  distinguish forward prediction, peak-list generation and spectrum-based
+  search. Do not remove the scientific input requirements to save space.
+- That availability depends on access and operating providers; inclusion
+  does not imply equal validation or redistribution rights.
+- A short definition of input interpretation and its separation from
+  molecular identification. API acceptance is not scientific validation,
+  and cross-provider scores are not interchangeable confidence values.
+- The scientific point of a future real worked example; its complete
+  transaction trace can be supplementary.
+
+Keep exhaustive endpoint/schema inventories and changing operational
+instructions in maintained API documentation, not in a printed appendix.
+A paper-specific workflow must identify the version it describes. Moving
+licence evidence changes its location, not the licensing determination.
+
+B. Dataset construction and preprocessing specification
+-------------------------------------------------------
+
+Current locations: Experimental data and preprocessing, especially
+NMRexp: literature-reported spectra; Grouping and selection for training;
+and Peak features and numerical preprocessing.
+
+Move to the appendix:
+- The detailed example record and expanded source-count breakdowns,
+  including the saved snapshot's provenance and selection procedure.
+- Exact hashing/record-selection rules, preprocessing call details,
+  hydrogen projection settings and the source retraction-flag mapping.
+- Numerical acceptance limits, measurement-status encoding, coupling-array
+  layout, feature-scaling formulae and normalizer fitting details.
+
+Keep in the main text:
+- The dataset version and nature: experimental reported peak annotations,
+  not digitized intensity traces; the model uses proton and carbon records.
+- A compact account of source records, grouped molecules, partitions,
+  eligibility and actual training examples. The existing small source-count
+  table may stay if it is the clearest way to preserve these distinctions;
+  do not replace it with an ambiguous single training-set size.
+- The molecular grouping/split rule, both-nuclei requirement and the
+  32-preprocessed-node limit, without relabelling that as 32 heavy atoms.
+- The fact that paired proton/carbon records can come from different
+  publications or solvents, and the distinction between recorded missing
+  measurements and numerical padding.
+- The actual input features and, especially, reference-derived atom
+  inventories with element, isotope and formal-charge information. The
+  difference from information supplied by a formula must remain visible.
+
+Exact preprocessing mechanics belong in Appendix B; consequences for
+available information, eligibility and possible bias belong in both the
+main account and the relevant result interpretation. Do not infer missing
+eligible-population counts from the source snapshot.
+
+C. GRIMACE implementation, model configuration and training
+----------------------------------------------------------
+
+Current locations: Tokens and prefixes; Continuation graph and traversal;
+From writer choices to training targets; Model architecture and
+conditioning; Training objective and procedure.
+
+Move to the appendix:
+- The extended token taxonomy, writer conventions, detailed continuation-
+  state representation and additional serialization examples.
+- A compact configuration table covering layer counts, feature dimensions,
+  attention heads, slot count, conditioning-vector construction, vocabulary,
+  normalization/centering details and the exact loss coefficients.
+- Detailed optimizer settings, stage/subset accounting, sequence limits,
+  checkpoint lineage and all recoverable training settings, with precise
+  source references. Unknown historical exposure remains explicitly unknown.
+- A fuller derivation of any claimed relation between distributional and
+  sampled one-hot supervision, should a derivation be needed. Do not add
+  unperformed experiments to make the appendix appear complete.
+
+Keep in the main text:
+- Why several next tokens can preserve the same molecule; the distinction
+  from merely syntactically valid SMILES; and what is inherited from prior
+  GRIMACE work versus obtained directly from the graph here.
+- The actual next-token target law, sampling of reference-derived prefixes,
+  and the distinction between the full target distribution and one sampled
+  label. Uniform next-token probabilities are not uniform whole-string
+  probabilities.
+- One compact worked ethanol example. The current ethanol figure is a
+  candidate to retain, not automatically relocate: it explains the central
+  target-law distinction more directly than extra prose.
+- The training/inference architecture figure and the essential information
+  flow: separate graph and NMR encoders; atom-inventory-conditioned slots;
+  one decoder applied in separate passes; no reference graph at NMR inference.
+- What the learning objective optimizes: KL plus the separate off-support
+  term and SIGReg applied independently to each branch. Do not let a common
+  diagram block imply pooled features or pairwise alignment.
+- A concise account of staged training and the limits of historical exposure
+  reconstruction. Exact coefficients may live in the appendix, but the
+  existence and role of each active loss must not disappear from the paper.
+
+Architecture capacities are not measured molecular limits. When dimensions
+move to a table, retain the explanation that feature slots are internal
+representations, not generated candidates or predicted atom counts.
+
+D. Evaluation implementation and additional diagnostics
+-------------------------------------------------------
+
+Current locations: Generation and evaluation protocol; Per-draw molecular
+reconstruction; Evaluation panels and metrics; Results.
+
+Move to the appendix:
+- Exact sampling seeds, record-selection implementation, decoding settings,
+  identity-helper calls and dependency-version evidence.
+- Full exclusion accounting, additional completion/parsing/inventory checks,
+  per-draw reconstruction breakdowns and paired branch-overlap diagnostics.
+- Detailed validation-loss aggregation and next-token diagnostic results
+  that are not needed to state the molecular-recovery finding.
+- The mechanics of interval calculation and the historical scoring defect,
+  with links to the archived outputs rather than duplicated raw reports.
+
+Keep in the main text:
+- What each panel represents, its size, the major eligibility/overlap checks
+  and the fact that the two panels have different selection rules.
+- The ten-generation-attempt budget and treatment of duplicates, parse
+  failures and unfinished outputs; the definition of recovery and its
+  molecule-level denominator; and the stereo-sensitive/ignored distinction.
+- The central recovery table (t:recovery), including both input branches.
+  The graph branch receives reference connectivity and is a reconstruction
+  comparator, not an information-matched elucidation baseline or per-molecule
+  upper bound.
+- The reference-derived inventory qualification, order-invariant nature of
+  the retained results, and inability to claim verified top-k ranking below
+  the full candidate budget from these archived scores.
+- Uncertainty accompanying the main recovery results and what it does not
+  include. Interval formulae may move; the limits of their interpretation
+  must remain beside the results.
+- The outstanding overlap and identity-verification limitations, absence of
+  matched learning controls, and the distinction between prepared-input
+  generation and end-to-end service performance.
+
+A secondary metric and its full definition should move together. Leave a
+brief main-text summary when a diagnostic materially qualifies the headline
+result; do not bury adverse outcomes while retaining favourable ones.
+A diagnosis that becomes a central scientific claim belongs in the main text.
+Do not restore invalid historical rankings as an appendix result.
+
+E. Reproducibility manifest and evidence-verification procedure
+--------------------------------------------------------------
+
+Current location: Reproducibility and availability; associated report and
+snapshot references.
+
+Move to the appendix:
+- The exact checkpoint checksum, source/artifact manifest, configuration and
+  vocabulary identifiers, panel selections, dependency versions and seeds.
+- An evidence map linking scientific claims to the relevant archived files
+  and commit-specific implementation references.
+- How to obtain and verify the original reports and repeat the aggregate
+  recount, clearly separated from recomputing molecular identities,
+  regenerating candidates and repeating training.
+- A short reproduction sequence using the maintained Make targets and
+  existing tools, not a second build script or copied implementation.
+
+Keep in the main-text availability statement:
+- What readers can actually access and under which documented conditions.
+- Which reproduction steps have been demonstrated and which remain open.
+- Any access or licence limitation that prevents independent scrutiny.
+  Exact private-source citations do not themselves provide artifact access.
+
+Full configurations, JSON reports, dataset snapshots and large manifests
+remain versioned machine-readable artifacts. The appendix should explain
+and index them, not print their contents or maintain competing copies.
+Preserve exact evidence identities and access limitations when relocating
+citations. Prefer the retained magnet-deploy implementation where it is
+actually the cited source; do not invent replacements for training-only
+sources that are not present there.
+
+Figures, tables and online material
+------------------------------------
+
+Retain the main training/inference architecture (f:architecture), central
+recovery table (t:recovery), and compact ethanol explanation (f:ethanol).
+Retain a compact Hub overview and provider comparison because the resource
+is one of the paper's contributions. The six-row source-count table
+(t:nmrexp-source) should be judged by whether it clarifies the data flow,
+not moved automatically because it contains counts.
+
+Move the extended provider/licence table to Appendix A and exact model/
+preprocessing settings to B/C. Place secondary diagnostic tables in D.
+Do not duplicate entire tables in main text and appendix; the main summary
+and full supporting table should have distinct purposes and cross-references.
+
+The existing si/index.html already embeds the linked architecture SVGs [2].
+Use that page for interactive figures and artifact navigation. It is not a
+substitute for a readable, versioned scientific appendix. Static scientific
+explanations should remain understandable without clicking implementation
+links or accessing a private repository.
+
+Material that should not simply be moved to an appendix
+-------------------------------------------------------
+
+Keep concise open scientific questions in the main Magnet-CHF/Discussion
+account. Missing inventory-only, target-law and auxiliary-task controls are
+limitations of the evidence, not presentational clutter. Their eventual
+protocol detail can be supplementary; unresolved choices must not be silently
+specified or presented as completed work.
+
+Remove repeated explanations rather than relocating duplicate prose. Keep
+editorial TODOs and working review notes in their existing author workflow;
+Notes 001/002 are not publication appendices. Keep author declarations and a
+short availability statement in normal end matter. Do not add new mandatory
+experiments or a broader narrative merely to populate the appendix.
+
+Implementation sequence and acceptance checks
+----------------------------------------------
+
+Apply this allocation only in subsequent, small reviewed commits:
+1. Split the provider table and move operational detail into A, retaining
+   the compact scientific comparison and human-first workflow summary.
+2. Move detailed preprocessing into B and consolidate exact settings into C,
+   while preserving the conceptual GRIMACE/model explanation and figures.
+3. Move secondary diagnostics into D and consolidate evidence detail into E.
+4. Review the main text independently of the appendices, then render and
+   inspect the complete paper and all cross-references.
+
+Move an explanation once, retain its source citation and attach a specific
+appendix reference at the main-text point of use. Keep exact settings in one
+authoritative table or artifact rather than repeating them across sections.
+Any TeX file split should be minimal and reuse the existing preamble,
+bibliography and modular Makefile; this plan requires no new build system.
+Preserve main-v1.tex as the historical manuscript.
+
+Acceptance means unchanged scientific claims, numerical outcomes, metric
+definitions, eligibility rules and evidence identities; no orphaned labels
+or lost references; and no new implication of completed experimental or
+reproduction work. Record any deliberate change to scientific scope
+separately rather than hiding it inside a relocation commit.
+
+Source record and limits
+-------------------------
+
+[1] Current manuscript at the reviewed revision above. Section names and
+    labels in this note refer to this source, not to future renumbering.
+    https://github.com/numpde/magnet-deploy/blob/cae2a9379b8c4893df2a1c3dd9de92bb1c08a6c7/docs/2026-11-06__Magnet-CHF/main.tex
+
+[2] Existing Supporting Information page, with linked SVGs.
+    https://github.com/numpde/magnet-deploy/blob/cae2a9379b8c4893df2a1c3dd9de92bb1c08a6c7/docs/2026-11-06__Magnet-CHF/si/index.html
+
+This is a source-based editorial plan, not a fresh verification of every
+scientific claim, a page-count estimate or a rendered-layout assessment.
+No journal-specific requirements were assumed. This note alone changes no
+manuscript prose, figures, numerical results, build rules or source code.
