@@ -833,10 +833,15 @@ partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
 \end{table}
 
 For Magnet-CHF, we retain molecules with both \HNMR and \CNMR records,
-no more than 32 atoms in the graph representation, and successful
-molecular-structure preprocessing. Ordinary hydrogens remain implicit
-when applying the atom-count limit.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}
+at most 32 nodes in the preprocessed molecular graph, and successful
+molecular-structure preprocessing. The saved configuration sets
+\texttt{add\_ordinary\_hydrogens=false}; preprocessing normalizes the
+molecule, applies RDKit's \texttt{RemoveHs} with
+\texttt{implicitOnly=False}, and counts the remaining atoms as graph
+nodes. RDKit can retain hydrogen atoms carrying isotopic labels, so this
+limit is not necessarily a strict 32-heavy-atom cutoff.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
 %
 A molecular training example combines one proton peak list, one carbon
 peak list and an atom inventory, with the known structure providing the
@@ -1315,8 +1320,13 @@ of 156621 \SMILES records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
 We selected this panel without replacement from records reporting both
-\IH and \IC data and at most 32 graph atoms, requiring distinct articles
-and structures and excluding retracted records.
+\IH and \IC data and at most 32 preprocessed graph nodes, requiring distinct
+articles and structures. The retraction exclusion uses the NMRBank
+source field \texttt{Retracted}: the converter maps \enquote{yes} to
+\texttt{true}, and the selection rejects those rows. We did not
+independently reassess publication retractions.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets_gen/nmrbank.py\#L156-L166}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
 %
 We excluded disconnected structures, records with explicit
 stereochemical notation, records rejected by the NMR input parser,
