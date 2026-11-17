@@ -40,8 +40,8 @@
   supports programmatic agents.
   %
   We also present Magnet-CHF, which trains a shared molecular decoder
-  on next-token targets derived by \GRIMACE from the reference molecular
-  graph, rather than from a single \SMILES serialization.
+  on next-token target distributions derived by \GRIMACE from the reference
+  molecular graph, rather than labels from a single \SMILES serialization.
   %
   Its peak encoder reads experimental \IH and \IC peak lists without
   peak-to-atom assignments, while an atom inventory specifies element,
@@ -145,17 +145,19 @@ molecular-formula field; in the evaluation, we derived this atom inventory
 from reference structures, including a formal-charge breakdown that
 the formula alone does not determine.
 %
-During training, the \GRIMACE writer~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}
-supplies the distinct next-token choices that preserve the reference
-molecule at each prefix; the target is not limited to the sampled token
-(\S\ref{s:grimace}).
+During training, the \GRIMACE \SMILES-writing algorithm, or writer,
+uses the reference molecular graph to identify allowed next tokens at
+each sampled prefix~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
+Each allowed token preserves at least one continuation to that reference
+molecule. The next-token target distribution includes all these choices,
+not only the sampled token (\S\ref{s:grimace}).
 %
 A graph-conditioned reconstruction task trains the same decoder on
 reference molecular connectivity; the other route uses peak annotations
 and the atom inventory to generate candidates.
 %
 Both encoder routes condition the same decoder during training on
-reference-derived prefixes; their feature tables need not coincide
+reference-derived \SMILES prefixes; their feature tables need not coincide
 (\S\ref{s:magnet-chf}).
 
 Magnet-CHF is one implementation of a broader approach: learning
@@ -184,7 +186,8 @@ The contributions are distinct: the Hub exposes independently implemented
 methods through common interfaces; earlier \GRIMACE work already
 represented alternative next tokens and used distributional supervision;
 here the writer obtains alternatives directly from the molecular graph,
-and Magnet-CHF trains a shared decoder with uniform distinct-token targets.
+and Magnet-CHF trains a shared decoder with equal target probabilities
+for the distinct allowed next tokens at each sampled prefix.
 %
 We report quantitative results only for Magnet-CHF: teacher-forced
 prediction metrics and molecular recovery from supplied peak lists and
@@ -382,9 +385,9 @@ and predicts graph-derived shifts and coupling information.
 %
 Its provider description explicitly labels the offering as
 in development.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
 
 The NMRNet++ provider uses released models for atom-resolved
 chemical-shift prediction from supplied three-dimensional structures,
@@ -551,8 +554,9 @@ This representation is called \GRIMACE
 Conceptually, a directed acyclic word graph represents the possible
 \SMILES strings of a reference molecule as token-labelled paths~\cite{Andreev-2025-NMRTransformers}.
 %
-The writer need not materialize this entire graph: we use its allowed
-next-token choices to construct training targets.
+The \GRIMACE writer need not materialize this entire continuation graph:
+we use its allowed next-token choices to construct the training target
+distribution at each sampled prefix.
 
 \subsection{Tokens and prefixes}
 
@@ -573,16 +577,17 @@ and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
 Implicit bonds emit no token.
 %
-For example, the writer emits \smiles{C(=O)Cl} as
+For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
 Concatenation recovers the \SMILES string.
 %
-A prefix consists of the tokens already emitted; a continuation completes it.
+A \SMILES prefix consists of the tokens already emitted; a continuation
+supplies the remaining tokens needed to complete the string.
 
-\subsection{Graph representation and traversal}
+\subsection{Continuation graph and traversal}
 
-In the \GRIMACE representation, nodes denote serialization states
+In the \GRIMACE continuation graph, nodes denote serialization states
 rather than atoms; edges carry tokens.
 %
 Each path from the initial state to a terminal state spells a complete
@@ -591,9 +596,9 @@ Each path from the initial state to a terminal state spells a complete
 States with identical sets of remaining token sequences can share the same
 continuation subgraph; agreement on the next token alone is insufficient.
 %
-Outgoing edges give next-token choices that preserve a route to the reference
-molecule, rather than merely valid \SMILES syntax. These choices are
-relative to the configured writer conventions and token inventory,
+Outgoing edges give next-token choices that preserve a continuation to the
+reference molecule, rather than merely valid \SMILES syntax. These choices
+are relative to the configured writer conventions and \GRIMACE token inventory,
 not every conceivable \SMILES spelling.
 
 Randomized \SMILES training is an established way to expose a neural
@@ -624,47 +629,49 @@ while retaining the union of their continuations.%
 
 \subsection{From writer choices to training targets}
 
-The continuation graph determines the next-token alternatives, not their probabilities.
+The \GRIMACE continuation graph determines the allowed next tokens,
+not the target probabilities assigned to them.
 %
 The original construction normalized sampled outgoing-edge counts,
 and earlier training already used its per-prefix probability tables
 as distributional targets.%
 \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
 %
-Representing alternative continuations that preserve molecular identity
-is the design principle. The probability law used to supervise them is a
-separate modeling choice.
+Representing continuations of the same reference molecule is the design
+principle. Choosing the next-token target probabilities is a separate
+modeling decision.
 %
 For this checkpoint, Magnet-CHF assigns equal target probability to each
-distinct next token and zero to the remaining vocabulary tokens, without
-using suffix frequencies or writer-branch counts.
+distinct allowed next token and zero to the remaining vocabulary tokens,
+without using suffix frequencies or writer-branch counts.
 %
-Uniform local weights have not been established as optimal for molecular
-recovery.
+Equal probabilities for allowed next tokens have not been established as
+optimal for molecular recovery.
 %
-For a reference molecule $M$ and nonterminal prefix $p$, let $A(M,p)$
-be the distinct next-token choices. The target $q(t\mid M,p)$ equals
-$1/|A(M,p)|$ when $t\in A(M,p)$ and zero otherwise.%
+For a reference molecule $M$ and nonterminal \SMILES prefix $p$, let $A(M,p)$
+be the distinct next tokens allowed by the writer. The target probability
+$q(t\mid M,p)$ equals $1/|A(M,p)|$ when $t\in A(M,p)$ and zero otherwise.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
 
-At each visited prefix, we record the full target distribution, then sample
-one token from it to extend the sequence.
+At each visited \SMILES prefix, we record the complete next-token target
+distribution, then sample one token from that distribution to extend the
+sequence. The sampled token determines which prefix is visited next;
+it does not replace the recorded distribution with a one-hot label.
 %
-Sampling determines the next prefix but does not reduce the recorded target
-to the sampled token.
-%
-The neural decoder learns these prefix--target pairs; its predictions do not
-select the training prefixes.%
+Thus, supervision covers all allowed next tokens at the sampled prefixes,
+not every possible prefix or every complete \SMILES string.
+The neural decoder learns from these prefix--distribution pairs; its own
+predictions do not select the training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
 
 For ethanol (\Fig{f:ethanol}), three of the four strings start with \tokenbox{\smiles{C}}
 and one with \tokenbox{\smiles{O}}.
 %
-Equal weights on complete strings would give initial probabilities
-$3/4$ and $1/4$; our next-token rule gives $1/2$ to each.
+Sampling the complete strings with equal probability would give initial
+next-token probabilities $3/4$ and $1/4$; our next-token rule gives $1/2$ to each.
 %
-After \tokenbox{\smiles{C}}, the choices are \tokenbox{\smiles{(}}
-and \tokenbox{\smiles{C}}, again equally weighted.
+After \tokenbox{\smiles{C}}, the allowed next tokens are \tokenbox{\smiles{(}}
+and \tokenbox{\smiles{C}}, again with equal target probability.
 %
 Equal next-token probabilities thus do not make complete strings equally likely.
 
@@ -680,7 +687,7 @@ Equal next-token probabilities thus do not make complete strings equally likely.
     \medskip
     \begin{tabular}{@{}lccc@{}}
         \toprule
-        Prefix & Next tokens & Local weights & Equal string weights \\
+        Prefix & Next tokens & \shortstack{Uniform next-token\\probabilities} & \shortstack{Uniform whole-string\\sampling} \\
         \midrule
         Empty
         & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
@@ -694,16 +701,17 @@ Equal next-token probabilities thus do not make complete strings equally likely.
         Four \texttt{grimace-py} serializations of ethanol, with
         hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
         Each box contains one token.
-        Probabilities follow the token order shown.
-        The last column weights the four complete strings equally.
+        Both probability columns describe the next tokens in the order shown.
+        The last column gives the probabilities induced by sampling the four
+        complete strings equally.
     }
     \label{f:ethanol}
 \end{figure}
 
-During training, the known molecule determines the writer's next-token choices.
-%
-At inference, the decoder samples \SMILES tokens conditioned on \NMR
-peaks and an atom inventory, without access to the reference writer's choices.%
+During training, the reference molecule determines the \GRIMACE writer's
+allowed next tokens. At inference, the neural decoder instead predicts
+next-token probabilities from the generated \SMILES prefix, \NMR peaks and
+atom inventory, without access to those reference-specific choices.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
 
 \section{Magnet-CHF}
@@ -718,7 +726,8 @@ counts by element, isotope and formal charge. We call this the
 \NMR-conditioned branch; its inputs include both peak lists and the atom inventory.
 %
 During training, we evaluate the decoder separately on each encoder's
-feature table, using identical reference-derived prefixes and \GRIMACE targets.
+feature table, using identical reference-derived \SMILES prefixes and
+next-token target distributions from \GRIMACE.
 %
 The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
@@ -1006,7 +1015,7 @@ The output projection uses the token-embedding matrix to score all 306 vocabular
 entries, including sequence markers.
 %
 A fixed mask suppresses input-only markers, such as the beginning and padding
-markers; softmax then gives the next-token distribution.%
+markers; softmax then gives the model's next-token probability distribution.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
 
 % Keep both architecture panels together, but allow surrounding text to flow.
@@ -1031,9 +1040,10 @@ markers; softmax then gives the next-token distribution.%
   \caption{%
     Magnet-CHF architecture.
     The reference-graph and \NMR-conditioned branches train one shared
-    decoder in separate passes, using identical reference prefixes and
-    next-token target distributions. Repeated dashed input boxes denote the same supervision;
-    the arrowless bracket denotes shared parameters, not feature exchange.
+    decoder in separate passes, using identical reference-derived \SMILES
+    prefixes and next-token target distributions. Repeated dashed input boxes
+    denote the same supervision; the arrowless bracket denotes shared
+    parameters, not feature exchange.
     \SIGReg acts separately on each encoder's features.
     Inference uses peak lists and a supplied atom inventory, without
     a reference graph or \GRIMACE targets.
@@ -1049,54 +1059,56 @@ markers; softmax then gives the next-token distribution.%
 \subsubsection{GRIMACE-supervised objective}
 
 Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
-including the end-token, separately from the writer's \SMILES tokens.%
+including the end-token, separately from the \GRIMACE writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
-We train with teacher forcing: the decoder receives reference-derived prefixes,
-and we compare its prediction at each position with the \GRIMACE target
-for the following token.
+We train with teacher forcing: the decoder receives reference-derived
+\SMILES prefixes rather than its own generated tokens. At each supervised
+position, we compare its predicted next-token distribution with the
+\GRIMACE next-token target distribution.
 %
 A beginning marker supplies the context for the first prediction.
 %
-For completed writer sequences, we add an end-token target with probability one;
-for truncated sequences, we retain their recorded targets without adding an
-end-token target.
+For completed \GRIMACE sequences, the final target assigns probability one
+to the end-token. For truncated sequences, we retain the recorded next-token
+targets without adding an end-token target.
 %
 We exclude padding positions from the loss.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
 
 The decoder loss is the sum of target-to-prediction \KL divergence and
-\emph{off-support mass}, the predicted probability assigned to tokens absent
-from the target.
+\emph{off-support mass}: the total predicted probability assigned to tokens
+with zero target probability at the current prefix.
 %
-For the initial ethanol target, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
-each have probability 0.5.
+For ethanol's empty \SMILES prefix, the target assigns probability 0.5
+each to \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}.
 %
-Predictions of 0.4 and 0.4 leave off-support mass 0.2; predictions of 0.9 and 0.1
-have zero off-support mass but nonzero \KL divergence.%
+Predicted probabilities of 0.4 and 0.4 leave off-support mass 0.2;
+probabilities of 0.9 and 0.1 have zero off-support mass but nonzero
+\KL divergence.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
 %
 \KL already penalizes off-support probability; the additional term strengthens
 this penalty.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
 %
-For each encoder pass, we average both terms over supervised positions
-in the batch and add them with equal weights.
+For each encoder pass, we average both terms over supervised token positions
+in the batch and add them with equal loss coefficients.
 %
 We also weight graph-conditioned and \NMR-conditioned decoder losses equally.
 %
-The uniform target weights, additional off-support penalty and loss
-balance are experimental choices; their independent benefits have not
-been established.%
+Equal target probabilities, the additional off-support penalty and the
+coefficients combining the losses are experimental choices; their
+independent benefits have not been established.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
-\TODO{Experiment: compare full-distribution and matched sampled one-hot targets on identical prefixes, with the off-support penalty disabled and training exposure, seeds and candidate budgets controlled.}
+\TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
 
 \subsubsection{Structural reference and regularization}
 
 The graph branch trains the shared decoder to reconstruct reference
 molecules from connectivity. The \NMR-conditioned branch uses the
-same token targets without that connectivity.
+same next-token target distributions without that connectivity.
 %
 A common decoder is a deliberate means of providing the same generation
 task to both encoders. Whether the auxiliary graph-conditioned route
@@ -1135,11 +1147,11 @@ records and successful molecular-structure preprocessing. Thus, 20\% and
 50\% refer to the training partition before those filters, not to fractions
 of the eligible population.
 
-Each continuation started from the preceding model weights with a new
-optimizer. The final checkpoint therefore retains training from the
-full eligible population, not just its final subset. The final stage
-used \about{\SI{410}{\k}} training and \about{\SI{100}{\k}} validation
-molecular examples in one epoch.%
+Each resumed training stage started from the preceding model weights with
+a new optimizer. The final checkpoint therefore descends from weights
+trained on the full eligible population, not just its final subset.
+The final stage used \about{\SI{410}{\k}} training and
+\about{\SI{100}{\k}} validation molecular examples in one epoch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
 %
 These are per-epoch counts, not the total number of distinct molecules
@@ -1154,13 +1166,15 @@ The \SIGReg penalties for the graph and spectral branches had weights
 molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 %
-Each example contributes one writer trajectory capped at 255 tokens,
-with truncated sequences lacking an end-token target.
+Each molecular example supplies one sampled sequence of \GRIMACE token
+choices, capped at 255 tokens. This sequence provides multiple supervised
+token positions for both conditioning branches; truncated sequences have
+no end-token target.
 %
 The length cap limits this training run; it does not establish which
 sequence length is adequate for larger or more complex molecules.
 %
-The final continuation used Muon for selected matrix parameters and
+The final training stage used Muon for selected matrix parameters and
 AdamW for the remainder; exact optimizer settings are retained in the
 resolved release configuration.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
@@ -1171,7 +1185,7 @@ resolved release configuration.%
 
 Inference combines encoded peak annotations with the supplied atom
 inventory and samples \SMILES tokens autoregressively: each token extends
-the prefix for the next prediction.
+the generated prefix used for the next prediction.
 %
 Generation starts with the beginning marker and stops at the end-token or
 length limit. We record sequences that reach the limit without an end-token
@@ -1284,14 +1298,15 @@ when generated candidates carry stereochemical notation.%
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
 the reference-graph and \NMR-conditioned branches on reference-derived
-prefixes.
+\SMILES prefixes.
 %
 Epoch summaries average batch-level position means weighted by the number
 of molecules, rather than pooling all token positions.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-For validation, we fix the source spectra but resample writer trajectories;
-these metrics measure continuation prediction, not free-generation recovery.
+For validation, we fix the selected spectrum records but resample the
+\GRIMACE token sequences. These metrics measure next-token prediction
+at reference-derived prefixes, not recovery during autoregressive generation.
 
 \paragraph*{Free generation and recovery.}
 For each molecule, both routes generate ten candidates using the same
@@ -1358,8 +1373,8 @@ The \NMR-conditioned values were \num{0.1489} and \num{0.0617},
 respectively.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
-Both measurements use prefixes drawn from reference \GRIMACE trajectories,
-not freely generated continuations.
+Both measurements use prefixes from sampled \GRIMACE token sequences
+for the reference structures, not prefixes generated by the neural decoder.
 \subsubsection{Free generation and molecular recovery}
 
 In the ten-candidate generation audits, the \NMR-conditioned branch
@@ -1446,22 +1461,25 @@ panel selection.%
 
 \subsection{Open scientific questions}
 \paragraph*{What does distributional next-token supervision contribute?}
-One-hot supervision treats only the sampled next token as the training label.
+One-hot supervision assigns the next-token label to the one token sampled
+at that reference-derived \SMILES prefix.
 %
-At a fixed reference-derived prefix, full-distribution and sampled
-one-hot cross-entropy objectives have the same expected gradient when the
-one-hot token is sampled from that prefix's next-token target distribution.
+At a fixed prefix, cross-entropy with the complete next-token target
+distribution has the same expected gradient as cross-entropy with a one-hot
+label sampled from that distribution.
 %
-Using the full distribution removes this conditional target-sampling
+Using the complete distribution removes this conditional label-sampling
 variance, not variation due to sampled prefixes or training runs.
 %
-A fair comparison must treat the additional off-support penalty separately:
-if its support were defined by one sampled token, it would penalize
-other correct continuations.
+The additional off-support penalty must be treated separately. Defining
+its allowed tokens by one sampled label would penalize other next tokens
+that can also continue to the reference molecule.
 %
-Does supervising all alternatives improve learning efficiency or recovery
-at a controlled training budget, relative to one-hot supervision on the
-same sampled prefixes?
+Does supervising all allowed next tokens at the sampled prefixes improve
+recovery or learning efficiency compared with sampled one-hot labels?
+A comparison must state its budget in molecular examples, supervised token
+positions, optimizer updates or elapsed time; equal exposure and equal
+computational cost answer different questions.
 %
 Does the additional off-support penalty improve recovery beyond \KL supervision alone?
 \paragraph*{Does the graph reconstruction route help the \NMR encoder?}
@@ -1520,12 +1538,13 @@ pairs; it would not quantify the population-wide improvement from training
 with peaks. That broader claim would require a matched comparison against
 training with only the atom inventory.
 %
-Matched one-hot versus distributional-target training would test the
-benefit of \GRIMACE supervision. Spectral-only versus joint training
-remains a separate question about the graph route's contribution.
+Comparing complete next-token distributions with sampled one-hot labels
+on the same \SMILES prefixes would test the benefit of distributional
+\GRIMACE supervision. Spectral-only versus joint training remains a
+separate question about the graph route's contribution.
 
-Teacher-forced validation measures predictions on reference-derived
-\GRIMACE prefixes, not molecular identity in free generation.
+Teacher-forced validation measures next-token predictions at reference-derived
+\SMILES prefixes, not molecular identity during autoregressive generation.
 %
 The completion-gated per-draw graph self-recovery and per-reference
 ten-candidate any-hit measures have different denominators and
@@ -1616,8 +1635,9 @@ principles. It learns from extracted peak annotations and reference-derived
 atom inventories, pairs spectra by molecular identity, and generates a
 fixed-size pool without molecule-specific validity constraints.
 Its architecture, loss weights and sequence limits have not been shown
-to be optimal. In particular, a molecularly faithful training target
-does not guarantee chemically valid inference.
+to be optimal. In particular, restricting the training target to
+continuations of the reference molecule does not guarantee that the
+neural decoder generates chemically valid molecules at inference.
 
 For structure elucidation of an unknown sample, a desirable workflow
 would use only reported or independently inferred composition information,
