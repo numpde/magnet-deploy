@@ -1,0 +1,46 @@
+{
+  "format": "magnet-chf.nmrexp-source-manifest.v2",
+  "git": {
+    "analysis_source_sha256": "20b04d55aa467a514d8faf5fa55bad0765496ddc05531fc33af19afa5c998427",
+    "commit": "1a6be120b4963f86c6075b035e7a937a6387bea4",
+    "short": "1a6be120b",
+    "tracked_dirty": false,
+    "tracked_status": []
+  },
+  "inputs": {
+    "grouped_parquet": {
+      "bytes": 212889115,
+      "path": "/home/ra/repos/magnet/src/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/by_smiles.parquet",
+      "sha256": "77049b17339557979e13fc05f31a3c41311737db81b1e03b2008cc33e30aab49"
+    },
+    "nucleus_vocabulary": {
+      "bytes": 526,
+      "path": "/home/ra/repos/magnet/src/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json",
+      "sha256": "8e5b62b2eb746606423782b3d3be4c0bc33010d1df0beafe48a1dd56557ddb1b"
+    },
+    "original_parquet": {
+      "bytes": 661259287,
+      "path": "/home/ra/Datasets/2026-NMRexp/NMRexp_10to24_1_1004.parquet",
+      "sha256": "f438d0052f3b36594e35f7141257b1533be2ec5f1680019e62ee556964281b7d"
+    },
+    "parser_metadata": {
+      "bytes": 3201,
+      "path": "/home/ra/repos/magnet/src/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/meta.json",
+      "sha256": "07862039e573f16b8ebf0d6a2654b0df423d74c8e59e3f0fc300f4bf311e90de"
+    }
+  },
+  "outputs": {
+    "config.yaml": {
+      "bytes": 25629,
+      "sha256": "112f8552670dfb474b0fb83888360702bf46ba4192eb054b5bc6705a14c1f718"
+    },
+    "snapshot.json": {
+      "bytes": 16323,
+      "sha256": "4bf943328070e9fa38b2c50a373c793a00b0fd5386ecfe625dda909ba5a38996"
+    }
+  },
+  "script": {
+    "path": "docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot.py",
+    "sha256": "5e6680d3d49b7e58773fd6bab0553d910c3df7523b6d933de8928a7c401cd1ca"
+  }
+}
