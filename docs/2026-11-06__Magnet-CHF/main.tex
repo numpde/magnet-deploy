@@ -48,15 +48,16 @@
   In a separate graph-conditioned pass, we train the same decoder
   to reconstruct reference molecules.
   %
-  With ten sampled candidates per molecule, the peak-and-inventory route
+  With ten sampled candidates per molecule, the \NMR-conditioned branch
   exactly recovered 64/128 references (\SI{50.0}{\percent}) in the \NMRexp
   test panel and 33/128 (\SI{25.8}{\percent}) in a selected external NMRBank panel.
   %
   The panels differ in their selection criteria, and we derived the atom
   inventories from their reference structures.
   %
-  These measurements characterize prepared-input model generation, not the
-  accuracy of free-text interpretation or the end-to-end service.
+  These measurements evaluate generation from reported peak annotations
+  and reference-derived atom inventories, not the accuracy of free-text
+  interpretation or the end-to-end service.
 \end{abstract}
 
 {\footnotesize
@@ -139,8 +140,8 @@ atom inventory.
 %
 The C, H and F in its name refer to carbon-13, proton and formula-derived
 composition. The network receives an atom inventory rather than a
-molecular-formula field; in the evaluation, we derived this inventory
-from reference structures, including formal-charge identities that
+molecular-formula field; in the evaluation, we derived this atom inventory
+from reference structures, including a formal-charge breakdown that
 the formula alone does not determine.
 %
 During training, the \GRIMACE writer~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}
@@ -160,7 +161,7 @@ Magnet-CHF is one implementation of a broader approach: learning
 \NMR-conditioned molecular generation from alternative \SMILES
 continuations that preserve molecular identity.
 %
-Its shared-decoder architecture, reference-derived inventory inputs,
+Its shared-decoder architecture, reference-derived atom inventories,
 staged training schedule and vocabulary-masked sampling characterize
 this checkpoint, not an established optimal realization.
 %
@@ -174,8 +175,8 @@ Among ten sampled candidates per molecule, the model recovered
 64/128 and 33/128 references exactly, respectively; the panels have
 different selection rules.
 %
-The evaluations used reference-derived atom inventories and prepared
-peak annotations; they did not measure the Hub's free-text interpretation
+The evaluations used reported peak annotations and reference-derived
+atom inventories; they did not measure the Hub's free-text interpretation
 or end-to-end service accuracy.
 %
 The contributions are distinct: the Hub exposes independently implemented
@@ -185,9 +186,9 @@ here the writer obtains alternatives directly from the molecular graph,
 and Magnet-CHF trains a shared decoder with uniform distinct-token targets.
 %
 We report quantitative results only for Magnet-CHF: teacher-forced
-prediction metrics and prepared-input molecular recovery. These results
-do not establish a gain from the training choices or end-to-end scientific
-accuracy of the Hub.
+prediction metrics and molecular recovery from supplied peak lists and
+atom inventories. These results do not establish a gain from the training
+choices or end-to-end scientific accuracy of the Hub.
 
 \section{NMR Hub}
 \label{s:platform}
@@ -342,7 +343,7 @@ establish equivalent validation or rights to redistribute model artifacts.
     and proton (\IH) input; CHF additionally includes carbon-13 (\IC).
     For Magnet-CHF, the service converts supplied
     formula information into an atom inventory, while the reported evaluation
-    uses reference-derived identities by element, isotope and formal charge.
+    uses atom counts by element, isotope and formal charge derived from reference structures.
     Availability depends on Project access and operating providers.
     Licence evidence concerns inspected upstream software and artifact
     declarations; it is not a licence for independently authored provider
@@ -499,7 +500,8 @@ treatment before they can be used as established input facts.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
 The recovery experiments in \S\ref{s:results} bypassed the deployed
-text-interpretation step and used reference-derived model inputs;
+text-interpretation step and used reported \NMR peak annotations with
+atom inventories constructed from the reference structures;
 they therefore do not measure end-to-end service accuracy.
 
 Different providers also return different kinds of evidence.
@@ -698,8 +700,8 @@ Equal next-token probabilities thus do not make complete strings equally likely.
 
 During training, the known molecule determines the writer's next-token choices.
 %
-At inference, the decoder samples \SMILES tokens from peak-and-inventory
-conditioning, without access to the reference writer's choices.%
+At inference, the decoder samples \SMILES tokens conditioned on \NMR
+peaks and an atom inventory, without access to the reference writer's choices.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
 
 \section{Magnet-CHF}
@@ -708,10 +710,10 @@ conditioning, without access to the reference writer's choices.%
 Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
 a prefix and encoder features.
 %
-One encoder processes the reference molecular graph. The other route
+One encoder processes the reference molecular graph. The other branch
 combines \IH and \IC \NMR peak features with an atom inventory containing
-element, isotope and formal-charge identities. We call this the
-peak-and-inventory route.
+counts by element, isotope and formal charge. We call this the
+\NMR-conditioned branch; its inputs include both peak lists and the atom inventory.
 %
 During training, we evaluate the decoder separately on each encoder's
 feature table, using identical reference-derived prefixes and \GRIMACE targets.
@@ -822,20 +824,20 @@ We derive the atom inventory from the known structure during training
 and evaluation. It counts atoms by element, isotope and formal charge,
 but contains no connectivity or attached ordinary-hydrogen counts.
 %
-This supplies more information than a molecular formula and net charge,
-which do not generally determine the formal charges of individual atoms.
-In the evaluation panels, 8/128 \NMRexp and 10/128 NMRBank inventories
+The reference-derived atom inventory includes a formal-charge breakdown
+that a molecular formula and net charge do not generally determine.
+In the evaluation panels, 8/128 \NMRexp and 10/128 NMRBank atom inventories
 contain at least one atom with a nonzero formal charge.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
-For an unknown compound, the inventory must instead be supplied or
+For an unknown compound, the atom inventory must instead be supplied or
 constructed from available composition and charge information; the model
-does not infer it. We have not yet measured recovery when the inventory
+does not infer it. We have not yet measured recovery when the atom inventory
 is restricted to information available from the formula and reported
 charge evidence.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
-\TODO{Experiment: repeat both panels with inventories constructible from reported formulas and charge evidence; hold the model, peaks and decoding fixed, and report failures by charge ambiguity.}
+\TODO{Experiment: repeat both panels with atom inventories constructible from reported formulas and charge evidence; hold the model, peaks and decoding fixed, and report failures by charge ambiguity.}
 
 \subsubsection{Peak features and numerical preprocessing}
 
@@ -929,8 +931,9 @@ formal-charge and slot embeddings; the slots attend to the contextual
 peak table.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
 %
-We randomly order inventory atoms during training and sort them by identity
-at evaluation; slots beyond the inventory retain learned slot embeddings.
+We randomly order the atoms represented in the atom inventory during training
+and sort them by element, isotope and formal charge at evaluation;
+slots not initialized from these atoms retain learned slot embeddings.
 %
 Four transformer blocks apply slot self-attention, cross-attention to the peak
 table and a feed-forward update.%
@@ -1016,7 +1019,7 @@ markers; softmax then gives the next-token distribution.%
 
   \caption{%
     Magnet-CHF architecture.
-    The reference-graph and peak-and-inventory routes train one shared
+    The reference-graph and \NMR-conditioned branches train one shared
     decoder in separate passes, using identical reference prefixes and
     next-token target distributions. Repeated dashed input boxes denote the same supervision;
     the arrowless bracket denotes shared parameters, not feature exchange.
@@ -1081,12 +1084,12 @@ been established.%
 \subsubsection{Structural reference and regularization}
 
 The graph branch trains the shared decoder to reconstruct reference
-molecules from connectivity. The peak-and-inventory branch uses the
+molecules from connectivity. The \NMR-conditioned branch uses the
 same token targets without that connectivity.
 %
 A common decoder is a deliberate means of providing the same generation
 task to both encoders. Whether the auxiliary graph-conditioned route
-improves the spectral route remains untested against a matched single-route
+improves the \NMR-conditioned branch remains untested against a matched single-route
 model.
 
 Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA}, the two branches share
@@ -1203,9 +1206,9 @@ our diagnostic instead tests molecular identity during free generation.
 Whether this predicts \NMR recovery or membership in the training distribution
 remains an empirical question.
 %
-Recovery from the reference graph but not from the peak-and-inventory
-input shows that the decoder can generate the molecule with graph-derived
-conditioning; it does not identify the cause of failure in the other route.
+Recovery from the reference graph but not from \NMR peaks and an atom
+inventory shows that the decoder can generate the molecule with graph-derived
+conditioning; it does not identify the cause of failure in the other branch.
 %
 The paired-generation audit enables this comparison using the same reference
 molecules, decoder settings and per-molecule seeds for both encoder routes.%
@@ -1263,7 +1266,7 @@ when generated candidates carry stereochemical notation.%
 
 \paragraph*{Teacher-forced prediction.}
 Validation measures \KL divergence and off-support mass separately for
-the reference-graph and peak-and-inventory routes on reference-derived
+the reference-graph and \NMR-conditioned branches on reference-derived
 prefixes.
 %
 Epoch summaries average batch-level position means weighted by the number
@@ -1282,7 +1285,7 @@ Sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
 or beam search, and a limit of 96 generated tokens.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
 %
-The peak-and-inventory route receives the selected peak annotations
+The \NMR-conditioned branch receives the selected peak annotations
 and the reference-derived atom inventory, but no connectivity; the graph
 route receives the full reference molecular graph.
 %
@@ -1300,7 +1303,7 @@ historical candidate order.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 
-\TODO{Experiment: evaluate held-out constitutional-isomer pairs sharing identical encoded atom inventories with the frozen checkpoint. Supply each isomer's \IH/\IC peak evidence in turn, hold the inventory, model, decoding seeds and candidate budget fixed, and measure whether candidate frequencies shift toward the structure matching the peaks. Report both pairwise discrimination and recovery, including pairs with no matching draws.}
+\TODO{Experiment: evaluate held-out constitutional-isomer pairs sharing identical encoded atom inventories with the frozen checkpoint. Supply each isomer's \IH/\IC peak evidence in turn, hold the atom inventory, model, decoding seeds and candidate budget fixed, and measure whether candidate frequencies shift toward the structure matching the peaks. Report both pairwise discrimination and recovery, including pairs with no matching draws.}
 
 Candidate-set recovery is the fraction of panel molecules with at least
 one matching candidate among ten draws, not the fraction of matching draws.
@@ -1342,7 +1345,7 @@ Both measurements use prefixes drawn from reference \GRIMACE trajectories,
 not freely generated continuations.
 \subsubsection{Free generation and molecular recovery}
 
-In the ten-candidate generation audits, the peak-and-inventory route
+In the ten-candidate generation audits, the \NMR-conditioned branch
 recovered half the \NMRexp test panel by exact molecular identity,
 compared with about one quarter of the selected external NMRBank panel
 (\Tab{t:recovery}).
@@ -1363,7 +1366,7 @@ either criterion.%
 These graph-conditioned candidate-set outcomes are not independent
 \NMR structure elucidation.
 %
-Within ten draws, the spectral route recovered three \NMRexp references
+Within ten draws, the \NMR-conditioned branch recovered three \NMRexp references
 that the graph route missed; higher aggregate graph recovery
 is not a per-molecule upper bound.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
@@ -1384,17 +1387,17 @@ This differs from the per-molecule ten-candidate any-hit measure
     \toprule
     Panel & Input & Exact recovery & Stereo ignored \\
     \midrule
-    \NMRexp test & Peaks + inventory & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+    \NMRexp test & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
                 & Graph & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
-    NMRBank & Peaks + inventory & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+    NMRBank & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
             & Graph & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
     \bottomrule
   \end{tabular}
   \caption{%
     Candidate-set recovery: molecules with at least one matching result
     among ten sampled outputs (128 molecules per panel).
-    The peak-and-inventory route uses selected annotations and a
-    reference-derived atom inventory with atom-level charge identities;
+    The \NMR-conditioned branch uses reported peak annotations and a
+    reference-derived atom inventory with counts by formal charge;
     the graph route receives the
     complete reference graph and is a reconstruction reference,
     not independent NMR elucidation.
@@ -1408,7 +1411,7 @@ ranking for $k<10$, so we withhold those order-dependent recovery figures.
 %
 The ten-candidate any-hit rates in \Tab{t:recovery} do not depend on rank.
 %
-Among the \num{1280} peak-and-inventory candidate slots in each panel,
+Among the \num{1280} \NMR-conditioned candidate slots in each panel,
 \num{1222} (\SI{95.5}{\percent}) and \num{1116}
 (\SI{87.2}{\percent}) parsed as molecules; \num{1279} per panel
 included an end-token.
@@ -1416,7 +1419,7 @@ included an end-token.
 All matching candidates terminated.
 %
 Descriptive 95\% Wilson intervals for exact ten-candidate
-peak-and-inventory recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
+\NMR-conditioned recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
 \SIrange{19.0}{34.0}{\percent} on NMRBank.
 %
 These intervals describe nominal finite-panel precision, not
@@ -1481,8 +1484,8 @@ selection or other methods evaluated on those same samples?
 
 \subsection{Interpretation of molecular recovery}
 
-The paired audit compares reference-graph and peak-and-inventory
-conditioning of the same decoder. The graph route receives reference
+The paired audit compares reference-graph and \NMR-conditioned
+branches of the same decoder. The graph route receives reference
 connectivity and recovers more molecules overall (\Tab{t:recovery});
 it is a reconstruction reference, not independent \NMR elucidation.
 %
@@ -1497,8 +1500,8 @@ the same structure regardless of spectrum.
 %
 Such a result would demonstrate spectral discrimination within the tested
 pairs; it would not quantify the population-wide improvement from training
-with peaks. That broader claim would require a matched inventory-only
-training comparison.
+with peaks. That broader claim would require a matched comparison against
+training with only the atom inventory.
 %
 Matched one-hot versus distributional-target training would test the
 benefit of \GRIMACE supervision. Spectral-only versus joint training
@@ -1514,13 +1517,14 @@ termination rules (\S\ref{s:self-recovery}; \S\ref{s:evaluation}).
 All archived matching candidates happened to terminate, although the
 any-hit rule did not require termination.
 
-The peak-and-inventory evaluations used reference-derived element,
-isotope and formal-charge identities (\S\ref{s:nmr}), not merely
-a molecular formula.
+The \NMR-conditioned evaluations used atom inventories constructed from
+reference structures, with counts by element, isotope and formal charge
+(\S\ref{s:nmr}), not merely a molecular formula.
 %
-Nonzero atomic charge identities occur in 8/128 \NMRexp and 10/128
-NMRBank references, including charge-separated structures. The deployed
-text interpreter does not infer unreported atomic charges.
+Atom inventories containing atoms with nonzero formal charges occur in
+8/128 \NMRexp and 10/128 NMRBank references, including charge-separated
+structures. The deployed text interpreter does not infer unreported
+atomic formal charges.
 We have not measured the effect of this input difference on recovery.
 %
 The external NMRBank panel has different eligibility criteria, so
@@ -1567,17 +1571,17 @@ scores do not share a calibrated interpretation.
 The deployed Magnet-CHF provider also interprets free-form requests
 before constructing the model input.
 %
-By contrast, our recovery experiments used prepared, reference-derived
-inputs and did not measure interpretation errors, end-to-end service
-reliability or user-facing effectiveness.
+By contrast, our recovery experiments used reported \NMR peak annotations
+and reference-derived atom inventories. They did not measure interpretation
+errors, end-to-end service reliability or user-facing effectiveness.
 %
 Similarly, exposing multiple providers permits comparison of their
 outputs but does not itself implement or validate a consensus method.
 %
 The present evidence therefore concerns a common execution interface
-and a separately evaluated, inventory-conditioned molecular generator;
-the scientific accuracy of the entire submission-to-result workflow
-remains an independent evaluation task.
+and a separately evaluated molecular generator conditioned on \NMR peaks
+and an atom inventory; the scientific accuracy of the entire
+submission-to-result workflow remains an independent evaluation task.
 
 \subsection{Toward reliable molecular structure elucidation}
 \label{s:outlook}
@@ -1652,7 +1656,7 @@ statistics without recomputing RDKit molecular identities.%
 A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
 the two original JSON report blobs in \NMRexp/NMRBank order,
 checks their Git blob identities, and recounts the recorded
-ten-candidate hit flags, per-draw matches, validity, inventory and
+ten-candidate hit flags, per-draw matches, validity, atom-inventory and
 uncertainty statistics.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L59}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
