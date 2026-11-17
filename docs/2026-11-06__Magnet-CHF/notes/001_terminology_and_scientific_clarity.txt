@@ -7,7 +7,42 @@ Branch: docs
 Reviewed revision: 65052866b94e757de5d20d5d49c0427712cc8662
 Reviewed manuscript: docs/2026-11-06__Magnet-CHF/main.tex
 Manuscript Git blob: 6b5ea306f224b00beffa82c44d21944147cfcf7a
-Status: Proposed editorial changes; not applied to the manuscript or figures.
+Status: Partly applied on docs; source decisions and PDF exports remain open.
+
+Implementation progress
+-----------------------
+
+The reviewed revision and its 77 findings below are a historical audit,
+not a statement that today's manuscript still has all those problems.
+The original findings are retained so each can be checked against its
+source and corresponding implementation commit.
+
+Manuscript editorial passes addressing items 01-64:
+edf1da9, eb7060a, fb6cae9, 0a5e5cb, 81213e0 (2026-11-17).
+These passes clarify terminology and metric definitions; they do not
+establish unperformed experiments or resolve source-dependent facts.
+
+Subsequent small commits on docs:
+  39e405e  Items 65-68: Hub terms and client-facing API.
+  3b50124  Items 69-70: Upload operations and result acceptance.
+  34bd4d5  Items 71-72: Provider composition and licence evidence.
+  cb15898  Items 73-75: Source revisions and preserved records.
+  f65ed2d  Items 76-77: Distinct hashes and recount verification levels.
+  d91ba57  Inference SVG: atom-inventory label and tooltip.
+  98f79fa  Training SVG: next-token target ports and tooltips.
+
+Open gates:
+- Confirm remaining source-dependent definitions, including hydrogen
+  representation (11) and the precise retraction criterion (24).
+- State experimental comparison design where still undecided, including
+  matched exposure, training-population membership, isomer inputs and
+  composition-only baselines (22, 23, 49, 62, 64).
+- Regenerate architecture-training.pdf and architecture-inference.pdf
+  from the revised SVG sources. The manuscript includes these PDF
+  exports, so its rendered figures do not yet show the SVG corrections.
+- Compile and inspect the full paper. No independent RDKit identity
+  recomputation, model experiment or complete PDF build is established
+  by the editorial commits above.
 
 Purpose and scope
 -----------------
