@@ -17,7 +17,7 @@ figures: $(FIGURE_PDFS)
 $(FIGURE_PDFS): FORCE
 
 figures/%.pdf: figures/%.svg
-	inkscape "$<" --export-area-page --export-filename="$@"
+	inkscape "$$PWD/$<" --export-area-page --export-filename="$$PWD/$@"
 
 $(MANUSCRIPT_PDF): $(TEX_SOURCES) $(FIGURE_PDFS)
 	mkdir -p "$(@D)"
