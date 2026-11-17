@@ -6,7 +6,7 @@ Run without arguments in the existing Magnet environment:
 
 The original Parquet is identified by the parser's recorded source metadata;
 Magnet's Hydra config owns the parsed dataset, nuclei and molecular split.
-Output is a new E02 analysis/results/stats/nmrexp_snapshot/ run directory.
+Output: nmrexp_snapshot/<dataset>/<run>/<settings>/ beside this script.
 The snapshots contain excerpts of published records: review before sharing.
 """
 
@@ -217,10 +217,9 @@ def main() -> None:
         }.items()
     }
     git = git_metadata()
-    root = MAGNET_ROOT / "src/magnet/stairway/e_02_ch_nmrexp/analysis/results"
     out = prepare_analysis_out_dir(
-        out_root=root, out_dir=None, overwrite=False, family="stats",
-        script_name="nmrexp_snapshot", phase="source", overrides=["data=nmrexp-hc"],
+        out_root=SCRIPT.with_suffix(""), out_dir=None, overwrite=False,
+        family="", script_name="", phase="source", overrides=["data=nmrexp-hc"],
         git=git, data=data_metadata(cfg),
     )
     OmegaConf.save(config=cfg, f=out / "config.yaml", resolve=True)
