@@ -2,9 +2,10 @@
 % !TEX encoding = UTF-8 Unicode
 %
 % Magnet-CHF manuscript skeleton.
-% Build from this directory: latexmk -xelatex -outdir=out main.tex
-% Tracked vector PDFs accompany the editable SVGs; no shell escape is needed.
-% After editing an SVG, re-export the corresponding PDF with Inkscape.
+% Build in a contained Inkscape/XeLaTeX/Biber environment:
+% sh scripts/build_paper.sh
+% This refreshes both tracked PDF exports from the SVGs before compilation.
+% No LaTeX shell escape is needed.
 % Preamble: preamble.tex; bibliography: references.bib (Biber).
 %
 \documentclass[10pt,notitlepage,oneside,dvipsnames]{article}
