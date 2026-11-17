@@ -482,16 +482,23 @@ editing the description does not change it.%
 Clients can also select the provider set, manage attached Uploads,
 open or close the Job, and request cancellation or deletion.
 %
-Clients can create, describe, publish, finalize, list, download and delete
-Uploads through the appropriate API operations.
+Clients can create, describe, list, download and delete Uploads.
+The \emph{publish-capability} operation grants temporary permission to
+transfer file bytes directly to the separate Upload store. Here
+\enquote{publish} means issuing transfer access, not making a file public
+or confirming that its bytes have been transferred.
 %
-The API issues short-lived transfer capabilities; file bytes travel to
-the separate Upload store rather than through the API process.
+After transfer, a separate \emph{finalize} operation checks storage and,
+on success, records the byte count, checksum and finalization time.
+Completing a transfer does not finalize an Upload. These storage
+operations do not validate the file's scientific content.%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
 %
-After submission, an agent can inspect the Job, its provider execution
-attempts, their failures, and accepted results rather than assuming that
-request acceptance means scientific completion.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L686-L768}%
+After submission, a client can inspect provider execution attempts,
+including failures, and results accepted by the API. A recorded provider
+result is not independent verification of molecular identity or the
+scientific validity of that result.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
 \subsection{Input interpretation and combined workflows}
@@ -519,7 +526,7 @@ text-interpretation step and used reported \NMR peak annotations with
 atom inventories constructed from the reference structures;
 they therefore do not measure end-to-end service accuracy.
 
-Different providers also return different kinds of evidence.
+Different providers also return different kinds of scientific output.
 %
 The deployed Magnet-CHF provider reports token-derived scores for its
 generated candidates, but these are not calibrated probabilities of
@@ -1665,8 +1672,8 @@ The \NMR Hub exposes independently implemented methods through
 common project, job, upload, attempt and result interfaces
 (\S\ref{s:platform}).
 %
-The browser allows researchers to inspect the submitted materials and
-returned evidence; the API allows programmatic clients to orchestrate
+The browser allows researchers to inspect submitted materials and
+provider results; the API allows programmatic clients to orchestrate
 the same operations.
 %
 This shared interface does not make the underlying models
