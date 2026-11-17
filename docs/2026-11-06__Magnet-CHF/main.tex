@@ -115,14 +115,14 @@ NMRPeak also combines several analysis functions within one
 system~\cite{Xu-2026-CrossModalNMR}.
 %
 The Hub instead provides common job and result interfaces for methods
-implemented and operated as independent providers.
+run by separately implemented provider services.
 
 We present the \NMR Hub, which exposes these complementary analyses through
 a common service.
 %
 A web graphical user interface (GUI) supports human users;
-a signed HTTP application programming interface (API) supports
-programmatic clients, including software agents.
+an authenticated HTTP application programming interface (API) accepts
+digitally signed requests from programmatic clients, including agents.
 %
 Projects, uploaded experimental data, analysis Jobs, independent providers,
 execution attempts and returned results share one interface, while the
@@ -207,14 +207,19 @@ It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
 biomolecular NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
 %
-The service described here instead connects independently implemented
-computational molecular-analysis providers.
+The service described here instead connects providers: services that
+execute scientific methods. Separate providers need not produce
+statistically independent predictions.
 %
-Both access paths use the same Project-scoped analysis offerings,
-Jobs, Uploads, execution attempts and results.
+A Project groups analysis Jobs and uploaded files and controls access
+to analysis kinds, meaning types of scientific analysis.
+A Job records a request for an analysis kind and its fixed scientific
+specification. An Upload is a stored file that may be attached to a Job.
+An execution attempt records a provider's work on a Job, distinct from
+any scientific result it may report.
 %
-The API manages access and work records, while independently
-implemented providers perform the scientific calculations.%
+Both access paths expose these resources. The API manages access and
+work records; the providers perform the scientific calculations.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
 %
@@ -256,7 +261,7 @@ implemented providers perform the scientific calculations.%
 
     % Every row is 19 mm below the preceding one.
     \node[service] (api) at (0, -19mm) {
-      \textbf{Public \NMR API}\\
+      \textbf{Client-facing \NMR API}\\
       Projects, jobs, uploads, attempts and results
     };
     \node[service] (providers) at (0, -38mm) {
@@ -461,9 +466,9 @@ operation-specific schema views are linked from this discovery surface.%
 An operator-issued signing credential identifies the caller, while
 Project permissions determine which resources it may access.
 %
-The public API lets clients list accessible Projects, analysis kinds
-and provider offerings; read Project usage; create and inspect Jobs;
-and read execution attempts and analysis results.%
+Through the client-facing API, programmatic callers can list accessible
+Projects, analysis kinds and provider offerings; read Project usage;
+create and inspect Jobs; and read execution attempts and analysis results.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
 
 A new Job specifies a Project, an analysis kind, a scientific
@@ -489,14 +494,16 @@ request acceptance means scientific completion.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L686-L768}%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
-\subsection{Interpretation and combined workflows}
+\subsection{Input interpretation and combined workflows}
 
-Provider-specific instructions determine how text and files become
-scientific model inputs.
+Provider-specific instructions determine how submitted text and files
+become scientific model inputs.
 %
-For Magnet-CHF, a language-model interpreter constructs an atom
-inventory and two peak lists from submitted text, preserving unreported
-measurements as missing.
+For Magnet-CHF, \emph{input interpretation} means using a language model
+to convert submitted text into structured \IH/\IC peak lists and an atom
+inventory. Unreported measurements remain marked as missing.
+This conversion is neither peak-to-atom assignment nor molecular
+structure identification.
 %
 The input policy uses zero formal charge where no atom charge was
 reported; it does not infer the internal distribution of formal charges
@@ -1669,8 +1676,8 @@ In particular, a forward predictor, a generative structure model and
 an index-based elucidation method answer different questions, and their
 scores do not share a calibrated interpretation.
 
-The deployed Magnet-CHF provider also interprets free-form requests
-before constructing the model input.
+The deployed Magnet-CHF provider also converts submitted free-form
+text into structured model inputs before generation.
 %
 By contrast, our recovery experiments used reported \NMR peak annotations
 and reference-derived atom inventories. They did not measure interpretation
