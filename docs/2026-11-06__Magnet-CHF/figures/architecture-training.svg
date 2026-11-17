@@ -87,11 +87,11 @@
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
-      <title>Graph training target: sparse token probabilities and EOS supervision</title>
+      <title>Graph next-token target distribution: allowed token probabilities and terminal EOS supervision</title>
       <g id="graph-target-port">
         <rect id="graph-target-port-box" x="1080" y="230" width="160" height="64" class="box port"/>
-        <text id="graph-target-port-label-1" x="1160.0" y="256.0" class="center" style="font-size: 26px">Target</text>
-        <text id="graph-target-port-label-2" x="1160.0" y="284.0" class="center" style="font-size: 26px">distribution</text>
+        <text id="graph-target-port-label-1" x="1160.0" y="256.0" class="center" style="font-size: 26px">Next-token</text>
+        <text id="graph-target-port-label-2" x="1160.0" y="284.0" class="center" style="font-size: 26px">targets</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
@@ -177,11 +177,11 @@
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
-      <title>Spectral training target: sparse token probabilities and EOS supervision</title>
+      <title>Spectral next-token target distribution: allowed token probabilities and terminal EOS supervision</title>
       <g id="spectral-target-port">
         <rect id="spectral-target-port-box" x="1080" y="562" width="160" height="64" class="box port"/>
-        <text id="spectral-target-port-label-1" x="1160.0" y="588.0" class="center" style="font-size: 26px">Target</text>
-        <text id="spectral-target-port-label-2" x="1160.0" y="616.0" class="center" style="font-size: 26px">distribution</text>
+        <text id="spectral-target-port-label-1" x="1160.0" y="588.0" class="center" style="font-size: 26px">Next-token</text>
+        <text id="spectral-target-port-label-2" x="1160.0" y="616.0" class="center" style="font-size: 26px">targets</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
