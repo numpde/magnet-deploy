@@ -767,7 +767,9 @@ We split the molecular groups into approximately 80\% training, 10\%
 validation and 10\% test sets using a fixed hash of the canonical
 isomeric \SMILES. All records with the same \SMILES remain in the same
 set. \Tab{t:nmrexp-source} summarizes the source data and this split.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L109}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L184-L189}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
 
 \begin{table}[htbp]
@@ -1122,7 +1124,7 @@ optimizer. The final checkpoint therefore retains training from the
 full eligible population, not just its final subset. The final stage
 used \about{\SI{410}{\k}} training and \about{\SI{100}{\k}} validation
 examples in one epoch.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L309-L317}
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
 %
 These are per-epoch counts, not the total number of distinct molecules
 seen across all training stages.
