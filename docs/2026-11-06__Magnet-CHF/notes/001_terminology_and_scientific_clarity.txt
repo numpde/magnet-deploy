@@ -7,7 +7,7 @@ Branch: docs
 Reviewed revision: 65052866b94e757de5d20d5d49c0427712cc8662
 Reviewed manuscript: docs/2026-11-06__Magnet-CHF/main.tex
 Manuscript Git blob: 6b5ea306f224b00beffa82c44d21944147cfcf7a
-Status: Partly applied on docs; source decisions and PDF exports remain open.
+Status: Source-level clarification pass complete; rendered PDF qualification open.
 
 Implementation progress
 -----------------------
@@ -31,18 +31,31 @@ Subsequent small commits on docs:
   d91ba57  Inference SVG: atom-inventory label and tooltip.
   98f79fa  Training SVG: next-token target ports and tooltips.
 
-Open gates:
-- Confirm remaining source-dependent definitions, including hydrogen
-  representation (11) and the precise retraction criterion (24).
-- State experimental comparison design where still undecided, including
-  matched exposure, training-population membership, isomer inputs and
-  composition-only baselines (22, 23, 49, 62, 64).
+Source verification and clarification disposition (2026-11-18):
+- 7f1c8ff resolves item 11 with the pinned E02 RDKit hydrogen projection
+  and item 24 with NMRBank's source Retracted field and selection code.
+  The manuscript now cites those precise implementations.
+- The other wording and source-terminology findings (01-21, 25-48,
+  50-61, 63, 65-77) have been addressed in the manuscript or SVG
+  source commits listed above, without changing the archived results.
+- Items 22, 23, 49, 62 and 64 do not justify inventing an experimental
+  design: the manuscript distinguishes training-set inclusion from
+  structural similarity, names what comparisons must control, and
+  retains specific experimental questions/TODOs for later measurement.
+  The empirical choices and results are deferred, not silently resolved.
+- 53f35a4 adds scripts/build_paper.sh to regenerate both architecture
+  PDFs from SVG and compile with latexmk/XeLaTeX. Its build commands
+  passed a disposable fixture smoke test, not the actual manuscript.
+
+Outstanding artifact qualification:
 - Regenerate architecture-training.pdf and architecture-inference.pdf
-  from the revised SVG sources. The manuscript includes these PDF
-  exports, so its rendered figures do not yet show the SVG corrections.
-- Compile and inspect the full paper. No independent RDKit identity
-  recomputation, model experiment or complete PDF build is established
-  by the editorial commits above.
+  from the revised SVG sources, then inspect both exports.
+- Compile and inspect the complete Magnet-CHF PDF. The current tracked
+  figure PDFs still predate their corrected SVG sources; an unrun build
+  entrypoint is not a regenerated export.
+- Historical training reconstruction, independent RDKit identity
+  verification and experimental baselines remain separate scientific
+  reproduction work, not criteria for closing terminology Note 001.
 
 Purpose and scope
 -----------------
