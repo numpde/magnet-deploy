@@ -49,8 +49,9 @@
   In a separate graph-conditioned pass, we train the same decoder
   to reconstruct reference molecules.
   %
-  With ten sampled candidates per molecule, the \NMR-conditioned branch
-  exactly recovered 64/128 references (\SI{50.0}{\percent}) in the \NMRexp
+  Among ten generated candidates per molecule, the \NMR-conditioned branch
+  produced at least one match to the reference structure, including specified
+  stereochemistry, for 64/128 molecules (\SI{50.0}{\percent}) in the \NMRexp
   test panel and 33/128 (\SI{25.8}{\percent}) in a selected external NMRBank panel.
   %
   The panels differ in their selection criteria, and we derived the atom
@@ -175,9 +176,10 @@ for unknown samples require separate evaluation.
 We evaluated the retained checkpoint on separate 128-molecule
 \NMRexp test and external NMRBank panels.
 %
-Among ten sampled candidates per molecule, the model recovered
-64/128 and 33/128 references exactly, respectively; the panels have
-different selection rules.
+Among ten generated candidates per molecule, at least one matched the
+reference structure under the stereochemistry-sensitive comparison for
+64/128 and 33/128 molecules, respectively. The panels have different
+selection rules.
 %
 The evaluations used reported peak annotations and reference-derived
 atom inventories; they did not measure the Hub's free-text interpretation
@@ -853,7 +855,7 @@ is restricted to information available from the formula and reported
 charge evidence.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
-\TODO{Experiment: repeat both panels with atom inventories constructible from reported formulas and charge evidence; hold the model, peaks and decoding fixed, and report failures by charge ambiguity.}
+\TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 
 \subsubsection{Peak features and numerical preprocessing}
 
@@ -1067,7 +1069,9 @@ masking of padding rows and does not enforce molecular validity.%
     \enquote{Conditioning + decoder} includes the conditioning modules of
     \S\ref{s:decoder}. \enquote{Slot refinement} denotes updates of encoder
     feature vectors, not refinement of candidate molecular structures
-    (\S\ref{s:encoder-nmr}).
+    (\S\ref{s:encoder-nmr}). The inference loop stops after an end-token
+    or the generation-length limit; stopping alone does not establish a
+    valid or reference-matching structure.
   }
   \label{f:architecture}
 \end{figure}
@@ -1206,12 +1210,15 @@ resolved release configuration.%
 \subsubsection{Candidate generation}
 
 Inference combines encoded peak annotations with the supplied atom
-inventory and samples \SMILES tokens autoregressively: each token extends
-the generated prefix used for the next prediction.
+inventory and generates \SMILES autoregressively, without teacher forcing:
+each sampled token extends the generated prefix used for the next prediction.
+The input conditioning and decoding settings still restrict this process;
+it is not unconditional generation.
 %
-Generation starts with the beginning marker and stops at the end-token or
-length limit. We record sequences that reach the limit without an end-token
-as unfinished.%
+Generation starts with the beginning marker. A sequence either emits the
+end-token or reaches the length limit. We call the latter unfinished when
+no end-token was emitted. Completion, successful parsing and reference
+matching are recorded separately.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
 %
 The output-vocabulary restriction is independent of the molecule and
@@ -1220,48 +1227,53 @@ allowed by the \GRIMACE writer.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 %
 Neither the output-vocabulary restriction nor end-token termination
-establishes \SMILES validity or agreement with the atom inventory.
+establishes successful \SMILES parsing or agreement with the atom inventory.
 %
 Chemically constrained generation would have to use the evidence available
 for an unknown structure, not the reference-specific \GRIMACE writer.
 
-\subsubsection{Molecular self-recovery}
+\subsubsection{Per-draw molecular reconstruction}
 \label{s:self-recovery}
 
-To test graph-conditioned reconstruction independently of the spectral
-input, we encode each reference graph and sample the decoder without teacher
-forcing or molecule-specific next-token restrictions.
+To test reconstruction from known connectivity independently of \NMR
+input, we encode each reference molecular graph and generate \SMILES
+without teacher forcing or reference-specific next-token restrictions.
 %
-We define \emph{molecular self-recovery} as the fraction of draws
-that terminate, parse as valid molecules and match the reference under
-the specified molecular identity rule, for a fixed checkpoint and
-decoding policy.
+We define the \emph{per-draw graph-conditioned reconstruction rate} as
+the fraction of all generated sequences that emit the end-token, are
+successfully parsed by RDKit, and match the reference structure under
+the specified molecular comparison rule. The model parameters and
+decoding settings are held fixed.
 %
-Repeated draws count separately; invalid or unfinished outputs count as failures.
+Every generation attempt is in the denominator, including duplicates,
+parse failures and unfinished sequences. The latter two are failures,
+not exclusions from the denominator.
 %
-The comparison concerns molecular identity, not string equality:
+The comparison concerns molecular structures, not string equality:
 \smiles{CCO} reconstructed as \smiles{OCC} is a success.
 %
-Stereochemistry-sensitive and stereochemistry-ignored recovery are distinct measurements.
+We report comparisons retaining and ignoring stereochemistry separately.
 
-Per-draw self-recovery is a reconstruction diagnostic for a specified panel,
-checkpoint and sampling policy: it measures how often each reference is
-reproduced, rather than merely whether any of several attempts succeeds.
-The aggregate rate does not establish a boundary of reconstructible
-molecular space.
+This per-draw rate describes reconstruction for the specified evaluation
+molecules and decoding settings. It is not the fraction of molecules
+recovered in at least one of several attempts, and it does not establish
+which parts of molecular space are reconstructible in general.
 %
 Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
-our diagnostic instead tests molecular identity during free generation.
+our diagnostic instead compares molecular structures generated without
+teacher forcing.
 %
-Whether this predicts \NMR recovery or membership in the training distribution
-remains an empirical question.
+Whether this rate predicts recovery from \NMR, actual inclusion in the
+training set, or structural similarity to training molecules remains
+untested; these are distinct properties.
 %
-Recovery from the reference graph but not from \NMR peaks and an atom
-inventory shows that the decoder can generate the molecule with graph-derived
-conditioning; it does not identify the cause of failure in the other branch.
+Reconstruction from the reference molecular graph but not from \NMR
+peaks and an atom inventory shows that the decoder can generate the
+molecule with graph-derived conditioning. It does not identify the
+cause of failure in the other branch.
 %
-The paired-generation audit enables this comparison using the same reference
-molecules, decoder settings and per-molecule seeds for both encoder routes.%
+The two-branch generation comparison uses the same reference molecules,
+decoding settings and per-molecule seeds for both branches.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
 
 \subsubsection{Evaluation panels and metrics}
@@ -1309,128 +1321,140 @@ of source datasets or out-of-distribution generalization. Here, external
 identifies a different source dataset; the exclusions above define the
 specific overlap checks applied to the NMRBank panel.
 %
-Of the \num{128} selected \NMRexp references, \num{42} include
+Of the \num{128} selected \NMRexp reference structures, \num{42} include
 explicit stereochemical \SMILES notation; NMRBank selection excluded
-structures with such notation. This does not establish achirality,
-nor does it force exact and stereo-ignored comparisons to agree
-when generated candidates carry stereochemical notation.%
+structures with such notation. Missing notation does not establish
+achirality, nor must comparisons retaining and ignoring stereochemistry
+agree when generated candidates specify stereochemistry.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
-\paragraph*{Teacher-forced prediction.}
-Validation measures \KL divergence and off-support mass separately for
-the reference-graph and \NMR-conditioned branches on reference-derived
-\SMILES prefixes.
+\paragraph*{Validation-set next-token prediction.}
+On the validation set, we measure \KL divergence and off-support mass
+separately for the molecular-graph and \NMR-conditioned branches at
+reference-derived \SMILES prefixes.
 %
-Epoch summaries average batch-level position means weighted by the number
-of molecules, rather than pooling all token positions.%
+We first average each metric over supervised token positions within a
+batch. We then average the batch values, weighting each batch by its
+number of molecular examples. This is not a pooled average over all
+token positions or an average of separately computed per-molecule losses.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
 For validation, we fix the selected spectrum records but resample the
 \GRIMACE token sequences. These metrics measure next-token prediction
 at reference-derived prefixes, not recovery during autoregressive generation.
 
-\paragraph*{Free generation and recovery.}
-For each molecule, both routes generate ten candidates using the same
-per-molecule seed and decoding settings; their sampled token sequences
-need not coincide.
+\paragraph*{Autoregressive generation and recovery.}
+For each evaluation molecule, each branch generates ten \SMILES sequences.
+This budget includes repeated structures, parse failures and unfinished
+outputs, rather than guaranteeing ten distinct molecular candidates.
+Both branches use the same per-molecule seed and decoding settings;
+their generated token sequences need not coincide.
 %
-Sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
+Token sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
 or beam search, and a limit of 96 generated tokens.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
 %
-The \NMR-conditioned branch receives the selected peak annotations
-and the reference-derived atom inventory, but no connectivity; the graph
-route receives the full reference molecular graph.
+The \NMR-conditioned branch receives the selected peak annotations and
+the reference-derived atom inventory, but no reference connectivity.
+The molecular-graph branch receives the full reference molecular graph.
 %
-The historical reports store each ten-candidate pool in an intended
-likelihood ranking. The inspected scoring path can include post-termination
-padding scores, distorting the order in mixed-length batches.
+The historical reports order each ten-candidate pool by a sequence score
+intended to represent model likelihood. The inspected scoring code can
+include padding scores after the end-token, distorting the order when
+sequences of different lengths share a batch.
 %
-We therefore report only order-invariant ten-candidate pool statistics.%
+We therefore report only statistics that do not depend on candidate order.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
 %
-The separately implemented deployed provider computes scores from masked
-model logits with explicit handling of the end-token and padding;
-it did not produce, and does not retrospectively validate, the
-historical candidate order.%
+The separately implemented deployed provider scores candidates from
+model logits after output-vocabulary masking, with explicit handling
+of end-tokens and padding. That implementation did not produce the
+archived reports and does not validate their candidate ordering.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 
-\TODO{Experiment: evaluate held-out constitutional-isomer pairs sharing identical encoded atom inventories with the frozen checkpoint. Supply each isomer's \IH/\IC peak evidence in turn, hold the atom inventory, model, decoding seeds and candidate budget fixed, and measure whether candidate frequencies shift toward the structure matching the peaks. Report both pairwise discrimination and recovery, including pairs with no matching draws.}
+\TODO{Experiment: evaluate constitutional-isomer pairs sharing identical encoded atom inventories with model parameters held fixed. Define the held-out identity criterion and which NMR fields change, including treatment of solvent and observation frequency. Supply each isomer's proton/carbon records in turn, holding the atom inventory, decoding seeds and number of generation attempts fixed. Measure the fraction of all generated sequences matching each reference isomer, and report recovery and pairs with no matching generations.}
 
-Candidate-set recovery is the fraction of panel molecules with at least
-one matching candidate among ten draws, not the fraction of matching draws.
+\emph{Recovery among ten candidates} is the fraction of evaluation
+molecules with at least one reference-matching sequence among the ten
+generation attempts. Its denominator is the number of reference molecules,
+not the number of generated sequences.
 %
-The archived comparator uses RDKit, a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
-to parse candidate strings into molecules. It adds explicit hydrogens before
-computing registration hashes,
-using \texttt{RegistrationHash.HashScheme} with \texttt{ALL\_LAYERS}
-for exact identity and \texttt{STEREO\_INSENSITIVE\_LAYERS}
-when stereochemistry is ignored.%
+The archived comparison uses RDKit, a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
+to parse generated \SMILES into molecular structures. It adds explicit
+hydrogens before computing molecular registration hashes with
+\texttt{RegistrationHash.HashScheme}. The \texttt{ALL\_LAYERS} comparison
+retains stereochemistry; \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
 %
-The report provenance does not record the runtime RDKit version.
+An exact match in this report means agreement under the
+stereochemistry-sensitive comparison, not identical \SMILES strings.
+Successful parsing alone establishes neither a reference match nor
+agreement with the supplied atom inventory.
+The historical reports do not record the runtime RDKit version.
 %
 \TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
-Repeated structures consume draw slots; duplicate or invalid outputs are
-not replaced.
+Repeated structures and parse failures consume generation attempts;
+we do not replace them with additional candidates.
 %
-The archived match rule did not require end-token termination, although
-all matching draws in these reports did terminate.%
+The archived reference-match rule did not require an end-token, although
+all matching sequences in these reports did emit one.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
 %
-This per-molecule any-hit measure is distinct from the completion-gated
-per-draw self-recovery defined in \S\ref{s:self-recovery}.
+Recovery among ten candidates is therefore distinct from the per-draw
+graph-conditioned reconstruction rate (\S\ref{s:self-recovery}), both
+in denominator and in its end-token requirement.
 
 \subsection{Results}
 \label{s:results}
-\subsubsection{Teacher-forced continuation prediction}
+\subsubsection{Validation-set next-token prediction}
 
-At the evaluated checkpoint, we measured a mean next-token \KL divergence
-of \num{0.0364} and off-support mass of \num{0.0159} for graph-conditioned
-prediction on \about{\SI{100}{\k}} validation examples.
+At the evaluated checkpoint, the validation-set mean next-token \KL
+divergence was \num{0.0364} and off-support mass was \num{0.0159} for
+the molecular-graph branch, on \about{\SI{100}{\k}} molecular examples.
 %
 The \NMR-conditioned values were \num{0.1489} and \num{0.0617},
-respectively.%
+respectively, using the batch-weighted aggregation described above.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
 Both measurements use prefixes from sampled \GRIMACE token sequences
 for the reference structures, not prefixes generated by the neural decoder.
-\subsubsection{Free generation and molecular recovery}
+\subsubsection{Molecular recovery during autoregressive generation}
 
-In the ten-candidate generation audits, the \NMR-conditioned branch
-recovered half the \NMRexp test panel by exact molecular identity,
-compared with about one quarter of the selected external NMRBank panel
+Among ten generated candidates, the \NMR-conditioned branch recovered
+half the \NMRexp test panel under the stereochemistry-sensitive molecular
+comparison, and about one quarter of the selected external NMRBank panel
 (\Tab{t:recovery}).
 %
-Ignoring stereochemistry increased the recovered counts by eight and one,
-respectively.
+Ignoring stereochemistry increased the recovered molecule counts by eight
+and one, respectively.
 %
 The panels have different inclusion criteria (\S\ref{s:evaluation}); their
 difference does not isolate an effect of source dataset. In both panels,
 we supplied the model with the reference-derived atom inventory.
 
-For comparison, the graph-conditioned route, which receives the reference
-connectivity, recovered 114/128 molecules exactly and 118/128 with
-stereochemistry ignored on \NMRexp; on NMRBank it recovered 111/128 by
-either criterion.%
+For comparison, the molecular-graph branch, which receives the reference
+connectivity, recovered 114/128 molecules with stereochemistry retained
+and 118/128 with stereochemistry ignored on \NMRexp. On NMRBank it
+recovered 111/128 under either comparison rule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L22-L44}
 %
-These graph-conditioned candidate-set outcomes are not independent
-\NMR structure elucidation.
+These outcomes describe reconstruction from known molecular graphs,
+not structure elucidation from \NMR measurements.
 %
-Within ten draws, the \NMR-conditioned branch recovered three \NMRexp references
-that the graph route missed; higher aggregate graph recovery
-is not a per-molecule upper bound.%
+Within ten generation attempts, the \NMR-conditioned branch recovered
+three \NMRexp reference molecules that the molecular-graph branch missed.
+Higher aggregate graph-conditioned recovery is therefore not an upper
+bound on the outcome for each individual molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
-Counting successful, end-token-terminated graph draws instead gives
-completion-gated per-draw self-recovery of 796/1280 (\SI{62.2}{\percent})
-on \NMRexp and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
-%
-This differs from the per-molecule ten-candidate any-hit measure
+The per-draw graph-conditioned reconstruction rates were instead
+796/1280 (\SI{62.2}{\percent}) on \NMRexp and
+770/1280 (\SI{60.2}{\percent}) on NMRBank. These count sequences that
+emitted the end-token, parsed successfully and matched the reference,
+out of all generation attempts, not reference molecules
 (\S\ref{s:self-recovery}).%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
@@ -1440,46 +1464,48 @@ This differs from the per-molecule ten-candidate any-hit measure
   \setlength{\tabcolsep}{3pt}
   \begin{tabular}{@{}llcc@{}}
     \toprule
-    Panel & Input & Exact recovery & Stereo ignored \\
+    Panel & Input & \shortstack{Stereochemistry\\retained} & \shortstack{Stereochemistry\\ignored} \\
     \midrule
     \NMRexp subset & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
-                & Graph & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
+                & \shortstack[l]{Reference\\molecular graph} & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
     NMRBank subset & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
-            & Graph & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
+            & \shortstack[l]{Reference\\molecular graph} & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
     \bottomrule
   \end{tabular}
   \caption{%
-    Candidate-set recovery: molecules with at least one matching result
-    among ten sampled outputs (128 molecules per panel).
+    Recovery among ten candidates: reference molecules with at least one
+    matching sequence among ten generation attempts, out of 128 molecules
+    in each evaluation subset. Duplicates and parse failures are not replaced.
     The \NMR-conditioned branch uses reported peak annotations and a
-    reference-derived atom inventory with counts by formal charge;
-    the graph route receives the
-    complete reference graph and is a reconstruction reference,
-    not independent NMR elucidation.
-    Exact identity retains stereochemistry; stereo-ignored identity does not.
+    reference-derived atom inventory with counts by formal charge.
+    The molecular-graph branch receives the known reference structure
+    and is a reconstruction comparator, not an independent elucidation method.
+    The columns use the molecular comparison rules described in
+    \S\ref{s:evaluation}, retaining or ignoring stereochemistry.
   }
   \label{t:recovery}
 \end{table}
 
-The archived candidate order does not establish a validated top-$k$
-ranking for $k<10$, so we withhold those order-dependent recovery figures.
+The archived candidate scores do not support a verified top-$k$
+ordering for $k<10$, so we do not report recovery at those ranks.
+Recovery among all ten candidates in \Tab{t:recovery} does not depend
+on their order.
 %
-The ten-candidate any-hit rates in \Tab{t:recovery} do not depend on rank.
+Of the \num{1280} sequences generated by the \NMR-conditioned branch
+in each panel, \num{1222} (\SI{95.5}{\percent}) on \NMRexp and
+\num{1116} (\SI{87.2}{\percent}) on NMRBank were successfully parsed.
+In each panel, \num{1279} sequences emitted an end-token.
 %
-Among the \num{1280} \NMR-conditioned candidate slots in each panel,
-\num{1222} (\SI{95.5}{\percent}) and \num{1116}
-(\SI{87.2}{\percent}) parsed as molecules; \num{1279} per panel
-included an end-token.
+All reference-matching sequences emitted the end-token.
 %
-All matching candidates terminated.
-%
-Descriptive 95\% Wilson intervals for exact ten-candidate
-\NMR-conditioned recovery were \SIrange{41.5}{58.5}{\percent} on \NMRexp and
+Descriptive 95\% Wilson intervals for recovery among ten candidates
+under the stereochemistry-sensitive comparison were
+\SIrange{41.5}{58.5}{\percent} on \NMRexp and
 \SIrange{19.0}{34.0}{\percent} on NMRBank.
-%
-These intervals describe nominal finite-panel precision, not
-uncertainty from training variation, reference errors or unmatched
-panel selection.%
+These nominal binomial intervals summarize the recorded panel hit counts.
+They do not include variation between training runs, errors in reference
+structures or systematic effects of panel selection, and are not confidence
+scores for individual candidate identifications.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \subsection{Open scientific questions}
@@ -1513,31 +1539,38 @@ not a benefit attributable to the peak encoder alone.
 %
 Does explicitly encouraging agreement between the two learned representations
 of each molecule add a benefit beyond sharing the decoder?
-\paragraph*{Does graph self-recovery predict recovery from \NMR?}
-Does graph self-recovery predict \NMR recovery after accounting for molecule size
-and structural similarity to the training set?
+\paragraph*{Does graph-conditioned reconstruction predict recovery from NMR?}
+Does the per-draw reconstruction rate predict recovery from \NMR after
+accounting for molecule size and structural similarity to training molecules?
 \paragraph*{Which spectral measurements carry discriminative information?}
 For held-out constitutional isomers with the same encoded atom inventory,
-does the frozen model's candidate preference change appropriately when only
-the observed \IH/\IC peaks change?
+does exchanging the \IH/\IC records increase the fraction of generated
+sequences matching the reference isomer associated with those records?
+The test must specify which signal attributes and acquisition metadata
+are exchanged or held fixed, rather than leaving \enquote{only the peaks}
+undefined.
 %
 How much recovery is attributable to the atom inventory, each nucleus,
 multiplicities and $J$ couplings?
 %
-Does distinguishing missing, invalid and absent measurements improve recovery
-relative to numerical imputation?
+Does distinguishing unreported measurements, values failing numerical checks
+and unused coupling positions improve recovery relative to numerical imputation?
 %
-How does independently selecting spectra from different sources or solvents
-affect recovery?
+How does selecting proton and carbon records from different publications
+or solvents affect recovery?
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
-How does recovery change when the training and evaluation populations are
-disjoint under both stereochemistry-sensitive and stereo-ignored molecular identity?
+How does recovery change when training and evaluation populations are
+disjoint under molecular comparisons both retaining and ignoring stereochemistry?
 %
-Would matched eligibility rules, molecule-size distributions and peak-annotation
-coverage reduce the difference between the \NMRexp and NMRBank panels?
+Would using the same eligibility rules, molecule-size distributions and
+peak-annotation coverage reduce the difference between the \NMRexp and
+NMRBank panels?
 %
-At a fixed candidate budget, how does recovery compare with formula-only
-selection or other methods evaluated on those same samples?
+At the same number of generation attempts per molecule, how does recovery
+compare with methods using only composition information or other methods
+on those evaluation molecules? Such a baseline must specify whether it
+retrieves structures from a catalogue or generates them, and whether its
+input is a molecular formula or the fuller formal-charge breakdown used here.
 
 \section{Discussion}
 \label{s:discussion}
@@ -1554,15 +1587,18 @@ This comparison does not isolate spectral information, encoder capacity,
 supervision or decoding.
 %
 A direct test with the trained model's parameters held fixed is to compare
-held-out constitutional isomers with identical encoded atom inventories. With
-only the \IH/\IC peak evidence changed, the candidate distribution should
-shift toward the isomer matching the supplied peaks, rather than favoring
-the same structure regardless of spectrum.
+constitutional isomers with identical encoded atom inventories, excluded
+from training under a stated molecular-identity rule. When the supplied
+\IH/\IC records change, a useful response would be an increased fraction
+of generated sequences matching the isomer associated with those records,
+rather than favoring the same structure under both inputs. This is a
+reference-structure comparison, not a separately calculated spectral-fit score.
 %
-Such a result would demonstrate spectral discrimination within the tested
-pairs; it would not quantify the population-wide improvement from training
-with peaks. That broader claim would require a matched comparison against
-training with only the atom inventory.
+Such a result would demonstrate discrimination within the tested pairs;
+it would not quantify the population-wide improvement from training with
+\NMR measurements. That broader claim would require a training comparison
+using the same molecular examples and a specified exposure budget, with
+one model receiving peaks and atom inventories and the other only atom inventories.
 %
 Comparing complete next-token distributions with sampled one-hot labels
 on the same \SMILES prefixes would test the benefit of distributional
@@ -1571,40 +1607,41 @@ molecular-graph reconstruction task improves generation from \NMR peaks
 and atom inventories; removing that task does not remove the atom inventory
 from the \NMR-conditioned input.
 
-Teacher-forced validation measures next-token predictions at reference-derived
+Validation-set next-token metrics measure predictions at reference-derived
 \SMILES prefixes, not molecular identity during autoregressive generation.
 %
-The completion-gated per-draw graph self-recovery and per-reference
-ten-candidate any-hit measures have different denominators and
-termination rules (\S\ref{s:self-recovery}; \S\ref{s:evaluation}).
-%
-All archived matching candidates happened to terminate, although the
-any-hit rule did not require termination.
+The per-draw graph-conditioned reconstruction rate counts successful
+individual generations, requiring an end-token and a molecular match.
+Recovery among ten candidates counts reference molecules recovered at
+least once and used no end-token requirement in the archived comparison
+(\S\ref{s:self-recovery}; \S\ref{s:evaluation}). All archived matching
+sequences happened to emit the end-token.
 
 The \NMR-conditioned evaluations used atom inventories constructed from
 reference structures, with counts by element, isotope and formal charge
 (\S\ref{s:nmr}), not merely a molecular formula.
 %
 Atom inventories containing atoms with nonzero formal charges occur in
-8/128 \NMRexp and 10/128 NMRBank references, including charge-separated
+8/128 \NMRexp and 10/128 NMRBank reference molecules, including charge-separated
 structures. The deployed text interpreter does not infer unreported
 atomic formal charges.
 We have not measured the effect of this input difference on recovery.
 %
 The external NMRBank panel has different eligibility criteria, so
 the difference in recovery cannot be attributed solely to the source
-dataset. We have not measured possible training--test overlap under stereo-ignored
-molecular identity (\S\ref{s:evaluation}).
+dataset. We have not measured possible training--test overlap under a
+molecular comparison that ignores stereochemistry (\S\ref{s:evaluation}).
 
 In an achiral environment, ordinary \IH/\IC spectra do not distinguish
 enantiomers.
 %
-Stereo-sensitive recovery therefore does not by itself demonstrate
-absolute-stereochemistry determination; stereo-ignored recovery measures
-a different target.
+Matching a reference under a stereochemistry-sensitive comparison does
+not by itself demonstrate determination of absolute stereochemistry.
+Ignoring stereochemistry changes the comparison rule, not the underlying
+compound's stereochemical properties.
 %
-An evidence-aware result should preserve unresolved stereochemical
-alternatives rather than assert distinctions unsupported by its inputs.
+A result should preserve unresolved stereochemical alternatives rather
+than assert distinctions unsupported by its inputs.
 %
 Reference structures may also contain extraction errors.
 %
