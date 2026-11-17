@@ -24,10 +24,10 @@
   <rect id="background" x="0" y="990" width="1280" height="307" fill="#ffffff"/>
   <g id="inference">
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py#L242-L247" target="_blank" rel="noopener noreferrer">
-      <title>Convert supplied element, isotope and formal-charge identities into model tensors</title>
+      <title>Convert the supplied atom inventory (element, isotope and formal-charge categories) into model tensors</title>
       <g id="inference-inventory">
         <rect id="inference-inventory-box" x="40" y="1060" width="160" height="80" class="box spectral"/>
-        <text id="inference-inventory-label-1" x="120.0" y="1092.8" class="center">Supplied</text>
+        <text id="inference-inventory-label-1" x="120.0" y="1092.8" class="center">Atom</text>
         <text id="inference-inventory-label-2" x="120.0" y="1126.8" class="center">inventory</text>
       </g>
     </a>
