@@ -31,5 +31,3 @@ config/deployments/nmr-dapp32-com/*
 # Potential LaTeX output
 out
 
-# Private manuscript authorship metadata; track only author.example.tex.
-/docs/2026-11-06__Magnet-CHF/author.tex
