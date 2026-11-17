@@ -43,9 +43,11 @@ Source verification and clarification disposition (2026-11-18):
   structural similarity, names what comparisons must control, and
   retains specific experimental questions/TODOs for later measurement.
   The empirical choices and results are deferred, not silently resolved.
-- 53f35a4 adds scripts/build_paper.sh to regenerate both architecture
-  PDFs from SVG and compile with latexmk/XeLaTeX. Its build commands
-  passed a disposable fixture smoke test, not the actual manuscript.
+- The manuscript-local Makefile supersedes scripts/build_paper.sh
+  introduced at 53f35a4. Its reusable SVG-to-PDF rule serves the
+  separate figures and pdf targets; a build refreshes tracked figure
+  PDFs before XeLaTeX. The Make targets passed a disposable fixture
+  test, not an actual Magnet-CHF manuscript build.
 
 Outstanding artifact qualification:
 - Regenerate architecture-training.pdf and architecture-inference.pdf
