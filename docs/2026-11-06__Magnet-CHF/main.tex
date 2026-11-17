@@ -318,21 +318,21 @@ establish equivalent validation or rights to redistribute model artifacts.
       conformers & Atom-resolved \IH/\IC chemical shifts &
       \cite{Jin-2026-LiteratureShifts} &
       \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Code: MIT};
-      \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoints: not established} \\
+      \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoint licence: unverified} \\
     Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
       \IH multiplicities and candidate $J$ values &
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Implementation} &
-      Not stated in inspected sources \\
+      Code/model licences: not stated \\
     \midrule
     \multicolumn{5}{@{}l}{\textbf{Inverse models}: \NMR observations $\rightarrow$ molecular candidates} \\
     \addlinespace[3pt]
     Magnet E01 & Molecular formula and unassigned \IH peak list &
       Ranked candidate \SMILES &
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Implementation} &
-      Not stated in inspected sources \\
+      Code/model licences: not stated \\
     Magnet-CHF (E02) & Formula or atom-count statement with unassigned
       \IH/\IC peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} &
-      Not stated in inspected sources \\
+      Code/model licences: not stated \\
     NMRPeak HF & Molecular formula and \IH peak annotations &
       Candidate \SMILES & \cite{Xu-2026-CrossModalNMR} &
       \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
@@ -357,9 +357,10 @@ establish equivalent validation or rights to redistribute model artifacts.
     formula information into an atom inventory, while the reported evaluation
     uses atom counts by element, isotope and formal charge derived from reference structures.
     Availability depends on Project access and operating providers.
-    Licence evidence concerns inspected upstream software and artifact
-    declarations; it is not a licence for independently authored provider
-    integrations or permission to access the service.
+    Licence evidence concerns the named code and model artifacts in
+    the inspected sources. An unknown licence does not imply that an
+    artifact is unavailable or may be redistributed; these statements
+    do not grant permission to access the service.
   }
   \label{t:platform-analyses}
 \end{sidewaystable}
@@ -537,14 +538,15 @@ refinement criteria in its scores.
 We therefore cannot interpret scores from different workflows
 as comparable confidence values.
 %
-A future evidence-aware workflow would need to preserve input provenance,
-method-specific score semantics and any unresolved ambiguities; the shared
-execution API alone does not provide that validation.
+Researchers and agents can submit separate analyses and retrieve provider
+results through the Hub. Combining those outputs into a scientific conclusion
+would additionally require preserving input provenance, reconciling the
+methods' input requirements and score definitions, and accounting for
+unresolved ambiguities. The Hub does not implement or validate that combination.
 %
 A researcher or software agent may submit candidates from a structure-inference
-Job to a forward predictor for further examination, but the
-platform does not thereby establish their chemical identity or
-perform a validated cross-provider consensus.%
+Job to a forward predictor for further examination, but this does not
+establish the candidates' chemical identity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
@@ -1725,11 +1727,10 @@ choices. Constraints on candidate generation and methods for ranking
 or quantifying uncertainty should be evaluated for recovery, diversity,
 calibration and computational cost, not accepted as improvements in advance.
 
-The Hub offers a common execution boundary today. Scientifically
-meaningful combinations of provider outputs would additionally require
-compatible evidence descriptions, traceable transformations and validation
-of the combined workflow. These goals do not turn the present Hub into
-a validated consensus engine.
+The Hub can execute separate provider analyses and expose their results.
+Drawing one scientific conclusion from those results would additionally
+require reconciling evidence requirements, recording transformations and
+testing the combined workflow. The common API does not perform those steps.
 %
 \TODO{Author decision: specify which evidence-aware composition and
 uncertainty capabilities belong to the Hub's planned scope, rather than
