@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="80mm" viewBox="0 58 1280 800" role="img" aria-label="Magnet-CHF training architecture">
+<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="72mm" viewBox="0 58 1280 720" role="img" aria-label="Magnet-CHF training architecture">
   <defs>
     <style>
       text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
@@ -22,7 +22,7 @@
   </defs>
   <!-- Implementation links pin E02 source at e73e55b9908183a054ff9490098728ceaa2ac628.
        Training-only code absent from this repository remains unlinked. -->
-  <rect id="background" x="0" y="58" width="1280" height="800" fill="#ffffff"/>
+  <rect id="background" x="0" y="58" width="1280" height="720" fill="#ffffff"/>
   <g id="training">
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/data/molecule_inputs.py#L39-L52" target="_blank" rel="noopener noreferrer">
       <title>Return reference graph features, connectivity and atom identities as PyG input</title>
@@ -113,12 +113,12 @@
     <path id="graph-prefix-to-decoder" d="M 940 294 V 326" class="flow" data-from="graph-prefix-port" data-to="graph-decoder"/>
     <path id="graph-target-to-loss" d="M 1160 294 V 326" class="flow" data-from="graph-target-port" data-to="graph-decoder-loss"/>
     <path id="graph-prediction-to-loss" d="M 1040 374 H 1080" class="flow" data-from="graph-decoder" data-to="graph-decoder-loss"/>
-    <g id="graph-sigreg">
-      <title>Source link pending: the training-only SIGReg objective is not included in magnet-deploy.</title>
-      <rect id="graph-sigreg-box" x="650" y="450" width="155" height="54" class="box graph"/>
-      <text id="graph-sigreg-label-1" x="727.5" y="486.8" class="center">SIGReg</text>
+    <g id="training-sigreg">
+      <title>Apply SIGReg separately to graph node features and NMR slot features; the diagram does not combine their representations.</title>
+      <rect id="training-sigreg-box" x="650" y="514" width="155" height="54" class="box shared"/>
+      <text id="training-sigreg-label" x="727.5" y="550.8" class="center">SIGReg</text>
     </g>
-    <path id="graph-features-to-sigreg" d="M 727.5 422 V 450" class="flow" data-from="graph-features" data-to="graph-sigreg"/>
+    <path id="graph-features-to-sigreg" d="M 727.5 422 V 514" class="flow" data-from="graph-features" data-to="training-sigreg"/>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L366-L374" target="_blank" rel="noopener noreferrer">
       <title>Build training atom inventory from aligned reference graph identities</title>
       <g id="training-inventory">
@@ -206,12 +206,7 @@
     <path id="spectral-prefix-to-decoder" d="M 940 626 V 658" class="flow" data-from="spectral-prefix-port" data-to="spectral-decoder"/>
     <path id="spectral-target-to-loss" d="M 1160 626 V 658" class="flow" data-from="spectral-target-port" data-to="spectral-decoder-loss"/>
     <path id="spectral-prediction-to-loss" d="M 1040 706 H 1080" class="flow" data-from="spectral-decoder" data-to="spectral-decoder-loss"/>
-    <g id="spectral-sigreg">
-      <title>Source link pending: the training-only SIGReg objective is not included in magnet-deploy.</title>
-      <rect id="spectral-sigreg-box" x="650" y="784" width="155" height="54" class="box spectral"/>
-      <text id="spectral-sigreg-label-1" x="727.5" y="820.8" class="center">SIGReg</text>
-    </g>
-    <path id="spectral-features-to-sigreg" d="M 727.5 754 V 784" class="flow" data-from="spectral-features" data-to="spectral-sigreg"/>
+    <path id="spectral-features-to-sigreg" d="M 727.5 658 V 568" class="flow" data-from="spectral-features" data-to="training-sigreg"/>
     <path id="decoder-parameter-sharing" d="M 1040 408 H 1058 V 672 H 1040" class="sharing"/>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L124-L126" target="_blank" rel="noopener noreferrer">
       <title>Instantiate the single decoder shared by graph and spectral training routes</title>
