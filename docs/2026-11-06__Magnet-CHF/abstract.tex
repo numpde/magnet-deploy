@@ -1,0 +1,54 @@
+In this note
+we present three components for
+molecular analysis
+with nuclear magnetic resonance:
+
+\begin{enumerate}
+    \item
+
+    A shared platform for scientific tools,
+    \textbf{NMR hub},
+    that gives access to different molecular analysis methods
+    through one interface.
+    %
+    Researchers (and autonomous agents)
+    can submit jobs and retrieve results,
+    while independent providers perform analyses
+    such as structure inference and chemical-shift prediction.
+
+    \item
+
+    A method for teaching molecular structures to language models,
+    \textbf{GRIMACE}  % no \GRIMACE here
+    % (a graph representation integrating multiple alternate chemical equivalents),
+    which distills
+    the reasonable next-token choices at a given \SMILES prefix
+    directly from the molecular graph.
+    %
+    It is implemented a fast Rust-backed Python implementation \texttt{grimace-py}
+    that
+    provides the next-token choices
+    \emph{without} enumerating or sampling complete \SMILES strings.
+
+    \item
+
+    A sub-\SI{3}{\M} neural model,
+    \textbf{Magnet-CHF},
+    offered through the NMR Hub,
+    that generates
+    molecular structures from unassigned experimental \IH and \IC \NMR peak lists
+    and
+    an atom inventory.
+    %
+    The atom inventory specifies counts by element, isotope and formal charge.
+    %
+    An \NMR-conditioned branch and a molecular-graph reconstruction branch
+    share a decoder distilled on \GRIMACE distributions.
+    %
+    Within ten generation attempts per molecule,
+    the \NMR-conditioned branch recovers the reference molecule
+    under a stereochemistry-sensitive comparison
+    about \SI{50.0}{\percent} of the time
+    in a selected test panel from the \NMRexp dataset
+    (a.k.a.~top-10 accuracy).
+\end{enumerate}

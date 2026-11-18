@@ -33,58 +33,7 @@
 \TODO{Author decision: verify the loaded author list, affiliations and correspondence before submission.}
 
 \begin{abstract}
-  In this note
-  we present three components for
-  molecular analysis
-  with nuclear magnetic resonance:
-
-  \begin{enumerate}
-    \item
-
-    A common platform for scientific tools,
-    \textbf{NMR Hub},
-    that gives access to different molecular analysis methods
-    through one interface.
-    %
-    Researchers and autonomous agents can submit jobs and retrieve results,
-    while independent providers perform analyses
-    such as structure inference and chemical-shift prediction.
-
-    \item
-
-    A method and software for working with alternative \SMILES
-    serializations of molecular structures,
-    \textbf{\GRIMACE}
-    -- graph representation integrating multiple alternate chemical equivalents.
-    %
-    Building on earlier work on distributional supervision,
-    its Rust-backed Python implementation \texttt{grimace-py}
-    obtains all supported next-token choices at a given \SMILES prefix
-    directly from the molecular graph, under fixed writer conventions,
-    without first enumerating complete \SMILES strings.
-    %
-    Magnet-CHF converts these choices into training distributions, assigning
-    equal probability to each distinct allowed token at sampled prefixes.
-
-    \item
-
-    A neural model offered through an NMR Hub provider,
-    \textbf{Magnet-CHF},
-    that generates molecular
-    structures from unassigned experimental \IH and \IC \NMR peak lists
-    and an atom inventory.
-    %
-    The atom inventory specifies counts by element, isotope and formal charge.
-    %
-    An \NMR-conditioned branch and an auxiliary molecular-graph reconstruction branch
-    share a decoder trained on \GRIMACE distributions.
-    %
-    Within ten generation attempts per molecule,
-    the \NMR-conditioned branch recovered the reference structure
-    under a stereochemistry-sensitive comparison
-    for 64 of 128 molecules (\SI{50.0}{\percent})
-    in a selected \NMRexp test panel.
-  \end{enumerate}
+    \input{abstract}
 \end{abstract}
 
 {
@@ -93,11 +42,11 @@
 \subsubsection*{Abbreviations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \noindent
-{NMR}: nuclear magnetic resonance;
-{SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
-{GRIMACE}: graph representation integrating multiple alternate chemical equivalents~\cite{Andreev-2025-NMRTransformers};
-{KL}: Kullback--Leibler;
-{SIGReg}: sketched isotropic Gaussian regularization~\cite[\S4]{Balestriero-2025-LeJEPA}.
+\textbf{NMR}: nuclear magnetic resonance;
+\textbf{SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
+\textbf{GRIMACE}: graph representation integrating multiple alternate chemical equivalents~\cite{Andreev-2025-NMRTransformers};
+\textbf{KL}: Kullback--Leibler;
+\textbf{SIGReg}: sketched isotropic Gaussian regularization~\cite[\S4]{Balestriero-2025-LeJEPA}.
 }
 
 \clearpage
