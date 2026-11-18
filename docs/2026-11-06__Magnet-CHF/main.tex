@@ -224,32 +224,45 @@ from the training choices or end-to-end scientific accuracy of the Hub.
 \label{s:platform}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Researchers access computational \NMR analyses through the Hub's
-browser-based GUI; programmatic clients use its signed HTTP API.
+Researchers access computational \NMR analyses
+through the Hub's browser-based GUI;
+programmatic clients use its signed HTTP API.
 %
-It is distinct from the independently developed NMRhub ecosystem,
-which connects instrument data, NMRbox processing resources and
-biomolecular NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
+It is distinct from the independently developed
+NMRhub ecosystem, which connects instrument data,
+NMRbox processing resources and biomolecular
+NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
 %
-The service described here makes computational molecular-analysis methods
-available through provider runtimes. One runtime may host several scientific
-implementations; sharing its execution machinery neither makes their outputs
-interchangeable nor establishes statistically independent predictions
-(Appendix~\ref{app:hub-execution}).
+The service described here makes computational
+molecular-analysis methods available
+through provider runtimes.
 %
-A Project groups analysis Jobs and uploaded files and controls access
-to analysis kinds, meaning types of scientific analysis.
-A Job records a request for an analysis kind and its fixed scientific
-specification. An Upload is a stored file that may be attached to a Job.
-An execution attempt records a provider's work on a Job, distinct from
-any scientific result it may report.
+One runtime may host several scientific implementations;
+sharing its execution machinery neither makes
+their outputs interchangeable nor establishes
+statistically independent predictions (Appendix~\ref{app:hub-execution}).
 %
-Both access paths expose these resources. The API manages access and
-work records; the providers perform the scientific calculations.%
+A Project groups analysis Jobs and uploaded files
+and controls access to analysis kinds,
+meaning types of scientific analysis.
+%
+A Job records a request for an analysis kind
+and its fixed scientific specification.
+%
+An Upload is a stored file that may be attached to a Job.
+%
+An execution attempt records a provider's work on a Job,
+distinct from any scientific result it may report.
+%
+Both access paths expose these resources.
+%
+The API manages access and work records;
+the providers perform the scientific calculations.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
 %
-\Fig{f:platform} shows both access paths and the provider boundary.
+\Fig{f:platform} shows both access paths
+and the provider boundary.
 
 \begin{figure}[htbp]
   \centering
