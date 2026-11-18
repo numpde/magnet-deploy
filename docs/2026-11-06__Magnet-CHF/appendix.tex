@@ -157,6 +157,33 @@ result is not independent verification of molecular identity or the
 scientific validity of that result.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
+\subsection{Provider execution and model separation}
+\label{app:hub-execution}
+
+One configured provider process can host several scientific
+implementations, each with its own analysis lane. This shared runtime
+coordinates Job intake and execution reporting; it does not make the
+implementations' input requirements, model parameters or scientific
+outputs interchangeable. Runner-backed implementations can execute
+their models in separate workers behind private sessions, while the
+provider process retains API access and execution-lifecycle control.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L62-L70}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L101-L156}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_process.py\#L239-L263}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/models/e_02_ch_nmrexp/runner/serving_worker.py\#L1-L29}
+
+For a selected Job, the provider checks its implementation and
+the bound input, then establishes processor readiness before admitting
+an execution attempt. The current provider controller delegates attempt
+admission, state observation and terminal handoff to the shared
+\texttt{provider\_core} attempt controller. A progress report or accepted
+API result records provider activity; neither is an independent
+chemical identification. Cancellation and uncertain delivery are
+execution-state questions, not evidence that a candidate structure is
+incorrect.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L107-L150}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L216-L263}
+
 \section{Dataset construction and preprocessing}
 \label{app:data}
 
