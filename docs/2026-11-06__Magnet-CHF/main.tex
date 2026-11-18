@@ -72,9 +72,10 @@ molecular formulas and fragments~\cite{Yao-2023-CMGNet}.
 Chemical-shift predictors work in the complementary direction,
 from molecular structures to expected spectral features~\cite{Jin-2026-LiteratureShifts}.
 %
-These methods accept different inputs:
-some require peak annotations,
-others a digitized spectrum or a three-dimensional molecular structure.
+Input requirements vary across methods:
+some use peak annotations,
+others a digitized spectrum or a three-dimensional molecular structure
+(\Tab{t:platform-analyses}).
 %
 The choice of method therefore depends on the evidence available.
 
@@ -90,14 +91,15 @@ Separately implemented providers perform the scientific calculations.
 The Hub manages the work and records which method produced each result,
 while each provider defines its scientific inputs and outputs.
 
-\GRIMACE addresses a difficulty in teaching molecular structures
-to generative models:
-one molecule can have several \SMILES spellings~\cite{Weininger-1988-SMILES}.
+\SMILES strings represent molecular structures as text,
+and one molecule can have several spellings~\cite{Weininger-1988-SMILES}.
 %
-After the same partial string,
-several next tokens may lead to that molecule.
+A next-token target taken from one spelling records only one choice,
+even when other tokens after the same partial string
+can lead to the same molecule.
 %
-These choices can be used together as the model's training target.
+\GRIMACE identifies these alternatives
+so they can be used together as a training target.
 %
 The Rust-backed Python package \texttt{grimace-py}
 finds the next-token choices supported by its writing rules
@@ -116,13 +118,14 @@ to generation from experimental \IH and \IC \NMR peak lists
 and a supplied atom inventory (\S\ref{s:magnet-chf}).
 %
 The peaks are unassigned:
-the model is not told which atom produced each signal.
+the model is not told which atoms produced each signal.
 %
 The inventory specifies atom counts by element, isotope and formal charge.
 %
 During training, an \NMR-conditioned branch
 and a branch that reconstructs known molecules from their graphs
-share a \SMILES decoder.
+share a decoder:
+the part of the model that predicts which \SMILES token to write next.
 %
 Both use \GRIMACE next-token targets.
 %
