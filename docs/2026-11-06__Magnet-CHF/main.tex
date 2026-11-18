@@ -1046,18 +1046,12 @@ branches; no active loss explicitly enforced molecule-by-molecule
 agreement between them. Exact coefficients are reported in
 \Tab{t:active-losses} (Appendix~\ref{app:loss-config}).
 %
-Each molecular example supplies one sampled sequence of \GRIMACE token
-choices, capped at 255 tokens. This sequence provides multiple supervised
-token positions for both conditioning branches; truncated sequences have
-no end-token target.
-%
-The length cap limits this training run; it does not establish which
-sequence length is adequate for larger or more complex molecules.
-%
-The final training stage used Muon for selected matrix parameters and
-AdamW for the remainder; its optimizer settings are recorded in the
-saved release configuration.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
+Each molecular example contributes a sampled \GRIMACE token sequence
+with multiple supervised positions for both encoder branches. Truncated
+sequences have no end-token target. The selected sequence-length cap and
+optimizer settings are documented in
+Appendix~\ref{app:training-implementation}; neither establishes a
+suitable generation length for larger molecules.
 
 \subsection{Generation and evaluation protocol}
 \label{s:evaluation}

@@ -531,3 +531,19 @@ The \SIGReg loss coefficients were 3 for the molecular-graph branch and
 5 for the \NMR-conditioned branch. No active loss explicitly enforced
 agreement between their representations molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
+
+\subsection{Training token limits and optimizer allocation}
+\label{app:training-implementation}
+
+Each molecular example supplies one sampled sequence of \GRIMACE token
+choices, capped at 255 tokens. This sequence provides multiple supervised
+token positions for both conditioning branches; truncated sequences have
+no end-token target.
+%
+The length cap limits this training run; it does not establish which
+sequence length is adequate for larger or more complex molecules.
+%
+The final training stage used Muon for selected matrix parameters and
+AdamW for the remainder; its optimizer settings are recorded in the
+saved release configuration.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
