@@ -801,13 +801,13 @@ The exact nucleus-specific bounds for shifts, reported-range widths,
 observation frequencies and couplings are recorded in
 Appendix~\ref{app:data-numeric}.
 %
-Unreported values are marked missing; infinities, inverted shift ranges
-and measurements outside the specified bounds are marked invalid. Unused coupling
-positions, padded with zeros, are marked absent. These labels describe
-preprocessing states: invalid does not establish physical impossibility,
-and absent padding does not establish the absence of a physical coupling.
-We do not require summed proton integrals to equal the molecular hydrogen count.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
+We distinguish unreported measurements, values rejected by numerical
+checks, and unused coupling positions as missing, invalid and absent,
+respectively. These are preprocessing states, not claims about physical
+impossibility or the absence of a coupling.
+We do not require summed proton integrals to equal the molecular hydrogen
+count. The detailed encoding rules are given in
+Appendix~\ref{app:data-status}.
 
 We scale reported values that pass the numerical checks separately for each
 nucleus, using fixed statistics fitted on a 10\% hash subset of the original
