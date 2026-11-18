@@ -750,6 +750,16 @@ sequences of different lengths share a batch.
 We therefore report only statistics that do not depend on candidate order.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
 %
+The documented defect investigation inspected the non-beam
+Transformers 5.9.0 generation path. Finished sequences may receive
+negative-infinite post-end-token padding transition scores that enter
+the score sum but not its non-padding length divisor. The archived
+JSON reports lack the transition scores required to establish the
+historical magnitude of this effect or to reconstruct a corrected
+ranking. This version-specific investigation is not proof of the
+exact dependency environment that produced the archived runs.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+
 The separately implemented deployed provider scores candidates from
 model logits after output-vocabulary masking, with explicit handling
 of end-tokens and padding. That implementation did not produce the
