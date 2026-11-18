@@ -688,48 +688,64 @@ without first enumerating completed serializations~\cite{RA-2026-GrimacePy}.
 \subsection{From continuations to training targets}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\GRIMACE determines which next-token texts have supported completions;
-it does not prescribe a probability distribution over them.
+\GRIMACE determines which next-token
+texts have supported completions; it does
+not prescribe a probability distribution over them.
 %
-The earlier construction normalized sampled outgoing-edge counts, and
-earlier training already used its per-prefix probability tables as
-distributional targets.%
+The earlier construction normalized sampled outgoing-edge counts,
+and earlier training already used its per-prefix
+probability tables as distributional targets.%
 \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
 
-For the evaluated Magnet-CHF checkpoint, we assign equal probability
-to each \emph{distinct allowed next-token text}, without weighting by
-writer-branch counts or numbers of possible suffixes.
+For the evaluated Magnet-CHF checkpoint,
+we assign equal probability to
+each \emph{distinct allowed next-token text},
+without weighting by writer-branch counts
+or numbers of possible suffixes.
 %
-For a reference molecule $M$ and nonterminal prefix $p$, let $A(M,p)$
-be the distinct next-token texts admitted by the fixed writer settings.
-The target probability $q(t\mid M,p)$ equals $1/|A(M,p)|$ for
-$t\in A(M,p)$ and zero for other vocabulary tokens.
-This equal-token policy is a model-training choice, not an intrinsic
-probability assigned by \GRIMACE; its benefit for molecular recovery
-has not been isolated.%
+For a reference molecule $M$ and nonterminal prefix $p$,
+let $A(M,p)$ be the distinct next-token texts admitted by the fixed writer settings.
+%
+The target probability $q(t\mid M,p)$ equals
+$1/|A(M,p)|$ for $t\in A(M,p)$ and zero
+for other vocabulary tokens.
+%
+This equal-token policy is a model-training choice,
+not an intrinsic probability assigned by
+\GRIMACE; its benefit for molecular recovery has
+not been isolated.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
 
-For each visited prefix, training records the complete next-token
-target distribution and samples one token to extend the prefix.
+For each visited prefix, training records
+the complete next-token target distribution
+and samples one token to extend the prefix.
 %
-The sampled token determines the next visited state, but it does not
-turn the recorded distribution into a one-hot target.
-Thus, the supervision covers all allowed next tokens at sampled prefixes,
+The sampled token determines the next visited state,
+but it does not turn the recorded distribution
+into a one-hot target.
+%
+Thus, the supervision covers all allowed
+next tokens at sampled prefixes,
 not every possible prefix or every complete \SMILES string.
-The neural decoder's predictions do not select those training prefixes.%
+%
+The neural decoder's predictions do
+not select those training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
 
-For ethanol (\Fig{f:ethanol}), three of the four supported strings start
-with \tokenbox{\smiles{C}} and one with \tokenbox{\smiles{O}}.
+For ethanol (\Fig{f:ethanol}), three of the four
+supported strings start with \tokenbox{\smiles{C}}
+and one with \tokenbox{\smiles{O}}.
 %
-Uniform sampling of complete strings would give initial probabilities
-$3/4$ and $1/4$, whereas equal probabilities over the two distinct
-next tokens give $1/2$ each.
+Uniform sampling of complete strings would
+give initial probabilities $3/4$ and $1/4$,
+whereas equal probabilities over the two distinct next tokens give $1/2$ each.
 %
 After \tokenbox{\smiles{C}}, the next tokens are
-\tokenbox{\smiles{(}} and \tokenbox{\smiles{C}}, again with equal target
-probability. Equal next-token probabilities therefore do not make
-complete strings equally likely.
+\tokenbox{\smiles{(}} and \tokenbox{\smiles{C}},
+again with equal target probability.
+%
+Equal next-token probabilities therefore do
+not make complete strings equally likely.
 
 \begin{figure}[htbp]
     \centering
@@ -764,10 +780,14 @@ complete strings equally likely.
     \label{f:ethanol}
 \end{figure}
 
-During training, the reference molecular graph supplies the writer's
-allowed next tokens. At inference, the neural decoder instead predicts
-probabilities from its generated \SMILES prefix, \NMR peaks and atom
-inventory, without the reference-specific \GRIMACE choices.
+During training, the reference molecular graph supplies
+the writer's allowed next tokens.
+%
+At inference, the neural decoder
+instead predicts probabilities from its generated
+\SMILES prefix, \NMR peaks and atom inventory,
+without the reference-specific \GRIMACE choices.
+%
 The following section describes that learned model.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
 
