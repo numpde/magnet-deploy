@@ -283,3 +283,23 @@ coupling slots marked absent contribute zero. The numerical bounds and the
 maximum of eight coupling values are preprocessing choices for this
 model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
+
+\section{GRIMACE implementation, model configuration and training}
+\label{app:grimace}
+
+\subsection{Token conventions and serialization examples}
+\label{app:grimace-tokens}
+
+Each atom spelling is one token, including its brackets and any isotope,
+hydrogen-count, charge or chirality annotations:
+\tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
+\tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
+%
+Explicit bond notation such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
+\tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
+branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
+whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
+and the component separator \tokenbox{\smiles{.}} are separate tokens.
+%
+Implicit bonds emit no token.
+%

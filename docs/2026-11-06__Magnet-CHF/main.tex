@@ -504,18 +504,9 @@ In \texttt{grimace-py}~\cite{RA-2026-GrimacePy}, a token is the text emitted by 
 writer step; token boundaries follow writer operations rather than learned
 subword segmentation.
 %
-Each atom spelling is one token, including its brackets and any isotope,
-hydrogen-count, charge or chirality annotations:
-\tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
-\tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
-%
-Explicit bond notation such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
-\tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
-branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
-whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
-and the component separator \tokenbox{\smiles{.}} are separate tokens.
-%
-Implicit bonds emit no token.
+Atom spellings, explicit bond marks, branch and ring marks, and component
+separators have writer-defined token boundaries; Appendix~\ref{app:grimace-tokens}
+specifies their individual spellings.
 %
 For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
