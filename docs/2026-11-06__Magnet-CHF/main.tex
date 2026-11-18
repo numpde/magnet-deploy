@@ -102,8 +102,8 @@ and spectrum-guided search~\cite{Xu-2026-CrossModalNMR,Mirza-2026-SECS}.
 NMRPeak also combines several analysis functions
 within one system~\cite{Xu-2026-CrossModalNMR}.
 %
-The Hub instead provides common job
-and result interfaces for methods run by separately implemented provider services.
+The Hub instead provides common job and result interfaces
+for methods run by separately implemented provider services.
 
 We present the \NMR Hub,
 which exposes these complementary analyses
@@ -122,12 +122,12 @@ while the scientific input requirements
 and meaning of a result remain provider-specific (\S\ref{s:platform}).
 %
 The separation of common execution
-from provider-specific scientific requirements is
-deliberate: it makes different methods accessible
+from provider-specific scientific requirements
+is deliberate: it makes different methods accessible
 without treating their outputs as interchangeable evidence.
 %
-Evidence-aware combinations of
-those methods remain a separate goal,
+Evidence-aware combinations of those methods
+remain a separate goal,
 not an evaluated capability of this Hub release.
 
 We also present Magnet-CHF, a molecular generator
@@ -145,12 +145,12 @@ including a formal-charge breakdown
 that the formula alone does not determine.
 %
 During training, the \GRIMACE \SMILES-writing algorithm,
-or writer, uses the reference molecular graph to
-identify allowed next tokens at each sampled
-prefix~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
+or writer, uses the reference molecular graph
+to identify allowed next tokens
+at each sampled prefix~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
 %
-Each allowed token preserves at least one continuation to
-that reference molecule.
+Each allowed token preserves at least one continuation
+to that reference molecule.
 %
 The next-token target distribution includes all these choices,
 not only the sampled token (\S\ref{s:grimace}).
@@ -160,11 +160,12 @@ decoder on reference molecular connectivity;
 the other branch uses peak annotations
 and the atom inventory to generate candidates.
 %
-Both encoder branches condition the same decoder
-during training on reference-derived \SMILES prefixes.
+Both encoder branches condition
+the same decoder during training
+on reference-derived \SMILES prefixes.
 %
-Their matrices of learned feature vectors are
-not required to coincide (\S\ref{s:magnet-chf}).
+Their matrices of learned feature vectors
+are not required to coincide (\S\ref{s:magnet-chf}).
 
 Magnet-CHF is one implementation of a broader approach:
 learning \NMR-conditioned molecular generation
