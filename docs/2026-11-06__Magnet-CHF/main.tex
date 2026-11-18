@@ -1390,152 +1390,205 @@ for larger molecules.
 \subsubsection{Candidate generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Inference combines encoded peak annotations with the supplied atom
-inventory and generates \SMILES autoregressively, without teacher forcing:
-each sampled token extends the generated prefix used for the next prediction.
-The input conditioning and decoding settings still restrict this process;
-it is not unconditional generation.
+Inference combines encoded peak annotations
+with the supplied atom inventory
+and generates \SMILES autoregressively,
+without teacher forcing: each sampled
+token extends the generated prefix used
+for the next prediction.
 %
-Generation starts with the beginning marker. A sequence either emits the
-end-token or reaches the length limit. We call the latter unfinished when
-no end-token was emitted. Completion, successful parsing and reference
-matching are recorded separately.%
+The input conditioning and decoding
+settings still restrict this process; it is
+not unconditional generation.
+%
+Generation starts with the beginning marker.
+%
+A sequence either emits the end-token
+or reaches the length limit.
+%
+We call the latter unfinished when no end-token was emitted.
+%
+Completion, successful parsing and reference matching are recorded separately.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
 %
-The output-vocabulary restriction is independent of the molecule and
-\SMILES prefix; it does not enforce the reference-specific choices
-allowed by the \GRIMACE writer.%
+The output-vocabulary restriction is
+independent of the molecule and \SMILES prefix;
+it does not enforce the reference-specific choices allowed by the \GRIMACE writer.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 %
-Neither the output-vocabulary restriction nor end-token termination
-establishes successful \SMILES parsing or agreement with the atom inventory.
+Neither the output-vocabulary restriction nor end-token
+termination establishes successful \SMILES parsing
+or agreement with the atom inventory.
 %
-Chemically constrained generation would have to use the evidence available
-for an unknown structure, not the reference-specific \GRIMACE writer.
+Chemically constrained generation would have to
+use the evidence available for an unknown structure,
+not the reference-specific \GRIMACE writer.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Graph-conditioned per-draw reconstruction}
 \label{s:self-recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We also report a per-draw diagnostic of reconstruction from the
-reference molecular graph. It requires an emitted end-token,
-successful molecular parsing and reference-structure agreement, with
-every generation attempt counted. Unlike recovery among ten candidates,
-this is not a per-reference-molecule any-hit rate; the full definition,
-limitations and results are in Appendix~\ref{app:evaluation-reconstruction}.
+We also report a per-draw diagnostic of reconstruction
+from the reference molecular graph.
+%
+It requires an emitted end-token, successful
+molecular parsing and reference-structure agreement,
+with every generation attempt counted.
+%
+Unlike recovery among ten candidates, this is
+not a per-reference-molecule any-hit rate;
+the full definition, limitations and results
+are in Appendix~\ref{app:evaluation-reconstruction}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Evaluation panels and metrics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Evaluation panels.}
-The two archived evaluations each contain 128 molecules. These panels are
-selected subsets of their source datasets, not evaluations of the full
-\NMRexp test partition or the full external dataset.
+The two archived evaluations each contain 128 molecules.
 %
-For the \NMRexp panel, we reservoir-sampled molecules from the eligible test
-partition, fixed the selected spectrum records and did not require successful
-\GRIMACE traversal for admission.%
+These panels are selected subsets of their source datasets,
+not evaluations of the full \NMRexp test partition
+or the full external dataset.
+%
+For the \NMRexp panel, we reservoir-sampled
+molecules from the eligible test partition,
+fixed the selected spectrum records and did
+not require successful \GRIMACE traversal
+for admission.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 %
-The canonical isomeric \SMILES used for the split retains specified
-stereochemistry. We have not measured possible training--test overlap after
-ignoring stereochemistry.%
+The canonical isomeric \SMILES used
+for the split retains specified stereochemistry.
+%
+We have not measured possible training--test overlap after ignoring stereochemistry.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
 
-We derived the external NMRBank panel from the NMRExtractor
-dataset~\cite{Wang-2025-NMRExtractor}, using the pinned source archive
-of 156621 \SMILES records.%
+We derived the external NMRBank panel
+from the NMRExtractor dataset~\cite{Wang-2025-NMRExtractor},
+using the pinned source archive of 156621 \SMILES records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
-We selected this panel without replacement from records reporting both
-\IH and \IC data and at most 32 preprocessed graph nodes, requiring distinct
-articles and structures. The retraction exclusion uses the NMRBank
-source field \texttt{Retracted}: the converter maps \enquote{yes} to
-\texttt{true}, and the selection rejects those rows. We did not
-independently reassess publication retractions.%
+We selected this panel without replacement
+from records reporting both \IH and \IC data
+and at most 32 preprocessed graph nodes,
+requiring distinct articles and structures.
+%
+The retraction exclusion uses the NMRBank
+source field \texttt{Retracted}: the converter
+maps \enquote{yes} to \texttt{true},
+and the selection rejects those rows.
+%
+We did not independently reassess publication retractions.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets_gen/nmrbank.py\#L156-L166}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
 %
-We excluded disconnected structures, records with explicit
-stereochemical notation, records rejected by the NMR input parser,
+We excluded disconnected structures,
+records with explicit stereochemical notation,
+records rejected by the NMR input parser,
 and structures in the retained \NMRexp catalogue (ignoring stereochemistry).
 %
-The complete screening counts and source-archive identities are given
-in Appendix~\ref{app:evaluation-panel-selection}.
+The complete screening counts and source-archive
+identities are given in Appendix~\ref{app:evaluation-panel-selection}.
 %
 The two panels therefore differ in selection criteria as well as source dataset.
 %
-They are descriptive checkpoint evaluations, not a controlled comparison
-of source datasets or out-of-distribution generalization. Here, external
-identifies a different source dataset; the exclusions above define the
-specific overlap checks applied to the NMRBank panel.
+They are descriptive checkpoint evaluations,
+not a controlled comparison of source datasets
+or out-of-distribution generalization.
 %
-Of the \num{128} selected \NMRexp reference structures, \num{42} include
-explicit stereochemical \SMILES notation; NMRBank selection excluded
-structures with such notation. Missing notation does not establish
-achirality, nor must comparisons retaining and ignoring stereochemistry
-agree when generated candidates specify stereochemistry.%
+Here, external identifies a different
+source dataset; the exclusions above
+define the specific overlap checks applied to the NMRBank panel.
+%
+Of the \num{128} selected \NMRexp reference structures,
+\num{42} include explicit stereochemical \SMILES notation;
+NMRBank selection excluded structures
+with such notation.
+%
+Missing notation does not establish achirality,
+nor must comparisons retaining and ignoring
+stereochemistry agree when generated candidates specify stereochemistry.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
 \paragraph*{Validation-set next-token prediction.}
-Validation losses measure next-token predictions at reference-derived
-\SMILES prefixes, not molecular recovery during autoregressive generation.
-Their aggregation, sampling convention and numerical values appear in
-Appendix~\ref{app:evaluation-validation}.
+Validation losses measure next-token predictions
+at reference-derived \SMILES prefixes,
+not molecular recovery during autoregressive generation.
+%
+Their aggregation, sampling convention
+and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
 \paragraph*{Autoregressive generation and recovery.}
 For each evaluation molecule, each branch generates ten \SMILES sequences.
-This budget includes repeated structures, parse failures and unfinished
-outputs, rather than guaranteeing ten distinct molecular candidates.
-Both branches use the same per-molecule seed and decoding settings;
-their generated token sequences need not coincide.
 %
-The generation settings and exact panel-selection seeds are recorded
-in Appendix~\ref{app:evaluation-generation}.
+This budget includes repeated structures,
+parse failures and unfinished outputs,
+rather than guaranteeing ten distinct molecular candidates.
 %
-The \NMR-conditioned branch receives the selected peak annotations and
-the reference-derived atom inventory, but no reference connectivity.
+Both branches use the same per-molecule seed
+and decoding settings; their generated token sequences need not coincide.
+%
+The generation settings and exact panel-selection
+seeds are recorded in Appendix~\ref{app:evaluation-generation}.
+%
+The \NMR-conditioned branch receives the selected peak
+annotations and the reference-derived atom inventory,
+but no reference connectivity.
+%
 The molecular-graph branch receives the full reference molecular graph.
 %
-The historical candidate ranking is not verified: its score can
-include padding after the end-token and distort the ordering.
-We report only statistics independent of candidate order; the
-scoring defect, deployed-provider difference and evidence are detailed
-in Appendix~\ref{app:evaluation-ranking}.
+The historical candidate ranking is not verified:
+its score can include padding after the end-token
+and distort the ordering.
+%
+We report only statistics independent of candidate order;
+the scoring defect, deployed-provider difference
+and evidence are detailed in Appendix~\ref{app:evaluation-ranking}.
 
 \TODO{Experiment: evaluate constitutional-isomer pairs sharing identical encoded atom inventories with model parameters held fixed. Define the held-out identity criterion and which NMR fields change, including treatment of solvent and observation frequency. Supply each isomer's proton/carbon records in turn, holding the atom inventory, decoding seeds and number of generation attempts fixed. Measure the fraction of all generated sequences matching each reference isomer, and report recovery and pairs with no matching generations.}
 
-\emph{Recovery among ten candidates} is the fraction of evaluation
-molecules with at least one reference-matching sequence among the ten
-generation attempts. Its denominator is the number of reference molecules,
+\emph{Recovery among ten candidates}
+is the fraction of evaluation molecules
+with at least one reference-matching sequence
+among the ten generation attempts.
+%
+Its denominator is the number of reference molecules,
 not the number of generated sequences.
 %
-Candidate SMILES are parsed as molecular structures and compared with
-the reference using stereochemistry-sensitive and stereo-ignored
-molecular registration rules. The exact RDKit operations are specified
-in Appendix~\ref{app:evaluation-identity}.
+Candidate SMILES are parsed as molecular structures
+and compared with the reference using
+stereochemistry-sensitive and stereo-ignored molecular registration rules.
 %
-An exact match in this report means agreement under the
-stereochemistry-sensitive comparison, not identical \SMILES strings.
-Successful parsing alone establishes neither a reference match nor
-agreement with the supplied atom inventory.
+The exact RDKit operations are specified in Appendix~\ref{app:evaluation-identity}.
+%
+An exact match in this report means agreement
+under the stereochemistry-sensitive comparison,
+not identical \SMILES strings.
+%
+Successful parsing alone establishes
+neither a reference match nor agreement
+with the supplied atom inventory.
+%
 The historical reports do not record the runtime RDKit version.
 %
 \TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
-Repeated structures and parse failures consume generation attempts;
-we do not replace them with additional candidates.
+Repeated structures and parse failures consume
+generation attempts; we do not replace them
+with additional candidates.
 %
-The archived reference-match rule did not require an end-token, although
-all matching sequences in these reports did emit one.%
+The archived reference-match rule did
+not require an end-token, although all matching
+sequences in these reports did emit one.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
 %
-Recovery among ten candidates is therefore distinct from the per-draw
-graph-conditioned reconstruction rate (\S\ref{s:self-recovery}), both
-in denominator and in its end-token requirement.
+Recovery among ten candidates is therefore distinct
+from the per-draw graph-conditioned reconstruction
+rate (\S\ref{s:self-recovery}), both in denominator
+and in its end-token requirement.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Results}
