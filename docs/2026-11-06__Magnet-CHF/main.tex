@@ -1122,8 +1122,8 @@ The length cap limits this training run; it does not establish which
 sequence length is adequate for larger or more complex molecules.
 %
 The final training stage used Muon for selected matrix parameters and
-AdamW for the remainder; exact optimizer settings are retained in the
-resolved release configuration.%
+AdamW for the remainder; its optimizer settings are recorded in the
+saved release configuration.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
 \subsection{Generation and evaluation protocol}
@@ -1659,7 +1659,8 @@ release identified by an exact source-code commit; its SHA-256 is
 %
 The release manifest identifies the saved configuration packaged with
 the checkpoint, the \texttt{grimace-py} v0.1.10 token inventory and the
-fitted numerical normalizer. These are release artifacts, not a complete
+saved numerical feature-scaling parameters. These are release artifacts,
+not a complete
 record of the historical training schedule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
