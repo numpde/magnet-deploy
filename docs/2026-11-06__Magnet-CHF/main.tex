@@ -36,8 +36,7 @@
   In this note
   we present three components for
   molecular analysis
-  with
-  nuclear magentic resonance:
+  with nuclear magnetic resonance:
 
   \begin{enumerate}
     \item
@@ -53,26 +52,25 @@
 
     \item
 
-    A method for teaching molecular structures to language models,
-    called
+    A method and software for working with alternative \SMILES
+    serializations of molecular structures,
     \textbf{\GRIMACE}
-    -- a graph representation integrating multiple alternate chemical equivalents.
+    -- graph representation integrating multiple alternate chemical equivalents.
     %
     Building on earlier work on distributional supervision,
-    its writer obtains
-    all reasonable next-token choices at a given \SMILES prefix
-    from the molecular graph
-    without enumerating complete \SMILES strings.
+    its Rust-backed Python implementation \texttt{grimace-py}
+    obtains all supported next-token choices at a given \SMILES prefix
+    directly from the molecular graph, under fixed writer conventions,
+    without first enumerating complete \SMILES strings.
     %
     Magnet-CHF converts these choices into training distributions, assigning
-    equal probability to each allowed token at sampled prefixes.
+    equal probability to each distinct allowed token at sampled prefixes.
 
     \item
 
     A neural model integrated with the NMR hub provider,
     \textbf{Magnet-CHF},
-    that
-    generates molecular
+    that generates molecular
     structures from unassigned experimental \IH and \IC \NMR peak lists
     and an atom inventory.
     %
@@ -82,10 +80,10 @@
     share a decoder trained on \GRIMACE distributions.
     %
     Within ten generation attempts per molecule,
-    the \NMR-conditioned branch recovers
-    the reference structure under a stereochemistry-sensitive coparison
-    about \SI{50.0}{\percent} of the time
-    in a \NMRexp test panel.
+    the \NMR-conditioned branch recovered the reference structure
+    under a stereochemistry-sensitive comparison
+    for 64 of 128 molecules (\SI{50.0}{\percent})
+    in a selected \NMRexp test panel.
   \end{enumerate}
 \end{abstract}
 
