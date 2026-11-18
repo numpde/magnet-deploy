@@ -1,11 +1,15 @@
 % Supplementary methods and evidence are collected in this single file.
 % Append sections B--E here in subsequent focused revisions.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Hub interfaces, provider catalogue and licence evidence}
 \label{app:hub}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Implementations and licence evidence}
 \label{app:hub-licences}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \Tab{t:platform-licences} records the inspected implementation or
 publication associated with each offering in \Tab{t:platform-analyses}.
@@ -78,8 +82,10 @@ for integrated providers before making redistribution claims.}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
 
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Browser workspace and client API operations}
 \label{app:hub-operations}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Browser workspace.}
 
@@ -157,8 +163,10 @@ result is not independent verification of molecular identity or the
 scientific validity of that result.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Provider execution and model separation}
 \label{app:hub-execution}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 One configured provider process can host several scientific
 implementations, each with its own analysis lane. This shared runtime
@@ -184,11 +192,15 @@ incorrect.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L107-L150}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L216-L263}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Dataset construction and preprocessing}
 \label{app:data}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Illustrative NMRexp records}
 \label{app:data-records}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 For example, one compound has a \IH record at 500 MHz and a \IC record
 at 126 MHz, both in CDCl$_3$. Their listed signals include
@@ -199,8 +211,10 @@ Information. This example illustrates the content of a record; it is
 not a sample of the dataset's chemical diversity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Selection of proton and carbon records}
 \label{app:data-record-selection}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 For a molecular structure with multiple \IH or \IC source records,
 the selector chooses one record for each requested nucleus by a
@@ -227,8 +241,10 @@ not by publication, solvent or acquisition conditions. The exact
 selection code is preserved at the pinned revision below.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Molecular-graph eligibility and hydrogen handling}
 \label{app:data-eligibility}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 For Magnet-CHF, we retain molecules with both \HNMR and \CNMR records,
 at most 32 nodes in the preprocessed molecular graph, and successful
@@ -241,8 +257,10 @@ limit is not necessarily a strict 32-heavy-atom cutoff.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Numerical acceptance thresholds}
 \label{app:data-numeric}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 For \IH, the accepted chemical-shift range is $[-30,30]$ ppm, the
 observation-frequency range is $[0,1000]$ MHz, and the bound on $|J|$
@@ -251,8 +269,10 @@ and $[0,300]$ MHz, with $|J|$ bounded by 500 Hz. For either nucleus,
 the maximum accepted width of a reported chemical-shift range is 5 ppm.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Measurement-status encoding}
 \label{app:data-status}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Unreported values encoded as NaNs are marked missing; infinities,
 inverted shift ranges and measurements outside the specified bounds are
@@ -263,8 +283,10 @@ the invalid state establish physical impossibility.
 We do not require summed proton integrals to equal the molecular hydrogen count.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Numerical feature scaling and representations}
 \label{app:data-scaling}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We scale reported values that pass the numerical checks separately for each
 nucleus, using fixed statistics fitted on a \SI{10}{\percent} hash subset of the original
@@ -284,11 +306,15 @@ maximum of eight coupling values are preprocessing choices for this
 model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{GRIMACE implementation, model configuration and training}
 \label{app:grimace}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Token conventions and serialization examples}
 \label{app:grimace-tokens}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Each atom spelling is one token, including its brackets and any isotope,
 hydrogen-count, charge or chirality annotations:
@@ -310,8 +336,10 @@ For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
 Concatenation recovers the \SMILES string.
 %
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Continuation-state equivalence and choice grouping}
 \label{app:grimace-continuations}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 In the conceptual \GRIMACE continuation graph, states with identical
 sets of remaining token sequences can share the same continuation
@@ -372,8 +400,10 @@ described in the following subsections.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L659-L784}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Molecular-graph encoder configuration}
 \label{app:graph-encoder}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The graph neural network (\GNN) uses residual edge-aware
 graph-isomorphism blocks~\cite{Hu-2020-Pretraining} to update each
@@ -394,8 +424,10 @@ decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{NMR signal encoder configuration}
 \label{app:nmr-encoder}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We project the numerical measurements into learned vectors and sum
 them, concatenate the result with multiplicity, nucleus and solvent
@@ -405,8 +437,10 @@ entries. The layer geometry is given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
 %
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Inventory-initialized feature slots}
 \label{app:slot-translation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We randomly order the atoms represented in the atom inventory during training
 and sort them by element, isotope and formal charge at evaluation;
@@ -433,8 +467,10 @@ decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
 %
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Shared decoder and conditioning configuration}
 \label{app:decoder-config}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The decoder is a causal transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
 its token width and attention-layer geometry are collected in
@@ -468,8 +504,10 @@ probability distribution. This restriction is separate from attention
 masking of padding rows and does not enforce molecular validity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Training-stage populations and checkpoint ancestry}
 \label{app:training-stages}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We first trained on eligible molecules in the training partition:
 those with proton and carbon spectrum records, at most 32 preprocessed graph nodes
@@ -534,8 +572,10 @@ list of all optimizer updates or unique molecular exposures.
 Some intermediate checkpoints and optimizer states are unavailable;
 the detailed journal is the source for these stage identities.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Active training objectives and coefficients}
 \label{app:loss-config}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The final-stage GRIMACE decoder losses were weighted equally across
 the two encoder passes, and each pass combined the target-to-prediction
@@ -570,8 +610,10 @@ The branch-specific \SIGReg weights are given in
 between the representations molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Training token limits and optimizer allocation}
 \label{app:training-implementation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Each molecular example supplies one sampled sequence of \GRIMACE token
 choices, with the configured cap shown in \Tab{t:training-settings}.
@@ -628,11 +670,15 @@ authority for optimizer grouping and the complete parameter set.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L169-L183}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Evaluation implementation and additional diagnostics}
 \label{app:evaluation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Generation settings and sampling}
 \label{app:evaluation-generation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Token sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
 or beam search, and a limit of 96 generated tokens.%
@@ -648,8 +694,10 @@ confused with the per-molecule generator seeds or training record-
 selection epochs.
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Evaluation-panel selection and provenance}
 \label{app:evaluation-panel-selection}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The NMRBank screen examined 1,027 source records before accepting
 128 molecules. \Tab{t:nmrbank-screening} records the first applicable
@@ -707,8 +755,10 @@ source-row selection checksum identify the material used.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 %
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Validation-set next-token diagnostics}
 \label{app:evaluation-validation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Definition and aggregation.}
 
@@ -739,8 +789,10 @@ respectively, using the batch-weighted aggregation described above.%
 Both measurements use prefixes from sampled \GRIMACE token sequences
 for the reference structures, not prefixes generated by the neural decoder.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Archived candidate scoring and ranking limitation}
 \label{app:evaluation-ranking}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The historical reports order each ten-candidate pool by a sequence score
 intended to represent model likelihood. The inspected scoring code can
@@ -767,8 +819,10 @@ archived reports and does not validate their candidate ordering.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Graph-conditioned per-draw reconstruction}
 \label{app:evaluation-reconstruction}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Definition and limitations.}
 
@@ -858,8 +912,10 @@ the known connectivity.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Molecular identity comparison and RDKit provenance}
 \label{app:evaluation-identity}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The archived comparison uses RDKit, a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
 to parse generated \SMILES into molecular structures. It adds explicit
@@ -876,8 +932,10 @@ version is still required to independently verify the stored matching
 flags. A successful parse is not sufficient to establish a reference
 structure match.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Generation completion, parsing and candidate diversity}
 \label{app:evaluation-quality}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Of the \num{1280} sequences generated by the \NMR-conditioned branch
 in each panel, \num{1222} (\SI{95.5}{\percent}) on \NMRexp and
@@ -913,8 +971,10 @@ In each panel, \num{1279} sequences emitted an end-token.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Paired reference-molecule recovery overlap}
 \label{app:evaluation-branch-overlap}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \Tab{t:evaluation-branch-overlap} compares the branches at the level of
 reference molecules, using their archived stereochemistry-sensitive
@@ -950,8 +1010,10 @@ generated candidates and inferred evidence are different.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Reference-derived inventory subgroup diagnostics}
 \label{app:evaluation-inventory-subgroups}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The \NMR-conditioned evaluation received atom inventories from the
 reference graphs, including formal-charge identities and isotope
@@ -983,8 +1045,10 @@ charge, not a test with formula-derived inventories.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Nominal Wilson intervals for molecule-level recovery}
 \label{app:evaluation-intervals}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 For a panel of \(n\) reference molecules, let \(k\) be the number
 recovered among ten generation attempts, and let
@@ -1011,11 +1075,15 @@ transfer between NMRexp and NMRBank.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Reproducibility evidence and verification}
 \label{app:reproducibility}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Checkpoint and associated release artifacts}
 \label{app:repro-checkpoint}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the
 release identified by an exact source-code commit; its SHA-256 is
@@ -1028,8 +1096,10 @@ not a complete
 record of the historical training schedule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Source-data snapshot and historical training lineage}
 \label{app:repro-data-lineage}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The dataset summary accompanying \Tab{t:nmrexp-source} includes example
 records and the configuration used to obtain the source counts. The
@@ -1044,8 +1114,10 @@ The training journal records the checkpoint ancestry. Some intermediate
 checkpoints are unavailable, so cumulative exposure cannot be verified.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Archived evaluation reports and recount verification}
 \label{app:repro-reports}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The paired-evaluation scripts and two original JSON reports, each
 containing candidate outcomes for 128 reference molecules, are preserved
@@ -1084,8 +1156,10 @@ A future reproduction package should support independent identity
 comparisons and candidate generation in addition to aggregate recounting;
 a separately repeatable training procedure is a further requirement.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Original report blob identities}
 \label{app:repro-report-blobs}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The two archived \texttt{magnet.paired-branch-generation.v1} JSON
 reports are identified by Git blob SHA-1, not by the model
@@ -1122,8 +1196,10 @@ and the original file contents. Reformatting or reserializing JSON
 would change that identity and fail the check.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L24-L44}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Report recount and manuscript build procedure}
 \label{app:repro-procedure}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Obtain the archived reports.}
 Given authorized access to the private \texttt{numpde/magnet}
@@ -1171,8 +1247,10 @@ that report retrieval, the current paper build or independent
 molecular comparisons were performed as part of this editorial
 revision.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Evidence map and verification levels}
 \label{app:repro-evidence-map}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \Tab{t:repro-evidence-map} indexes the evidence used for the main
 scientific claims. An exact source-code revision locates a cited
