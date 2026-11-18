@@ -358,3 +358,15 @@ Eight self-attention layers with eight heads update each signal's learned
 representation using the other entries in the peak lists.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
 %
+
+\subsection{Inventory-initialized feature slots}
+\label{app:slot-translation}
+
+We randomly order the atoms represented in the atom inventory during training
+and sort them by element, isotope and formal charge at evaluation;
+slots not initialized from these atoms retain learned slot embeddings.
+%
+Four transformer blocks update the slot vectors through slot self-attention,
+cross-attention to the signal representations and a feed-forward update.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
+%

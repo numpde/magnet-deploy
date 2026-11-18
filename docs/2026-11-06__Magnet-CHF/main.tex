@@ -857,13 +857,11 @@ feature vectors, not generated molecular candidates. They attend to the
 matrix of learned signal representations.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
 %
-We randomly order the atoms represented in the atom inventory during training
-and sort them by element, isotope and formal charge at evaluation;
-slots not initialized from these atoms retain learned slot embeddings.
-%
-Four transformer blocks update the slot vectors through slot self-attention,
-cross-attention to the signal representations and a feed-forward update.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
+The atom inventory is presented in randomized order during training and
+a fixed category order at evaluation. Slot vectors are updated through
+slot self-attention and cross-attention to the learned peak features.
+The precise ordering and translation layers are specified in
+Appendix~\ref{app:slot-translation}.
 %
 This resembles the Perceiver's fixed-size latent array reading an input through
 cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver}, but here the slots also receive
