@@ -1463,9 +1463,10 @@ to \texttt{numpde/grimace-py} source revision
 \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
 which declares version 0.1.18.
 %
-This identifies the source whose current writer
-behavior is described; it is not the software-version
-record of the historical Magnet-CHF training campaign.%
+This identifies the source
+whose current writer behavior is described;
+it is not the software-version record
+of the historical Magnet-CHF training campaign.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 
 The evaluated checkpoint's release manifest instead
@@ -1479,8 +1480,9 @@ package reproduces the historical model results.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L165-L183}
 
 The inspected \texttt{grimace-py} source is distributed
-under PolyForm Noncommercial 1.0.0; commercial
-use requires separate permission from its author.
+under PolyForm Noncommercial 1.0.0;
+commercial use requires separate permission
+from its author.
 %
 The availability of its public source does not
 make the privately archived Magnet-CHF checkpoint
@@ -1496,8 +1498,8 @@ The dataset summary accompanying
 \Tab{t:nmrexp-source} includes example records
 and the configuration used to obtain the source counts.
 %
-The examples were selected in file
-order to illustrate the record format,
+The examples were selected in file order
+to illustrate the record format,
 not to represent the distribution of compounds.
 %
 A manifest gives SHA-256 checksums for the original
@@ -1519,10 +1521,12 @@ so cumulative exposure cannot be verified.%
 \label{app:repro-reports}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The paired-evaluation scripts and two original
-JSON reports, each containing candidate outcomes
-for 128 reference molecules, are preserved at exact
-source-code revisions identified by Git commits.
+The paired-evaluation scripts
+and two original JSON reports,
+each containing candidate outcomes
+for 128 reference molecules,
+are preserved at exact source-code revisions
+identified by Git commits.
 %
 An index records the two report files' Git identifiers,
 sampling settings and aggregate outcomes
@@ -1530,8 +1534,9 @@ recomputed from stored report fields.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
 %
 We verified the two archived report files' Git identifiers
-and independently recomputed the candidate and panel
-statistics from stored result fields.
+and independently recomputed
+the candidate and panel statistics
+from stored result fields.
 %
 We did not repeat the RDKit molecular comparisons
 that produced the stored match flags.%
@@ -1547,12 +1552,13 @@ A matching file checksum identifies saved bytes;
 it does not verify the chemical comparisons stored in those bytes.
 %
 A Python standard-library recounter,
-\texttt{recount\_reports.py}, accepts the two
-original JSON report files in \NMRexp/NMRBank order,
+\texttt{recount\_reports.py}, accepts
+the two original JSON report files
+in \NMRexp/NMRBank order,
 checks their Git file identifiers,
-and recalculates aggregate statistics from stored
-ten-candidate matches, per-draw matches, parsing outcomes,
-atom inventories and uncertainty fields.%
+and recalculates aggregate statistics
+from stored ten-candidate matches, per-draw matches,
+parsing outcomes, atom inventories and uncertainty fields.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L59}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
 %
@@ -1604,9 +1610,10 @@ not by the model checkpoint's SHA-256 checksum:
   \label{t:repro-report-blobs}
 \end{table}
 
-The Python recounter checks each report's Git
-object digest by hashing the byte sequence
-\texttt{"blob "} followed by the decimal byte count,
+The Python recounter checks
+each report's Git object digest
+by hashing the byte sequence \texttt{"blob "}
+followed by the decimal byte count,
 one zero byte and the original file contents.
 %
 Reformatting or reserializing JSON would
@@ -1670,8 +1677,8 @@ including this \texttt{appendix.tex}.
 The separate \texttt{make figures}
 target refreshes only the figure PDFs.
 %
-No second manuscript build script or host
-installation is required by this description.
+No second manuscript build script
+or host installation is required by this description.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Evidence map and verification levels}
