@@ -75,7 +75,9 @@
 \end{abstract}
 
 {\footnotesize
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection*{Abbreviations}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \noindent
 {NMR}: nuclear magnetic resonance;
 {SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
@@ -84,8 +86,10 @@
 {SIGReg}: sketched isotropic Gaussian regularization.
 }
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Introduction}
 \label{s:introduction}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Nuclear magnetic resonance (\NMR) measurements support complementary
 computational tasks.
@@ -209,8 +213,10 @@ prediction metrics and molecular recovery from supplied peak lists and
 atom inventories. These results do not establish a gain from the training
 choices or end-to-end scientific accuracy of the Hub.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{NMR Hub}
 \label{s:platform}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Researchers access computational \NMR analyses through the Hub's
 browser-based GUI; programmatic clients use its signed HTTP API.
@@ -304,7 +310,9 @@ work records; the providers perform the scientific calculations.%
   \label{f:platform}
 \end{figure}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Available scientific methods}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 The provider implementations cover both directions of the
 molecule--spectrum relationship (\Tab{t:platform-analyses}).
 %
@@ -404,7 +412,9 @@ Its current \NMR API offering does not expose every spectroscopy
 modality described by the original method.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{GUI for human users}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Researchers use the browser workspace to select an accessible Project
 and analysis kind, review a provider's input requirements, and submit
@@ -418,7 +428,9 @@ not an additional structure-elucidation method.
 Credential, file and Job controls are detailed in
 Appendix~\ref{app:hub-operations}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{API for agents}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Programmatic clients use the authenticated, signed HTTP API to discover
 operations and input schemas, submit Jobs, manage associated files and
@@ -433,7 +445,9 @@ scientific correctness.
 The API resource operations and Upload transfer/finalization rules
 are described in Appendix~\ref{app:hub-operations}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Input interpretation and combined workflows}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Provider-specific instructions determine how submitted text and files
 become scientific model inputs.
@@ -482,8 +496,10 @@ establish the candidates' chemical identity.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
 \TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{\GRIMACE: \SMILES continuations from molecular graphs}
 \label{s:grimace}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Magnet-CHF is one of the Hub's independent providers. Its training
 raises a separate molecular-generation question: how should a decoder
@@ -508,7 +524,9 @@ The \GRIMACE writer need not materialize this entire continuation graph:
 we use its allowed next-token choices to construct the training target
 distribution at each sampled prefix.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Tokens and prefixes}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 In \texttt{grimace-py}~\cite{RA-2026-GrimacePy}, a token is the text emitted by one
 writer step; token boundaries follow writer operations rather than learned
@@ -525,7 +543,9 @@ Appendix~\ref{app:grimace-tokens}.
 A \SMILES prefix consists of the tokens already emitted; a continuation
 supplies the remaining tokens needed to complete the string.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Continuation graph and traversal}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 In the \GRIMACE continuation graph, nodes denote serialization states
 rather than atoms; edges carry tokens.
@@ -565,7 +585,9 @@ When multiple atom traversals emit the same next token, the writer
 groups their choices without discarding possible successors
 (Appendix~\ref{app:grimace-continuations}).
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{From writer choices to training targets}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The \GRIMACE continuation graph determines the allowed next tokens,
 not the target probabilities assigned to them.
@@ -652,8 +674,10 @@ next-token probabilities from the generated \SMILES prefix, \NMR peaks and
 atom inventory, without access to those reference-specific choices.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Magnet-CHF}
 \label{s:magnet-chf}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
 a prefix and learned encoder representations.
@@ -672,9 +696,13 @@ target distributions from \GRIMACE.
 The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Experimental data and preprocessing}
 \label{s:nmr}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{\NMRexp: literature-reported spectra}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Magnet-CHF was trained on experimental \IH and \IC peak lists from
 \NMRexp. We used version 2 (October 2025), which contains
@@ -703,7 +731,9 @@ Magnet-CHF uses only the proton and carbon data.%
 An illustrative pair of proton and carbon-13 records from the same
 publication is shown in Appendix~\ref{app:data-records}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Grouping and selection for training}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We parse the peak annotations and group records with the same canonical
 isomeric \SMILES, retaining specified stereochemistry. The grouped
@@ -787,7 +817,9 @@ charge evidence.%
 
 \TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Peak features and numerical preprocessing}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 For each reported signal entry, the model can use a chemical-shift range,
 integral, multiplicity and up to eight $J$-coupling values. Unreported
@@ -819,11 +851,15 @@ while coupling slots marked absent contribute zero. Fitting details, scaling
 rules and numerical feature treatment are specified in
 Appendix~\ref{app:data-scaling}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Molecular-graph encoder}
 \label{s:graph}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 The molecular-graph branch encodes the reference structure for an
 auxiliary reconstruction task. At evaluation, it tests reconstruction
 from the known molecular graph, not structure elucidation from \NMR.
@@ -835,8 +871,10 @@ to condition the shared decoder. Graph-row normalization and centering
 use the non-padding atoms of each molecule, not a dataset-wide mean;
 the exact configuration is in Appendix~\ref{app:graph-encoder}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{NMR peak encoder and feature slots}
 \label{s:encoder-nmr}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The peak encoder treats the two selected peak lists as one set of signal
 entries labelled by nucleus, even when the records come from different
@@ -896,7 +934,9 @@ assignments. Attention weights are therefore not evaluated atom assignments.
 \Fig{f:architecture} (p.~\pageref{f:architecture}) summarizes the
 training and inference branches.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Shared decoder}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The shared causal transformer decoder reads the generated or
 teacher-forced \SMILES prefix without seeing the token being predicted.
@@ -953,9 +993,13 @@ guarantee a chemically valid continuation (Appendix~\ref{app:decoder-config}).
   \label{f:architecture}
 \end{figure}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Training objective and procedure}
 \label{s:training}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{GRIMACE-supervised objective}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
 including the end-token, separately from the \GRIMACE writer's \SMILES tokens.%
@@ -1003,7 +1047,9 @@ independent benefits have not been established.%
 
 \TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Auxiliary molecular reconstruction and regularization}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The molecular-graph branch trains the shared decoder to reconstruct the
 reference molecule from its graph. The \NMR-conditioned branch uses the
@@ -1034,7 +1080,9 @@ alignment emerges during training.%
 A related structural-reference strategy appears in DiffNMR, which contrastively
 aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Training procedure}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We first trained on eligible molecules with proton and carbon spectrum
 records and at most 32 preprocessed graph nodes (\S\ref{s:nmr}).
@@ -1063,9 +1111,13 @@ optimizer settings are documented in
 Appendix~\ref{app:training-implementation}; neither establishes a
 suitable generation length for larger molecules.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Generation and evaluation protocol}
 \label{s:evaluation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Candidate generation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Inference combines encoded peak annotations with the supplied atom
 inventory and generates \SMILES autoregressively, without teacher forcing:
@@ -1090,8 +1142,10 @@ establishes successful \SMILES parsing or agreement with the atom inventory.
 Chemically constrained generation would have to use the evidence available
 for an unknown structure, not the reference-specific \GRIMACE writer.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Graph-conditioned per-draw reconstruction}
 \label{s:self-recovery}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We also report a per-draw diagnostic of reconstruction from the
 reference molecular graph. It requires an emitted end-token,
@@ -1100,7 +1154,9 @@ every generation attempt counted. Unlike recovery among ten candidates,
 this is not a per-reference-molecule any-hit rate; the full definition,
 limitations and results are in Appendix~\ref{app:evaluation-reconstruction}.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Evaluation panels and metrics}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Evaluation panels.}
 The two archived evaluations each contain 128 molecules. These panels are
@@ -1210,9 +1266,13 @@ Recovery among ten candidates is therefore distinct from the per-draw
 graph-conditioned reconstruction rate (\S\ref{s:self-recovery}), both
 in denominator and in its end-token requirement.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Results}
 \label{s:results}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Molecular recovery during autoregressive generation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Among ten generated candidates, the \NMR-conditioned branch recovered
 half the \NMRexp test panel under the stereochemistry-sensitive molecular
@@ -1298,7 +1358,9 @@ structures or systematic effects of panel selection, and are not confidence
 scores for individual candidate identifications.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Open scientific questions}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \paragraph*{What does distributional next-token supervision contribute?}
 One-hot supervision assigns the next-token label to the one token sampled
 at that reference-derived \SMILES prefix.
@@ -1362,10 +1424,14 @@ on those evaluation molecules? Such a baseline must specify whether it
 retrieves structures from a catalogue or generates them, and whether its
 input is a molecular formula or the fuller formal-charge breakdown used here.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Discussion}
 \label{s:discussion}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Interpretation of molecular recovery}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The comparison uses reference molecular graphs or \NMR peaks and atom
 inventories to condition the same decoder on the same evaluation molecules.
@@ -1444,7 +1510,9 @@ single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang-2025-NMR
 These figures are properties of that separate audit, not error-rate
 estimates for the two evaluation panels used here.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{The Hub and end-to-end analysis}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The \NMR Hub exposes independently implemented methods through
 common project, job, upload, attempt and result interfaces
@@ -1476,8 +1544,10 @@ and a separately evaluated molecular generator conditioned on \NMR peaks
 and an atom inventory; the scientific accuracy of the entire
 submission-to-result workflow remains an independent evaluation task.
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Toward reliable molecular structure elucidation}
 \label{s:outlook}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Several commitments can be separated from the present implementation.
 A scientific inference input should be traceable to experimental
@@ -1513,7 +1583,9 @@ uncertainty capabilities belong to the Hub's planned scope, rather than
 presenting them as currently implemented.}
 
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section*{Reproducibility and availability}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The evaluated model weights, saved configuration, SMILES-token
 inventory and numerical feature-scaling parameters are identified
@@ -1549,7 +1621,9 @@ the historical checkpoint.
 
 \TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, panel selections, seeds and instructions through a documented access route; validate inference and identity independently.}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section*{Declarations}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Acknowledgements}
 \TODO{Author decision: confirm non-author contributions and acknowledgements.}
