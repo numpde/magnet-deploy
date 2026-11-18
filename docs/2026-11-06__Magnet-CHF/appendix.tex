@@ -156,3 +156,18 @@ including failures, and results accepted by the API. A recorded provider
 result is not independent verification of molecular identity or the
 scientific validity of that result.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
+
+\section{Dataset construction and preprocessing}
+\label{app:data}
+
+\subsection{Illustrative NMRexp records}
+\label{app:data-records}
+
+For example, one compound has a \IH record at 500 MHz and a \IC record
+at 126 MHz, both in CDCl$_3$. Their listed signals include
+$\delta_{\mathrm H}=3.68$ ppm (d, $J=3.8$ Hz, 2H) and
+$\delta_{\mathrm C}=178.1$ ppm (d, $J=297.5$ Hz), respectively.
+Both records refer to the same structure and page in the Supporting
+Information. This example illustrates the content of a record; it is
+not a sample of the dataset's chemical diversity.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
