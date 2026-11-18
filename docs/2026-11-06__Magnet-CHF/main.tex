@@ -302,90 +302,53 @@ all are continuously online.
 The integrations vary in scientific scope and maturity; inclusion does not
 establish equivalent validation or rights to redistribute model artifacts.
 
-% Float this wide table independently and rotate its PDF page for reading.
-% XeLaTeX/dvipdfmx: the special travels with the float to its eventual page.
-\begin{sidewaystable}[p]
-  \special{pdf:put @thispage <</Rotate 90>>}
+\begin{table}[htbp]
   \centering
-  \footnotesize
+  \small
   \setlength{\tabcolsep}{3pt}
-  \renewcommand{\arraystretch}{1.15}
-  \begin{tabular}{@{}p{0.14\linewidth}p{0.275\linewidth}p{0.225\linewidth}p{0.135\linewidth}p{0.165\linewidth}@{}}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}p{0.16\linewidth}p{0.40\linewidth}p{0.39\linewidth}@{}}
     \toprule
-    Method & Scientific input & Reported output & Reference & Licence evidence \\
+    Method & Scientific input & Reported output \\
     \midrule
-    \multicolumn{5}{@{}l}{\textbf{Forward models}: molecular structure $\rightarrow$ \NMR features} \\
+    \multicolumn{3}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
     \addlinespace[3pt]
     NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
-      conformers & Atom-resolved \IH/\IC chemical shifts &
-      \cite{Jin-2026-LiteratureShifts} &
-      \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Code: MIT};
-      \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoint licence: unverified} \\
+      conformers & Atom-resolved \IH/\IC chemical shifts \\
     Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
-      \IH multiplicities and candidate $J$ values &
-      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Implementation} &
-      Code/model licences: not stated \\
+      \IH multiplicities and candidate $J$ values \\
     \midrule
-    \multicolumn{5}{@{}l}{\textbf{Inverse models}: \NMR observations $\rightarrow$ molecular candidates} \\
+    \multicolumn{3}{@{}l}{\textbf{Inverse methods}: \NMR observations $\rightarrow$ molecular candidates} \\
     \addlinespace[3pt]
     Magnet E01 & Molecular formula and unassigned \IH peak list &
-      Ranked candidate \SMILES &
-      \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Implementation} &
-      Code/model licences: not stated \\
+      Candidate \SMILES ordered by provider score \\
     Magnet-CHF (E02) & Formula or atom-count statement with unassigned
-      \IH/\IC peak lists & Ranked candidate \SMILES & \S\ref{s:magnet-chf} &
-      Code/model licences: not stated \\
+      \IH/\IC peak lists & Candidate \SMILES ordered by provider score \\
     NMRPeak HF & Molecular formula and \IH peak annotations &
-      Candidate \SMILES & \cite{Xu-2026-CrossModalNMR} &
-      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
-      \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
+      Candidate \SMILES \\
     NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
-      Candidate \SMILES & \cite{Xu-2026-CrossModalNMR} &
-      \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Code: CC BY-NC-SA 4.0};
-      \href{https://zenodo.org/records/19122815}{deposit: CC BY 4.0} \\
+      Candidate \SMILES \\
     SECS & Digitized \IH intensity spectrum and molecular formula &
-      Ranked candidate \SMILES and search evidence &
-      \cite{Mirza-2026-SECS} &
-      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{File: AGPLv3};
-      \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{metadata: MIT} (conflict) \\
+      Candidate \SMILES ordered by provider score, with search evidence \\
     \bottomrule
   \end{tabular}
   \caption{%
-    Current \NMR Hub scientific offerings, grouped by inference direction.
-    G01 is in development; SECS requires digitized spectral intensities rather
-    than peak annotations. For NMRPeak, HF denotes molecular formula
-    and proton (\IH) input; CHF additionally includes carbon-13 (\IC).
-    For Magnet-CHF, the service converts supplied
-    formula information into an atom inventory, while the reported evaluation
-    uses atom counts by element, isotope and formal charge derived from reference structures.
+    \NMR Hub scientific offerings and their input requirements.
+    G01 remains in development; SECS requires digitized spectral intensities
+    rather than peak annotations. For NMRPeak, HF denotes formula and
+    proton (\IH) input, while CHF additionally includes carbon-13 (\IC).
+    Magnet-CHF's service converts supplied formula information into an atom
+    inventory, but the reported evaluation uses atom counts by element,
+    isotope and formal charge derived from reference structures.
     Availability depends on Project access and operating providers.
-    Licence evidence concerns the named code and model artifacts in
-    the inspected sources. An unknown licence does not imply that an
-    artifact is unavailable or may be redistributed; these statements
-    do not grant permission to access the service.
+    Listing a method does not establish equivalent scientific validation,
+    calibrated candidate scores or permission to redistribute its artifacts.
   }
   \label{t:platform-analyses}
-\end{sidewaystable}
+\end{table}
 
-The listed licences describe different materials, not one licence for each
-entire provider. NMRNet++'s source carries MIT terms, while its retained
-checkpoint provenance does not establish an artifact-specific licence.
-NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial); the provider
-documentation records CC BY 4.0 for its Zenodo model deposit.%
-\codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html\#L66-L68}
-%
-SECS has an unresolved conflict between AGPLv3 in its \texttt{LICENSE}
-and MIT in its package metadata; no licence for its external model
-artifacts was verified here. The inspected Magnet implementation sources
-do not state licences for the provider code or trained models.
-The deployed E01/E02 descriptions identify their \NMRexp training
-data as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData}; this does not
-establish a licence for trained model parameters.
-%
-\TODO{Action: resolve the source-code and checkpoint licensing uncertainties
-for integrated providers before making redistribution claims.}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
+Implementation sources and artifact-specific licence evidence are given
+in Appendix~\ref{app:hub}.
 
 Magnet E01 uses an unassigned \IH peak list and an atom inventory
 derived from the supplied formula; Magnet-CHF (E02) requires both
@@ -1748,6 +1711,11 @@ testing the combined workflow. The common API does not perform those steps.
 uncertainty capabilities belong to the Hub's planned scope, rather than
 presenting them as currently implemented.}
 
+\clearpage
+\appendix
+\input{appendix}
+\clearpage
+
 \section*{Reproducibility and availability}
 
 The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the
@@ -1840,7 +1808,7 @@ roles, or state explicitly that no funding applies.}
 
 % The reproducibility and availability section above already covers data and
 % code access; do not duplicate it in the declarations.
-\TODO{Action: compile with XeLaTeX/Biber and inspect the entire PDF, especially the sideways table, figures, floats, links, declarations and bibliography.}
+\TODO{Action: compile with XeLaTeX/Biber and inspect the entire PDF, especially the provider tables, figures, floats, links, declarations and bibliography.}
 \clearpage
 \renewcommand*{\bibfont}{\normalfont\footnotesize}
 \printbibliography
