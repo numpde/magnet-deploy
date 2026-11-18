@@ -1026,29 +1026,16 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 
 \subsubsection{Training procedure}
 
-We first trained on eligible molecules in the training partition:
-those with proton and carbon spectrum records, at most 32 preprocessed graph nodes
-(\S\ref{s:nmr}), and successful computational preprocessing.
-The first epoch used \about{\SI{830}{\k}} molecular examples.
-Training continued on this full eligible population before switching to
-fixed 20\% and then 50\% subsets of the original training partition.
-The 20\% subset was contained within the 50\% subset.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
-%
-Subset membership was determined before filtering for available spectrum
-records and successful molecular-structure preprocessing. Thus, 20\% and
-50\% refer to the training partition before those filters, not to fractions
-of the eligible population.
-
-Each resumed training stage started from the preceding model weights with
-a new optimizer. The final checkpoint therefore descends from weights
-trained on the full eligible population, not just its final subset.
-The final stage used \about{\SI{410}{\k}} training and
-\about{\SI{100}{\k}} validation molecular examples in one epoch.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
-%
-These are per-epoch counts, not the total number of distinct molecules
-seen across all training stages.
+We first trained on eligible molecules with proton and carbon spectrum
+records and at most 32 preprocessed graph nodes (\S\ref{s:nmr}).
+The first full-population epoch used \about{\SI{830}{\k}} molecular
+examples. Later stages resumed with fixed 20\% and then 50\% subsets
+of the original training partition, selected before eligibility filtering.
+The final stage used \about{\SI{410}{\k}} training examples per epoch.
+Each stage inherited the preceding trained parameters but started with
+a new optimizer. These are per-epoch population sizes, not a complete
+account of distinct historical training exposures; details and evidence
+are collected in Appendix~\ref{app:training-stages}.
 
 In the final training stage, we weighted the graph- and
 \NMR-conditioned \GRIMACE decoder losses equally.%
