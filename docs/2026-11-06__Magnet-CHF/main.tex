@@ -319,11 +319,12 @@ and the provider boundary.
         \draw[flow] ([xshift=2mm]providers.north) -- ([xshift=2mm]api.south);
     \end{tikzpicture}
     \caption{%
-        Access to the same analysis resources through the browser GUI
-        or signed programmatic requests.
-        Provider runtimes use a separate API surface for Job discovery and
-        execution reporting. One runtime may host several scientific
-        implementations; the API itself does not run their models.
+        Access to the same analysis resources
+        through the browser GUI or signed programmatic requests.
+        Provider runtimes use a separate API surface
+        for Job discovery and execution reporting.
+        One runtime may host several scientific implementations;
+        the API itself does not run their models.
     }
     \label{f:platform}
 \end{figure}
@@ -376,15 +377,20 @@ equivalent validation or rights to redistribute model artifacts.
     \end{tabular}
     \caption{%
         \NMR Hub scientific offerings and their input requirements.
-        G01 remains in development; SECS requires digitized spectral intensities
-        rather than peak annotations. For NMRPeak, HF denotes formula and
-        proton (\IH) input, while CHF additionally includes carbon-13 (\IC).
-        Magnet-CHF's service converts supplied formula information into an atom
-        inventory, but the reported evaluation uses atom counts by element,
-        isotope and formal charge derived from reference structures.
+        G01 remains in development;
+        SECS requires digitized spectral intensities
+        rather than peak annotations.
+        For NMRPeak, HF denotes formula and proton (\IH) input,
+        while CHF additionally includes carbon-13 (\IC).
+        Magnet-CHF's service converts supplied formula information
+        into an atom inventory,
+        but the reported evaluation uses atom counts
+        by element, isotope and formal charge
+        derived from reference structures.
         Availability depends on Project access and operating providers.
-        Listing a method does not establish equivalent scientific validation,
-        calibrated candidate scores or permission to redistribute its artifacts.
+        Listing a method does not establish
+        equivalent scientific validation, calibrated candidate scores
+        or permission to redistribute its artifacts.
     }
     \label{t:platform-analyses}
 \end{table}
@@ -779,12 +785,13 @@ not make complete strings equally likely.
         \bottomrule
     \end{tabular}
     \caption{%
-        Four \texttt{grimace-py} serializations of ethanol, with
-        hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
+        Four \texttt{grimace-py} serializations of ethanol,
+        with hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
         Each box contains one token.
-        Both probability columns describe the next tokens in the order shown.
-        The last column gives the probabilities induced by sampling the four
-        complete strings equally.
+        Both probability columns describe
+        the next tokens in the order shown.
+        The last column gives the probabilities
+        induced by sampling the four complete strings equally.
     }
     \label{f:ethanol}
 \end{figure}
@@ -931,10 +938,11 @@ and this split.%
         \bottomrule
     \end{tabular}
     \caption{%
-        \NMRexp before selection for Magnet-CHF training. Structures are
-        distinguished by canonical isomeric \SMILES, including specified
-        stereochemistry. These counts precede selection for proton and carbon
-        records, the 32-node graph limit and molecular-structure preprocessing;
+        \NMRexp before selection for Magnet-CHF training.
+        Structures are distinguished by canonical isomeric \SMILES,
+        including specified stereochemistry.
+        These counts precede selection for proton and carbon records,
+        the 32-node graph limit and molecular-structure preprocessing;
         they are not the final numbers of eligible training molecules.
     }
     \label{t:nmrexp-source}
