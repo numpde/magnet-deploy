@@ -1198,20 +1198,11 @@ The \NMR-conditioned branch receives the selected peak annotations and
 the reference-derived atom inventory, but no reference connectivity.
 The molecular-graph branch receives the full reference molecular graph.
 %
-The historical reports order each ten-candidate pool by a sequence score
-intended to represent model likelihood. The inspected scoring code can
-include padding scores after the end-token, distorting the order when
-sequences of different lengths share a batch.
-%
-We therefore report only statistics that do not depend on candidate order.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
-%
-The separately implemented deployed provider scores candidates from
-model logits after output-vocabulary masking, with explicit handling
-of end-tokens and padding. That implementation did not produce the
-archived reports and does not validate their candidate ordering.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
+The historical candidate ranking is not verified: its score can
+include padding after the end-token and distort the ordering.
+We report only statistics independent of candidate order; the
+scoring defect, deployed-provider difference and evidence are detailed
+in Appendix~\ref{app:evaluation-ranking}.
 
 \TODO{Experiment: evaluate constitutional-isomer pairs sharing identical encoded atom inventories with model parameters held fixed. Define the held-out identity criterion and which NMR fields change, including treatment of solvent and observation frequency. Supply each isomer's proton/carbon records in turn, holding the atom inventory, decoding seeds and number of generation attempts fixed. Measure the fraction of all generated sequences matching each reference isomer, and report recovery and pairs with no matching generations.}
 
