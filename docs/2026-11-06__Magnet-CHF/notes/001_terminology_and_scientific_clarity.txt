@@ -103,6 +103,64 @@ settled. Their caveats remain in the manuscript, not silently resolved.
 The 77-item list below describes the original source revision and is
 retained unchanged as an editorial audit trail.
 
+Fourteen-pass source review after Appendix A/B (2026-11-18)
+----------------------------------------------------------
+
+Scope: current main.tex, appendix.tex, architecture SVGs, the 77 findings
+in this note, and the pinned dataset/model/evaluation/Hub implementations.
+These are source-level audit passes, not 14 model experiments or PDF builds.
+
+  01. Verify all 77 historical findings, one appendix inclusion and
+      distinct atom-inventory/token-vocabulary terminology.
+  02. Check atom inventory vs molecular formula, per-atom formal charge,
+      reference-derived evaluation inputs and unknown-sample limitations
+      against the archived candidate diagnostics.
+  03. Reconcile NMRexp record, peak-entry, grouped-structure and split
+      counts with the pinned source snapshot; check record pairing and
+      epoch-dependent selection against the selector.
+  04. Check numeric limits, NaN/invalid/zero-coupling states, learned
+      status embeddings and per-nucleus scaling against the E02 source.
+  05. Check GRIMACE grouped next-token choices, equal local target
+      probabilities, sampled prefixes, and the contrast with uniform
+      whole-string sampling against writer and training code.
+  06. Check the two feature branches, active encoder slots, masking,
+      shared decoder, conditioning paths and architecture SVG labels.
+  07. Compare training stages and approximate example counts with the
+      training journal, plus optimizer, loss and auxiliary-task claims
+      against the resolved E02 configuration.
+  08. Recheck evaluation-panel admission, stereo/overlap exclusions,
+      distinct source-dataset criteria and historical RDKit uncertainty.
+  09. Reconcile candidate-set and per-draw denominators, exact/stereo-
+      ignored recovery, parsing, end-token counts and scoring limitations
+      with both archived report summaries and the recounter.
+  10. Recheck Hub method/provider/runtime distinction, client operations,
+      execution ownership, licence evidence and scientific-result limits
+      against the current provider implementation.
+  11. Inspect the concrete record-selection seed, training epoch offset
+      and fixed evaluation epochs in the pinned E02 release configuration.
+      Corrected Appendix B at f0021f1 with exact train/validation/test
+      config citations; the original digest algorithm is unchanged.
+  12. Check appendix inclusion, build dependencies, LaTeX labels/references,
+      bibliography keys, figure paths and relevant environment balance.
+  13. Verify checkpoint and archived report identifiers, recounter scope,
+      source-vs-training settings, and the continuing private-access
+      limitation against manifests and repository metadata.
+  14. Search main/appendix/figures for regression to the original ambiguous
+      phrases, while distinguishing contextual line wraps from real errors.
+
+Disposition:
+- Thirteen passes found no additional supported source change.
+- Pass 11 found one reproducibility omission after Appendix B relocation:
+  the hashing procedure was described without the release-specific seed
+  and effective-epoch settings. Commit f0021f1 records seed 42, training
+  offset 41, and validation/test fixed epoch 0, preserving the original
+  model inputs and results.
+- Scientific questions 22, 23, 49, 62 and 64 still require methodological
+  definitions or data; they are not resolved by prose-only editing.
+- All recorded checks concern sources. They do not constitute a fresh
+  manuscript XeLaTeX build, rendered-page inspection, independent RDKit
+  identity computation, or reproduction of the archived model outputs.
+
 Purpose and scope
 -----------------
 
