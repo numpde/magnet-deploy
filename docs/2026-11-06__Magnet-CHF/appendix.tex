@@ -1195,6 +1195,37 @@ record of the historical training schedule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{GRIMACE software provenance and licensing}
+\label{app:grimace-provenance}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The package interface described in \S\ref{s:grimace} and
+Appendix~\ref{app:grimace-interface} is pinned to
+\texttt{numpde/grimace-py} source revision
+\texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}, which declares
+version 0.1.18.
+This identifies the source whose current writer behavior is described;
+it is not the software-version record of the historical Magnet-CHF
+training campaign.%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
+
+The evaluated checkpoint's release manifest instead identifies an
+inventory of \GRIMACE writer tokens produced under
+\texttt{grimace-py} v0.1.10, as stated above.
+%
+A token inventory fixes vocabulary coverage for that artifact; it does
+not establish the runtime version used in every training stage or show
+that the current package reproduces the historical model results.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L165-L183}
+
+The inspected \texttt{grimace-py} source is distributed under
+PolyForm Noncommercial 1.0.0; commercial use requires separate
+permission from its author. The availability of its public source does
+not make the privately archived Magnet-CHF checkpoint and training
+artifacts independently reproducible.%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/README.md\#L40-L51}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Source-data snapshot and historical training lineage}
 \label{app:repro-data-lineage}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
