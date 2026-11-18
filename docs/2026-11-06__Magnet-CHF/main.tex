@@ -741,7 +741,7 @@ partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
     \NMRexp before selection for Magnet-CHF training. Structures are
     distinguished by canonical isomeric \SMILES, including specified
     stereochemistry. These counts precede selection for proton and carbon
-    records, the 32-atom limit and molecular-structure preprocessing;
+    records, the 32-node graph limit and molecular-structure preprocessing;
     they are not the final numbers of eligible training molecules.
   }
   \label{t:nmrexp-source}
@@ -899,7 +899,7 @@ cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver}, but here the slots also rec
 atom-inventory information.
 %
 All 80 feature slots remain active, including those not initialized from
-atom attributes. Their number is distinct from the 32-atom training limit;
+atom attributes. Their number is distinct from the 32-node graph limit;
 it is not a count of atoms predicted for the unknown molecule.
 %
 These are capacities of the evaluated model, not intrinsic size limits
@@ -1081,7 +1081,7 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 \subsubsection{Training procedure}
 
 We first trained on eligible molecules in the training partition:
-those with proton and carbon spectrum records, at most 32 graph atoms
+those with proton and carbon spectrum records, at most 32 preprocessed graph nodes
 (\S\ref{s:nmr}), and successful computational preprocessing.
 The first epoch used \about{\SI{830}{\k}} molecular examples.
 Training continued on this full eligible population before switching to
