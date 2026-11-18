@@ -746,14 +746,10 @@ partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
 
 For Magnet-CHF, we retain molecules with both \HNMR and \CNMR records,
 at most 32 nodes in the preprocessed molecular graph, and successful
-molecular-structure preprocessing. The saved configuration sets
-\texttt{add\_ordinary\_hydrogens=false}; preprocessing normalizes the
-molecule, applies RDKit's \texttt{RemoveHs} with
-\texttt{implicitOnly=False}, and counts the remaining atoms as graph
-nodes. RDKit can retain hydrogen atoms carrying isotopic labels, so this
-limit is not necessarily a strict 32-heavy-atom cutoff.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
+molecular-structure preprocessing. Ordinary hydrogens are removed from
+this graph, but isotope-labelled hydrogens may remain; the limit is not
+necessarily a strict 32-heavy-atom cutoff. The exact molecular
+preprocessing is described in Appendix~\ref{app:data-eligibility}.
 %
 A molecular training example combines one proton peak list, one carbon
 peak list and an atom inventory, with the known structure providing the
