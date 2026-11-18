@@ -78,81 +78,108 @@ some use peak annotations,
 others a digitized spectrum or a three-dimensional molecular structure
 (\Tab{t:platform-analyses}).
 %
-The choice of method therefore depends on the evidence available.
+The choice of method therefore depends on the available data or ``evidence''.
 
-The \NMR Hub gives researchers and software agents
+The \NMR Hub is intended
+to give people and agents
 access to such analyses through a common workspace (\S\ref{s:platform}).
 %
-Users can submit jobs, organize experimental data
-and inspect returned results in a web interface
-or through a programmatic API.
+You can submit jobs, organize experimental data
+and inspect returned results in
+a graphical web interface
+or through a programmatic self-describing API.
 %
-Separately implemented providers perform the scientific calculations.
+Separately and independently implemented
+providers perform the scientific calculations
+asynchronously.
+%
+We aim to connect as many providers as possible,
+which means porting open source code or collaborating
+with closed-source APIs.
+%
+People and agents can be providers too (or in tandem, of course).
 %
 The Hub manages the work and records which method produced each result,
 while each provider defines its scientific inputs and outputs.
 
-\SMILES strings represent molecular structures as text,
+%
+
+In cheminformatics,
+\SMILES strings serialize molecular structures as text,
 and one molecule can have several spellings~\cite{Weininger-1988-SMILES}.
 %
 A next-token target taken from one spelling records only one choice,
 even when other tokens after the same partial string
 can lead to the same molecule.
 %
-\GRIMACE identifies these alternatives
+Frequently, machine learning models are trained
+using the so-called canonical form.
+%
+Instead,
+\GRIMACE identifies all reasonable alternatives
 so they can be used together as a training target.
 %
 The Rust-backed Python package \texttt{grimace-py}
-finds the next-token choices supported by its writing rules
-directly from the reference molecular graph (\S\ref{s:grimace}).
+finds the next-token choices
+within reasonable writing rules
+directly from the underlying molecular graph (\S\ref{s:grimace}).
 %
 Each choice leaves at least one way
-to complete the string as the reference molecule.
+to complete (or ``terminate'') the string as the reference molecule.
 %
 Earlier \GRIMACE work already trained models
 on distributions over alternative next tokens~\cite{Andreev-2025-NMRTransformers};
-the implementation presented here derives the choices
+the implementation presented here derives the choices efficiently,
 without first enumerating or sampling complete strings~\cite{RA-2026-GrimacePy}.
 
-Magnet-CHF applies this supervision
-to generation from experimental \IH and \IC \NMR peak lists
-and a supplied atom inventory (\S\ref{s:magnet-chf}).
 %
-The peaks are unassigned:
-the model is not told which atoms produced each signal.
+
+Magnet-CHF applies \GRIMACE supervision
+to molecular \SMILES generation
+from
+experimental \IH and \IC \NMR peak lists
+with an atom inventory,
+\ie a molecular formula (\S\ref{s:magnet-chf}).
 %
-The inventory specifies atom counts by element, isotope and formal charge.
+The peaks are unassigned,
+meaning
+the model is not told which atoms produced which signal.
+%
+The atom inventory specifies counts by element, isotope and formal charge.
 %
 During training, an \NMR-conditioned branch
-and a branch that reconstructs known molecules from their graphs
-share a decoder:
-the part of the model that predicts which \SMILES token to write next.
+and
+a branch that reconstructs known molecules from their graphs
+\emph{share} a decoder,
+the final of the model that autoregressively predicts
+which \SMILES token to write next.
 %
-Both use \GRIMACE next-token targets.
+Both use \GRIMACE,
+\ie next-token \emph{distributions} as a target in each decoding step.
 %
-\NMR-conditioned generation uses the peaks and inventory
-without the reference graph or its allowed-token choices.
+Naturally,
+\NMR-conditioned generation uses peaks and atom inventory
+without the reference molecule.
 
-We evaluated the trained model on two selected panels of 128 molecules,
-using reported peak annotations
-and atom inventories derived from the reference structures.
 %
-These inventories include a formal-charge breakdown
-that is not generally determined by a molecular formula.
+
+The model was trained on a subsect of the \NMRexp dataset
+\TODO{ref, ref to sec}.
+%
+We evaluated it on two selected panels of 128 held-out molecules.
 %
 Within ten generation attempts per molecule,
 the \NMR-conditioned branch recovered
 at least one reference-matching structure
-for 64/128 molecules (\SI{50.0}{\percent}) from the \NMRexp test partition
-and 33/128 (\SI{25.8}{\percent}) from the external NMRBank dataset,
-under the stereochemistry-sensitive comparison (\S\ref{s:results}).
-%
-The panels were selected by different rules (\S\ref{s:evaluation}).
-%
-These experiments assess recovery with supplied annotations
-and reference-derived inventories;
-they do not isolate the benefit of individual training choices
-or evaluate the Hub's full submission-to-result workflow.
+about \SI{50.0}{\percent} of the time
+from the \NMRexp test partition,
+and
+about \SI{25.8}{\percent} of the time
+from the external NMRBank dataset
+\emph{excluding} any \NMRexp molecules
+\TODO{ref to NMRBank},
+under stereochemistry-sensitive comparison (\S\ref{s:results}, \S\ref{s:evaluation}).
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
