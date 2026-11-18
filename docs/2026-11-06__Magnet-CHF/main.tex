@@ -1522,42 +1522,13 @@ checkpoint ancestry; missing intermediate checkpoints prevent
 verification of total historical exposure. Supporting sources are
 indexed in Appendix~\ref{app:repro-data-lineage}.
 
-The paired-evaluation scripts and two original JSON reports, each
-containing candidate outcomes for 128 reference molecules, are preserved
-at exact source-code revisions identified by Git commits.
-An index records the two report files' Git identifiers, sampling
-settings and aggregate outcomes recomputed from stored report fields.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
-%
-We verified the two archived report files' Git identifiers and
-independently recomputed the candidate and panel statistics from stored
-result fields. We did not repeat the RDKit molecular comparisons that
-produced the stored match flags.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-%
-The hash of canonical \SMILES used for assigning molecules to dataset
-partitions, the RDKit registration hashes used for molecular comparisons,
-and the Git identifiers or SHA-256 checksums used for archived files serve
-different purposes. A matching file checksum identifies saved bytes; it
-does not verify the chemical comparisons stored in those bytes.
-%
-A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
-the two original JSON report files in \NMRexp/NMRBank order,
-checks their Git file identifiers, and recalculates aggregate statistics
-from stored ten-candidate matches, per-draw matches, parsing outcomes,
-atom inventories and uncertainty fields.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L59}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
-%
-It can be run without model weights or a GPU once the reports have been obtained.
-%
-This independently checks the saved files' identities and the arithmetic
-over recorded outcomes. It does not recompute molecular identity from
-candidate and reference structures, regenerate candidates or repeat training.
-%
-A future reproduction package should support independent identity
-comparisons and candidate generation in addition to aggregate recounting;
-a separately repeatable training procedure is a further requirement.
+We verified the identities of the two archived evaluation-report files
+and recounted their candidate and panel statistics from stored fields.
+This checks saved bytes and recorded arithmetic, not the RDKit
+molecular comparisons that originally set the match flags. It also
+does not regenerate candidates or reproduce training. The report
+identifiers, hash distinctions, recounter and limits are documented
+in Appendix~\ref{app:repro-reports}.
 
 At present, the cited Magnet training and archived evaluation repositories,
 and the Hub's GUI and API implementation repositories, are private.
