@@ -11,8 +11,8 @@
 \label{app:hub-licences}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\Tab{t:platform-licences} records the inspected implementation or
-publication associated with each offering in \Tab{t:platform-analyses}.
+\Tab{t:platform-licences} records the implementation or publication
+associated with each offering in \Tab{t:platform-analyses}.
 The scientific inputs and outputs are compared in the main text; the
 entries here distinguish source-code licensing, model-artifact licensing
 and documentary evidence rather than assigning one licence to an
@@ -33,14 +33,14 @@ entire provider.
       \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoint licence not established} \\
     Magnet G01 &
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Provider description} &
-      Code and trained-model licences not stated in inspected sources \\
+      \TODO{Code and trained-model licences not stated sources} \\
     Magnet E01 &
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Provider description} &
-      Code and trained-model licences not stated in inspected sources \\
+      \TODO{Code and trained-model licences not stated sources} \\
     Magnet-CHF (E02) &
       \S\ref{s:magnet-chf};
       \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}{provider description} &
-      Code and trained-model licences not stated in inspected sources \\
+      \TODO{Code and trained-model licences not stated sources} \\
     NMRPeak HF and CHF &
       \cite{Xu-2026-CrossModalNMR} &
       \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Source code: CC BY-NC-SA 4.0};
@@ -182,13 +182,14 @@ provider process retains API access and execution-lifecycle control.%
 
 For a selected Job, the provider checks its implementation and
 the bound input, then establishes processor readiness before admitting
-an execution attempt. The current provider controller delegates attempt
-admission, state observation and terminal handoff to the shared
-\texttt{provider\_core} attempt controller. A progress report or accepted
-API result records provider activity; neither is an independent
-chemical identification. Cancellation and uncertain delivery are
-execution-state questions, not evidence that a candidate structure is
-incorrect.%
+an execution attempt.
+%
+The current provider controller delegates attempt admission,
+state observation and terminal handoff to the shared
+\texttt{provider\_core} attempt controller.
+%
+A progress report or accepted API result records provider activity.%
+%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L107-L150}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L216-L263}
 
@@ -727,10 +728,14 @@ AdamW for the remainder; its parameter groups and principal optimizer
 settings are summarized in \Tab{t:training-settings}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
+%
 
-The evaluated checkpoint's exact selected settings are summarized in
-\Tab{t:training-settings}; the pinned release configuration remains the
-authority for optimizer grouping and the complete parameter set.
+The exact settings
+of the evaluated checkpoint
+are summarized in
+\Tab{t:training-settings}.
+
+%
 
 \begin{table}[htbp]
   \centering
@@ -901,8 +906,10 @@ sequences of different lengths share a batch.
 We therefore report only statistics that do not depend on candidate order.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
 %
+\TODO{what does this mean:}
 The documented defect investigation inspected the non-beam
-Transformers 5.9.0 generation path. Finished sequences may receive
+Transformers 5.9.0 generation path.
+Finished sequences may receive
 negative-infinite post-end-token padding transition scores that enter
 the score sum but not its non-padding length divisor. The archived
 JSON reports lack the transition scores required to establish the
@@ -1371,11 +1378,6 @@ the two SVG-derived architecture figure PDFs and compiles
 The separate \texttt{make figures} target refreshes only the figure
 PDFs. No second manuscript build script or host installation is
 required by this description.
-
-These are reproducible entrypoints and prerequisites, not evidence
-that report retrieval, the current paper build or independent
-molecular comparisons were performed as part of this editorial
-revision.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Evidence map and verification levels}

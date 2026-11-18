@@ -178,7 +178,7 @@ not an established optimal realization.
 Their individual contributions and performance
 with evidence available for unknown samples require separate evaluation.
 
-We evaluated the retained checkpoint
+We evaluated the \TODO{checkpoint}
 on separate 128-molecule \NMRexp test
 and external NMRBank panels.
 %
@@ -245,8 +245,7 @@ and its fixed scientific specification.
 %
 An Upload is a stored file that may be attached to a Job.
 %
-An execution attempt records a provider's work on a Job,
-distinct from any scientific result it may report.
+An execution attempt records a provider's work on a Job
 %
 Both access paths expose these resources.
 %
@@ -413,7 +412,7 @@ NMRPeak offers formula-conditioned structure inference
 with \IH peaks alone (HF) or with \IH and \IC peaks (CHF),
 using a distinct trained method~\cite{Xu-2026-CrossModalNMR}.
 %
-Its provider admits structured inputs
+The provider accepts structured inputs
 and can interpret free-form submission text;
 it does not issue a calibrated identification confidence score.%
 \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
@@ -698,16 +697,15 @@ without weighting by writer-branch counts
 or numbers of possible suffixes.
 %
 For a reference molecule $M$ and nonterminal prefix $p$,
-let $A(M,p)$ be the distinct next-token texts admitted by the fixed writer settings.
+let $A(M,p)$ be the possible distinct next-token texts.
 %
 The target probability $q(t\mid M,p)$ equals
 $1/|A(M,p)|$ for $t\in A(M,p)$ and zero
 for other vocabulary tokens.
 %
 This equal-token policy is a model-training choice,
-not an intrinsic probability assigned by
-\GRIMACE; its benefit for molecular recovery has
-not been isolated.%
+not an intrinsic probability assigned by \GRIMACE.
+\TODO{its benefit for molecular recovery has not been isolated}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
 
 For each visited prefix, training records
@@ -722,8 +720,8 @@ Thus, the supervision covers all allowed
 next tokens at sampled prefixes,
 not every possible prefix or every complete \SMILES string.
 %
-The neural decoder's predictions do
-not select those training prefixes.%
+The neural decoder's predictions
+do not select those training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
 
 For ethanol (\Fig{f:ethanol}), three of the four
@@ -937,7 +935,7 @@ one carbon peak list and an atom inventory,
 with the known structure providing the training targets.
 %
 When several spectrum records are available,
-we select one per nucleus using a reproducible hash ranking.
+we select one per nucleus using a deterministic hash ranking.
 %
 We repeat this record selection each training epoch
 and keep the evaluation choices fixed.
@@ -948,7 +946,9 @@ from different publications or solvents.
 %
 Pairing is by structure, not by matched acquisition conditions.
 %
-The reproducible selection rule is specified in
+The reproducible
+selection rule and its seed and epoch settings
+are specified in
 Appendix~\ref{app:data-record-selection}.
 %
 The training stages and the numbers of
@@ -1447,11 +1447,10 @@ These panels are selected subsets of their source datasets,
 not evaluations of the full \NMRexp test partition
 or the full external dataset.
 %
-For the \NMRexp panel, we reservoir-sampled
-molecules from the eligible test partition,
-fixed the selected spectrum records and did
-not require successful \GRIMACE traversal
-for admission.%
+For the \NMRexp panel,
+we reservoir-sampled molecules from the eligible test partition
+and
+fixed the \TODO{selected} spectrum records.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 %
 The canonical isomeric \SMILES used
