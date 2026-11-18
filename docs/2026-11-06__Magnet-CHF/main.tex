@@ -427,11 +427,11 @@ it does not issue a calibrated identification confidence score.%
 SECS uses a digitized proton
 intensity-versus-chemical-shift spectrum,
 obtained from supported processed-spectrum
-or free-induction-decay formats, together
-with formula evidence.
+or free-induction-decay formats,
+together with formula evidence.
 %
-It retrieves initial molecular candidates
-from an index and refines them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
+It retrieves initial molecular candidates from an index
+and refines them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
 %
 Its current \NMR API offering does
 not expose every spectroscopy modality described by the original method.%
@@ -442,8 +442,8 @@ not expose every spectroscopy modality described by the original method.%
 \subsection{GUI for human users}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Researchers use the browser workspace to
-select an accessible Project and analysis kind,
+Researchers use the browser workspace
+to select an accessible Project and analysis kind,
 review a provider's input requirements,
 and submit a Job.
 %
@@ -477,8 +477,8 @@ which resources the caller can access.
 %
 Each Job has a fixed scientific specification.
 %
-A provider result accepted by the API is
-not an independent verification of molecular identity
+A provider result accepted by the API
+is not an independent verification of molecular identity
 or scientific correctness.
 %
 The API resource operations and Upload
@@ -489,8 +489,9 @@ transfer/finalization rules are described in Appendix~\ref{app:hub-operations}.
 \subsection{Input interpretation and combined workflows}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Provider-specific instructions determine how submitted text
-and files become scientific model inputs.
+Provider-specific instructions determine
+how submitted text and files
+become scientific model inputs.
 %
 For Magnet-CHF, \emph{input interpretation} means
 using a language model to convert submitted text
@@ -503,8 +504,8 @@ This conversion is neither peak-to-atom assignment
 nor molecular structure identification.
 %
 The input policy uses zero formal charge
-where no atom charge was reported; it does
-not infer the internal distribution of formal charges
+where no atom charge was reported;
+it does not infer the internal distribution of formal charges
 from a molecular formula.
 %
 This is a provisional interpretation rule,
@@ -516,9 +517,8 @@ before they can be used as established input facts.%
 The recovery experiments in \S\ref{s:results}
 bypassed the deployed text-interpretation step
 and used reported \NMR peak annotations
-with atom inventories constructed
-from the reference structures; they therefore do
-not measure end-to-end service accuracy.
+with atom inventories constructed from the reference structures;
+they therefore do not measure end-to-end service accuracy.
 
 Different providers also return different kinds of scientific output.
 %
@@ -548,8 +548,8 @@ that combination.
 %
 A researcher or software agent may submit candidates
 from a structure-inference Job to a forward predictor
-for further examination, but this does
-not establish the candidates' chemical identity.%
+for further examination,
+but this does not establish the candidates' chemical identity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
