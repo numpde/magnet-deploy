@@ -49,15 +49,56 @@ Source verification and clarification disposition (2026-11-18):
   PDFs before XeLaTeX. The Make targets passed a disposable fixture
   test, not an actual Magnet-CHF manuscript build.
 
-Outstanding artifact qualification:
-- Regenerate architecture-training.pdf and architecture-inference.pdf
-  from the revised SVG sources, then inspect both exports.
-- Compile and inspect the complete Magnet-CHF PDF. The current tracked
-  figure PDFs still predate their corrected SVG sources; an unrun build
-  entrypoint is not a regenerated export.
+Artifact qualification and outstanding evidence:
+- Both architecture figure PDFs were updated in cae2a937 after the
+  corrected SVG sources. They no longer predate those source edits.
+  This source-history check does not independently establish that each
+  tracked PDF exactly matches a fresh export of its SVG.
+- The author reported that the manuscript compiled before the later
+  appendix and terminology revisions. This note has no independently
+  recorded full TeX build and page-by-page PDF review at the current head.
+  Compile and inspect the paper again after the latest editorial changes.
 - Historical training reconstruction, independent RDKit identity
   verification and experimental baselines remain separate scientific
   reproduction work, not criteria for closing terminology Note 001.
+
+Follow-up audit after appendix relocation (2026-11-18)
+-----------------------------------------------------
+
+Appendix A/B work retained the original scientific source citations and
+reported numerical results. A1/A2 moved the detailed provider catalogue,
+licence evidence and client API operations into the single appendix.tex;
+Batch B1 moved the source-record example, NMR selection, graph eligibility,
+numerical limits, measurement statuses and fitted scaling specification
+while retaining the scientific eligibility and information-availability
+qualifications in main.tex. The manuscript-local Makefile now includes
+appendix.tex among its build dependencies.
+
+The follow-up against all 77 items found a few residual precision issues,
+now addressed in focused source commits:
+- 6cc7f886: Item 10; bind every shift, frequency and coupling threshold
+  explicitly to its nucleus, and describe the implementation's absent
+  status for any nonmissing zero-valued J-coupling slot, not only padding.
+- 80c73ef6: Item 11; use the 32-node graph limit consistently in the
+  dataset caption, encoder-capacity description and training procedure.
+- 57bf5f02: Items 13, 75 and 77; identify the two original JSON
+  evaluation reports, each containing candidate outcomes for 128
+  reference molecules, rather than suggesting per-sample report files.
+- 2a342f0c, 265c57ca and 8c135985: Item 66; clarify that several
+  scientific implementations may share one provider runtime, and document
+  the current execution boundary without treating a provider process as
+  scientifically independent evidence.
+
+The source-specific numerical values were checked against the pinned
+E02 config.yaml and NMR preprocessing code, and the report units against
+the archived evaluation index and aggregate recount script. These checks
+do not independently repeat molecular identity computations or model
+generation. Items 22, 23, 49, 62 and 64 still call for explicit designs
+or empirical evidence before their open scientific questions can be
+settled. Their caveats remain in the manuscript, not silently resolved.
+
+The 77-item list below describes the original source revision and is
+retained unchanged as an editorial audit trail.
 
 Purpose and scope
 -----------------
