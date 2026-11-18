@@ -1259,8 +1259,8 @@ and adds sequence markers, including the end-token,
 separately from the \GRIMACE writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
-We train with teacher forcing: the decoder
-receives reference-derived \SMILES prefixes
+We train with teacher forcing:
+the decoder receives reference-derived \SMILES prefixes
 rather than its own generated tokens.
 %
 At each supervised position,
@@ -1317,19 +1317,19 @@ their independent benefits have not been established.%
 \subsubsection{Auxiliary molecular reconstruction and regularization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The molecular-graph branch trains the shared
-decoder to reconstruct the reference molecule
-from its graph.
+The molecular-graph branch trains
+the shared decoder to reconstruct
+the reference molecule from its graph.
 %
 The \NMR-conditioned branch uses the same
 next-token target distributions without the reference connectivity.
 %
 Sharing the decoder gives both encoders the same generation task.
 %
-Whether adding the molecular-graph reconstruction
-task improves generation from \NMR peaks
-and atom inventories remains untested against
-training that uses only the \NMR-conditioned branch.
+Whether adding the molecular-graph reconstruction task
+improves generation from \NMR peaks and atom inventories
+remains untested against training
+that uses only the \NMR-conditioned branch.
 
 Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
 the two branches share a supervised decoder
@@ -1378,12 +1378,12 @@ Each resumed stage inherited the preceding
 trained parameters but started with a new optimizer.
 %
 These are per-epoch population sizes,
-not a complete account of distinct historical
-training exposures; details and evidence are
-collected in Appendix~\ref{app:training-stages}.
+not a complete account of distinct historical training exposures;
+details and evidence are collected
+in Appendix~\ref{app:training-stages}.
 
-In the final training stage, we weighted the graph-
-and \NMR-conditioned \GRIMACE decoder losses equally.%
+In the final training stage, we weighted
+the graph- and \NMR-conditioned \GRIMACE decoder losses equally.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
 The final stage applied separate \SIGReg
@@ -1394,15 +1394,14 @@ between them.
 Exact coefficients are reported in \Tab{t:active-losses}
 (Appendix~\ref{app:loss-config}).
 %
-Each molecular example contributes a sampled
-\GRIMACE token sequence with multiple supervised positions
-for both encoder branches.
+Each molecular example contributes
+a sampled \GRIMACE token sequence
+with multiple supervised positions for both encoder branches.
 %
 Truncated sequences have no end-token target.
 %
-The selected sequence-length cap
-and optimizer settings are documented in
-Appendix~\ref{app:training-implementation};
+The selected sequence-length cap and optimizer settings
+are documented in Appendix~\ref{app:training-implementation};
 neither establishes a suitable generation length
 for larger molecules.
 
