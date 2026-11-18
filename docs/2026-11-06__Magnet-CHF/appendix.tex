@@ -396,3 +396,16 @@ prefix, including its last token, without accessing the token being predicted.
 Cross-attention reads conditioning vectors derived from the selected
 encoder branch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
+
+Two attention-pooling modules read the same encoder matrix, whose rows
+are 64-dimensional atom or slot vectors. Each module produces a set of
+six 96-dimensional conditioning vectors.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
+
+The decoder reuses one set unchanged at every layer. A separate six-layer
+transformer updates the other set; the vectors after its layer $j$
+condition decoder layer $j$.
+%
+Each decoder layer thus receives twelve conditioning vectors from one
+encoder branch, not a mixture of molecular-graph and \NMR representations.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%

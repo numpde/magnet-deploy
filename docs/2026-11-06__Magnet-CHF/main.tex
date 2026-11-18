@@ -893,19 +893,12 @@ teacher-forced \SMILES prefix without seeing the token being predicted.
 Its cross-attention receives conditioning vectors from one encoder branch;
 the decoder geometry is specified in Appendix~\ref{app:decoder-config}.
 %
-Two attention-pooling modules read the same encoder matrix, whose rows
-are 64-dimensional atom or slot vectors. Each module produces a set of
-six 96-dimensional conditioning vectors.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
-
-The decoder reuses one set unchanged at every layer. A separate six-layer
-transformer updates the other set; the vectors after its layer $j$
-condition decoder layer $j$.
+Two attention-pooling paths read the selected encoder branch: one set
+of conditioning vectors is reused at every decoder layer, while the
+other is updated across layers. Both come from the same branch, not a
+mixture of molecular-graph and \NMR representations. The exact
+conditioning geometry is given in Appendix~\ref{app:decoder-config}.
 %
-Each decoder layer thus receives twelve conditioning vectors from one
-encoder branch, not a mixture of molecular-graph and \NMR representations.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%
-
 The output projection uses the token-embedding matrix to score all 306 vocabulary
 entries, including sequence markers.
 %
