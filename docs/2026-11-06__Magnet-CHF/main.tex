@@ -888,16 +888,11 @@ training and inference branches.
 
 \subsubsection{Shared decoder}
 
-The decoder is a six-layer transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll} with
-96-dimensional token embeddings and four attention heads per layer.
+The shared causal transformer decoder reads the generated or
+teacher-forced \SMILES prefix without seeing the token being predicted.
+Its cross-attention receives conditioning vectors from one encoder branch;
+the decoder geometry is specified in Appendix~\ref{app:decoder-config}.
 %
-Causal self-attention combines representations across the entire \SMILES
-prefix, including its last token, without accessing the token being predicted.
-%
-Cross-attention reads conditioning vectors derived from the selected
-encoder branch.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
-
 Two attention-pooling modules read the same encoder matrix, whose rows
 are 64-dimensional atom or slot vectors. Each module produces a set of
 six 96-dimensional conditioning vectors.%
