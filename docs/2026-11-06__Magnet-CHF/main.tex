@@ -805,9 +805,9 @@ observation frequencies and couplings are recorded in
 Appendix~\ref{app:data-numeric}.
 %
 We distinguish unreported measurements, values rejected by numerical
-checks, and unused coupling positions as missing, invalid and absent,
-respectively. These are preprocessing states, not claims about physical
-impossibility or the absence of a coupling.
+checks, and zero-valued coupling slots (including unused padding) as
+missing, invalid and absent, respectively. These are preprocessing
+states, not claims about physical impossibility or the absence of a coupling.
 We do not require summed proton integrals to equal the molecular hydrogen
 count. The detailed encoding rules are given in
 Appendix~\ref{app:data-status}.
@@ -817,7 +817,7 @@ statistics fitted on a subset of the original training partition.
 Unlike the model-training population, this fitting population includes
 molecules with spectrum records for only one nucleus.
 Missing and rejected measurements have separate learned representations,
-while unused coupling positions contribute zero. Fitting details, scaling
+while coupling slots marked absent contribute zero. Fitting details, scaling
 rules and numerical feature treatment are specified in
 Appendix~\ref{app:data-scaling}.
 

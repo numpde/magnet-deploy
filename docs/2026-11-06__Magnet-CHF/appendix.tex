@@ -235,20 +235,22 @@ limit is not necessarily a strict 32-heavy-atom cutoff.%
 \subsection{Numerical acceptance thresholds}
 \label{app:data-numeric}
 
-The accepted shift bounds are $[-30,30]$ ppm for \IH and $[-200,400]$ ppm
-for \IC, with a maximum reported-range width of 5 ppm. Frequency bounds are
-$[0,1000]$ and $[0,300]$ MHz, and the corresponding bounds on $|J|$ are
-1000 and 500 Hz.%
+For \IH, the accepted chemical-shift range is $[-30,30]$ ppm, the
+observation-frequency range is $[0,1000]$ MHz, and the bound on $|J|$
+is 1000 Hz. For \IC, the corresponding ranges are $[-200,400]$ ppm
+and $[0,300]$ MHz, with $|J|$ bounded by 500 Hz. For either nucleus,
+the maximum accepted width of a reported chemical-shift range is 5 ppm.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
 
 \subsection{Measurement-status encoding}
 \label{app:data-status}
 
-Unreported values are marked missing; infinities, inverted shift ranges
-and measurements outside the specified bounds are marked invalid. Unused coupling
-positions, padded with zeros, are marked absent. These labels describe
-preprocessing states: invalid does not establish physical impossibility,
-and absent padding does not establish the absence of a physical coupling.
+Unreported values encoded as NaNs are marked missing; infinities,
+inverted shift ranges and measurements outside the specified bounds are
+marked invalid. A nonmissing coupling slot whose value is zero is marked
+absent, including the zero-padded unused positions. Thus, the absent
+state does not establish that a physical coupling is absent; nor does
+the invalid state establish physical impossibility.
 We do not require summed proton integrals to equal the molecular hydrogen count.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
 
@@ -268,7 +270,7 @@ without centering.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
 %
 Missing and invalid measurements have separate learned representations;
-unused coupling positions contribute zero. The numerical bounds and the
+coupling slots marked absent contribute zero. The numerical bounds and the
 maximum of eight coupling values are preprocessing choices for this
 model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
