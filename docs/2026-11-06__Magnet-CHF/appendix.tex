@@ -412,21 +412,24 @@ We randomly order the atoms represented in the atom inventory during training
 and sort them by element, isotope and formal charge at evaluation;
 slots not initialized from these atoms retain learned slot embeddings.
 %
-Four transformer blocks update the slot vectors through slot self-attention,
-cross-attention to the signal representations and a feed-forward update.%
+The slot translator updates each slot through self-attention,
+cross-attention to the signal representations and a feed-forward update.
+Its layer and head configuration is given in
+\Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
 %
 
-We project each slot vector to 64 dimensions and apply root-mean-square
-normalization. We then subtract 1.01 times the mean feature vector over
-all 80 slots for that molecule from each slot vector.
+We project and root-mean-square-normalize the slot features, then
+subtract the scaled mean over all slots of that molecule. The exact
+feature width and centering multiplier are in
+\Tab{t:architecture-config}.
 %
 Unlike the corresponding operation on molecular-graph rows, this mean
 includes slots not initialized from the supplied atom inventory.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
 %
-The resulting $80\times64$ matrix of learned slot representations
-conditions the decoder described in \S\ref{s:decoder}.%
+The resulting matrix of learned slot representations conditions the
+decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
 %
 
