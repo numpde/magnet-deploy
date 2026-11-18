@@ -84,6 +84,9 @@ now addressed in focused source commits:
 - 57bf5f02: Items 13, 75 and 77; identify the two original JSON
   evaluation reports, each containing candidate outcomes for 128
   reference molecules, rather than suggesting per-sample report files.
+- eaa83a98: Items 40 and 74; identify the saved release optimizer
+  configuration and fitted numerical feature-scaling parameters instead
+  of relying on ambiguous release/normalizer shorthand.
 - 2a342f0c, 265c57ca and 8c135985: Item 66; clarify that several
   scientific implementations may share one provider runtime, and document
   the current execution boundary without treating a provider process as
