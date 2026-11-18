@@ -936,3 +936,31 @@ charge, not a test with formula-derived inventories.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+\subsection{Nominal Wilson intervals for molecule-level recovery}
+\label{app:evaluation-intervals}
+
+For a panel of \(n\) reference molecules, let \(k\) be the number
+recovered among ten generation attempts, and let
+\(\hat p=k/n\). The descriptive two-sided Wilson interval used in
+\Tab{t:recovery} is
+\[
+  \frac{\hat p+z^2/(2n)\ \pm\
+    z\sqrt{\hat p(1-\hat p)/n+z^2/(4n^2)}}{1+z^2/n},
+  \qquad z=1.959963984540054.
+\]
+With \(n=128\) and stereochemistry-sensitive NMR any-hit counts
+\(k=64\) and \(k=33\), the stored recounter yields
+41.47--58.53\% for the NMRexp panel and
+18.99--33.99\% for NMRBank (unrounded values are reported
+to two decimals here). The main-text intervals round to one decimal.
+
+The unit is the reference molecule, not one of the 1,280
+generated sequences. These are nominal binomial intervals for the
+recorded panel counts; they exclude systematic selection effects,
+molecular-reference errors, possible training overlap, and run-to-run
+variation. They are neither calibrated probabilities for individual
+generated candidates nor a controlled uncertainty estimate for
+transfer between NMRexp and NMRBank.
+\codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+
