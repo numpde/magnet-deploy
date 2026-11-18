@@ -1232,48 +1232,60 @@ not guarantee a chemically valid continuation (Appendix~\ref{app:decoder-config}
 \subsubsection{GRIMACE-supervised objective}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF maps token strings to fixed integer IDs and adds sequence markers,
-including the end-token, separately from the \GRIMACE writer's \SMILES tokens.%
+Magnet-CHF maps token strings to fixed integer IDs
+and adds sequence markers, including the end-token,
+separately from the \GRIMACE writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
-We train with teacher forcing: the decoder receives reference-derived
-\SMILES prefixes rather than its own generated tokens. At each supervised
-position, we compare its predicted next-token distribution with the
-\GRIMACE next-token target distribution.
+We train with teacher forcing: the decoder
+receives reference-derived \SMILES prefixes
+rather than its own generated tokens.
 %
-A beginning marker supplies the context for the first prediction.
+At each supervised position,
+we compare its predicted next-token distribution
+with the \GRIMACE next-token target distribution.
 %
-For completed \GRIMACE sequences, the final target assigns probability one
-to the end-token. For truncated sequences, we retain the recorded next-token
-targets without adding an end-token target.
+A beginning marker supplies the context
+for the first prediction.
+%
+For completed \GRIMACE sequences, the final
+target assigns probability one to the end-token.
+%
+For truncated sequences, we retain the recorded
+next-token targets without adding an end-token target.
 %
 We exclude padding positions from the loss.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
 
-The decoder loss is the sum of target-to-prediction \KL divergence and
-\emph{off-support mass}: the total predicted probability assigned to tokens
+The decoder loss is the sum of target-to-prediction
+\KL divergence and \emph{off-support mass}:
+the total predicted probability assigned to tokens
 with zero target probability at the current prefix.
 %
-For ethanol's empty \SMILES prefix, the target assigns probability 0.5
-each to \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}.
+For ethanol's empty \SMILES prefix, the target
+assigns probability 0.5 each to \tokenbox{\smiles{C}}
+and \tokenbox{\smiles{O}}.
 %
-Predicted probabilities of 0.4 and 0.4 leave off-support mass 0.2;
-probabilities of 0.9 and 0.1 have zero off-support mass but nonzero
-\KL divergence.%
+Predicted probabilities of 0.4 and 0.4 leave
+off-support mass 0.2; probabilities of 0.9
+and 0.1 have zero off-support mass
+but nonzero \KL divergence.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
 %
-\KL already penalizes off-support probability; the additional term strengthens
-this penalty.%
+\KL already penalizes off-support probability;
+the additional term strengthens this penalty.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
 %
-For each encoder pass, we average both terms over supervised token positions
-in the batch and add them with equal loss coefficients.
+For each encoder pass, we average both terms
+over supervised token positions in the batch
+and add them with equal loss coefficients.
 %
 We also weight graph-conditioned and \NMR-conditioned decoder losses equally.
 %
-Equal target probabilities, the additional off-support penalty and the
-coefficients combining the losses are experimental choices; their
-independent benefits have not been established.%
+Equal target probabilities, the additional
+off-support penalty and the coefficients
+combining the losses are experimental choices;
+their independent benefits have not been established.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
 \TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
@@ -1282,65 +1294,93 @@ independent benefits have not been established.%
 \subsubsection{Auxiliary molecular reconstruction and regularization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The molecular-graph branch trains the shared decoder to reconstruct the
-reference molecule from its graph. The \NMR-conditioned branch uses the
-same next-token target distributions without the reference connectivity.
+The molecular-graph branch trains the shared
+decoder to reconstruct the reference molecule
+from its graph.
+%
+The \NMR-conditioned branch uses the same
+next-token target distributions without the reference connectivity.
 %
 Sharing the decoder gives both encoders the same generation task.
-Whether adding the molecular-graph reconstruction task improves generation
-from \NMR peaks and atom inventories remains untested against training
-that uses only the \NMR-conditioned branch.
-
-Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA}, the two branches share
-a supervised decoder rather than a representation-prediction objective.
 %
-We jointly optimize both encoders and the decoder. No active loss
-explicitly enforces agreement between molecular-graph and \NMR
-representations for the same molecule.%
+Whether adding the molecular-graph reconstruction
+task improves generation from \NMR peaks
+and atom inventories remains untested against
+training that uses only the \NMR-conditioned branch.
+
+Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
+the two branches share a supervised decoder
+rather than a representation-prediction objective.
+%
+We jointly optimize both encoders
+and the decoder.
+%
+No active loss explicitly enforces agreement
+between molecular-graph and \NMR representations
+for the same molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
 %
-We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA} separately to the
-learned atom vectors and encoder slot vectors to encourage an isotropic
+We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
+separately to the learned atom vectors
+and encoder slot vectors to encourage an isotropic
 Gaussian distribution in each branch.
 %
-This regularizer does not explicitly enforce alignment of the two
-representations of a molecule; it does not establish whether such
-alignment emerges during training.%
+This regularizer does not explicitly enforce
+alignment of the two representations of a molecule;
+it does not establish whether such alignment emerges during training.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 %
-A related structural-reference strategy appears in DiffNMR, which contrastively
-aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
+A related structural-reference strategy appears in DiffNMR,
+which contrastively aligns spectral features
+with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Training procedure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We first trained on eligible molecules with proton and carbon spectrum
-records and at most 32 preprocessed graph nodes (\S\ref{s:nmr}).
-The first full-population epoch used \about{\SI{830}{\k}} molecular
-examples. Later stages resumed with fixed \SI{20}{\percent} and then \SI{50}{\percent} subsets
-of the original training partition, selected before eligibility filtering.
+We first trained on eligible molecules
+with proton and carbon spectrum records
+and at most 32 preprocessed graph nodes (\S\ref{s:nmr}).
+%
+The first full-population epoch used \about{\SI{830}{\k}} molecular examples.
+%
+Later stages resumed with fixed \SI{20}{\percent}
+and then \SI{50}{\percent} subsets of the original
+training partition, selected before eligibility filtering.
+%
 The final stage used \about{\SI{410}{\k}} training examples per epoch.
-Each resumed stage inherited the preceding trained parameters but started
-with a new optimizer. These are per-epoch population sizes, not a complete
-account of distinct historical training exposures; details and evidence
-are collected in Appendix~\ref{app:training-stages}.
+%
+Each resumed stage inherited the preceding
+trained parameters but started with a new optimizer.
+%
+These are per-epoch population sizes,
+not a complete account of distinct historical
+training exposures; details and evidence are
+collected in Appendix~\ref{app:training-stages}.
 
-In the final training stage, we weighted the graph- and
-\NMR-conditioned \GRIMACE decoder losses equally.%
+In the final training stage, we weighted the graph-
+and \NMR-conditioned \GRIMACE decoder losses equally.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
-The final stage applied separate \SIGReg weights to the two encoder
-branches; no active loss explicitly enforced molecule-by-molecule
-agreement between them. Exact coefficients are reported in
-\Tab{t:active-losses} (Appendix~\ref{app:loss-config}).
+The final stage applied separate \SIGReg
+weights to the two encoder branches; no active loss
+explicitly enforced molecule-by-molecule agreement
+between them.
 %
-Each molecular example contributes a sampled \GRIMACE token sequence
-with multiple supervised positions for both encoder branches. Truncated
-sequences have no end-token target. The selected sequence-length cap and
-optimizer settings are documented in
-Appendix~\ref{app:training-implementation}; neither establishes a
-suitable generation length for larger molecules.
+Exact coefficients are reported in \Tab{t:active-losses}
+(Appendix~\ref{app:loss-config}).
+%
+Each molecular example contributes a sampled
+\GRIMACE token sequence with multiple supervised positions
+for both encoder branches.
+%
+Truncated sequences have no end-token target.
+%
+The selected sequence-length cap
+and optimizer settings are documented in
+Appendix~\ref{app:training-implementation};
+neither establishes a suitable generation length
+for larger molecules.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Generation and evaluation protocol}
