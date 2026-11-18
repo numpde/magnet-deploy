@@ -933,8 +933,9 @@ checkpoint are summarized in \Tab{t:training-settings}.
 \label{app:evaluation-generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Token sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
-or beam search, and a limit of 96 generated tokens.%
+Token sampling uses temperature 1, top-$p$ threshold
+0.95, no top-$k$ cutoff or beam search,
+and a limit of 96 generated tokens.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
 %
 Both branches use the same reference molecules and per-molecule sampling
@@ -952,10 +953,12 @@ selection epochs.
 \label{app:evaluation-panel-selection}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The NMRBank screen examined 1,027 source records before accepting
-128 molecules. \Tab{t:nmrbank-screening} records the first applicable
-rejection reason for each of the other 899 records, as counted by the
-pinned rejection-sampling implementation.
+The NMRBank screen examined 1,027
+source records before accepting 128 molecules.
+%
+\Tab{t:nmrbank-screening} records the first applicable
+rejection reason for each of the other 899 records,
+as counted by the pinned rejection-sampling implementation.
 
 \begin{table}[htbp]
   \centering
@@ -991,19 +994,24 @@ pinned rejection-sampling implementation.
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 
 
-The NMRexp panel selected 128 eligible test-partition molecules by
-reservoir sampling. Its selection seed and epoch are recorded in
-Appendix~\ref{app:evaluation-generation}. The NMRBank panel instead
-applied its stated eligibility and overlap rules in a seeded
-rejection-sampling traversal. The source-row screening and archive
-identifiers are preserved here rather than treated as equivalent
-sampling designs.
+The NMRexp panel selected 128 eligible
+test-partition molecules by reservoir sampling.
+%
+Its selection seed and epoch are recorded
+in Appendix~\ref{app:evaluation-generation}.
+%
+The NMRBank panel instead applied its stated eligibility
+and overlap rules in a seeded rejection-sampling traversal.
+%
+The source-row screening and archive
+identifiers are preserved here rather
+than treated as equivalent sampling designs.
 
 Of \num{1027} examined records, 128 met these criteria.
 %
-The source ZIP had SHA-256
-\texttt{7a8877d6\ldots37264}; the retained full digest and
-source-row selection checksum identify the material used.%
+The source ZIP had SHA-256 \texttt{7a8877d6\ldots37264};
+the retained full digest and source-row
+selection checksum identify the material used.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 %
@@ -1015,62 +1023,80 @@ source-row selection checksum identify the material used.%
 
 \paragraph*{Definition and aggregation.}
 
-On the validation set, we measure \KL divergence and off-support mass
-separately for the molecular-graph and \NMR-conditioned branches at
-reference-derived \SMILES prefixes.
+On the validation set, we measure \KL
+divergence and off-support mass separately
+for the molecular-graph and \NMR-conditioned
+branches at reference-derived \SMILES prefixes.
 %
-We first average each metric over supervised token positions within a
-batch. We then average the batch values, weighting each batch by its
-number of molecular examples. This is not a pooled average over all
-token positions or an average of separately computed per-molecule losses.%
+We first average each metric over
+supervised token positions within a batch.
+%
+We then average the batch values, weighting
+each batch by its number of molecular examples.
+%
+This is not a pooled average over all token positions
+or an average of separately computed per-molecule losses.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
 For validation, we fix the selected spectrum records but resample the
 \GRIMACE token sequences. These metrics measure next-token prediction
-at reference-derived prefixes, not recovery during autoregressive generation.
+at reference-derived prefixes,
+not recovery during autoregressive generation.
 
 \paragraph*{Recorded checkpoint results.}
 
-At the evaluated checkpoint, the validation-set mean next-token \KL
-divergence was \num{0.0364} and off-support mass was \num{0.0159} for
-the molecular-graph branch, on \about{\SI{100}{\k}} molecular examples.
+At the evaluated checkpoint, the validation-set mean
+next-token \KL divergence was \num{0.0364} and off-support
+mass was \num{0.0159} for the molecular-graph branch,
+on \about{\SI{100}{\k}} molecular examples.
 %
-The \NMR-conditioned values were \num{0.1489} and \num{0.0617},
-respectively, using the batch-weighted aggregation described above.%
+The \NMR-conditioned values were \num{0.1489}
+and \num{0.0617}, respectively, using
+the batch-weighted aggregation described above.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
-Both measurements use prefixes from sampled \GRIMACE token sequences
-for the reference structures, not prefixes generated by the neural decoder.
+Both measurements use prefixes from sampled \GRIMACE
+token sequences for the reference structures,
+not prefixes generated by the neural decoder.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Archived candidate scoring and ranking limitation}
 \label{app:evaluation-ranking}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The historical reports order each ten-candidate pool by a sequence score
-intended to represent model likelihood. The inspected scoring code can
-include padding scores after the end-token, distorting the order when
-sequences of different lengths share a batch.
+The historical reports order each ten-candidate pool
+by a sequence score intended to represent model likelihood.
 %
-We therefore report only statistics that do not depend on candidate order.%
+The inspected scoring code can include padding
+scores after the end-token, distorting the order
+when sequences of different lengths share a batch.
+%
+We therefore report only statistics
+that do not depend on candidate order.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
 %
 \TODO{what does this mean:}
-The documented defect investigation inspected the non-beam
-Transformers 5.9.0 generation path.
-Finished sequences may receive
-negative-infinite post-end-token padding transition scores that enter
-the score sum but not its non-padding length divisor. The archived
-JSON reports lack the transition scores required to establish the
-historical magnitude of this effect or to reconstruct a corrected
-ranking. This version-specific investigation is not proof of the
-exact dependency environment that produced the archived runs.%
+The documented defect investigation inspected
+the non-beam Transformers 5.9.0 generation path.
+%
+Finished sequences may receive negative-infinite
+post-end-token padding transition scores that enter
+the score sum but not its non-padding length divisor.
+%
+The archived JSON reports lack the transition scores
+required to establish the historical magnitude
+of this effect or to reconstruct a corrected ranking.
+%
+This version-specific investigation is not proof of the exact
+dependency environment that produced the archived runs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
-The separately implemented deployed provider scores candidates from
-model logits after output-vocabulary masking, with explicit handling
-of end-tokens and padding. That implementation did not produce the
-archived reports and does not validate their candidate ordering.%
+The separately implemented deployed provider scores candidates
+from model logits after output-vocabulary masking,
+with explicit handling of end-tokens and padding.
+%
+That implementation did not produce the archived reports
+and does not validate their candidate ordering.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 
