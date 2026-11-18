@@ -346,3 +346,15 @@ The resulting matrix of learned atom representations conditions the
 decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
+
+\subsection{NMR signal encoder configuration}
+\label{app:nmr-encoder}
+
+We project the numerical measurements into learned vectors and sum them,
+concatenate the result with multiplicity, nucleus and solvent embeddings,
+then project and normalize the combined vector to 64 dimensions.
+%
+Eight self-attention layers with eight heads update each signal's learned
+representation using the other entries in the peak lists.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
+%

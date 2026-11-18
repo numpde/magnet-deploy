@@ -832,13 +832,10 @@ The peak encoder treats the two selected peak lists as one set of signal
 entries labelled by nucleus, even when the records come from different
 experiments.
 %
-We project the numerical measurements into learned vectors and sum them,
-concatenate the result with multiplicity, nucleus and solvent embeddings,
-then project and normalize the combined vector to 64 dimensions.
-%
-Eight self-attention layers with eight heads update each signal's learned
-representation using the other entries in the peak lists.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
+Numerical peak measurements and categorical attributes are mapped to
+learned feature vectors and contextualized by self-attention; the
+precise projection and layer configuration is given in
+Appendix~\ref{app:nmr-encoder}.
 %
 There is no encoding of an entry's position in the peak list: reordering
 entries reorders their feature vectors, while chemical shifts remain
