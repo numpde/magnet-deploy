@@ -9,7 +9,7 @@
 
 % ---------- Manuscript ----------
 \title{%
-  Computational \NMR hub and molecular structure generation
+    Computational \NMR hub and molecular structure generation
 }
 
 \IfFileExists{author.tex}{\input{author.tex}}{\input{author.example.tex}}
@@ -17,7 +17,7 @@
 \begin{document}
 % Source-style DOI/URL-linked bibliography labels (defer until after begin-document).
 \DeclareFieldFormat{labelnumber}{%
-  \iffieldundef{doi}
+    \iffieldundef{doi}
     {\iffieldundef{url}{#1}{\href{\strfield{url}}{#1}}}
     {\href{https://doi.org/\strfield{doi}}{#1}}%
 }
@@ -29,22 +29,25 @@
     \input{abstract}
 \end{abstract}
 
-{
-  \footnotesize
+    {
+    \footnotesize
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\subsubsection*{Abbreviations}
+
+    \subsubsection*{Abbreviations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\noindent
-\textbf{NMR}: nuclear magnetic resonance;
-\textbf{SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
-\textbf{GRIMACE}: graph representation integrating multiple alternate chemical equivalents~\cite{Andreev-2025-NMRTransformers};
-\textbf{KL}: Kullback--Leibler;
-\textbf{SIGReg}: sketched isotropic Gaussian regularization~\cite[\S4]{Balestriero-2025-LeJEPA}.
+    \noindent
+    \textbf{NMR}: nuclear magnetic resonance;
+    \textbf{SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
+    \textbf{GRIMACE}: graph representation integrating multiple alternate chemical equivalents~\cite{Andreev-2025-NMRTransformers};
+    \textbf{KL}: Kullback--Leibler;
+    \textbf{SIGReg}: sketched isotropic Gaussian regularization~\cite[\S4]{Balestriero-2025-LeJEPA}.
 }
 
 \clearpage
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section{Introduction}
 \label{s:introduction}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -214,6 +217,8 @@ These results do not establish a gain
 from the training choices or end-to-end scientific accuracy of the Hub.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section{NMR Hub}
 \label{s:platform}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -258,71 +263,72 @@ the providers perform the scientific calculations.%
 and the provider boundary.
 
 \begin{figure}[htbp]
-  \centering
-  \begin{tikzpicture}[
-    block/.style={
-      draw,
-      line width=0.4pt,
-      align=center,
-      font=\footnotesize,
-      minimum height=12mm,
-      inner sep=4pt,
-    },
-    client/.style={
-      block,
-      minimum width=0.42\linewidth,
-      text width=0.36\linewidth,
-    },
-    service/.style={
-      block,
-      minimum width=0.90\linewidth,
-      text width=0.84\linewidth,
-    },
-    flow/.style={->, line width=0.4pt},
-  ]
-    % The equal client boxes have a 6%-width gap and align with the
-    % outer edges of the shared 90%-width service boxes.
-    \node[client] (human) at (-0.24\linewidth, 0) {
-      \textbf{Human user}\\
-      Browser workspace
-    };
-    \node[client] (agent) at (0.24\linewidth, 0) {
-      \textbf{Agent client}\\
-      API discovery and signed requests
-    };
+    \centering
+    \begin{tikzpicture}[
+        block/.style={
+            draw,
+            line width=0.4pt,
+            align=center,
+            font=\footnotesize,
+            minimum height=12mm,
+            inner sep=4pt,
+        },
+        client/.style={
+            block,
+            minimum width=0.42\linewidth,
+            text width=0.36\linewidth,
+        },
+        service/.style={
+            block,
+            minimum width=0.90\linewidth,
+            text width=0.84\linewidth,
+        },
+        flow/.style={->, line width=0.4pt},
+    ]
+        % The equal client boxes have a 6%-width gap and align with the
+        % outer edges of the shared 90%-width service boxes.
+        \node[client] (human) at (-0.24\linewidth, 0) {
+            \textbf{Human user}\\
+            Browser workspace
+        };
+        \node[client] (agent) at (0.24\linewidth, 0) {
+            \textbf{Agent client}\\
+            API discovery and signed requests
+        };
 
-    % Every row is 19 mm below the preceding one.
-    \node[service] (api) at (0, -19mm) {
-      \textbf{Client-facing \NMR API}\\
-      Projects, jobs, uploads, attempts and results
-    };
-    \node[service] (providers) at (0, -38mm) {
-      \textbf{Scientific provider runtimes}\\
-      Structure inference and \NMR prediction
-    };
+        % Every row is 19 mm below the preceding one.
+        \node[service] (api) at (0, -19mm) {
+            \textbf{Client-facing \NMR API}\\
+            Projects, jobs, uploads, attempts and results
+        };
+        \node[service] (providers) at (0, -38mm) {
+            \textbf{Scientific provider runtimes}\\
+            Structure inference and \NMR prediction
+        };
 
-    % Separate arrows for requests (down) and responses (up).
-    % Keep the parallel paths centered below each client.
-    \coordinate (human-api) at (human.south |- api.north);
-    \coordinate (agent-api) at (agent.south |- api.north);
-    \draw[flow] ([xshift=-2mm]human.south) -- ([xshift=-2mm]human-api);
-    \draw[flow] ([xshift=2mm]human-api) -- ([xshift=2mm]human.south);
-    \draw[flow] ([xshift=-2mm]agent.south) -- ([xshift=-2mm]agent-api);
-    \draw[flow] ([xshift=2mm]agent-api) -- ([xshift=2mm]agent.south);
-    \draw[flow] ([xshift=-2mm]api.south) -- ([xshift=-2mm]providers.north);
-    \draw[flow] ([xshift=2mm]providers.north) -- ([xshift=2mm]api.south);
-  \end{tikzpicture}
-  \caption{%
-    Access to the same analysis resources through the browser GUI
-    or signed programmatic requests.
-    Provider runtimes use a separate API surface for Job discovery and
-    execution reporting. One runtime may host several scientific
-    implementations; the API itself does not run their models.
-  }
-  \label{f:platform}
+        % Separate arrows for requests (down) and responses (up).
+        % Keep the parallel paths centered below each client.
+        \coordinate (human-api) at (human.south |- api.north);
+        \coordinate (agent-api) at (agent.south |- api.north);
+        \draw[flow] ([xshift=-2mm]human.south) -- ([xshift=-2mm]human-api);
+        \draw[flow] ([xshift=2mm]human-api) -- ([xshift=2mm]human.south);
+        \draw[flow] ([xshift=-2mm]agent.south) -- ([xshift=-2mm]agent-api);
+        \draw[flow] ([xshift=2mm]agent-api) -- ([xshift=2mm]agent.south);
+        \draw[flow] ([xshift=-2mm]api.south) -- ([xshift=-2mm]providers.north);
+        \draw[flow] ([xshift=2mm]providers.north) -- ([xshift=2mm]api.south);
+    \end{tikzpicture}
+    \caption{%
+        Access to the same analysis resources through the browser GUI
+        or signed programmatic requests.
+        Provider runtimes use a separate API surface for Job discovery and
+        execution reporting. One runtime may host several scientific
+        implementations; the API itself does not run their models.
+    }
+    \label{f:platform}
 \end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Available scientific methods}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 The provider implementations cover both directions
@@ -338,48 +344,48 @@ and maturity; inclusion does not establish
 equivalent validation or rights to redistribute model artifacts.
 
 \begin{table}[htbp]
-  \centering
-  \small
-  \setlength{\tabcolsep}{3pt}
-  \renewcommand{\arraystretch}{1.12}
-  \begin{tabular}{@{}p{0.16\linewidth}p{0.40\linewidth}p{0.39\linewidth}@{}}
-    \toprule
-    Method & Scientific input & Reported output \\
-    \midrule
-    \multicolumn{3}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
-    \addlinespace[3pt]
-    NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
-      conformers & Atom-resolved \IH/\IC chemical shifts \\
-    Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
-      \IH multiplicities and candidate $J$ values \\
-    \midrule
-    \multicolumn{3}{@{}l}{\textbf{Inverse methods}: \NMR observations $\rightarrow$ molecular candidates} \\
-    \addlinespace[3pt]
-    Magnet E01 & Molecular formula and unassigned \IH peak list &
-      Candidate \SMILES ordered by provider score \\
-    Magnet-CHF (E02) & Formula or atom-count statement with unassigned
-      \IH/\IC peak lists & Candidate \SMILES ordered by provider score \\
-    NMRPeak HF & Molecular formula and \IH peak annotations &
-      Candidate \SMILES \\
-    NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
-      Candidate \SMILES \\
-    SECS & Digitized \IH intensity spectrum and molecular formula &
-      Candidate \SMILES ordered by provider score, with search evidence \\
-    \bottomrule
-  \end{tabular}
-  \caption{%
-    \NMR Hub scientific offerings and their input requirements.
-    G01 remains in development; SECS requires digitized spectral intensities
-    rather than peak annotations. For NMRPeak, HF denotes formula and
-    proton (\IH) input, while CHF additionally includes carbon-13 (\IC).
-    Magnet-CHF's service converts supplied formula information into an atom
-    inventory, but the reported evaluation uses atom counts by element,
-    isotope and formal charge derived from reference structures.
-    Availability depends on Project access and operating providers.
-    Listing a method does not establish equivalent scientific validation,
-    calibrated candidate scores or permission to redistribute its artifacts.
-  }
-  \label{t:platform-analyses}
+    \centering
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.12}
+    \begin{tabular}{@{}p{0.16\linewidth}p{0.40\linewidth}p{0.39\linewidth}@{}}
+        \toprule
+        Method & Scientific input & Reported output \\
+        \midrule
+        \multicolumn{3}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
+        \addlinespace[3pt]
+        NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
+        conformers & Atom-resolved \IH/\IC chemical shifts \\
+        Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
+        \IH multiplicities and candidate $J$ values \\
+        \midrule
+        \multicolumn{3}{@{}l}{\textbf{Inverse methods}: \NMR observations $\rightarrow$ molecular candidates} \\
+        \addlinespace[3pt]
+        Magnet E01 & Molecular formula and unassigned \IH peak list &
+        Candidate \SMILES ordered by provider score \\
+        Magnet-CHF (E02) & Formula or atom-count statement with unassigned
+        \IH/\IC peak lists & Candidate \SMILES ordered by provider score \\
+        NMRPeak HF & Molecular formula and \IH peak annotations &
+        Candidate \SMILES \\
+        NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
+        Candidate \SMILES \\
+        SECS & Digitized \IH intensity spectrum and molecular formula &
+        Candidate \SMILES ordered by provider score, with search evidence \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \NMR Hub scientific offerings and their input requirements.
+        G01 remains in development; SECS requires digitized spectral intensities
+        rather than peak annotations. For NMRPeak, HF denotes formula and
+        proton (\IH) input, while CHF additionally includes carbon-13 (\IC).
+        Magnet-CHF's service converts supplied formula information into an atom
+        inventory, but the reported evaluation uses atom counts by element,
+        isotope and formal charge derived from reference structures.
+        Availability depends on Project access and operating providers.
+        Listing a method does not establish equivalent scientific validation,
+        calibrated candidate scores or permission to redistribute its artifacts.
+    }
+    \label{t:platform-analyses}
 \end{table}
 
 Implementation sources and artifact-specific
@@ -431,6 +437,7 @@ not expose every spectroscopy modality described by the original method.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{GUI for human users}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -453,6 +460,7 @@ Credential, file and Job controls are detailed
 in Appendix~\ref{app:hub-operations}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{API for agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -476,6 +484,7 @@ The API resource operations and Upload
 transfer/finalization rules are described in Appendix~\ref{app:hub-operations}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Input interpretation and combined workflows}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -545,6 +554,8 @@ not establish the candidates' chemical identity.%
 
 \TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section{\GRIMACE: \SMILES continuations from molecular graphs}
 \label{s:grimace}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -566,6 +577,7 @@ Neither operation requires \NMR measurements
 or a neural decoder.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Supported molecular serializations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -607,6 +619,7 @@ a \emph{continuation} supplies the remaining tokens of a supported complete stri
 The token spellings and an example are in Appendix~\ref{app:grimace-tokens}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Enumeration and incremental continuation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -678,6 +691,7 @@ from the molecule as the writer advances,
 without first enumerating completed serializations~\cite{RA-2026-GrimacePy}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{From continuations to training targets}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -784,6 +798,8 @@ The following section describes that learned model.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section{Magnet-CHF}
 \label{s:magnet-chf}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -815,10 +831,12 @@ The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Experimental data and preprocessing}
 \label{s:nmr}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{\NMRexp: literature-reported spectra}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -867,6 +885,7 @@ An illustrative pair of proton and carbon-13 records
 from the same publication is shown in Appendix~\ref{app:data-records}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Grouping and selection for training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -894,28 +913,28 @@ and this split.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
 
 \begin{table}[htbp]
-  \centering
-  \begin{tabular}{@{}lr@{}}
-    \toprule
-    Dataset component & Count \\
-    \midrule
-    Structure--spectrum records & \num{3372987} \\
-    Parsed signal entries across all records & \num{37019275} \\
-    Distinct molecular structures & \num{1499720} \\
-    \midrule
-    Structures in the training partition & \num{1199620} \\
-    Structures in the validation partition & \num{150218} \\
-    Structures in the test partition & \num{149882} \\
-    \bottomrule
-  \end{tabular}
-  \caption{%
-    \NMRexp before selection for Magnet-CHF training. Structures are
-    distinguished by canonical isomeric \SMILES, including specified
-    stereochemistry. These counts precede selection for proton and carbon
-    records, the 32-node graph limit and molecular-structure preprocessing;
-    they are not the final numbers of eligible training molecules.
-  }
-  \label{t:nmrexp-source}
+    \centering
+    \begin{tabular}{@{}lr@{}}
+        \toprule
+        Dataset component                        & Count          \\
+        \midrule
+        Structure--spectrum records              & \num{3372987}  \\
+        Parsed signal entries across all records & \num{37019275} \\
+        Distinct molecular structures            & \num{1499720}  \\
+        \midrule
+        Structures in the training partition     & \num{1199620}  \\
+        Structures in the validation partition   & \num{150218}   \\
+        Structures in the test partition         & \num{149882}   \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \NMRexp before selection for Magnet-CHF training. Structures are
+        distinguished by canonical isomeric \SMILES, including specified
+        stereochemistry. These counts precede selection for proton and carbon
+        records, the 32-node graph limit and molecular-structure preprocessing;
+        they are not the final numbers of eligible training molecules.
+    }
+    \label{t:nmrexp-source}
 \end{table}
 
 For Magnet-CHF, we retain molecules
@@ -987,6 +1006,7 @@ and reported charge evidence.%
 \TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Peak features and numerical preprocessing}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1041,11 +1061,13 @@ Fitting details, scaling rules and numerical feature
 treatment are specified in Appendix~\ref{app:data-scaling}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Molecular-graph encoder}
 \label{s:graph}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1068,6 +1090,7 @@ not a dataset-wide mean; the exact configuration
 is in Appendix~\ref{app:graph-encoder}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{NMR peak encoder and feature slots}
 \label{s:encoder-nmr}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1151,6 +1174,7 @@ Attention weights are therefore not evaluated atom assignments.
 summarizes the training and inference branches.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Shared decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1182,48 +1206,50 @@ not guarantee a chemically valid continuation (Appendix~\ref{app:decoder-config}
 %
 % Keep both architecture panels together, but allow surrounding text to flow.
 \begin{figure}[tbp]
-  \centering
-  \begin{subfigure}{0.95\linewidth}
     \centering
-    \includegraphics[width=\linewidth]{figures/architecture-training.pdf}
-    \caption{Molecular-graph- and \NMR-conditioned training.}
-    \label{sf:architecture:training}
-  \end{subfigure}
+    \begin{subfigure}{0.95\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/architecture-training.pdf}
+        \caption{Molecular-graph- and \NMR-conditioned training.}
+        \label{sf:architecture:training}
+    \end{subfigure}
 
-  \vspace{0.5\baselineskip}
+    \vspace{0.5\baselineskip}
 
-  \begin{subfigure}{0.95\linewidth}
-    \centering
-    \includegraphics[width=\linewidth]{figures/architecture-inference.pdf}
-    \caption{Generation from \NMR peak lists and an atom inventory.}
-    \label{sf:architecture:inference}
-  \end{subfigure}
+    \begin{subfigure}{0.95\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/architecture-inference.pdf}
+        \caption{Generation from \NMR peak lists and an atom inventory.}
+        \label{sf:architecture:inference}
+    \end{subfigure}
 
-  \caption{%
-    Magnet-CHF architecture.
-    The molecular-graph and \NMR-conditioned branches train one shared
-    decoder in separate passes, using identical reference-derived \SMILES
-    prefixes and next-token target distributions. Repeated dashed input boxes
-    denote the same supervision; the arrowless bracket denotes shared
-    neural parameters, not feature exchange.
-    \SIGReg acts separately on each branch's learned representations.
-    Inference uses peak lists and a supplied atom inventory, without
-    a reference molecular graph or \GRIMACE targets.
-    \enquote{Conditioning + decoder} includes the conditioning modules of
-    \S\ref{s:decoder}. \enquote{Slot refinement} denotes updates of encoder
-    feature vectors, not refinement of candidate molecular structures
-    (\S\ref{s:encoder-nmr}). The inference loop stops after an end-token
-    or the generation-length limit; stopping alone does not establish a
-    valid or reference-matching structure.
-  }
-  \label{f:architecture}
+    \caption{%
+        Magnet-CHF architecture.
+        The molecular-graph and \NMR-conditioned branches train one shared
+        decoder in separate passes, using identical reference-derived \SMILES
+        prefixes and next-token target distributions. Repeated dashed input boxes
+        denote the same supervision; the arrowless bracket denotes shared
+        neural parameters, not feature exchange.
+        \SIGReg acts separately on each branch's learned representations.
+        Inference uses peak lists and a supplied atom inventory, without
+        a reference molecular graph or \GRIMACE targets.
+        \enquote{Conditioning + decoder} includes the conditioning modules of
+        \S\ref{s:decoder}. \enquote{Slot refinement} denotes updates of encoder
+        feature vectors, not refinement of candidate molecular structures
+        (\S\ref{s:encoder-nmr}). The inference loop stops after an end-token
+        or the generation-length limit; stopping alone does not establish a
+        valid or reference-matching structure.
+    }
+    \label{f:architecture}
 \end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Training objective and procedure}
 \label{s:training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{GRIMACE-supervised objective}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1286,6 +1312,7 @@ their independent benefits have not been established.%
 \TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Auxiliary molecular reconstruction and regularization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1330,6 +1357,7 @@ which contrastively aligns spectral features
 with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Training procedure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1378,10 +1406,12 @@ neither establishes a suitable generation length
 for larger molecules.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Generation and evaluation protocol}
 \label{s:evaluation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Candidate generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1420,6 +1450,7 @@ use the evidence available for an unknown structure,
 not the reference-specific \GRIMACE writer.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Graph-conditioned per-draw reconstruction}
 \label{s:self-recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1437,6 +1468,7 @@ the full definition, limitations and results
 are in Appendix~\ref{app:evaluation-reconstruction}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Evaluation panels and metrics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1586,10 +1618,12 @@ rate (\S\ref{s:self-recovery}), both in denominator
 and in its end-token requirement.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Results}
 \label{s:results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Molecular recovery during autoregressive generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1637,31 +1671,31 @@ This draw-level outcome does not have the molecule-level
 denominator of \Tab{t:recovery}.
 
 \begin{table}[htbp]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{3pt}
-  \begin{tabular}{@{}llcc@{}}
-    \toprule
-    Panel & Input & \shortstack{Stereochemistry\\retained} & \shortstack{Stereochemistry\\ignored} \\
-    \midrule
-    \NMRexp subset & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
-                & \shortstack[l]{Reference\\molecular graph} & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
-    NMRBank subset & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
-            & \shortstack[l]{Reference\\molecular graph} & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
-    \bottomrule
-  \end{tabular}
-  \caption{%
-    Recovery among ten candidates: reference molecules with at least one
-    matching sequence among ten generation attempts, out of 128 molecules
-    in each evaluation subset. Duplicates and parse failures are not replaced.
-    The \NMR-conditioned branch uses reported peak annotations and a
-    reference-derived atom inventory with counts by formal charge.
-    The molecular-graph branch receives the known reference structure
-    and is a reconstruction comparator, not an independent elucidation method.
-    The columns use the molecular comparison rules described in
-    \S\ref{s:evaluation}, retaining or ignoring stereochemistry.
-  }
-  \label{t:recovery}
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}llcc@{}}
+        \toprule
+        Panel & Input & \shortstack{Stereochemistry\\retained} & \shortstack{Stereochemistry\\ignored} \\
+        \midrule
+        \NMRexp subset & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+        & \shortstack[l]{Reference\\molecular graph} & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
+        NMRBank subset & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+        & \shortstack[l]{Reference\\molecular graph} & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Recovery among ten candidates: reference molecules with at least one
+        matching sequence among ten generation attempts, out of 128 molecules
+        in each evaluation subset. Duplicates and parse failures are not replaced.
+        The \NMR-conditioned branch uses reported peak annotations and a
+        reference-derived atom inventory with counts by formal charge.
+        The molecular-graph branch receives the known reference structure
+        and is a reconstruction comparator, not an independent elucidation method.
+        The columns use the molecular comparison rules described in
+        \S\ref{s:evaluation}, retaining or ignoring stereochemistry.
+    }
+    \label{t:recovery}
 \end{table}
 
 The archived candidate scores do
@@ -1697,8 +1731,10 @@ and are not confidence scores for individual candidate identifications.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Open scientific questions}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \paragraph*{What does distributional next-token supervision contribute?}
 One-hot supervision assigns the next-token
 label to the one token sampled at
@@ -1731,6 +1767,7 @@ and equal computational cost answer different questions.
 %
 Does the additional off-support penalty improve
 recovery beyond \KL supervision alone?
+
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
 At a fixed number of spectral training examples,
 does adding reconstruction
@@ -1742,10 +1779,12 @@ not a benefit attributable to the peak encoder alone.
 Does explicitly encouraging agreement
 between the two learned representations of
 each molecule add a benefit beyond sharing the decoder?
+
 \paragraph*{Does graph-conditioned reconstruction predict recovery from NMR?}
 Does the per-draw reconstruction rate predict recovery
 from \NMR after accounting for molecule size
 and structural similarity to training molecules?
+
 \paragraph*{Which spectral measurements carry discriminative information?}
 For held-out constitutional isomers
 with the same encoded atom inventory,
@@ -1765,6 +1804,7 @@ coupling positions improve recovery relative to numerical imputation?
 %
 How does selecting proton and carbon records
 from different publications or solvents affect recovery?
+
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
 How does recovery change when training and
 evaluation populations are disjoint
@@ -1786,11 +1826,14 @@ and whether its input is a molecular formula
 or the fuller formal-charge breakdown used here.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section{Discussion}
 \label{s:discussion}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Interpretation of molecular recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1905,6 +1948,7 @@ These figures are properties of that separate audit,
 not error-rate estimates for the two evaluation panels used here.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{The Hub and end-to-end analysis}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1945,6 +1989,7 @@ and an atom inventory; the scientific accuracy
 of the entire submission-to-result workflow remains an independent evaluation task.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Toward reliable molecular structure elucidation}
 \label{s:outlook}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2006,6 +2051,8 @@ presenting them as currently implemented.}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section*{Reproducibility and availability}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -2061,6 +2108,8 @@ or retraining of the historical checkpoint.
 \TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, panel selections, seeds and instructions through a documented access route; validate inference and identity independently.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section*{Declarations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

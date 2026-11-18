@@ -12,9 +12,9 @@
 \setmonofont{TeX Gyre Cursor}
 \setmathfont{Latin Modern Math}
 \usepackage[
-  a5paper,
-  left=10mm,right=10mm,top=10mm,bottom=10mm,
-  headheight=12pt,headsep=6pt
+    a5paper,
+    left=10mm,right=10mm,top=10mm,bottom=10mm,
+    headheight=12pt,headsep=6pt
 ]{geometry}
 
 % ---------- Typography / scientific notation ----------
@@ -29,13 +29,13 @@
 \usepackage[version=4]{mhchem}
 \usepackage{siunitx}
 \sisetup{group-separator={\ensuremath{\mkern1mu}},group-minimum-digits=4,
-  number-unit-product=\ensuremath{\mkern1mu}}
+    number-unit-product=\ensuremath{\mkern1mu}}
 \DeclareSIUnit{\k}{k}
 \DeclareSIUnit{\M}{M}
 \DeclareSIUnit{\ppm}{ppm}
 \newcommand{\about}[1]{\mbox{\textasciitilde{#1}}}
 \mhchemoptions{textfontcommand=\rmfamily\selectfont,
-  mathfontcommand=\mathrm\selectfont}
+    mathfontcommand=\mathrm\selectfont}
 \usepackage[svgnames,table]{xcolor}
 \usepackage{graphicx}
 \usepackage{tikz}
@@ -55,22 +55,22 @@
 \definecolor{frameGrey}{gray}{0.95}
 \DeclareColorBox{greyframe}{\fcolorbox{frameGrey}{white}}
 \floatsetup[figure]{
-  style=BOXED,framestyle=colorbox,framearound=all,
-  colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
-  framefit=yes
+    style=BOXED,framestyle=colorbox,framearound=all,
+    colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
+    framefit=yes
 }
 \floatsetup[table]{
-  style=BOXED,framestyle=colorbox,framearound=all,
-  colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
-  framefit=yes
+    style=BOXED,framestyle=colorbox,framearound=all,
+    colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
+    framefit=yes
 }
 
 % ---------- Numeric bibliography with live DOI/URL links ----------
 \usepackage[
-  backend=biber,style=numeric,natbib=true,sorting=none,
-  giveninits=true,maxcitenames=2,maxbibnames=3,
-  date=ymd,urldate=ymd,url=false,doi=false,isbn=false,
-  backrefstyle=two % Backreferences remain disabled, as in the source.
+    backend=biber,style=numeric,natbib=true,sorting=none,
+    giveninits=true,maxcitenames=2,maxbibnames=3,
+    date=ymd,urldate=ymd,url=false,doi=false,isbn=false,
+    backrefstyle=two % Backreferences remain disabled, as in the source.
 ]{biblatex}
 \addbibresource{references.bib}
 \renewcommand*{\bibinitperiod}{}
@@ -87,13 +87,13 @@
 % without requiring its Symbola emoji font.
 \newcommand{\externallink}[1]{\href{#1}{\textcolor{lightgray}{\scriptsize[\ensuremath{\nearrow}]}}}
 \DeclareFieldFormat{url}{%
-  \ifentrytype{online}{\newline\href{#1}{#1}}{\iffieldundef{doi}{\externallink{#1}}{}}%
-  \nopunct
+    \ifentrytype{online}{\newline\href{#1}{#1}}{\iffieldundef{doi}{\externallink{#1}}{}}%
+    \nopunct
 }
 \DeclareFieldFormat{doi}{\externallink{https://doi.org/#1}\nopunct}
 \DefineBibliographyStrings{english}{%
-  backrefpage={\MakeLowercase{p.}},
-  backrefpages={\MakeLowercase{pp.}},
+    backrefpage={\MakeLowercase{p.}},
+    backrefpages={\MakeLowercase{pp.}},
 }
 % DOI/URL-linked reference numbers are defined after \begin{document},
 % avoiding premature hyperref expansion while Biber's output is read.
@@ -109,7 +109,7 @@
 \renewcommand{\headrulewidth}{0pt}
 \overfullrule=5pt % Mark overflow during drafting, as in the reference.
 \titleformat{\subsubsection}[runin]
-  {\normalfont\bfseries}{\thesubsubsection}{0.5em}{}[.]
+{\normalfont\bfseries}{\thesubsubsection}{0.5em}{}[.]
 \makeatletter
 \renewcommand{\tagform@}[1]{\maketag@@@{\textcolor{gray}{(#1)}}}
 \makeatother
@@ -146,11 +146,11 @@
 \newcommand{\cred}[1]{{\textcolor{DarkRed}{#1}}}
 % Plain-text equivalents for section bookmarks and PDF strings.
 \pdfstringdefDisableCommands{%
-  \def\NMR{NMR}\def\IH{1H}\def\IC{13C}%
-  \def\HNMR{1H-NMR}\def\CNMR{13C-NMR}%
-  \def\SMILES{SMILES}\def\GRIMACE{GRIMACE}%
-  \def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
-  \def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
+    \def\NMR{NMR}\def\IH{1H}\def\IC{13C}%
+    \def\HNMR{1H-NMR}\def\CNMR{13C-NMR}%
+    \def\SMILES{SMILES}\def\GRIMACE{GRIMACE}%
+    \def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
+    \def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
 }
 % SMILES contain TeX-special ASCII characters: # (triple bond), % (ring
 % index), and \ (directional bond). Normalize tokens once for both display
@@ -159,102 +159,102 @@
 % In moving arguments such as captions, write \# instead of raw #.
 \ExplSyntaxOn
 \msg_new:nnn {magnet-chf} {bad-smiles}
-  {SMILES~URL~requires~printable~ASCII;~found~character~code~#1.}
+{SMILES~URL~requires~printable~ASCII;~found~character~code~#1.}
 \msg_new:nnn {magnet-chf} {space-smiles}
-  {SMILES~links~cannot~contain~spaces;~check~the~molecule~text.}
+{SMILES~links~cannot~contain~spaces;~check~the~molecule~text.}
 \cs_new_protected:Npn \magnet_smiles_normalize:nN #1#2
-  {
+    {
     % Token-map helpers can discard TeX spaces; never silently change a
     % molecule by removing them.
     \tl_if_in:nnT {#1} { ~ }
-      {\msg_error:nn {magnet-chf} {space-smiles}}
+    {\msg_error:nn {magnet-chf} {space-smiles}}
     \tl_clear:N #2
     \tl_map_inline:nn {#1}
-      {
+    {
         \token_if_cs:NTF ##1
-          {
+            {
             % TeX's \% and \# escape literal punctuation. Other control
             % names represent a backslash followed by that name, without
             % the separator space that \detokenize inserts.
             \exp_args:Nxx \str_if_in:nnTF
-              {\c_percent_str \c_hash_str} {\cs_to_str:N ##1}
-              {\tl_put_right:Nx #2 {\cs_to_str:N ##1}}
-              {\tl_put_right:Nx #2 {\c_backslash_str \cs_to_str:N ##1}}
-          }
-          {\tl_put_right:Nx #2 {\token_to_str:N ##1}}
-      }
-  }
+            {\c_percent_str \c_hash_str} {\cs_to_str:N ##1}
+            {\tl_put_right:Nx #2 {\cs_to_str:N ##1}}
+            {\tl_put_right:Nx #2 {\c_backslash_str \cs_to_str:N ##1}}
+        }
+            {\tl_put_right:Nx #2 {\token_to_str:N ##1}}
+    }
+}
 \cs_new_protected:Npn \magnet_smiles_encode:nN #1#2
-  {
+    {
     \magnet_smiles_normalize:nN {#1} \l_tmpa_str
     \tl_clear:N #2
     \str_map_inline:Nn \l_tmpa_str
-      {
+    {
         \int_compare:nNnT {`##1} < {33}
-          {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
+            {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
         \int_compare:nNnT {`##1} > {126}
-          {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
-        % Query-parameter percent encoding, not path or fragment escaping.
+            {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
+    % Query-parameter percent encoding, not path or fragment escaping.
         \str_if_in:nnTF
-          {ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._} {##1}
-          {\tl_put_right:Nn #2 {##1}}
-          {\tl_put_right:Nx #2 {\c_percent_str \int_to_Hex:n {`##1}}}
-      }
-  }
+        {ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._} {##1}
+        {\tl_put_right:Nn #2 {##1}}
+        {\tl_put_right:Nx #2 {\c_percent_str \int_to_Hex:n {`##1}}}
+    }
+}
 \NewDocumentCommand{\smiles}{m}
-  {
+{
     \text{%
-      \ttfamily\small
-      \magnet_smiles_normalize:nN {#1} \l_tmpa_str
-      \str_use:N \l_tmpa_str
+        \ttfamily\small
+        \magnet_smiles_normalize:nN {#1} \l_tmpa_str
+        \str_use:N \l_tmpa_str
     }%
-  }
+}
 % Preserve the reference's two-argument interface: #2 receives the URI
 % query-parameter encoding of #1.
 \NewDocumentCommand{\EncodeSmilesToMacro}{m m}
-  {\magnet_smiles_encode:nN {#1} #2}
+{\magnet_smiles_encode:nN {#1} #2}
 \NewDocumentCommand{\smileslink}{m}
-  {
+{
     \group_begin:
-      \EncodeSmilesToMacro{#1}{\EncodedSmiles}
-      \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
+    \EncodeSmilesToMacro{#1}{\EncodedSmiles}
+    \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
     \group_end:
-  }
+}
 \ExplSyntaxOff
 % Match protein-pharm's stable token sizing and optional border color.
 % Use \tokenbox[<width multiplier>][<border color>]{<typeset token>}.
 \newlength\TokenSide
 \setlength\TokenSide{0.85em}
 \NewDocumentCommand{\tokenbox}{O{1.2} O{lightgray} m}{%
-  \text{%
-    \hspace{0.125pt}%
-    \begingroup
-      \setlength{\fboxsep}{0pt}%
-      \setlength{\fboxrule}{0.1pt}%
-      \fcolorbox{#2}{white}{%
-        \makebox[#1\TokenSide][c]{%
-          \raisebox{0pt}[0.95\TokenSide][0.35\TokenSide]{#3}%
+    \text{%
+        \hspace{0.125pt}%
+        \begingroup
+        \setlength{\fboxsep}{0pt}%
+        \setlength{\fboxrule}{0.1pt}%
+        \fcolorbox{#2}{white}{%
+            \makebox[#1\TokenSide][c]{%
+                \raisebox{0pt}[0.95\TokenSide][0.35\TokenSide]{#3}%
+            }%
         }%
-      }%
-    \endgroup
-    \hspace{0.125pt}%
-  }%
+        \endgroup
+        \hspace{0.125pt}%
+    }%
 }
 % Use after the sentence/figure that the code verifies. No private host paths.
 \newcommand{\codelink}[1]{%
-  \makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
+    \makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
 }
 \newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
 \newcommand{\figureplaceholder}[1]{%
-  \parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
+    \parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
 }
 \DeclareRobustCommand{\Fig}[1]{Fig.~\ref{#1}}
 \newcommand{\Tab}[1]{Table~\ref{#1}}
 \newcommand{\Eq}[1]{Eq.~\eqref{#1}}
 
 \hypersetup{
-  pdftitle={NMR Hub and Magnet-CHF: computational NMR workflows and molecule-aware structure generation},
-  pdfauthor={Authors to be confirmed},
-  pdfsubject={Scientific NMR analyses through API and GUI; formula-conditioned structure generation from 1H and 13C peak annotations},
-  pdfkeywords={NMR Hub, Magnet-CHF, NMR, structure elucidation, SMILES, GRIMACE, API, GUI}
+    pdftitle={NMR Hub and Magnet-CHF: computational NMR workflows and molecule-aware structure generation},
+    pdfauthor={Authors to be confirmed},
+    pdfsubject={Scientific NMR analyses through API and GUI; formula-conditioned structure generation from 1H and 13C peak annotations},
+    pdfkeywords={NMR Hub, Magnet-CHF, NMR, structure elucidation, SMILES, GRIMACE, API, GUI}
 }

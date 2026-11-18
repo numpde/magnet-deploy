@@ -1,4 +1,3 @@
-
 % https://bitbucket.org/goodnightmath/covariance/src/master/tex/main.tex
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -14,7 +13,7 @@
 }
 
 \newcommand\TODO[1]{% 
-    {%
+        {%
         \ADDTODO{#1}% Add the TODO item
         {\textrm{\color{red}TODO (\arabic{todoindex}): #1}}% Display TODO text
     }%
@@ -27,13 +26,13 @@
 \newcommand{\SHOWTODOS}{%
     \setcounter{indextodo}{0}% Reset counter
     \begin{enumerate}
-        \item[] \vspace{-\baselineskip} % Remove extra spacing
-        \whiledo{\value{indextodo} < \value{todoindex}}{%
-            \addtocounter{indextodo}{1}% Increment index
-            \item[\color{red}\arabic{indextodo}.] % Red number for TODO index
-				\hyperlink{todolabel\roman{indextodo}}{p.\pageref{todolabel\roman{indextodo}}}
-            \csname todo\roman{indextodo}\endcsname % Display TODO text
-        }%
+    \item[] \vspace{-\baselineskip} % Remove extra spacing
+    \whiledo{\value{indextodo} < \value{todoindex}}{%
+        \addtocounter{indextodo}{1}% Increment index
+        \item[\color{red}\arabic{indextodo}.] % Red number for TODO index
+        \hyperlink{todolabel\roman{indextodo}}{p.\pageref{todolabel\roman{indextodo}}}
+        \csname todo\roman{indextodo}\endcsname % Display TODO text
+    }%
     \end{enumerate}
 }
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
