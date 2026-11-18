@@ -809,23 +809,14 @@ We do not require summed proton integrals to equal the molecular hydrogen
 count. The detailed encoding rules are given in
 Appendix~\ref{app:data-status}.
 
-We scale reported values that pass the numerical checks separately for each
-nucleus, using fixed statistics fitted on a 10\% hash subset of the original
-training partition. This fitting population includes molecules with records
-for only one of the two nuclei, unlike the model-training population,
-which requires both proton and carbon records.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
-%
-Shift-range midpoints, integrals, observation frequencies and couplings
-use z-score scaling. Shift-range widths use root-mean-square scaling
-without centering.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
-%
-Missing and invalid measurements have separate learned representations;
-unused coupling positions contribute zero. The numerical bounds and the
-maximum of eight coupling values are preprocessing choices for this
-model.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
+We scale numeric measurements separately for each nucleus using fixed
+statistics fitted on a subset of the original training partition.
+Unlike the model-training population, this fitting population can include
+molecules with spectrum records for only one nucleus.
+Missing and rejected measurements have separate learned representations,
+while unused coupling positions contribute zero. Fitting details, scaling
+rules and numerical feature treatment are specified in
+Appendix~\ref{app:data-scaling}.
 
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
