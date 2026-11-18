@@ -267,7 +267,7 @@ We do not require summed proton integrals to equal the molecular hydrogen count.
 \label{app:data-scaling}
 
 We scale reported values that pass the numerical checks separately for each
-nucleus, using fixed statistics fitted on a 10\% hash subset of the original
+nucleus, using fixed statistics fitted on a \SI{10}{\percent} hash subset of the original
 training partition. This fitting population includes molecules with records
 for only one of the two nuclei, unlike the model-training population,
 which requires both proton and carbon records.%
@@ -476,13 +476,13 @@ those with proton and carbon spectrum records, at most 32 preprocessed graph nod
 (\S\ref{s:nmr}), and successful computational preprocessing.
 Its initial example count is recorded in \Tab{t:training-cohorts}.
 Training continued on this full eligible population before switching to
-fixed 20\% and then 50\% subsets of the original training partition.
-The 20\% subset was contained within the 50\% subset.%
+fixed \SI{20}{\percent} and then \SI{50}{\percent} subsets of the original training partition.
+The \SI{20}{\percent} subset was contained within the \SI{50}{\percent} subset.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
 Subset membership was determined before filtering for available spectrum
-records and successful molecular-structure preprocessing. Thus, 20\% and
-50\% refer to the training partition before those filters, not to fractions
+records and successful molecular-structure preprocessing. Thus, \SI{20}{\percent} and
+\SI{50}{\percent} refer to the training partition before those filters, not to fractions
 of the eligible population.
 
 Each resumed training stage started from the preceding model weights with
@@ -511,7 +511,7 @@ the checkpoint's entire history.
     Recorded stage & Training examples & Validation examples \\
     \midrule
     Initial full eligible population & \num{828842} & \num{104056} \\
-    Final fixed 50\% training subset & \num{414232} & \num{104056} \\
+    Final fixed \SI{50}{\percent} training subset & \num{414232} & \num{104056} \\
     \bottomrule
   \end{tabular}
   \caption{%
@@ -520,15 +520,15 @@ the checkpoint's entire history.
     The final stage emitted \num{414232} of \num{414296} cached training
     examples and \num{104056} of \num{104068} cached validation examples,
     excluding 64 and 12 GRIMACE traversal failures, respectively.
-    The historical 20\% intermediate subset is not counted as an
+    The historical \SI{20}{\percent} intermediate subset is not counted as an
     additional independent training population in this table.
   }
   \label{t:training-cohorts}
 \end{table}
 
-The archived lineage records a full-eligible checkpoint, a fixed 20\%
-subset stage and its descendant on a fixed 50\% subset (subset seed
-20260815), followed by further 50\% training and the deployed E02
+The archived lineage records a full-eligible checkpoint, a fixed \SI{20}{\percent}
+subset stage and its descendant on a fixed \SI{50}{\percent} subset (subset seed
+20260815), followed by further \SI{50}{\percent} training and the deployed E02
 checkpoint. This establishes saved-parameter ancestry, not a complete
 list of all optimizer updates or unique molecular exposures.
 Some intermediate checkpoints and optimizer states are unavailable;
