@@ -1107,62 +1107,79 @@ and does not validate their candidate ordering.%
 
 \paragraph*{Definition and limitations.}
 
-To test reconstruction from known connectivity independently of \NMR
-input, we encode each reference molecular graph and generate \SMILES
-without teacher forcing or reference-specific next-token restrictions.
+To test reconstruction from known connectivity independently
+of \NMR input, we encode each reference molecular graph
+and generate \SMILES without teacher forcing
+or reference-specific next-token restrictions.
 %
-We define the \emph{per-draw graph-conditioned reconstruction rate} as
-the fraction of all generated sequences that emit the end-token, are
-successfully parsed by RDKit, and match the reference structure under
-the specified molecular comparison rule. The model parameters and
-decoding settings are held fixed.
+We define the \emph{per-draw graph-conditioned reconstruction rate}
+as the fraction of all generated sequences that emit
+the end-token, are successfully parsed by RDKit,
+and match the reference structure
+under the specified molecular comparison rule.
 %
-Every generation attempt is in the denominator, including duplicates,
-parse failures and unfinished sequences. The latter two are failures,
-not exclusions from the denominator.
+The model parameters and decoding settings are held fixed.
 %
-The comparison concerns molecular structures, not string equality:
-\smiles{CCO} reconstructed as \smiles{OCC} is a success.
+Every generation attempt is in the denominator,
+including duplicates, parse failures and unfinished sequences.
 %
-We report comparisons retaining and ignoring stereochemistry separately.
+The latter two are failures, not exclusions from the denominator.
+%
+The comparison concerns molecular structures,
+not string equality: \smiles{CCO}
+reconstructed as \smiles{OCC} is a success.
+%
+We report comparisons retaining
+and ignoring stereochemistry separately.
 
-This per-draw rate describes reconstruction for the specified evaluation
-molecules and decoding settings. It is not the fraction of molecules
-recovered in at least one of several attempts, and it does not establish
-which parts of molecular space are reconstructible in general.
+This per-draw rate describes reconstruction
+for the specified evaluation molecules and decoding settings.
 %
-Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
-our diagnostic instead compares molecular structures generated without
-teacher forcing.
+It is not the fraction of molecules recovered
+in at least one of several attempts,
+and it does not establish which parts
+of molecular space are reconstructible in general.
 %
-Whether this rate predicts recovery from \NMR, actual inclusion in the
-training set, or structural similarity to training molecules remains
-untested; these are distinct properties.
+Reconstruction loss has also been used to estimate molecular
+familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
+our diagnostic instead compares molecular structures
+generated without teacher forcing.
 %
-Reconstruction from the reference molecular graph but not from \NMR
-peaks and an atom inventory shows that the decoder can generate the
-molecule with graph-derived conditioning. It does not identify the
-cause of failure in the other branch.
+Whether this rate predicts recovery from \NMR,
+actual inclusion in the training set,
+or structural similarity to training molecules
+remains untested; these are distinct properties.
 %
-The two-branch generation comparison uses the same reference molecules,
-decoding settings and per-molecule seeds for both branches.%
+Reconstruction from the reference molecular graph
+but not from \NMR peaks and an atom inventory
+shows that the decoder can generate
+the molecule with graph-derived conditioning.
+%
+It does not identify the cause of failure in the other branch.
+%
+The two-branch generation comparison uses
+the same reference molecules, decoding settings
+and per-molecule seeds for both branches.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
 
 \paragraph*{Recorded per-draw results.}
 
-The per-draw graph-conditioned reconstruction rates were instead
-796/1280 (\SI{62.2}{\percent}) on \NMRexp and
-770/1280 (\SI{60.2}{\percent}) on NMRBank. These count sequences that
-emitted the end-token, parsed successfully and matched the reference,
+The per-draw graph-conditioned reconstruction rates
+were instead 796/1280 (\SI{62.2}{\percent}) on \NMRexp
+and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
+%
+These count sequences that emitted the end-token,
+parsed successfully and matched the reference,
 out of all generation attempts, not reference molecules
 (\S\ref{s:self-recovery}).%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \Tab{t:evaluation-per-draw} adds the stereochemistry-ignored
-measurements and the NMR-conditioned matching-draw counts. The latter
-are not called graph-conditioned reconstruction: they use measured
-peak annotations and reference-derived atom inventories rather than
-the known connectivity.
+measurements and the NMR-conditioned matching-draw counts.
+%
+The latter are not called graph-conditioned reconstruction:
+they use measured peak annotations and reference-derived
+atom inventories rather than the known connectivity.
 
 \begin{table}[htbp]
   \centering
@@ -1198,28 +1215,37 @@ the known connectivity.
 \label{app:evaluation-identity}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The archived comparison uses RDKit, a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
-to parse generated \SMILES into molecular structures. It adds explicit
-hydrogens before computing molecular registration hashes with
-\texttt{RegistrationHash.HashScheme}. The \texttt{ALL\_LAYERS} comparison
-retains stereochemistry; \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
+The archived comparison uses RDKit,
+a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
+to parse generated \SMILES into molecular structures.
+%
+It adds explicit hydrogens before
+computing molecular registration hashes
+with \texttt{RegistrationHash.HashScheme}.
+%
+The \texttt{ALL\_LAYERS} comparison retains stereochemistry;
+\texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
 %
 
-The archived reports do not identify the RDKit runtime version. The
-registration method and its selected comparison layers are documented,
-but repeating the molecular identity comparison with a pinned RDKit
-version is still required to independently verify the stored matching
-flags. A successful parse is not sufficient to establish a reference
-structure match.
+The archived reports do not identify the RDKit runtime version.
+%
+The registration method and its selected comparison layers
+are documented, but repeating the molecular identity
+comparison with a pinned RDKit version is still required
+to independently verify the stored matching flags.
+%
+A successful parse is not sufficient
+to establish a reference structure match.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Generation completion, parsing and candidate diversity}
 \label{app:evaluation-quality}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Of the \num{1280} sequences generated by the \NMR-conditioned branch
-in each panel, \num{1222} (\SI{95.5}{\percent}) on \NMRexp and
+Of the \num{1280} sequences generated
+by the \NMR-conditioned branch in each panel,
+\num{1222} (\SI{95.5}{\percent}) on \NMRexp and
 \num{1116} (\SI{87.2}{\percent}) on NMRBank were successfully parsed.
 In each panel, \num{1279} sequences emitted an end-token.
 %
@@ -1257,11 +1283,14 @@ In each panel, \num{1279} sequences emitted an end-token.
 \label{app:evaluation-branch-overlap}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\Tab{t:evaluation-branch-overlap} compares the branches at the level of
-reference molecules, using their archived stereochemistry-sensitive
-any-hit flags over the full ten-candidate pools. Although both branches
-use the same reference molecules and a common per-molecule seed, their
-generated candidates and inferred evidence are different.
+\Tab{t:evaluation-branch-overlap} compares
+the branches at the level of reference molecules,
+using their archived stereochemistry-sensitive
+any-hit flags over the full ten-candidate pools.
+%
+Although both branches use the same reference molecules
+and a common per-molecule seed, their generated
+candidates and inferred evidence are different.
 
 \begin{table}[htbp]
   \centering
@@ -1296,11 +1325,14 @@ generated candidates and inferred evidence are different.
 \label{app:evaluation-inventory-subgroups}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The \NMR-conditioned evaluation received atom inventories from the
-reference graphs, including formal-charge identities and isotope
-labels. \Tab{t:evaluation-inventory-subgroups} describes the archived
-inputs and outcomes among the references carrying nonzero formal
-charge, not a test with formula-derived inventories.
+The \NMR-conditioned evaluation received
+atom inventories from the reference graphs,
+including formal-charge identities and isotope labels.
+%
+\Tab{t:evaluation-inventory-subgroups}
+describes the archived inputs and outcomes among
+the references carrying nonzero formal charge,
+not a test with formula-derived inventories.
 
 \begin{table}[htbp]
   \centering
@@ -1331,8 +1363,8 @@ charge, not a test with formula-derived inventories.
 \label{app:evaluation-intervals}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a panel of \(n\) reference molecules, let \(k\) be the number
-recovered among ten generation attempts, and let
+For a panel of \(n\) reference molecules, let \(k\) be
+the number recovered among ten generation attempts, and let
 \(\hat p=k/n\). The descriptive two-sided Wilson interval used in
 \Tab{t:recovery} is
 \[
@@ -1344,15 +1376,21 @@ With \(n=128\) and stereochemistry-sensitive NMR any-hit counts
 \(k=64\) and \(k=33\), the stored recounter yields
 \SIrange{41.47}{58.53}{\percent} for the NMRexp panel and
 \SIrange{18.99}{33.99}{\percent} for NMRBank (rounded to two decimal
-places). The main-text intervals round to one decimal place.
+places).
+%
+The main-text intervals round to one decimal place.
 
-The unit is the reference molecule, not one of the 1,280
-generated sequences. These are nominal binomial intervals for the
-recorded panel counts; they exclude systematic selection effects,
-molecular-reference errors, possible training overlap, and run-to-run
-variation. They are neither calibrated probabilities for individual
-generated candidates nor a controlled uncertainty estimate for
-transfer between NMRexp and NMRBank.
+The unit is the reference molecule,
+not one of the 1,280 generated sequences.
+%
+These are nominal binomial intervals for the recorded
+panel counts; they exclude systematic
+selection effects, molecular-reference errors,
+possible training overlap, and run-to-run variation.
+%
+They are neither calibrated probabilities for individual
+generated candidates nor a controlled uncertainty
+estimate for transfer between NMRexp and NMRBank.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
