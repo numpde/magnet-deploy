@@ -116,8 +116,14 @@
 
 % Consistent, reusable scientific abbreviations (as in protein-pharm).
 \newcommand{\NMR}{NMR\xspace}
-\newcommand{\IH}{\mbox{\ce{^{1}H}}\xspace}
-\newcommand{\IC}{\mbox{\ce{^{13}C}}\xspace}
+
+% \newcommand{\IH}{\mbox{\ce{^{1}H}}\xspace}
+% \newcommand{\IC}{\mbox{\ce{^{13}C}}\xspace}
+
+\newcommand{\isotope}[2]{\mbox{\raisebox{-0.2ex}{\textsuperscript{#1}}#2}}
+\newcommand{\IH}{\isotope{1}{H}\xspace}
+\newcommand{\IC}{\isotope{13}{C}\xspace}
+
 \newcommand{\HNMR}{\mbox{\IH--\NMR}\xspace}
 \newcommand{\CNMR}{\mbox{\IC--\NMR}\xspace}
 \newcommand{\SMILES}{\textsc{smiles}\xspace}
