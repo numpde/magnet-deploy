@@ -1404,14 +1404,17 @@ estimate for transfer between NMRexp and NMRBank.
 \label{app:repro-checkpoint}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the
-release identified by an exact source-code commit; its SHA-256 is
+The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt}
+in the release identified by an exact
+source-code commit; its SHA-256 is
 \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
 %
-The release manifest identifies the saved configuration packaged with
-the checkpoint, the \texttt{grimace-py} v0.1.10 token inventory and the
-saved numerical feature-scaling parameters. These are release artifacts,
-not a complete
+The release manifest identifies
+the saved configuration packaged with the checkpoint,
+the \texttt{grimace-py} v0.1.10 token inventory
+and the saved numerical feature-scaling parameters.
+%
+These are release artifacts, not a complete
 record of the historical training schedule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
@@ -1420,30 +1423,34 @@ record of the historical training schedule.%
 \label{app:grimace-provenance}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The package interface described in \S\ref{s:grimace} and
-Appendix~\ref{app:grimace-interface} is pinned to
-\texttt{numpde/grimace-py} source revision
-\texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}, which declares
-version 0.1.18.
-This identifies the source whose current writer behavior is described;
-it is not the software-version record of the historical Magnet-CHF
-training campaign.%
+The package interface described in \S\ref{s:grimace}
+and Appendix~\ref{app:grimace-interface} is pinned
+to \texttt{numpde/grimace-py} source revision
+\texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
+which declares version 0.1.18.
+%
+This identifies the source whose current writer
+behavior is described; it is not the software-version
+record of the historical Magnet-CHF training campaign.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 
-The evaluated checkpoint's release manifest instead identifies an
-inventory of \GRIMACE writer tokens produced under
-\texttt{grimace-py} v0.1.10, as stated above.
+The evaluated checkpoint's release manifest instead
+identifies an inventory of \GRIMACE writer tokens produced
+under \texttt{grimace-py} v0.1.10, as stated above.
 %
-A token inventory fixes vocabulary coverage for that artifact; it does
-not establish the runtime version used in every training stage or show
-that the current package reproduces the historical model results.%
+A token inventory fixes vocabulary coverage for that artifact;
+it does not establish the runtime version used
+in every training stage or show that the current
+package reproduces the historical model results.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L165-L183}
 
-The inspected \texttt{grimace-py} source is distributed under
-PolyForm Noncommercial 1.0.0; commercial use requires separate
-permission from its author. The availability of its public source does
-not make the privately archived Magnet-CHF checkpoint and training
-artifacts independently reproducible.%
+The inspected \texttt{grimace-py} source is distributed
+under PolyForm Noncommercial 1.0.0; commercial
+use requires separate permission from its author.
+%
+The availability of its public source does not
+make the privately archived Magnet-CHF checkpoint
+and training artifacts independently reproducible.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/README.md\#L108-L113}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1451,17 +1458,26 @@ artifacts independently reproducible.%
 \label{app:repro-data-lineage}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The dataset summary accompanying \Tab{t:nmrexp-source} includes example
-records and the configuration used to obtain the source counts. The
-examples were selected in file order to illustrate the record format,
-not to represent the distribution of compounds. A manifest gives
-SHA-256 checksums for the original \nolinkurl{NMRexp_10to24_1_1004.parquet},
-the grouped dataset and the summary files. The saved settings describe
-this dataset inspection, not the historical training run.%
+The dataset summary accompanying
+\Tab{t:nmrexp-source} includes example records
+and the configuration used to obtain the source counts.
+%
+The examples were selected in file
+order to illustrate the record format,
+not to represent the distribution of compounds.
+%
+A manifest gives SHA-256 checksums for the original
+\nolinkurl{NMRexp_10to24_1_1004.parquet},
+the grouped dataset and the summary files.
+%
+The saved settings describe this dataset inspection,
+not the historical training run.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
 %
-The training journal records the checkpoint ancestry. Some intermediate
-checkpoints are unavailable, so cumulative exposure cannot be verified.%
+The training journal records the checkpoint ancestry.
+%
+Some intermediate checkpoints are unavailable,
+so cumulative exposure cannot be verified.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1469,51 +1485,66 @@ checkpoints are unavailable, so cumulative exposure cannot be verified.%
 \label{app:repro-reports}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The paired-evaluation scripts and two original JSON reports, each
-containing candidate outcomes for 128 reference molecules, are preserved
-at exact source-code revisions identified by Git commits.
-An index records the two report files' Git identifiers, sampling
-settings and aggregate outcomes recomputed from stored report fields.%
+The paired-evaluation scripts and two original
+JSON reports, each containing candidate outcomes
+for 128 reference molecules, are preserved at exact
+source-code revisions identified by Git commits.
+%
+An index records the two report files' Git identifiers,
+sampling settings and aggregate outcomes
+recomputed from stored report fields.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
 %
-We verified the two archived report files' Git identifiers and
-independently recomputed the candidate and panel statistics from stored
-result fields. We did not repeat the RDKit molecular comparisons that
-produced the stored match flags.%
+We verified the two archived report files' Git identifiers
+and independently recomputed the candidate and panel
+statistics from stored result fields.
+%
+We did not repeat the RDKit molecular comparisons
+that produced the stored match flags.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
-The hash of canonical \SMILES used for assigning molecules to dataset
-partitions, the RDKit registration hashes used for molecular comparisons,
-and the Git identifiers or SHA-256 checksums used for archived files serve
-different purposes. A matching file checksum identifies saved bytes; it
-does not verify the chemical comparisons stored in those bytes.
+The hash of canonical \SMILES used for assigning
+molecules to dataset partitions, the RDKit
+registration hashes used for molecular comparisons,
+and the Git identifiers or SHA-256 checksums
+used for archived files serve different purposes.
 %
-A Python standard-library recounter, \texttt{recount\_reports.py}, accepts
-the two original JSON report files in \NMRexp/NMRBank order,
-checks their Git file identifiers, and recalculates aggregate statistics
-from stored ten-candidate matches, per-draw matches, parsing outcomes,
+A matching file checksum identifies saved bytes;
+it does not verify the chemical comparisons stored in those bytes.
+%
+A Python standard-library recounter,
+\texttt{recount\_reports.py}, accepts the two
+original JSON report files in \NMRexp/NMRBank order,
+checks their Git file identifiers,
+and recalculates aggregate statistics from stored
+ten-candidate matches, per-draw matches, parsing outcomes,
 atom inventories and uncertainty fields.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L59}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
 %
-It can be run without model weights or a GPU once the reports have been obtained.
+It can be run without model weights
+or a GPU once the reports have been obtained.
 %
-This independently checks the saved files' identities and the arithmetic
-over recorded outcomes. It does not recompute molecular identity from
-candidate and reference structures, regenerate candidates or repeat training.
+This independently checks the saved files' identities
+and the arithmetic over recorded outcomes.
 %
-A future reproduction package should support independent identity
-comparisons and candidate generation in addition to aggregate recounting;
-a separately repeatable training procedure is a further requirement.
+It does not recompute molecular identity
+from candidate and reference structures,
+regenerate candidates or repeat training.
+%
+A future reproduction package should support independent
+identity comparisons and candidate generation
+in addition to aggregate recounting; a separately
+repeatable training procedure is a further requirement.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Original report blob identities}
 \label{app:repro-report-blobs}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The two archived \texttt{magnet.paired-branch-generation.v1} JSON
-reports are identified by Git blob SHA-1, not by the model
-checkpoint's SHA-256 checksum:
+The two archived \texttt{magnet.paired-branch-generation.v1}
+JSON reports are identified by Git blob SHA-1,
+not by the model checkpoint's SHA-256 checksum:
 
 \begin{table}[htbp]
   \centering
@@ -1539,11 +1570,13 @@ checkpoint's SHA-256 checksum:
   \label{t:repro-report-blobs}
 \end{table}
 
-The Python recounter checks each report's Git object digest by
-hashing the byte sequence
-\texttt{"blob "} followed by the decimal byte count, one zero byte
-and the original file contents. Reformatting or reserializing JSON
-would change that identity and fail the check.
+The Python recounter checks each report's Git
+object digest by hashing the byte sequence
+\texttt{"blob "} followed by the decimal byte count,
+one zero byte and the original file contents.
+%
+Reformatting or reserializing JSON would
+change that identity and fail the check.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L24-L44}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1553,8 +1586,10 @@ would change that identity and fail the check.
 
 \paragraph*{Obtain the archived reports.}
 Given authorized access to the private \texttt{numpde/magnet}
-repository and its original Git blob objects, retrieve the exact
-bytes of both reports without parsing and reserializing their JSON.
+repository and its original Git blob objects,
+retrieve the exact bytes of both reports
+without parsing and reserializing their JSON.
+%
 For example, from a checkout containing the retained objects, run:
 
 \begin{verbatim}
@@ -1562,44 +1597,58 @@ git cat-file blob b8c042df53e6a25d8f923927cf0f53cc4940a116 > nmrexp.v1.json
 git cat-file blob 6ca9341a7bad54d9501f684d7cfa80f4439ba798 > nmrbank.v1.json
 \end{verbatim}
 
-This retrieval requires read permission and local availability of the
-referenced objects. If the objects are unavailable, the commands do
-not reconstruct the reports.
+This retrieval requires read permission
+and local availability of the referenced objects.
+%
+If the objects are unavailable,
+the commands do not reconstruct the reports.
 
 \paragraph*{Recount stored outcomes.}
-From the \texttt{docs/2026-11-06\_\_Magnet-CHF} directory in an existing
-Python-enabled container, invoke the maintained standard-library
-recounter, passing NMRexp first and NMRBank second:
+From the \texttt{docs/2026-11-06\_\_Magnet-CHF}
+directory in an existing Python-enabled container,
+invoke the maintained standard-library recounter,
+passing NMRexp first and NMRBank second:
 
 \begin{verbatim}
 python3 scripts/recount_reports.py /path/to/nmrexp.v1.json \
     /path/to/nmrbank.v1.json
 \end{verbatim}
 
-Replace the example paths with the actual extracted report paths
-visible inside the container. The script checks the Git blob
-identities before it prints a JSON summary of order-invariant counts.
+Replace the example paths with the actual extracted
+report paths visible inside the container.
+%
+The script checks the Git blob identities before
+it prints a JSON summary of order-invariant counts.
+%
 It does not recreate the original molecular-registration flags,
 score-ranked candidate lists, model generation or training.
 
 \paragraph*{Build the manuscript.}
-In a separate existing container environment with Inkscape,
-XeLaTeX, Biber and latexmk available, from the same manuscript
-directory, run the maintained \texttt{make pdf} target. It updates
-the two SVG-derived architecture figure PDFs and compiles
-\texttt{main.tex} including this \texttt{appendix.tex}.
-The separate \texttt{make figures} target refreshes only the figure
-PDFs. No second manuscript build script or host installation is
-required by this description.
+In a separate existing container environment
+with Inkscape, XeLaTeX, Biber and latexmk available,
+from the same manuscript directory,
+run the maintained \texttt{make pdf} target.
+%
+It updates the two SVG-derived architecture
+figure PDFs and compiles \texttt{main.tex}
+including this \texttt{appendix.tex}.
+%
+The separate \texttt{make figures}
+target refreshes only the figure PDFs.
+%
+No second manuscript build script or host
+installation is required by this description.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Evidence map and verification levels}
 \label{app:repro-evidence-map}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\Tab{t:repro-evidence-map} indexes the evidence used for the main
-scientific claims. An exact source-code revision locates a cited
-implementation, but neither that citation nor an artifact checksum
+\Tab{t:repro-evidence-map} indexes the evidence
+used for the main scientific claims.
+%
+An exact source-code revision locates a cited implementation,
+but neither that citation nor an artifact checksum
 demonstrates independently reproduced scientific results.
 
 \begin{table}[htbp]
