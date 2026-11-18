@@ -15,12 +15,11 @@
 \input{z-todomech}
 
 % ---------- Manuscript ----------
-\title{\Large NMR Hub and Magnet-CHF:\\
-  computational \NMR workflows and molecular structure generation}
-% Local author metadata overrides the tracked dummy author.
-% Run the build from this directory, so both paths resolve here.
+\title{%
+  Computational \NMR hub and molecular structure generation
+}
+
 \IfFileExists{author.tex}{\input{author.tex}}{\input{author.example.tex}}
-\date{}
 
 \begin{document}
 % Source-style DOI/URL-linked bibliography labels (defer until after begin-document).
@@ -34,47 +33,64 @@
 \TODO{Author decision: verify the loaded author list, affiliations and correspondence before submission.}
 
 \begin{abstract}
-  We present three components for \NMR-based molecular analysis: a common
-  platform for scientific tools, a graph-based method for supervising molecular
-  generators, and a neural model for generating structures from experimental
-  \NMR data.
+  In this note
+  we present three components for
+  molecular analysis
+  with
+  nuclear magentic resonance:
 
   \begin{enumerate}
-    \item \textbf{NMR Hub provides access to different molecular analysis
-    methods through one interface.}
-    Researchers and software agents submit jobs and retrieve results, while
-    independent providers perform analyses including structure elucidation
-    and chemical-shift prediction.
+    \item
 
-    \item \textbf{\GRIMACE identifies alternative \SMILES continuations
-    that preserve a reference molecule.}
-    Building on earlier work on distributional supervision, its writer obtains
-    all allowed next-token choices at a given prefix directly from the
-    molecular graph, within defined writing conventions, without enumerating
-    complete \SMILES strings.
+    A common platform for scientific tools,
+    \textbf{NMR hub},
+    that gives access to different molecular analysis methods
+    through one interface.
+    %
+    Researchers and autonomous agents can submit jobs and retrieve results,
+    while independent providers perform analyses
+    such as structure inference and chemical-shift prediction.
+
+    \item
+
+    A method for teaching molecular structures to language models,
+    called
+    \textbf{\GRIMACE}
+    -- a graph representation integrating multiple alternate chemical equivalents.
+    %
+    Building on earlier work on distributional supervision,
+    its writer obtains
+    all reasonable next-token choices at a given \SMILES prefix
+    from the molecular graph
+    without enumerating complete \SMILES strings.
+    %
     Magnet-CHF converts these choices into training distributions, assigning
     equal probability to each allowed token at sampled prefixes.
 
-    \item \textbf{Magnet-CHF, an NMR Hub provider, generates molecular
-    structures from unassigned experimental \IH and \IC \NMR peak lists
-    and an atom inventory.}
-    The inventory specifies atom counts by element, isotope and formal charge.
-    An \NMR-conditioned branch and an auxiliary molecular-graph reconstruction
-    branch share a decoder trained on \GRIMACE-derived distributions.
-    Within ten generation attempts per molecule, the \NMR-conditioned branch
-    recovered the reference structure under a stereochemistry-sensitive
-    comparison for 64 of 128 molecules (\SI{50.0}{\percent}) in a selected
-    \NMRexp test panel and 33 of 128 (\SI{25.8}{\percent}) in a selected
-    external NMRBank panel.
-  \end{enumerate}
+    \item
 
-  These results demonstrate molecular recovery from reported experimental
-  \NMR peak annotations and reference-derived atom inventories, rather than
-  raw-spectrum interpretation, independent inventory determination or the
-  complete Hub workflow.
+    A neural model integrated with the NMR hub provider,
+    \textbf{Magnet-CHF},
+    that
+    generates molecular
+    structures from unassigned experimental \IH and \IC \NMR peak lists
+    and an atom inventory.
+    %
+    The atom inventory specifies counts by element, isotope and formal charge.
+    %
+    An \NMR-conditioned branch and an auxiliary molecular-graph reconstruction branch
+    share a decoder trained on \GRIMACE distributions.
+    %
+    Within ten generation attempts per molecule,
+    the \NMR-conditioned branch recovers
+    the reference structure under a stereochemistry-sensitive coparison
+    about \SI{50.0}{\percent} of the time
+    in a \NMRexp test panel.
+  \end{enumerate}
 \end{abstract}
 
-{\footnotesize
+{
+  \footnotesize
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection*{Abbreviations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -82,9 +98,11 @@
 {NMR}: nuclear magnetic resonance;
 {SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
 {GRIMACE}: graph representation integrating multiple alternate chemical equivalents~\cite{Andreev-2025-NMRTransformers};
-{KL}: Kullback--Leibler divergence;
-{SIGReg}: sketched isotropic Gaussian regularization.
+{KL}: Kullback--Leibler;
+{SIGReg}: sketched isotropic Gaussian regularization~\cite[\S4]{Balestriero-2025-LeJEPA}.
 }
+
+\clearpage
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Introduction}
