@@ -1799,150 +1799,211 @@ or the fuller formal-charge breakdown used here.
 \subsection{Interpretation of molecular recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The comparison uses reference molecular graphs or \NMR peaks and atom
-inventories to condition the same decoder on the same evaluation molecules.
-The molecular-graph branch receives reference connectivity and recovers
-more molecules overall (\Tab{t:recovery}); it is a reconstruction comparator,
+The comparison uses reference molecular graphs
+or \NMR peaks and atom inventories to
+condition the same decoder on the same evaluation molecules.
+%
+The molecular-graph branch receives reference connectivity
+and recovers more molecules overall (\Tab{t:recovery});
+it is a reconstruction comparator,
 not an independent method of \NMR structure elucidation.
 %
-This comparison does not isolate spectral information, encoder capacity,
-supervision or decoding.
+This comparison does not isolate spectral information,
+encoder capacity, supervision or decoding.
 %
-A direct test with the trained model's parameters held fixed is to compare
-constitutional isomers with identical encoded atom inventories, excluded
-from training under a stated molecular-identity rule. When the supplied
-\IH/\IC records change, a useful response would be an increased fraction
-of generated sequences matching the isomer associated with those records,
-rather than favoring the same structure under both inputs. This is a
-reference-structure comparison, not a separately calculated spectral-fit score.
+A direct test with the trained model's parameters
+held fixed is to compare constitutional isomers
+with identical encoded atom inventories,
+excluded from training under a stated molecular-identity rule.
 %
-Such a result would demonstrate discrimination within the tested pairs;
-it would not quantify the population-wide improvement from training with
-\NMR measurements. That broader claim would require a training comparison
-using the same molecular examples and a specified exposure budget, with
-one model receiving peaks and atom inventories and the other only atom inventories.
+When the supplied \IH/\IC records change,
+a useful response would be an increased
+fraction of generated sequences matching
+the isomer associated with those records,
+rather than favoring the same structure
+under both inputs.
 %
-Comparing complete next-token distributions with sampled one-hot labels
-on the same \SMILES prefixes would test the benefit of distributional
-\GRIMACE supervision. A separate question is whether adding the auxiliary
-molecular-graph reconstruction task improves generation from \NMR peaks
-and atom inventories; removing that task does not remove the atom inventory
+This is a reference-structure comparison,
+not a separately calculated spectral-fit score.
+%
+Such a result would demonstrate discrimination
+within the tested pairs; it would
+not quantify the population-wide improvement
+from training with \NMR measurements.
+%
+That broader claim would require a training comparison
+using the same molecular examples
+and a specified exposure budget,
+with one model receiving peaks and atom inventories
+and the other only atom inventories.
+%
+Comparing complete next-token distributions
+with sampled one-hot labels on the same
+\SMILES prefixes would test the benefit of distributional \GRIMACE supervision.
+%
+A separate question is whether adding the auxiliary
+molecular-graph reconstruction task improves generation
+from \NMR peaks and atom inventories; removing
+that task does not remove the atom inventory
 from the \NMR-conditioned input.
 
-Validation-set next-token metrics measure predictions at reference-derived
-\SMILES prefixes, not molecular identity during autoregressive generation.
+Validation-set next-token metrics measure
+predictions at reference-derived \SMILES prefixes,
+not molecular identity during autoregressive generation.
 %
-The per-draw graph-conditioned reconstruction rate counts successful
-individual generations, requiring an end-token and a molecular match.
-Recovery among ten candidates counts reference molecules recovered at
-least once and used no end-token requirement in the archived comparison
-(\S\ref{s:self-recovery}; \S\ref{s:evaluation}). All archived matching
-sequences happened to emit the end-token.
+The per-draw graph-conditioned reconstruction
+rate counts successful individual generations,
+requiring an end-token and a molecular match.
+%
+Recovery among ten candidates counts
+reference molecules recovered at least once
+and used no end-token requirement in the archived
+comparison (\S\ref{s:self-recovery};
+\S\ref{s:evaluation}).
+%
+All archived matching sequences happened to emit the end-token.
 
-The \NMR-conditioned evaluations used atom inventories constructed from
-reference structures, with counts by element, isotope and formal charge
-(\S\ref{s:nmr}), not merely a molecular formula.
+The \NMR-conditioned evaluations used atom inventories
+constructed from reference structures,
+with counts by element, isotope
+and formal charge (\S\ref{s:nmr}),
+not merely a molecular formula.
 %
-Atom inventories containing atoms with nonzero formal charges occur in
-8/128 \NMRexp and 10/128 NMRBank reference molecules, including charge-separated
-structures. The deployed text interpreter does not infer unreported
-atomic formal charges.
-We have not measured the effect of this input difference on recovery;
-the descriptive charged-reference and isotope counts are in
-\Tab{t:evaluation-inventory-subgroups}.
+Atom inventories containing atoms
+with nonzero formal charges occur in 8/128 \NMRexp
+and 10/128 NMRBank reference molecules,
+including charge-separated structures.
 %
-The external NMRBank panel has different eligibility criteria, so
-the difference in recovery cannot be attributed solely to the source
-dataset. We have not measured possible training--test overlap under a
-molecular comparison that ignores stereochemistry (\S\ref{s:evaluation}).
+The deployed text interpreter does
+not infer unreported atomic formal charges.
+%
+We have not measured the effect of this input difference
+on recovery; the descriptive charged-reference
+and isotope counts are in \Tab{t:evaluation-inventory-subgroups}.
+%
+The external NMRBank panel has different eligibility criteria,
+so the difference in recovery cannot be attributed solely to the source dataset.
+%
+We have not measured possible training--test overlap
+under a molecular comparison that ignores stereochemistry (\S\ref{s:evaluation}).
 
-In an achiral environment, ordinary \IH/\IC spectra do not distinguish
-enantiomers.
+In an achiral environment, ordinary \IH/\IC spectra do
+not distinguish enantiomers.
 %
-Matching a reference under a stereochemistry-sensitive comparison does
-not by itself demonstrate determination of absolute stereochemistry.
-Ignoring stereochemistry changes the comparison rule, not the underlying
-compound's stereochemical properties.
+Matching a reference under a stereochemistry-sensitive
+comparison does not by itself demonstrate determination of absolute stereochemistry.
 %
-A result should preserve unresolved stereochemical alternatives rather
-than assert distinctions unsupported by its inputs.
+Ignoring stereochemistry changes the comparison rule,
+not the underlying compound's stereochemical properties.
+%
+A result should preserve unresolved stereochemical
+alternatives rather than assert distinctions unsupported by its inputs.
 %
 Reference structures may also contain extraction errors.
 %
-In the NMRexp authors' 300-entry manual audit, \SI{98}{\percent} of molecular
-skeletons were correct, while stereochemistry was correct for 72/87
+In the NMRexp authors' 300-entry manual audit,
+\SI{98}{\percent} of molecular skeletons were correct,
+while stereochemistry was correct for 72/87
 single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang-2025-NMRexp}.
 %
-These figures are properties of that separate audit, not error-rate
-estimates for the two evaluation panels used here.
+These figures are properties of that separate audit,
+not error-rate estimates for the two evaluation panels used here.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{The Hub and end-to-end analysis}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The \NMR Hub exposes independently implemented methods through
-common project, job, upload, attempt and result interfaces
-(\S\ref{s:platform}).
+The \NMR Hub exposes independently implemented methods
+through common project, job, upload, attempt
+and result interfaces (\S\ref{s:platform}).
 %
-The browser allows researchers to inspect submitted materials and
-provider results; the API allows programmatic clients to orchestrate
-the same operations.
+The browser allows researchers to inspect
+submitted materials and provider results;
+the API allows programmatic clients to orchestrate the same operations.
 %
-This shared interface does not make the underlying models
-scientifically interchangeable.
+This shared interface does not make the underlying
+models scientifically interchangeable.
 %
-In particular, a forward predictor, a generative structure model and
-an index-based elucidation method answer different questions, and their
-scores do not share a calibrated interpretation.
+In particular, a forward predictor,
+a generative structure model and an index-based
+elucidation method answer different questions,
+and their scores do not share a calibrated interpretation.
 
-The deployed Magnet-CHF provider also converts submitted free-form
-text into structured model inputs before generation.
+The deployed Magnet-CHF provider also converts
+submitted free-form text into structured model inputs before generation.
 %
-By contrast, our recovery experiments used reported \NMR peak annotations
-and reference-derived atom inventories. They did not measure interpretation
-errors, end-to-end service reliability or user-facing effectiveness.
+By contrast, our recovery experiments
+used reported \NMR peak annotations
+and reference-derived atom inventories.
 %
-Similarly, exposing multiple providers permits comparison of their
-outputs but does not itself implement or validate a consensus method.
+They did not measure interpretation errors,
+end-to-end service reliability or user-facing effectiveness.
 %
-The present evidence therefore concerns a common execution interface
-and a separately evaluated molecular generator conditioned on \NMR peaks
-and an atom inventory; the scientific accuracy of the entire
-submission-to-result workflow remains an independent evaluation task.
+Similarly, exposing multiple providers
+permits comparison of their outputs but does
+not itself implement or validate a consensus method.
+%
+The present evidence therefore concerns a common
+execution interface and a separately evaluated
+molecular generator conditioned on \NMR peaks
+and an atom inventory; the scientific accuracy
+of the entire submission-to-result workflow remains an independent evaluation task.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Toward reliable molecular structure elucidation}
 \label{s:outlook}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Several commitments can be separated from the present implementation.
-A scientific inference input should be traceable to experimental
-observations, with ambiguities kept distinct from known facts.
-Candidate molecular identity must be evaluated independently of the
-particular \SMILES strings generated. Combining methods through one
-interface must preserve their scientific input requirements and
-the meaning of their outputs.
+Several commitments can be separated
+from the present implementation.
+%
+A scientific inference input should be
+traceable to experimental observations,
+with ambiguities kept distinct from known facts.
+%
+Candidate molecular identity must be evaluated
+independently of the particular \SMILES strings generated.
+%
+Combining methods through one interface must
+preserve their scientific input requirements
+and the meaning of their outputs.
 
-The evaluated checkpoint is one provisional realization of these
-principles. It learns from extracted peak annotations and reference-derived
-atom inventories, pairs spectra by molecular identity, and generates a
-fixed-size pool without molecule-specific validity constraints.
-Its architecture, loss coefficients and sequence limits have not been shown
-to be optimal. In particular, restricting the training target to
-continuations of the reference molecule does not guarantee that the
-neural decoder generates chemically valid molecules at inference.
+The evaluated checkpoint is one provisional realization of these principles.
+%
+It learns from extracted peak annotations
+and reference-derived atom inventories,
+pairs spectra by molecular identity,
+and generates a fixed-size pool without molecule-specific validity constraints.
+%
+Its architecture, loss coefficients
+and sequence limits have not been shown to be optimal.
+%
+In particular, restricting the training target to
+continuations of the reference molecule does
+not guarantee that the neural decoder generates
+chemically valid molecules at inference.
 
-For structure elucidation of an unknown sample, a desirable workflow
-would use only reported or independently inferred composition information,
-preserve spectral provenance, and distinguish unsupported stereochemical
-choices. Constraints on candidate generation and methods for ranking
-or quantifying uncertainty should be evaluated for recovery, diversity,
-calibration and computational cost, not accepted as improvements in advance.
+For structure elucidation of an unknown sample,
+a desirable workflow would use only reported
+or independently inferred composition information,
+preserve spectral provenance,
+and distinguish unsupported stereochemical choices.
+%
+Constraints on candidate generation
+and methods for ranking or quantifying
+uncertainty should be evaluated for recovery,
+diversity, calibration and computational cost,
+not accepted as improvements in advance.
 
-The Hub can execute separate provider analyses and expose their results.
-Drawing one scientific conclusion from those results would additionally
-require reconciling evidence requirements, recording transformations and
-testing the combined workflow. The common API does not perform those steps.
+The Hub can execute separate provider analyses
+and expose their results.
+%
+Drawing one scientific conclusion
+from those results would additionally
+require reconciling evidence requirements,
+recording transformations and testing the combined workflow.
+%
+The common API does not perform those steps.
 %
 \TODO{Author decision: specify which evidence-aware composition and
 uncertainty capabilities belong to the Hub's planned scope, rather than
