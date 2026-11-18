@@ -904,3 +904,35 @@ generated candidates and inferred evidence are different.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+\subsection{Reference-derived inventory subgroup diagnostics}
+\label{app:evaluation-inventory-subgroups}
+
+The \NMR-conditioned evaluation received atom inventories from the
+reference graphs, including formal-charge identities and isotope
+labels. \Tab{t:evaluation-inventory-subgroups} describes the archived
+inputs and outcomes among the references carrying nonzero formal
+charge, not a test with formula-derived inventories.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Input / archived result & \NMRexp panel & NMRBank panel \\
+    \midrule
+    Reference inventories with a charged atom & 8/128 & 10/128 \\
+    NMR exact any-hit among those charged references & 4/8 & 0/10 \\
+    Reference inventories with a nonzero isotope label & 1/128 & 0/128 \\
+    \bottomrule
+  \end{tabular}
+  \caption{%
+    Archived descriptive subgroups, determined from the
+    reference-derived atom inventory rather than reported formulas.
+    These small, differently selected groups do not establish a
+    causal penalty from charge ambiguity or the effect of isotope labels.
+    Neither evaluation was rerun with weaker composition evidence.
+  }
+  \label{t:evaluation-inventory-subgroups}
+\end{table}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+
