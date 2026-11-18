@@ -830,47 +830,72 @@ The encoder outputs are not concatenated.%
 \subsubsection{\NMRexp: literature-reported spectra}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF was trained on experimental \IH and \IC peak lists from
-\NMRexp. We used version 2 (October 2025), which contains
-\num{3372987} structure--spectrum records extracted from
-\about{\SI{200}{\k}} Supporting Information files published during
+Magnet-CHF was trained on experimental \IH and
+\IC peak lists from \NMRexp.
+%
+We used version 2 (October 2025),
+which contains \num{3372987} structure--spectrum
+records extracted from \about{\SI{200}{\k}}
+Supporting Information files published during
 2010--2024~\cite[Data Records]{Wang-2025-NMRexp}\cite[Files, v2]{Wang-2025-NMRexpData}.
 %
-Each record pairs a molecular structure, encoded as \SMILES, with a
-reported peak list for one nucleus. Proton and carbon spectra of the
-same compound therefore appear as separate records. A compound can
-also have several records for the same nucleus.
-
-Each peak-list entry describes one reported \NMR signal, which may be
-a multiplet or a chemical-shift range rather than one resolved spectral line.
-The entries give chemical shifts or shift ranges and, where reported,
-integrals, multiplicities and coupling constants. The dataset also
-records solvent, observation frequency and the location of the structure
-and spectral description in the source document. These are reported
-spectral annotations, not raw instrument data or digitized intensity traces.
+Each record pairs a molecular structure,
+encoded as \SMILES, with a reported peak list
+for one nucleus.
 %
-The source contains \num{1667135} \IH records and \num{1455670} \IC
-records, as well as fluorine, phosphorus, boron and silicon records.
+Proton and carbon spectra of the same compound
+therefore appear as separate records.
+%
+A compound can also have several records
+for the same nucleus.
+
+Each peak-list entry describes one reported \NMR signal,
+which may be a multiplet or a chemical-shift range
+rather than one resolved spectral line.
+%
+The entries give chemical shifts or shift ranges and,
+where reported, integrals, multiplicities
+and coupling constants.
+%
+The dataset also records solvent, observation
+frequency and the location of the structure
+and spectral description in the source document.
+%
+These are reported spectral annotations,
+not raw instrument data or digitized intensity traces.
+%
+The source contains \num{1667135} \IH records
+and \num{1455670} \IC records, as well as fluorine,
+phosphorus, boron and silicon records.
+%
 Magnet-CHF uses only the proton and carbon data.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L122}
 
-An illustrative pair of proton and carbon-13 records from the same
-publication is shown in Appendix~\ref{app:data-records}.
+An illustrative pair of proton and carbon-13 records
+from the same publication is shown in Appendix~\ref{app:data-records}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsubsection{Grouping and selection for training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We parse the peak annotations and group records with the same canonical
-isomeric \SMILES, retaining specified stereochemistry. The grouped
-dataset contains \num{1499720} molecular structures under this grouping rule.
-Across all spectrum records, there are \num{37019275} parsed signal entries;
+We parse the peak annotations and group records
+with the same canonical isomeric \SMILES, retaining specified stereochemistry.
+%
+The grouped dataset contains \num{1499720}
+molecular structures under this grouping rule.
+%
+Across all spectrum records,
+there are \num{37019275} parsed signal entries;
 a signal reported in several records is counted in each one.
 %
-We split the molecular groups into approximately \SI{80}{\percent} training, \SI{10}{\percent}
-validation and \SI{10}{\percent} test partitions using a fixed hash of the canonical
-isomeric \SMILES. All records with the same \SMILES remain in the same
-partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
+We split the molecular groups into approximately
+\SI{80}{\percent} training, \SI{10}{\percent}
+validation and \SI{10}{\percent} test partitions
+using a fixed hash of the canonical isomeric \SMILES.
+%
+All records with the same \SMILES remain in the same partition.
+\Tab{t:nmrexp-source} summarizes the source data
+and this split.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L184-L189}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
@@ -901,44 +926,68 @@ partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
   \label{t:nmrexp-source}
 \end{table}
 
-For Magnet-CHF, we retain molecules with both \HNMR and \CNMR records,
-at most 32 nodes in the preprocessed molecular graph, and successful
-molecular-structure preprocessing. Ordinary hydrogens are removed from
-this graph, but isotope-labelled hydrogens may remain; the limit is not
-necessarily a strict 32-heavy-atom cutoff. The exact molecular
-preprocessing is described in Appendix~\ref{app:data-eligibility}.
+For Magnet-CHF, we retain molecules
+with both \HNMR and \CNMR records,
+at most 32 nodes in the preprocessed molecular graph,
+and successful molecular-structure preprocessing.
 %
-A molecular training example combines one proton peak list, one carbon
-peak list and an atom inventory, with the known structure providing the
-training targets. When several spectrum records are available, we select
-one per nucleus using a reproducible hash ranking. We repeat this record
-selection each training epoch and keep the evaluation choices fixed.
+Ordinary hydrogens are removed from this graph,
+but isotope-labelled hydrogens may remain; the limit is
+not necessarily a strict 32-heavy-atom cutoff.
 %
-The selected proton and carbon records describe the same structure but
-may come from different publications or solvents. Pairing is by structure,
-not by matched acquisition conditions. The reproducible selection rule
-is specified in Appendix~\ref{app:data-record-selection}.
+The exact molecular preprocessing is described
+in Appendix~\ref{app:data-eligibility}.
 %
-The training stages and the numbers of molecular examples used per epoch
-are reported in \S\ref{s:training}. These are not counts of token-prediction
-positions or decoder passes; they also reflect failures to construct
-\GRIMACE training targets.
+A molecular training example combines one proton peak list,
+one carbon peak list and an atom inventory,
+with the known structure providing the training targets.
+%
+When several spectrum records are available,
+we select one per nucleus using a reproducible hash ranking.
+%
+We repeat this record selection each training epoch
+and keep the evaluation choices fixed.
+%
+The selected proton and carbon records
+describe the same structure but may come
+from different publications or solvents.
+%
+Pairing is by structure, not by matched acquisition conditions.
+%
+The reproducible selection rule is specified in
+Appendix~\ref{app:data-record-selection}.
+%
+The training stages and the numbers of
+molecular examples used per epoch are reported
+in \S\ref{s:training}.
+%
+These are not counts of token-prediction positions
+or decoder passes; they also reflect failures to construct \GRIMACE training targets.
 
-We derive the atom inventory from the known structure during training
-and evaluation. It counts atoms by element, isotope and formal charge,
+We derive the atom inventory from the known structure during training and evaluation.
+%
+It counts atoms by element, isotope and formal charge,
 but contains no connectivity or attached ordinary-hydrogen counts.
 %
-The reference-derived atom inventory includes a formal-charge breakdown
-that a molecular formula and net charge do not generally determine.
-In the evaluation panels, 8/128 \NMRexp and 10/128 NMRBank atom inventories
-contain at least one atom with a nonzero formal charge.%
+The reference-derived atom inventory
+includes a formal-charge breakdown
+that a molecular formula and net charge do
+not generally determine.
+%
+In the evaluation panels, 8/128 \NMRexp
+and 10/128 NMRBank atom inventories contain at
+least one atom with a nonzero formal charge.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
-For an unknown compound, the atom inventory must instead be supplied or
-constructed from available composition and charge information; the model
-does not infer it. We have not yet measured recovery when the atom inventory
-is restricted to information available from the formula and reported
-charge evidence.%
+For an unknown compound, the atom inventory must
+instead be supplied or constructed from available
+composition and charge information; the model does
+not infer it.
+%
+We have not yet measured recovery
+when the atom inventory is restricted to
+information available from the formula
+and reported charge evidence.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
 
 \TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
@@ -947,35 +996,55 @@ charge evidence.%
 \subsubsection{Peak features and numerical preprocessing}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For each reported signal entry, the model can use a chemical-shift range,
-integral, multiplicity and up to eight $J$-coupling values. Unreported
-measurements remain missing. The nucleus, solvent and observation frequency
-accompany each entry. We represent a shift range by its midpoint and the
-difference between its upper and lower limits, not by a linewidth or an
-estimate of measurement uncertainty.
+For each reported signal entry, the model can
+use a chemical-shift range, integral, multiplicity
+and up to eight $J$-coupling values.
 %
-We retain all parsed signal entries. Numerical checks assign a status to
-each measurement rather than discarding the whole entry.
-The exact nucleus-specific bounds for shifts, reported-range widths,
-observation frequencies and couplings are recorded in
-Appendix~\ref{app:data-numeric}.
+Unreported measurements remain missing.
 %
-We distinguish unreported measurements, values rejected by numerical
-checks, and zero-valued coupling slots (including unused padding) as
-missing, invalid and absent, respectively. These are preprocessing
-states, not claims about physical impossibility or the absence of a coupling.
-We do not require summed proton integrals to equal the molecular hydrogen
-count. The detailed encoding rules are given in
-Appendix~\ref{app:data-status}.
+The nucleus, solvent and observation frequency
+accompany each entry.
+%
+We represent a shift range by its midpoint
+and the difference between its upper and lower limits,
+not by a linewidth or an estimate of measurement uncertainty.
+%
+We retain all parsed signal entries.
+Numerical checks assign a status to each measurement
+rather than discarding the whole entry.
+%
+The exact nucleus-specific bounds for shifts,
+reported-range widths, observation frequencies
+and couplings are recorded in Appendix~\ref{app:data-numeric}.
+%
+We distinguish unreported measurements,
+values rejected by numerical checks,
+and zero-valued coupling slots (including
+unused padding) as missing, invalid and absent,
+respectively.
+%
+These are preprocessing states,
+not claims about physical impossibility
+or the absence of a coupling.
+%
+We do not require summed proton integrals to equal the molecular hydrogen count.
+%
+The detailed encoding rules are given in Appendix~\ref{app:data-status}.
 
-We scale numeric measurements separately for each nucleus using fixed
-statistics fitted on a subset of the original training partition.
-Unlike the model-training population, this fitting population includes
-molecules with spectrum records for only one nucleus.
-Missing and rejected measurements have separate learned representations,
-while coupling slots marked absent contribute zero. Fitting details, scaling
-rules and numerical feature treatment are specified in
-Appendix~\ref{app:data-scaling}.
+We scale numeric measurements separately
+for each nucleus using fixed statistics fitted
+on a subset of the original training partition.
+%
+Unlike the model-training population,
+this fitting population includes molecules
+with spectrum records for only one nucleus.
+%
+Missing and rejected measurements
+have separate learned representations,
+while coupling slots marked absent contribute zero.
+%
+Fitting details, scaling rules and numerical feature
+treatment are specified in Appendix~\ref{app:data-scaling}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Model architecture and conditioning}
