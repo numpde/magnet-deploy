@@ -172,6 +172,24 @@ Information. This example illustrates the content of a record; it is
 not a sample of the dataset's chemical diversity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
 
+\subsection{Selection of proton and carbon records}
+\label{app:data-record-selection}
+
+For a molecular structure with multiple \IH or \IC source records,
+the selector chooses one record for each requested nucleus by a
+deterministic hash ranking. Each candidate record is scored by the
+SHA-256 digest of a compact JSON array containing the selection seed,
+epoch, molecular identity, source nucleus ID and source entry index.
+The record with the largest digest is selected; a digest tie is
+resolved by the lower source entry index.
+%
+The training selection varies with the epoch argument; the evaluation
+selection is held fixed. Proton and carbon records are paired by
+reference molecular structure, not by publication, solvent or
+acquisition conditions. The exact selection code is preserved at
+the pinned revision below.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
+
 \subsection{Molecular-graph eligibility and hydrogen handling}
 \label{app:data-eligibility}
 
@@ -226,22 +244,3 @@ unused coupling positions contribute zero. The numerical bounds and the
 maximum of eight coupling values are preprocessing choices for this
 model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
-
-
-\subsection{Selection of proton and carbon records}
-\label{app:data-record-selection}
-
-For a molecular structure with multiple \IH or \IC source records,
-the selector chooses one record for each requested nucleus by a
-deterministic hash ranking. Each candidate record is scored by the
-SHA-256 digest of a compact JSON array containing the selection seed,
-epoch, molecular identity, source nucleus ID and source entry index.
-The record with the largest digest is selected; a digest tie is
-resolved by the lower source entry index.
-%
-The training selection varies with the epoch argument; the evaluation
-selection is held fixed. Proton and carbon records are paired by
-reference molecular structure, not by publication, solvent or
-acquisition conditions. The exact selection code is preserved at
-the pinned revision below.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
