@@ -796,19 +796,28 @@ The following section describes that learned model.%
 \label{s:magnet-chf}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF uses a shared neural decoder to predict the next \SMILES token from
-a prefix and learned encoder representations.
+Magnet-CHF uses a shared neural decoder to
+predict the next \SMILES token from a prefix
+and learned encoder representations.
 %
-The molecular-graph branch encodes the reference structure, including
-connectivity. The \NMR-conditioned branch combines \IH and \IC peak
-annotations with an atom inventory containing counts by element, isotope
-and formal charge. The latter branch receives both peak lists and the
-atom inventory, but not the reference connectivity.
+The molecular-graph branch encodes the reference structure,
+including connectivity.
 %
-During training, we apply the decoder separately to each branch's matrix
-of learned feature vectors and compute the corresponding loss. Both
-passes use identical reference-derived \SMILES prefixes and next-token
-target distributions from \GRIMACE.
+The \NMR-conditioned branch combines \IH and
+\IC peak annotations with an atom inventory
+containing counts by element, isotope
+and formal charge.
+%
+The latter branch receives both peak lists
+and the atom inventory, but not the reference connectivity.
+%
+During training, we apply the decoder separately to
+each branch's matrix of learned feature vectors
+and compute the corresponding loss.
+%
+Both passes use identical reference-derived
+\SMILES prefixes and next-token target distributions
+from \GRIMACE.
 %
 The encoder outputs are not concatenated.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
