@@ -822,10 +822,11 @@ the known connectivity.
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabular}{@{}llrr@{}}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}p{0.20\linewidth}p{0.24\linewidth}rr@{}}
     \toprule
-    Panel & Molecular comparison &
-      NMR matching draws & Graph reconstruction draws \\
+    Panel & Comparison & \shortstack{NMR matching\\draws}
+      & \shortstack{Graph reconstruction\\draws} \\
     \midrule
     \NMRexp & Stereochemistry retained & 273/1280 & 796/1280 \\
            & Stereochemistry ignored & 370/1280 & 918/1280 \\
@@ -914,9 +915,10 @@ generated candidates and inferred evidence are different.
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabular}{@{}lrr@{}}
+  \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
     \toprule
-    Outcome within ten generation attempts & \NMRexp panel & NMRBank panel \\
+    Recovery outcome & \shortstack{\NMRexp\\panel}
+      & \shortstack{NMRBank\\panel} \\
     \midrule
     Recovered by both branches & 61 & 33 \\
     Recovered by graph branch only & 53 & 78 \\
@@ -950,9 +952,10 @@ charge, not a test with formula-derived inventories.
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabular}{@{}lcc@{}}
+  \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
     \toprule
-    Input / archived result & \NMRexp panel & NMRBank panel \\
+    Input or recorded result & \shortstack{\NMRexp\\panel}
+      & \shortstack{NMRBank\\panel} \\
     \midrule
     Reference inventories with a charged atom & 8/128 & 10/128 \\
     NMR exact any-hit among those charged references & 4/8 & 0/10 \\
