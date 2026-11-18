@@ -1080,49 +1080,15 @@ establishes successful \SMILES parsing or agreement with the atom inventory.
 Chemically constrained generation would have to use the evidence available
 for an unknown structure, not the reference-specific \GRIMACE writer.
 
-\subsubsection{Per-draw molecular reconstruction}
+\subsubsection{Graph-conditioned per-draw reconstruction}
 \label{s:self-recovery}
 
-To test reconstruction from known connectivity independently of \NMR
-input, we encode each reference molecular graph and generate \SMILES
-without teacher forcing or reference-specific next-token restrictions.
-%
-We define the \emph{per-draw graph-conditioned reconstruction rate} as
-the fraction of all generated sequences that emit the end-token, are
-successfully parsed by RDKit, and match the reference structure under
-the specified molecular comparison rule. The model parameters and
-decoding settings are held fixed.
-%
-Every generation attempt is in the denominator, including duplicates,
-parse failures and unfinished sequences. The latter two are failures,
-not exclusions from the denominator.
-%
-The comparison concerns molecular structures, not string equality:
-\smiles{CCO} reconstructed as \smiles{OCC} is a success.
-%
-We report comparisons retaining and ignoring stereochemistry separately.
-
-This per-draw rate describes reconstruction for the specified evaluation
-molecules and decoding settings. It is not the fraction of molecules
-recovered in at least one of several attempts, and it does not establish
-which parts of molecular space are reconstructible in general.
-%
-Reconstruction loss has also been used to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
-our diagnostic instead compares molecular structures generated without
-teacher forcing.
-%
-Whether this rate predicts recovery from \NMR, actual inclusion in the
-training set, or structural similarity to training molecules remains
-untested; these are distinct properties.
-%
-Reconstruction from the reference molecular graph but not from \NMR
-peaks and an atom inventory shows that the decoder can generate the
-molecule with graph-derived conditioning. It does not identify the
-cause of failure in the other branch.
-%
-The two-branch generation comparison uses the same reference molecules,
-decoding settings and per-molecule seeds for both branches.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
+We also report a per-draw diagnostic of reconstruction from the
+reference molecular graph. It requires an emitted end-token,
+successful molecular parsing and reference-structure agreement, with
+every generation attempt counted. Unlike recovery among ten candidates,
+this is not a per-reference-molecule any-hit rate; the full definition,
+limitations and results are in Appendix~\ref{app:evaluation-reconstruction}.
 
 \subsubsection{Evaluation panels and metrics}
 
@@ -1267,13 +1233,10 @@ Higher aggregate graph-conditioned recovery is therefore not an upper
 bound on the outcome for each individual molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
-The per-draw graph-conditioned reconstruction rates were instead
-796/1280 (\SI{62.2}{\percent}) on \NMRexp and
-770/1280 (\SI{60.2}{\percent}) on NMRBank. These count sequences that
-emitted the end-token, parsed successfully and matched the reference,
-out of all generation attempts, not reference molecules
-(\S\ref{s:self-recovery}).%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+Approximately three fifths of graph-conditioned generation attempts
+reconstructed their reference under the completion-gated diagnostic
+(Appendix~\ref{app:evaluation-reconstruction}). This draw-level outcome
+does not have the molecule-level denominator of \Tab{t:recovery}.
 
 \begin{table}[htbp]
   \centering
