@@ -1515,18 +1515,12 @@ by the pinned release manifest (Appendix~\ref{app:repro-checkpoint}).
 These artifacts do not provide a complete historical training record.
 
 The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
-The dataset summary accompanying \Tab{t:nmrexp-source} includes example
-records and the configuration used to obtain the source counts. The
-examples were selected in file order to illustrate the record format,
-not to represent the distribution of compounds. A manifest gives
-SHA-256 checksums for the original \nolinkurl{NMRexp_10to24_1_1004.parquet},
-the grouped dataset and the summary files. The saved settings describe
-this dataset inspection, not the historical training run.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
-%
-The training journal records the checkpoint ancestry. Some intermediate
-checkpoints are unavailable, so cumulative exposure cannot be verified.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
+The source-data snapshot records dataset counts and archive
+checksums, but its inspection configuration is not a record of
+historical training. The training journal establishes partial
+checkpoint ancestry; missing intermediate checkpoints prevent
+verification of total historical exposure. Supporting sources are
+indexed in Appendix~\ref{app:repro-data-lineage}.
 
 The paired-evaluation scripts and two original JSON reports, each
 containing candidate outcomes for 128 reference molecules, are preserved
