@@ -1842,8 +1842,8 @@ or the fuller formal-charge breakdown used here.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The comparison uses reference molecular graphs
-or \NMR peaks and atom inventories to
-condition the same decoder on the same evaluation molecules.
+or \NMR peaks and atom inventories
+to condition the same decoder on the same evaluation molecules.
 %
 The molecular-graph branch receives reference connectivity
 and recovers more molecules overall (\Tab{t:recovery});
@@ -1883,10 +1883,10 @@ Comparing complete next-token distributions
 with sampled one-hot labels on the same
 \SMILES prefixes would test the benefit of distributional \GRIMACE supervision.
 %
-A separate question is whether adding the auxiliary
-molecular-graph reconstruction task improves generation
-from \NMR peaks and atom inventories; removing
-that task does not remove the atom inventory
+A separate question is whether adding
+the auxiliary molecular-graph reconstruction task
+improves generation from \NMR peaks and atom inventories;
+removing that task does not remove the atom inventory
 from the \NMR-conditioned input.
 
 Validation-set next-token metrics measure
@@ -1907,8 +1907,8 @@ All archived matching sequences happened to emit the end-token.
 
 The \NMR-conditioned evaluations used atom inventories
 constructed from reference structures,
-with counts by element, isotope
-and formal charge (\S\ref{s:nmr}),
+with counts by element, isotope and formal charge
+(\S\ref{s:nmr}),
 not merely a molecular formula.
 %
 Atom inventories containing atoms
@@ -1920,8 +1920,8 @@ The deployed text interpreter does
 not infer unreported atomic formal charges.
 %
 We have not measured the effect of this input difference
-on recovery; the descriptive charged-reference
-and isotope counts are in \Tab{t:evaluation-inventory-subgroups}.
+on recovery; the descriptive charged-reference and isotope counts
+are in \Tab{t:evaluation-inventory-subgroups}.
 %
 The external NMRBank panel has different eligibility criteria,
 so the difference in recovery cannot be attributed solely to the source dataset.
@@ -1929,8 +1929,8 @@ so the difference in recovery cannot be attributed solely to the source dataset.
 We have not measured possible training--test overlap
 under a molecular comparison that ignores stereochemistry (\S\ref{s:evaluation}).
 
-In an achiral environment, ordinary \IH/\IC spectra do
-not distinguish enantiomers.
+In an achiral environment,
+ordinary \IH/\IC spectra do not distinguish enantiomers.
 %
 Matching a reference under a stereochemistry-sensitive
 comparison does not by itself demonstrate determination of absolute stereochemistry.
@@ -1983,8 +1983,8 @@ They did not measure interpretation errors,
 end-to-end service reliability or user-facing effectiveness.
 %
 Similarly, exposing multiple providers
-permits comparison of their outputs but does
-not itself implement or validate a consensus method.
+permits comparison of their outputs
+but does not itself implement or validate a consensus method.
 %
 The present evidence therefore concerns a common
 execution interface and a separately evaluated
@@ -2022,9 +2022,9 @@ and generates a fixed-size pool without molecule-specific validity constraints.
 Its architecture, loss coefficients
 and sequence limits have not been shown to be optimal.
 %
-In particular, restricting the training target to
-continuations of the reference molecule does
-not guarantee that the neural decoder generates
+In particular, restricting the training target
+to continuations of the reference molecule
+does not guarantee that the neural decoder generates
 chemically valid molecules at inference.
 
 For structure elucidation of an unknown sample,
@@ -2034,8 +2034,8 @@ preserve spectral provenance,
 and distinguish unsupported stereochemical choices.
 %
 Constraints on candidate generation
-and methods for ranking or quantifying
-uncertainty should be evaluated for recovery,
+and methods for ranking or quantifying uncertainty
+should be evaluated for recovery,
 diversity, calibration and computational cost,
 not accepted as improvements in advance.
 
