@@ -1509,16 +1509,10 @@ presenting them as currently implemented.}
 
 \section*{Reproducibility and availability}
 
-The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the
-release identified by an exact source-code commit; its SHA-256 is
-\par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
-%
-The release manifest identifies the saved configuration packaged with
-the checkpoint, the \texttt{grimace-py} v0.1.10 token inventory and the
-saved numerical feature-scaling parameters. These are release artifacts,
-not a complete
-record of the historical training schedule.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
+The evaluated model weights, saved configuration, SMILES-token
+inventory and numerical feature-scaling parameters are identified
+by the pinned release manifest (Appendix~\ref{app:repro-checkpoint}).
+These artifacts do not provide a complete historical training record.
 
 The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
 The dataset summary accompanying \Tab{t:nmrexp-source} includes example

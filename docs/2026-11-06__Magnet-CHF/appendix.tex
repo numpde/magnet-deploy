@@ -998,3 +998,19 @@ transfer between NMRexp and NMRBank.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+\section{Reproducibility evidence and verification}
+\label{app:reproducibility}
+
+\subsection{Checkpoint and associated release artifacts}
+\label{app:repro-checkpoint}
+
+The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt} in the
+release identified by an exact source-code commit; its SHA-256 is
+\par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
+%
+The release manifest identifies the saved configuration packaged with
+the checkpoint, the \texttt{grimace-py} v0.1.10 token inventory and the
+saved numerical feature-scaling parameters. These are release artifacts,
+not a complete
+record of the historical training schedule.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
