@@ -1598,38 +1598,48 @@ and in its end-token requirement.
 \subsubsection{Molecular recovery during autoregressive generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Among ten generated candidates, the \NMR-conditioned branch recovered
-half the \NMRexp test panel under the stereochemistry-sensitive molecular
-comparison, and about one quarter of the selected external NMRBank panel
-(\Tab{t:recovery}).
+Among ten generated candidates, the \NMR-conditioned
+branch recovered half the \NMRexp test panel
+under the stereochemistry-sensitive molecular comparison,
+and about one quarter of the selected external
+NMRBank panel (\Tab{t:recovery}).
 %
-Ignoring stereochemistry increased the recovered molecule counts by eight
-and one, respectively.
+Ignoring stereochemistry increased the recovered
+molecule counts by eight and one, respectively.
 %
-The panels have different inclusion criteria (\S\ref{s:evaluation}); their
-difference does not isolate an effect of source dataset. In both panels,
-we supplied the model with the reference-derived atom inventory.
+The panels have different inclusion criteria
+(\S\ref{s:evaluation}); their difference does
+not isolate an effect of source dataset.
+%
+In both panels, we supplied the model with the reference-derived atom inventory.
 
-For comparison, the molecular-graph branch, which receives the reference
-connectivity, recovered 114/128 molecules with stereochemistry retained
-and 118/128 with stereochemistry ignored on \NMRexp. On NMRBank it
-recovered 111/128 under either comparison rule.%
+For comparison, the molecular-graph branch,
+which receives the reference connectivity,
+recovered 114/128 molecules with stereochemistry retained
+and 118/128 with stereochemistry ignored on \NMRexp.
+%
+On NMRBank it recovered 111/128 under either comparison rule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L22-L44}
 %
-These outcomes describe reconstruction from known molecular graphs,
-not structure elucidation from \NMR measurements.
+These outcomes describe reconstruction
+from known molecular graphs, not structure elucidation
+from \NMR measurements.
 %
-Within ten generation attempts, the \NMR-conditioned branch recovered
-three \NMRexp reference molecules that the molecular-graph branch missed
-(\Tab{t:evaluation-branch-overlap}).
-Higher aggregate graph-conditioned recovery is therefore not an upper
-bound on the outcome for each individual molecule.%
+Within ten generation attempts, the \NMR-conditioned
+branch recovered three \NMRexp reference molecules
+that the molecular-graph branch missed (\Tab{t:evaluation-branch-overlap}).
+%
+Higher aggregate graph-conditioned recovery
+is therefore not an upper bound on the outcome
+for each individual molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
-Approximately three fifths of graph-conditioned generation attempts
-reconstructed their reference under the completion-gated diagnostic
-(Appendix~\ref{app:evaluation-reconstruction}). This draw-level outcome
-does not have the molecule-level denominator of \Tab{t:recovery}.
+Approximately three fifths of graph-conditioned
+generation attempts reconstructed their reference
+under the completion-gated diagnostic (Appendix~\ref{app:evaluation-reconstruction}).
+%
+This draw-level outcome does not have the molecule-level
+denominator of \Tab{t:recovery}.
 
 \begin{table}[htbp]
   \centering
@@ -1659,27 +1669,36 @@ does not have the molecule-level denominator of \Tab{t:recovery}.
   \label{t:recovery}
 \end{table}
 
-The archived candidate scores do not support a verified top-$k$
-ordering for $k<10$, so we do not report recovery at those ranks.
-Recovery among all ten candidates in \Tab{t:recovery} does not depend
-on their order.
+The archived candidate scores do
+not support a verified top-$k$ ordering for $k<10$,
+so we do not report recovery at those ranks.
 %
-Not every generated sequence parsed as a molecule, despite nearly all
-sequences emitting an end-token. Parsing failures were more frequent in
-the NMRBank panel; completion, parsing and candidate-diversity counts
+Recovery among all ten candidates in \Tab{t:recovery} does
+not depend on their order.
+%
+Not every generated sequence parsed as a molecule,
+despite nearly all sequences emitting an end-token.
+%
+Parsing failures were more frequent in the NMRBank panel;
+completion, parsing and candidate-diversity counts
 for both branches are in \Tab{t:evaluation-generation-quality}.
 %
 All reference-matching sequences emitted the end-token.
 %
-Descriptive \SI{95}{\percent} Wilson intervals for recovery among ten candidates
-under the stereochemistry-sensitive comparison were
-\SIrange{41.5}{58.5}{\percent} on \NMRexp and
-\SIrange{19.0}{34.0}{\percent} on NMRBank.
-These nominal binomial intervals summarize the recorded panel hit counts;
-their calculation is given in Appendix~\ref{app:evaluation-intervals}.
-They do not include variation between training runs, errors in reference
-structures or systematic effects of panel selection, and are not confidence
-scores for individual candidate identifications.%
+Descriptive \SI{95}{\percent} Wilson intervals
+for recovery among ten candidates
+under the stereochemistry-sensitive comparison
+were \SIrange{41.5}{58.5}{\percent} on \NMRexp
+and \SIrange{19.0}{34.0}{\percent} on NMRBank.
+%
+These nominal binomial intervals summarize the recorded
+panel hit counts; their calculation is
+given in Appendix~\ref{app:evaluation-intervals}.
+%
+They do not include variation between training runs,
+errors in reference structures
+or systematic effects of panel selection,
+and are not confidence scores for individual candidate identifications.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
