@@ -484,13 +484,11 @@ whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}
 and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
 Implicit bonds emit no token.
-%
 
 For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
 Concatenation recovers the \SMILES string.
-%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Continuation-state equivalence and choice grouping}
@@ -643,7 +641,6 @@ each signal using the other reported entries.
 %
 The layer geometry is given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
-%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Inventory-initialized feature slots}
@@ -662,7 +659,6 @@ representations and a feed-forward update.
 Its layer and head configuration
 is given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
-%
 
 We project and root-mean-square-normalize the slot features,
 then subtract the scaled mean over all slots of that molecule.
@@ -678,7 +674,6 @@ from the supplied atom inventory.%
 The resulting matrix of learned slot representations
 conditions the decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
-%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Shared decoder and conditioning configuration}
@@ -879,12 +874,10 @@ its parameter groups and principal optimizer settings
 are summarized in \Tab{t:training-settings}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
-%
 
 The exact settings of the evaluated
 checkpoint are summarized in \Tab{t:training-settings}.
 
-%
 
 \begin{table}[htbp]
   \centering
@@ -1021,7 +1014,6 @@ the retained full digest and source-row
 selection checksum identify the material used.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
-%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Validation-set next-token diagnostics}
@@ -1235,7 +1227,6 @@ with \texttt{RegistrationHash.HashScheme}.
 The \texttt{ALL\_LAYERS} comparison retains stereochemistry;
 \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
-%
 
 The archived reports do not identify the RDKit runtime version.
 %
@@ -1259,7 +1250,6 @@ and \num{1116} (\SI{87.2}{\percent}) on NMRBank
 were successfully parsed.
 %
 In each panel, \num{1279} sequences emitted an end-token.
-%
 
 \begin{table}[htbp]
   \centering
