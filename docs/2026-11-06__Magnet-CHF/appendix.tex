@@ -401,15 +401,17 @@ are preprocessing choices for this model.%
 The Python distribution is named \texttt{grimace-py}
 and is imported as \texttt{grimace}.
 %
-Its Rust core provides the writer runtime; RDKit supplies
-the molecular object at the Python preparation boundary.
+Its Rust core provides the writer runtime;
+RDKit supplies the molecular object
+at the Python preparation boundary.
 %
 The supported public runtime enumerates and traverses
 the noncanonical random-writer language using
 \texttt{canonical=False} and \texttt{doRandom=True}.
 %
-The default \texttt{rootedAtAtom=-1} combines all permitted
-roots; a nonnegative atom index fixes the traversal root.
+The default \texttt{rootedAtAtom=-1}
+combines all permitted roots;
+a nonnegative atom index fixes the traversal root.
 %
 Writer flags govern stereochemistry, Kekulization,
 explicit bonds and hydrogens, and atom maps.
@@ -504,8 +506,9 @@ Concatenation recovers the \SMILES string.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 In the conceptual \GRIMACE continuation graph,
-states with identical sets of remaining token
-sequences can share the same continuation subgraph;
+states with identical sets
+of remaining token sequences
+can share the same continuation subgraph;
 agreement on the next token alone is insufficient.
 %
 The graph describes serialization states
@@ -520,9 +523,10 @@ At a prefix, different writer branches may emit the same token text.
 each next-token text only once, with a successor
 that retains the union of the underlying continuations.
 %
-For the all-roots ethanol example, the branch-preserving
-first choices have texts \smiles{C}, \smiles{C},
-\smiles{O}; the determinized interface exposes \smiles{C}
+For the all-roots ethanol example,
+the branch-preserving first choices have texts
+\smiles{C}, \smiles{C}, \smiles{O};
+the determinized interface exposes \smiles{C}
 and \smiles{O}, with local branch counts two and one.
 %
 A branch count is neither the number of completed
@@ -541,8 +545,8 @@ a string may parse as the intended molecule but
 lie outside this writer's supported language.
 %
 Its public runtime is exact within the supported language,
-while known RDKit parity gaps remain in coupled
-directional-stereo and ring-closure cases.
+while known RDKit parity gaps remain
+in coupled directional-stereo and ring-closure cases.
 %
 These are not a claim that stereochemistry is generally unsupported.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
