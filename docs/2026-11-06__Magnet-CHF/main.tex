@@ -1234,20 +1234,26 @@ and does not guarantee a chemically valid continuation
 
     \caption{%
         Magnet-CHF architecture.
-        The molecular-graph and \NMR-conditioned branches train one shared
-        decoder in separate passes, using identical reference-derived \SMILES
-        prefixes and next-token target distributions. Repeated dashed input boxes
-        denote the same supervision; the arrowless bracket denotes shared
-        neural parameters, not feature exchange.
+        The molecular-graph and \NMR-conditioned branches
+        train one shared decoder in separate passes,
+        using identical reference-derived \SMILES prefixes
+        and next-token target distributions.
+        Repeated dashed input boxes denote the same supervision;
+        the arrowless bracket denotes shared neural parameters,
+        not feature exchange.
         \SIGReg acts separately on each branch's learned representations.
-        Inference uses peak lists and a supplied atom inventory, without
-        a reference molecular graph or \GRIMACE targets.
-        \enquote{Conditioning + decoder} includes the conditioning modules of
-        \S\ref{s:decoder}. \enquote{Slot refinement} denotes updates of encoder
-        feature vectors, not refinement of candidate molecular structures
-        (\S\ref{s:encoder-nmr}). The inference loop stops after an end-token
-        or the generation-length limit; stopping alone does not establish a
-        valid or reference-matching structure.
+        Inference uses peak lists and a supplied atom inventory,
+        without a reference molecular graph or \GRIMACE targets.
+        \enquote{Conditioning + decoder} includes
+        the conditioning modules of \S\ref{s:decoder}.
+        \enquote{Slot refinement} denotes updates
+        of encoder feature vectors,
+        not refinement of candidate molecular structures
+        (\S\ref{s:encoder-nmr}).
+        The inference loop stops after an end-token
+        or the generation-length limit;
+        stopping alone does not establish
+        a valid or reference-matching structure.
     }
     \label{f:architecture}
 \end{figure}
@@ -1696,15 +1702,20 @@ denominator of \Tab{t:recovery}.
         \bottomrule
     \end{tabular}
     \caption{%
-        Recovery among ten candidates: reference molecules with at least one
-        matching sequence among ten generation attempts, out of 128 molecules
-        in each evaluation subset. Duplicates and parse failures are not replaced.
-        The \NMR-conditioned branch uses reported peak annotations and a
-        reference-derived atom inventory with counts by formal charge.
+        Recovery among ten candidates:
+        reference molecules with at least one matching sequence
+        among ten generation attempts,
+        out of 128 molecules in each evaluation subset.
+        Duplicates and parse failures are not replaced.
+        The \NMR-conditioned branch uses reported peak annotations
+        and a reference-derived atom inventory
+        with counts by formal charge.
         The molecular-graph branch receives the known reference structure
-        and is a reconstruction comparator, not an independent elucidation method.
-        The columns use the molecular comparison rules described in
-        \S\ref{s:evaluation}, retaining or ignoring stereochemistry.
+        and is a reconstruction comparator,
+        not an independent elucidation method.
+        The columns use the molecular comparison rules
+        described in \S\ref{s:evaluation},
+        retaining or ignoring stereochemistry.
     }
     \label{t:recovery}
 \end{table}
