@@ -797,14 +797,12 @@ estimate of measurement uncertainty.
 %
 We retain all parsed signal entries. Numerical checks assign a status to
 each measurement rather than discarding the whole entry.
-The accepted shift bounds are $[-30,30]$ ppm for \IH and $[-200,400]$ ppm
-for \IC, with a maximum reported-range width of 5 ppm. Frequency bounds are
-$[0,1000]$ and $[0,300]$ MHz, and the corresponding bounds on $|J|$ are
-1000 and 500 Hz.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
+The exact nucleus-specific bounds for shifts, reported-range widths,
+observation frequencies and couplings are recorded in
+Appendix~\ref{app:data-numeric}.
 %
 Unreported values are marked missing; infinities, inverted shift ranges
-and measurements outside these bounds are marked invalid. Unused coupling
+and measurements outside the specified bounds are marked invalid. Unused coupling
 positions, padded with zeros, are marked absent. These labels describe
 preprocessing states: invalid does not establish physical impossibility,
 and absent padding does not establish the absence of a physical coupling.
