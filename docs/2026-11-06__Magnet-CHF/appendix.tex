@@ -238,13 +238,17 @@ A progress report or accepted API result records provider activity.%
 \label{app:data-records}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For example, one compound has a \IH record at 500 MHz and a \IC record
-at 126 MHz, both in CDCl$_3$. Their listed signals include
+For example, one compound has a \IH record at 500 MHz
+and a \IC record at 126 MHz, both in CDCl$_3$.
+%
+Their listed signals include
 $\delta_{\mathrm H}=3.68$ ppm (d, $J=3.8$ Hz, 2H) and
 $\delta_{\mathrm C}=178.1$ ppm (d, $J=297.5$ Hz), respectively.
-Both records refer to the same structure and page in the Supporting
-Information. This example illustrates the content of a record; it is
-not a sample of the dataset's chemical diversity.%
+Both records refer to the same structure
+and page in the Supporting Information.
+%
+This example illustrates the content of a record;
+it is not a sample of the dataset's chemical diversity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -252,29 +256,42 @@ not a sample of the dataset's chemical diversity.%
 \label{app:data-record-selection}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a molecular structure with multiple \IH or \IC source records,
-the selector chooses one record for each requested nucleus by a
-deterministic hash ranking. Each candidate record is scored by the
-SHA-256 digest of a compact JSON array containing the selection seed,
-epoch, molecular identity, source nucleus ID and source entry index.
-The record with the largest digest is selected; a digest tie is
-resolved by the lower source entry index.
+For a molecular structure with multiple \IH
+or \IC source records, the selector chooses one
+record for each requested nucleus by a deterministic hash ranking.
 %
-The epoch contributes to the hash score, so source records are re-ranked
-each training epoch, although the same record may be selected again.
-The released configuration sets the selection seed to 42. During training
-the epoch offset is 41, with no fixed epoch; training epoch 1 therefore
-uses effective epoch 42 in the hash. Validation and test both use
-effective epoch 0, with zero offset and a fixed epoch.
-These are the settings of the evaluated release, rather than
-a generic property of the selector.%
+Each candidate record is scored by the SHA-256
+digest of a compact JSON array containing
+the selection seed, epoch, molecular identity,
+source nucleus ID and source entry index.
+%
+The record with the largest digest is selected;
+a digest tie is resolved by the lower source entry index.
+%
+The epoch contributes to the hash score,
+so source records are re-ranked each training epoch,
+although the same record may be selected again.
+%
+The released configuration sets the selection seed to 42.
+%
+During training the epoch offset is 41,
+with no fixed epoch; training epoch 1
+therefore uses effective epoch 42 in the hash.
+%
+Validation and test both use effective epoch 0,
+with zero offset and a fixed epoch.
+%
+These are the settings of the evaluated release,
+rather than a generic property of the selector.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L150-L159}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L233-L242}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
 %
-Proton and carbon records are paired by reference molecular structure,
-not by publication, solvent or acquisition conditions. The exact
-selection code is preserved at the pinned revision below.%
+Proton and carbon records are paired
+by reference molecular structure, not by publication,
+solvent or acquisition conditions.
+%
+The exact selection code is preserved at the pinned revision below.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -282,14 +299,19 @@ selection code is preserved at the pinned revision below.%
 \label{app:data-eligibility}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For Magnet-CHF, we retain molecules with both \HNMR and \CNMR records,
-at most 32 nodes in the preprocessed molecular graph, and successful
-molecular-structure preprocessing. The saved configuration sets
-\texttt{add\_ordinary\_hydrogens=false}; preprocessing normalizes the
-molecule, applies RDKit's \texttt{RemoveHs} with
-\texttt{implicitOnly=False}, and counts the remaining atoms as graph
-nodes. RDKit can retain hydrogen atoms carrying isotopic labels, so this
-limit is not necessarily a strict 32-heavy-atom cutoff.%
+For Magnet-CHF, we retain molecules
+with both \HNMR and \CNMR records,
+at most 32 nodes in the preprocessed molecular graph,
+and successful molecular-structure preprocessing.
+%
+The saved configuration sets
+\texttt{add\_ordinary\_hydrogens=false};
+preprocessing normalizes the molecule, applies RDKit's
+\texttt{RemoveHs} with \texttt{implicitOnly=False},
+and counts the remaining atoms as graph nodes.
+%
+RDKit can retain hydrogen atoms carrying isotopic labels,
+so this limit is not necessarily a strict 32-heavy-atom cutoff.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
 
@@ -298,11 +320,15 @@ limit is not necessarily a strict 32-heavy-atom cutoff.%
 \label{app:data-numeric}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For \IH, the accepted chemical-shift range is $[-30,30]$ ppm, the
-observation-frequency range is $[0,1000]$ MHz, and the bound on $|J|$
-is 1000 Hz. For \IC, the corresponding ranges are $[-200,400]$ ppm
-and $[0,300]$ MHz, with $|J|$ bounded by 500 Hz. For either nucleus,
-the maximum accepted width of a reported chemical-shift range is 5 ppm.%
+For \IH, the accepted chemical-shift range is $[-30,30]$ ppm,
+the observation-frequency range is $[0,1000]$ MHz,
+and the bound on $|J|$ is 1000 Hz.
+%
+For \IC, the corresponding ranges are $[-200,400]$ ppm
+and $[0,300]$ MHz, with $|J|$ bounded by 500 Hz.
+%
+For either nucleus, the maximum accepted width
+of a reported chemical-shift range is 5 ppm.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -310,13 +336,19 @@ the maximum accepted width of a reported chemical-shift range is 5 ppm.%
 \label{app:data-status}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Unreported values encoded as NaNs are marked missing; infinities,
-inverted shift ranges and measurements outside the specified bounds are
-marked invalid. A nonmissing coupling slot whose value is zero is marked
-absent, including the zero-padded unused positions. Thus, the absent
-state does not establish that a physical coupling is absent; nor does
+Unreported values encoded as NaNs are marked missing;
+infinities, inverted shift ranges and measurements
+outside the specified bounds are marked invalid.
+%
+A nonmissing coupling slot whose value is zero is marked absent,
+including the zero-padded unused positions.
+%
+Thus, the absent state does not establish
+that a physical coupling is absent; nor does
 the invalid state establish physical impossibility.
-We do not require summed proton integrals to equal the molecular hydrogen count.%
+%
+We do not require summed proton integrals
+to equal the molecular hydrogen count.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -324,22 +356,28 @@ We do not require summed proton integrals to equal the molecular hydrogen count.
 \label{app:data-scaling}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We scale reported values that pass the numerical checks separately for each
-nucleus, using fixed statistics fitted on a \SI{10}{\percent} hash subset of the original
-training partition. This fitting population includes molecules with records
-for only one of the two nuclei, unlike the model-training population,
+We scale reported values that pass the numerical
+checks separately for each nucleus,
+using fixed statistics fitted on a \SI{10}{\percent}
+hash subset of the original training partition.
+%
+This fitting population includes molecules
+with records for only one of the two nuclei,
+unlike the model-training population,
 which requires both proton and carbon records.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
 %
-Shift-range midpoints, integrals, observation frequencies and couplings
-use z-score scaling. Shift-range widths use root-mean-square scaling
-without centering.%
+Shift-range midpoints, integrals,
+observation frequencies and couplings use z-score scaling.
+%
+Shift-range widths use root-mean-square scaling without centering.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
 %
-Missing and invalid measurements have separate learned representations;
-coupling slots marked absent contribute zero. The numerical bounds and the
-maximum of eight coupling values are preprocessing choices for this
-model.%
+Missing and invalid measurements have separate learned
+representations; coupling slots marked absent contribute zero.
+%
+The numerical bounds and the maximum of eight coupling
+values are preprocessing choices for this model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
