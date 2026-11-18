@@ -332,15 +332,17 @@ and the provider boundary.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Available scientific methods}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-The provider implementations cover both directions of the
-molecule--spectrum relationship (\Tab{t:platform-analyses}).
+The provider implementations cover both directions
+of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
 %
-Availability is conditional on the selected Project and running
-providers; the table describes implemented offerings, not a claim that
-all are continuously online.
+Availability is conditional on the selected
+Project and running providers;
+the table describes implemented offerings,
+not a claim that all are continuously online.
 %
-The integrations vary in scientific scope and maturity; inclusion does not
-establish equivalent validation or rights to redistribute model artifacts.
+The integrations vary in scientific scope
+and maturity; inclusion does not establish
+equivalent validation or rights to redistribute model artifacts.
 
 \begin{table}[htbp]
   \centering
@@ -387,48 +389,52 @@ establish equivalent validation or rights to redistribute model artifacts.
   \label{t:platform-analyses}
 \end{table}
 
-Implementation sources and artifact-specific licence evidence are given
-in Appendix~\ref{app:hub}.
+Implementation sources and artifact-specific
+licence evidence are given in Appendix~\ref{app:hub}.
 
-Magnet E01 uses an unassigned \IH peak list and an atom inventory
-derived from the supplied formula; Magnet-CHF (E02) requires both
-\IH and \IC peak lists (\S\ref{s:nmr}).
+Magnet E01 uses an unassigned \IH peak list
+and an atom inventory derived from the supplied formula;
+Magnet-CHF (E02) requires both \IH and \IC peak lists (\S\ref{s:nmr}).
 %
-The Magnet G01 forward predictor instead takes \SMILES and solvent
-and predicts graph-derived shifts and coupling information.
+The Magnet G01 forward predictor instead takes
+\SMILES and solvent and predicts graph-derived shifts
+and coupling information.
 %
-Its provider description explicitly labels the offering as
-in development.%
+Its provider description explicitly labels the offering as in development.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}
 
-The NMRNet++ provider uses released models for atom-resolved
-chemical-shift prediction from supplied three-dimensional structures,
+The NMRNet++ provider uses released models
+for atom-resolved chemical-shift prediction
+from supplied three-dimensional structures,
 or from conformers generated from \SMILES~\cite{Jin-2026-LiteratureShifts}.
 %
-The NMRNet++ provider predicts each supplied coordinate record
-separately, without averaging over conformers.%
+The NMRNet++ provider predicts
+each supplied coordinate record separately,
+without averaging over conformers.%
 \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
 %
-NMRPeak offers formula-conditioned structure inference with
-\IH peaks alone (HF) or with \IH and \IC peaks (CHF),
+NMRPeak offers formula-conditioned structure inference
+with \IH peaks alone (HF) or with \IH and \IC peaks (CHF),
 using a distinct trained method~\cite{Xu-2026-CrossModalNMR}.
 %
-Its provider admits structured inputs and can interpret free-form
-submission text; it does not issue a calibrated identification
-confidence score.%
+Its provider admits structured inputs
+and can interpret free-form submission text;
+it does not issue a calibrated identification confidence score.%
 \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
 %
-SECS uses a digitized proton intensity-versus-chemical-shift spectrum,
-obtained from supported processed-spectrum or free-induction-decay formats,
-together with formula evidence.
+SECS uses a digitized proton
+intensity-versus-chemical-shift spectrum,
+obtained from supported processed-spectrum
+or free-induction-decay formats, together
+with formula evidence.
 %
-It retrieves initial molecular candidates from an index and refines
-them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
+It retrieves initial molecular candidates
+from an index and refines them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
 %
-Its current \NMR API offering does not expose every spectroscopy
-modality described by the original method.%
+Its current \NMR API offering does
+not expose every spectroscopy modality described by the original method.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
