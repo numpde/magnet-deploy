@@ -322,3 +322,27 @@ At a given prefix, different atom traversals may emit the same next token.
 The \texttt{grimace-py} interface groups these choices by token text
 while retaining the union of their continuations.%
 \codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
+
+\subsection{Molecular-graph encoder configuration}
+\label{app:graph-encoder}
+
+The graph neural network (\GNN) updates each atom's representation from
+its bonded neighbours and bond features, using four residual, edge-aware
+graph-isomorphism layers~\cite{Hu-2020-Pretraining}.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
+%
+We project atom and bond inputs to 64 dimensions.
+%
+A learned softmax-weighted sum of the four layer outputs produces one
+64-dimensional feature vector per atom, followed by root-mean-square
+normalization of each vector.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
+%
+Within each molecule, we compute the mean feature vector over its
+non-padding atom rows and subtract 1.01 times that vector from each
+atom row. Padding rows remain unchanged. The factor 1.01 means the
+result is not exactly zero-mean.
+The resulting matrix of learned atom representations conditions the
+decoder described in \S\ref{s:decoder}.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
