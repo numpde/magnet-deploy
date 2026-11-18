@@ -209,9 +209,10 @@ It is distinct from the independently developed NMRhub ecosystem,
 which connects instrument data, NMRbox processing resources and
 biomolecular NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
 %
-The service described here instead connects providers: services that
-execute scientific methods. Separate providers need not produce
-statistically independent predictions.
+The service described here makes computational molecular-analysis methods
+available through provider runtimes. One runtime may host several scientific
+implementations; sharing its execution machinery neither makes their outputs
+interchangeable nor establishes statistically independent predictions.
 %
 A Project groups analysis Jobs and uploaded files and controls access
 to analysis kinds, meaning types of scientific analysis.
@@ -267,7 +268,7 @@ work records; the providers perform the scientific calculations.%
       Projects, jobs, uploads, attempts and results
     };
     \node[service] (providers) at (0, -38mm) {
-      \textbf{Independent scientific providers}\\
+      \textbf{Scientific provider runtimes}\\
       Structure inference and \NMR prediction
     };
 
@@ -285,8 +286,9 @@ work records; the providers perform the scientific calculations.%
   \caption{%
     Access to the same analysis resources through the browser GUI
     or signed programmatic requests.
-    Providers use a separate API surface for job discovery and execution
-    reports; the API itself does not run the scientific models.
+    Provider runtimes use a separate API surface for Job discovery and
+    execution reporting. One runtime may host several scientific
+    implementations; the API itself does not run their models.
   }
   \label{f:platform}
 \end{figure}
