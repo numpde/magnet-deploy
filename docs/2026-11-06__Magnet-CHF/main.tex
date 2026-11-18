@@ -556,17 +556,21 @@ not establish the candidates' chemical identity.%
 \label{s:grimace}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We present \texttt{grimace-py}, a Rust-backed Python implementation of
-\GRIMACE (graph representation integrating multiple alternate chemical
-equivalents)~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
+We present \texttt{grimace-py}, a Rust-backed
+Python implementation of \GRIMACE (graph
+representation integrating multiple alternate
+chemical equivalents)~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
 %
-Given a reference molecule and fixed writer settings, the package
-enumerates supported \SMILES strings or exposes next-token choices that
-retain a completion within the configured writer language.
+Given a reference molecule and fixed writer settings,
+the package enumerates supported \SMILES strings
+or exposes next-token choices that retain a completion
+within the configured writer language.
 %
-Its incremental interface derives these choices from the molecular graph
-without first enumerating all complete strings. Neither operation requires
-\NMR measurements or a neural decoder.
+Its incremental interface derives these choices
+from the molecular graph without first enumerating all complete strings.
+%
+Neither operation requires \NMR measurements
+or a neural decoder.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Supported molecular serializations}
