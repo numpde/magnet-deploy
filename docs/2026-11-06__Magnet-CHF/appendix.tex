@@ -413,13 +413,42 @@ Concatenation recovers the \SMILES string.
 In the conceptual \GRIMACE continuation graph, states with identical
 sets of remaining token sequences can share the same continuation
 subgraph; agreement on the next token alone is insufficient.
-%
+The graph describes serialization states and possible suffixes, rather
+than an explicitly materialized list of complete strings.
 
-At a given prefix, different atom traversals may emit the same next token.
+At a prefix, different writer branches may emit the same token text.
+\texttt{MolToSmilesDecoder} preserves those branch choices.
+\texttt{MolToSmilesDeterminizedDecoder} exposes each next-token text only
+once, with a successor that retains the union of the underlying
+continuations.
 %
-The \texttt{grimace-py} interface groups these choices by token text
-while retaining the union of their continuations.%
+For the all-roots ethanol example, the branch-preserving first choices
+have texts \smiles{C}, \smiles{C}, \smiles{O}; the determinized interface
+exposes \smiles{C} and \smiles{O}, with local branch counts two and one.
+%
+A branch count is neither the number of completed support strings after
+that token nor its probability under RDKit's randomized writer.%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L192}%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L250-L278}
+%
+The earlier package wrapper is retained as separately pinned
+implementation evidence.%
 \codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
+
+The current package distinguishes molecular equivalence from exact
+RDKit writer parity: a string may parse as the intended molecule but lie
+outside this writer's supported language.
+%
+Its public runtime is exact within the supported language, while known
+RDKit parity gaps remain in coupled directional-stereo and ring-closure
+cases. These are not a claim that stereochemistry is generally unsupported.%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/known-gaps.md\#L15-L43}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{Magnet-CHF model configuration overview}
+\label{app:architecture-overview}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The principal capacities of the evaluated checkpoint are collected
 in \Tab{t:architecture-config}; the source-linked operations are
