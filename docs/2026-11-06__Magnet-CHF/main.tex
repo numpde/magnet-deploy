@@ -807,23 +807,22 @@ The following section describes that learned model.%
 \label{s:magnet-chf}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF uses a shared neural decoder to
-predict the next \SMILES token from a prefix
-and learned encoder representations.
+Magnet-CHF uses a shared neural decoder
+to predict the next \SMILES token
+from a prefix and learned encoder representations.
 %
 The molecular-graph branch encodes the reference structure,
 including connectivity.
 %
-The \NMR-conditioned branch combines \IH and
-\IC peak annotations with an atom inventory
-containing counts by element, isotope
-and formal charge.
+The \NMR-conditioned branch combines
+\IH and \IC peak annotations with an atom inventory
+containing counts by element, isotope and formal charge.
 %
 The latter branch receives both peak lists
 and the atom inventory, but not the reference connectivity.
 %
-During training, we apply the decoder separately to
-each branch's matrix of learned feature vectors
+During training, we apply the decoder separately
+to each branch's matrix of learned feature vectors
 and compute the corresponding loss.
 %
 Both passes use identical reference-derived
@@ -843,13 +842,13 @@ The encoder outputs are not concatenated.%
 \subsubsection{\NMRexp: literature-reported spectra}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF was trained on experimental \IH and
-\IC peak lists from \NMRexp.
+Magnet-CHF was trained on experimental
+\IH and \IC peak lists from \NMRexp.
 %
 We used version 2 (October 2025),
-which contains \num{3372987} structure--spectrum
-records extracted from \about{\SI{200}{\k}}
-Supporting Information files published during
+which contains \num{3372987} structure--spectrum records
+extracted from \about{\SI{200}{\k}} Supporting Information files
+published during
 2010--2024~\cite[Data Records]{Wang-2025-NMRexp}\cite[Files, v2]{Wang-2025-NMRexpData}.
 %
 Each record pairs a molecular structure,
@@ -870,9 +869,10 @@ The entries give chemical shifts or shift ranges and,
 where reported, integrals, multiplicities
 and coupling constants.
 %
-The dataset also records solvent, observation
-frequency and the location of the structure
-and spectral description in the source document.
+The dataset also records solvent,
+observation frequency and the location
+of the structure and spectral description
+in the source document.
 %
 These are reported spectral annotations,
 not raw instrument data or digitized intensity traces.
@@ -946,8 +946,8 @@ at most 32 nodes in the preprocessed molecular graph,
 and successful molecular-structure preprocessing.
 %
 Ordinary hydrogens are removed from this graph,
-but isotope-labelled hydrogens may remain; the limit is
-not necessarily a strict 32-heavy-atom cutoff.
+but isotope-labelled hydrogens may remain;
+the limit is not necessarily a strict 32-heavy-atom cutoff.
 %
 The exact molecular preprocessing is described
 in Appendix~\ref{app:data-eligibility}.
@@ -968,14 +968,12 @@ from different publications or solvents.
 %
 Pairing is by structure, not by matched acquisition conditions.
 %
-The reproducible
-selection rule and its seed and epoch settings
-are specified in
-Appendix~\ref{app:data-record-selection}.
+The reproducible selection rule
+and its seed and epoch settings
+are specified in Appendix~\ref{app:data-record-selection}.
 %
-The training stages and the numbers of
-molecular examples used per epoch are reported
-in \S\ref{s:training}.
+The training stages and the numbers of molecular examples
+used per epoch are reported in \S\ref{s:training}.
 %
 These are not counts of token-prediction positions
 or decoder passes; they also reflect failures to construct \GRIMACE training targets.
@@ -987,8 +985,8 @@ but contains no connectivity or attached ordinary-hydrogen counts.
 %
 The reference-derived atom inventory
 includes a formal-charge breakdown
-that a molecular formula and net charge do
-not generally determine.
+that a molecular formula and net charge
+do not generally determine.
 %
 In the evaluation panels, 8/128 \NMRexp
 and 10/128 NMRBank atom inventories contain at
@@ -996,9 +994,9 @@ least one atom with a nonzero formal charge.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 For an unknown compound, the atom inventory must
-instead be supplied or constructed from available
-composition and charge information; the model does
-not infer it.
+instead be supplied or constructed
+from available composition and charge information;
+the model does not infer it.
 %
 We have not yet measured recovery
 when the atom inventory is restricted to
