@@ -576,86 +576,113 @@ or a neural decoder.
 \subsection{Supported molecular serializations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\SMILES encode molecular structures by recording traversals of a molecular
-graph, including branches and ring closures~\cite{Weininger-1988-SMILES}.
+\SMILES encode molecular structures by recording
+traversals of a molecular graph, including branches
+and ring closures~\cite{Weininger-1988-SMILES}.
 %
-Changing the starting atom or branch order can change the written string:
-\smiles{CCO} and \smiles{OCC}, for example, both represent ethanol.
+Changing the starting atom or branch order can
+change the written string: \smiles{CCO} and \smiles{OCC},
+for example, both represent ethanol.
 
-For a molecule and fixed writer settings, the \emph{support} is the set of
-complete strings accepted by the configured \texttt{grimace-py} writer.
+For a molecule and fixed writer settings,
+the \emph{support} is the set of complete strings
+accepted by the configured \texttt{grimace-py} writer.
 %
-The settings govern details such as the traversal root and whether
-stereochemical and isotopic annotations are written.
+The settings govern details such as the traversal root
+and whether stereochemical and isotopic annotations are written.
 %
-Support is not the set of every syntactically valid \SMILES string, nor
-necessarily every chemically equivalent spelling a parser could accept.
-The current package implements the noncanonical randomized-writer regime
-within a documented scope; full RDKit serializer parity is not yet complete.%
+Support is not the set of every syntactically
+valid \SMILES string, nor necessarily every
+chemically equivalent spelling a parser could accept.
+%
+The current package implements the noncanonical
+randomized-writer regime within a documented scope;
+full RDKit serializer parity is not yet complete.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/current-limitations.md\#L5-L33}
 
-A \GRIMACE token is the text emitted by one writer step, rather than a
-learned subword unit.
+A \GRIMACE token is the text emitted by one writer step,
+rather than a learned subword unit.
 %
-Atom spellings, explicit bond symbols, branch and ring marks, and component
-separators are emitted at writer-defined token boundaries.
+Atom spellings, explicit bond symbols, branch and ring marks,
+and component separators are emitted at writer-defined token boundaries.
+%
 Concatenating the tokens recovers a \SMILES string.
 %
-A \emph{prefix} contains the tokens already emitted; a \emph{continuation}
-supplies the remaining tokens of a supported complete string.
+A \emph{prefix} contains the tokens already emitted;
+a \emph{continuation} supplies the remaining tokens of a supported complete string.
+%
 The token spellings and an example are in Appendix~\ref{app:grimace-tokens}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Enumeration and incremental continuation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The package exposes complete-string support through
-\texttt{MolToSmilesEnum} and incremental next-token choices through its
-stateful writer interfaces.
+The package exposes complete-string support
+through \texttt{MolToSmilesEnum}
+and incremental next-token choices
+through its stateful writer interfaces.
 %
-At a prefix, a token is allowed only if at least one supported complete
-string extends that prefix with the token. This is a molecule-specific
-completion condition, not merely a test of valid \SMILES syntax.
+At a prefix, a token is allowed only if at least
+one supported complete string extends that prefix
+with the token.
 %
-Each choice leads to a successor writer state. The branch-preserving
-interface may expose several choices with identical token text;
-the determinized interface groups same-text choices while retaining
-their possible successors.%
+This is a molecule-specific completion condition,
+not merely a test of valid \SMILES syntax.
+%
+Each choice leads to a successor writer state.
+%
+The branch-preserving interface may expose
+several choices with identical token text;
+the determinized interface groups same-text choices
+while retaining their possible successors.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L111-L192}
 
-Conceptually, \GRIMACE represents supported strings as token-labelled
-paths through a continuation graph. Its states describe serialization
-progress, not molecular atoms.
+Conceptually, \GRIMACE represents
+supported strings as token-labelled paths
+through a continuation graph.
 %
-States with the same remaining token sequences can share a continuation
-subgraph, but the online writer does not need to construct the entire
-word graph before exposing the next choices.
+Its states describe serialization progress,
+not molecular atoms.
 %
-The state-equivalence criterion and the two choice views are detailed in
-Appendix~\ref{app:grimace-continuations}.
-The package also offers seeded sampling with per-prefix choices,
-deviation diagnostics, token inventories and reusable prepared molecules;
+States with the same remaining token
+sequences can share a continuation subgraph,
+but the online writer does not need to
+construct the entire word graph before exposing the next choices.
+%
+The state-equivalence criterion and the two
+choice views are detailed in Appendix~\ref{app:grimace-continuations}.
+%
+The package also offers seeded sampling
+with per-prefix choices, deviation diagnostics,
+token inventories and reusable prepared molecules;
 their interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 
-Randomized \SMILES have previously been used for molecular-model data
+Randomized \SMILES have previously
+been used for molecular-model data
 augmentation~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
-Other methods learn from multiple equivalent strings or translate between
+%
+Other methods learn from multiple
+equivalent strings or translate between
 representations~\cite{Alperstein-2023-AllSMILES,Winter-2019-MolecularDescriptors}.
 %
-Molecular string models can nevertheless respond differently to equivalent
-serializations~\cite{Ganeeva-2024-AMORE}.
-SELFIES addresses validity of generated molecular strings, a different
-problem from identifying continuations for one fixed reference molecule~
-\cite{Krenn-2020-SELFIES}.
-
-The original \GRIMACE construction collected sampled randomized \SMILES
-in a prefix tree and merged identical suffix subgraphs~
-\cite{Andreev-2025-NMRTransformers}.
+Molecular string models can nevertheless respond
+differently to equivalent serializations~\cite{Ganeeva-2024-AMORE}.
 %
-It already used per-prefix distributions for neural supervision.
-In contrast, \texttt{grimace-py} derives supported choices and successor
-states directly from the molecule as the writer advances, without first
-enumerating completed serializations~\cite{RA-2026-GrimacePy}.
+SELFIES addresses validity of generated molecular strings,
+a different problem from identifying continuations
+for one fixed reference molecule~ \cite{Krenn-2020-SELFIES}.
+
+The original \GRIMACE construction collected
+sampled randomized \SMILES in a prefix tree
+and merged identical suffix subgraphs~ \cite{Andreev-2025-NMRTransformers}.
+%
+It already used per-prefix distributions
+for neural supervision.
+%
+In contrast, \texttt{grimace-py} derives
+supported choices and successor states directly
+from the molecule as the writer advances,
+without first enumerating completed serializations~\cite{RA-2026-GrimacePy}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{From continuations to training targets}
