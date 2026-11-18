@@ -316,3 +316,9 @@ Concatenation recovers the \SMILES string.
 In the conceptual \GRIMACE continuation graph, States with identical sets of remaining token sequences can share the same
 continuation subgraph; agreement on the next token alone is insufficient.
 %
+
+At a given prefix, different atom traversals may emit the same next token.
+%
+The \texttt{grimace-py} interface groups these choices by token text
+while retaining the union of their continuations.%
+\codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}

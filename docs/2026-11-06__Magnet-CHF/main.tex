@@ -551,11 +551,9 @@ Here, \texttt{grimace-py} computes next-token choices and successor
 states from the molecular graph on demand, without enumerating complete
 serializations~\cite{RA-2026-GrimacePy}.
 %
-At a given prefix, different atom traversals may emit the same next token.
-%
-The \texttt{grimace-py} interface groups these choices by token text
-while retaining the union of their continuations.%
-\codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
+When multiple atom traversals emit the same next token, the writer
+groups their choices without discarding possible successors
+(Appendix~\ref{app:grimace-continuations}).
 
 \subsection{From writer choices to training targets}
 
