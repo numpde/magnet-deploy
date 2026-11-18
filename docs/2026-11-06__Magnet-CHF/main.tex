@@ -899,15 +899,11 @@ other is updated across layers. Both come from the same branch, not a
 mixture of molecular-graph and \NMR representations. The exact
 conditioning geometry is given in Appendix~\ref{app:decoder-config}.
 %
-The output projection uses the token-embedding matrix to score all 306 vocabulary
-entries, including sequence markers.
+The decoder scores its fixed output token vocabulary, excluding
+input-only markers before computing probabilities. This output-vocabulary
+mask is distinct from the NMR encoder's padding mask and does not
+guarantee a chemically valid continuation (Appendix~\ref{app:decoder-config}).
 %
-A fixed output-vocabulary mask suppresses input-only markers, such as the
-beginning and padding markers. Softmax then gives the model's next-token
-probability distribution. This restriction is separate from attention
-masking of padding rows and does not enforce molecular validity.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
-
 % Keep both architecture panels together, but allow surrounding text to flow.
 \begin{figure}[tbp]
   \centering

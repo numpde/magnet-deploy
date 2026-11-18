@@ -409,3 +409,12 @@ condition decoder layer $j$.
 Each decoder layer thus receives twelve conditioning vectors from one
 encoder branch, not a mixture of molecular-graph and \NMR representations.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%
+
+The output projection uses the token-embedding matrix to score all 306 vocabulary
+entries, including sequence markers.
+%
+A fixed output-vocabulary mask suppresses input-only markers, such as the
+beginning and padding markers. Softmax then gives the model's next-token
+probability distribution. This restriction is separate from attention
+masking of padding rows and does not enforce molecular validity.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
