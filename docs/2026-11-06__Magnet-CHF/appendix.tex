@@ -183,8 +183,9 @@ epoch, molecular identity, source nucleus ID and source entry index.
 The record with the largest digest is selected; a digest tie is
 resolved by the lower source entry index.
 %
-The training selection varies with the epoch argument; the evaluation
-selection is held fixed. Proton and carbon records are paired by
+The epoch contributes to the hash score, so source records are re-ranked
+each training epoch, although the same record may be selected again.
+Evaluation selection is held fixed. Proton and carbon records are paired by
 reference molecular structure, not by publication, solvent or
 acquisition conditions. The exact selection code is preserved at
 the pinned revision below.%
