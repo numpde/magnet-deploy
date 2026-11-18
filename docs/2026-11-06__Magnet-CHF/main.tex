@@ -1032,8 +1032,8 @@ The first full-population epoch used \about{\SI{830}{\k}} molecular
 examples. Later stages resumed with fixed 20\% and then 50\% subsets
 of the original training partition, selected before eligibility filtering.
 The final stage used \about{\SI{410}{\k}} training examples per epoch.
-Each stage inherited the preceding trained parameters but started with
-a new optimizer. These are per-epoch population sizes, not a complete
+Each resumed stage inherited the preceding trained parameters but started
+with a new optimizer. These are per-epoch population sizes, not a complete
 account of distinct historical training exposures; details and evidence
 are collected in Appendix~\ref{app:training-stages}.
 
