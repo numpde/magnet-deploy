@@ -1422,9 +1422,9 @@ without teacher forcing: each sampled
 token extends the generated prefix used
 for the next prediction.
 %
-The input conditioning and decoding
-settings still restrict this process; it is
-not unconditional generation.
+The input conditioning and decoding settings
+still restrict this process;
+it is not unconditional generation.
 %
 Generation starts with the beginning marker.
 %
@@ -1436,17 +1436,19 @@ We call the latter unfinished when no end-token was emitted.
 Completion, successful parsing and reference matching are recorded separately.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
 %
-The output-vocabulary restriction is
-independent of the molecule and \SMILES prefix;
-it does not enforce the reference-specific choices allowed by the \GRIMACE writer.%
+The output-vocabulary restriction
+is independent of the molecule and \SMILES prefix;
+it does not enforce the reference-specific choices
+allowed by the \GRIMACE writer.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 %
-Neither the output-vocabulary restriction nor end-token
-termination establishes successful \SMILES parsing
-or agreement with the atom inventory.
+Neither the output-vocabulary restriction
+nor end-token termination establishes
+successful \SMILES parsing or agreement with the atom inventory.
 %
-Chemically constrained generation would have to
-use the evidence available for an unknown structure,
+Chemically constrained generation
+would have to use the evidence available
+for an unknown structure,
 not the reference-specific \GRIMACE writer.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1462,8 +1464,8 @@ It requires an emitted end-token, successful
 molecular parsing and reference-structure agreement,
 with every generation attempt counted.
 %
-Unlike recovery among ten candidates, this is
-not a per-reference-molecule any-hit rate;
+Unlike recovery among ten candidates,
+this is not a per-reference-molecule any-hit rate;
 the full definition, limitations and results
 are in Appendix~\ref{app:evaluation-reconstruction}.
 
@@ -1480,9 +1482,9 @@ not evaluations of the full \NMRexp test partition
 or the full external dataset.
 %
 For the \NMRexp panel,
-we reservoir-sampled molecules from the eligible test partition
-and
-fixed the \TODO{selected} spectrum records.%
+we reservoir-sampled molecules
+from the eligible test partition
+and fixed the \TODO{selected} spectrum records.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
 %
 The canonical isomeric \SMILES used
@@ -1534,8 +1536,8 @@ NMRBank selection excluded structures
 with such notation.
 %
 Missing notation does not establish achirality,
-nor must comparisons retaining and ignoring
-stereochemistry agree when generated candidates specify stereochemistry.%
+nor must comparisons retaining and ignoring stereochemistry
+agree when generated candidates specify stereochemistry.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
@@ -1607,14 +1609,14 @@ Repeated structures and parse failures consume
 generation attempts; we do not replace them
 with additional candidates.
 %
-The archived reference-match rule did
-not require an end-token, although all matching
-sequences in these reports did emit one.%
+The archived reference-match rule
+did not require an end-token,
+although all matching sequences in these reports did emit one.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
 %
 Recovery among ten candidates is therefore distinct
-from the per-draw graph-conditioned reconstruction
-rate (\S\ref{s:self-recovery}), both in denominator
+from the per-draw graph-conditioned reconstruction rate
+(\S\ref{s:self-recovery}), both in denominator
 and in its end-token requirement.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
