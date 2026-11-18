@@ -12,8 +12,9 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \Tab{t:platform-licences} records
-the implementation or publication associated
-with each offering in \Tab{t:platform-analyses}.
+the implementation or publication
+associated with each offering
+in \Tab{t:platform-analyses}.
 %
 The scientific inputs and outputs are compared in the main text;
 the entries here distinguish source-code licensing,
@@ -67,17 +68,19 @@ The listed licences describe different materials,
 not one licence for each entire provider.
 %
 NMRNet++'s source carries MIT terms,
-while its retained checkpoint provenance does
-not establish an artifact-specific licence.
+while its retained checkpoint provenance
+does not establish an artifact-specific licence.
 %
 NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial);
 the provider documentation records
 CC BY 4.0 for its Zenodo model deposit.%
 \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html\#L66-L68}
 %
-SECS has an unresolved conflict between AGPLv3
-in its \texttt{LICENSE} and MIT in its package metadata;
-no licence for its external model artifacts was verified here.
+SECS has an unresolved conflict
+between AGPLv3 in its \texttt{LICENSE}
+and MIT in its package metadata;
+no licence for its external model artifacts
+was verified here.
 %
 The inspected Magnet implementation sources do not
 state licences for the provider code or trained models.
@@ -104,8 +107,9 @@ In the web workspace, researchers can import,
 select, retain and forget signing credentials.
 %
 They select an accessible Project,
-choose an enabled analysis kind, read the listed
-providers' input descriptions and create a Job.%
+choose an enabled analysis kind,
+read the listed providers' input descriptions
+and create a Job.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
@@ -133,8 +137,9 @@ not another structure-elucidation model.%
 
 \paragraph*{Programmatic client.}
 
-A software agent can discover the API's resource
-groups and individual operation contracts
+A software agent can discover
+the API's resource groups
+and individual operation contracts
 from the catalog at \texttt{/.well-known/api-catalog};
 complete OpenAPI descriptions and operation-specific
 schema views are linked from this discovery surface.%
@@ -143,8 +148,8 @@ schema views are linked from this discovery surface.%
 An operator-issued signing credential identifies the caller,
 while Project permissions determine which resources it may access.
 %
-Through the client-facing API, programmatic
-callers can list accessible Projects,
+Through the client-facing API,
+programmatic callers can list accessible Projects,
 analysis kinds and provider offerings;
 read Project usage; create and inspect Jobs;
 and read execution attempts and analysis results.%
@@ -166,8 +171,8 @@ and request cancellation or deletion.
 Clients can create, describe, list, download and delete Uploads.
 %
 The \emph{publish-capability} operation
-grants temporary permission to transfer file
-bytes directly to the separate Upload store.
+grants temporary permission to transfer file bytes
+directly to the separate Upload store.
 %
 Here \enquote{publish} means issuing transfer access,
 not making a file public or confirming
@@ -216,8 +221,8 @@ and execution-lifecycle control.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/models/e_02_ch_nmrexp/runner/serving_worker.py\#L1-L29}
 
 For a selected Job, the provider checks its implementation
-and the bound input, then establishes processor
-readiness before admitting an execution attempt.
+and the bound input, then establishes
+processor readiness before admitting an execution attempt.
 %
 The current provider controller delegates attempt admission,
 state observation and terminal handoff to the shared
@@ -256,13 +261,14 @@ it is not a sample of the dataset's chemical diversity.%
 \label{app:data-record-selection}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a molecular structure with multiple \IH
-or \IC source records, the selector chooses one
-record for each requested nucleus by a deterministic hash ranking.
+For a molecular structure with multiple
+\IH or \IC source records,
+the selector chooses one record for each requested nucleus
+by a deterministic hash ranking.
 %
-Each candidate record is scored by the SHA-256
-digest of a compact JSON array containing
-the selection seed, epoch, molecular identity,
+Each candidate record is scored
+by the SHA-256 digest of a compact JSON array
+containing the selection seed, epoch, molecular identity,
 source nucleus ID and source entry index.
 %
 The record with the largest digest is selected;
@@ -288,8 +294,8 @@ rather than a generic property of the selector.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
 %
 Proton and carbon records are paired
-by reference molecular structure, not by publication,
-solvent or acquisition conditions.
+by reference molecular structure,
+not by publication, solvent or acquisition conditions.
 %
 The exact selection code is preserved at the pinned revision below.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
@@ -306,8 +312,9 @@ and successful molecular-structure preprocessing.
 %
 The saved configuration sets
 \texttt{add\_ordinary\_hydrogens=false};
-preprocessing normalizes the molecule, applies RDKit's
-\texttt{RemoveHs} with \texttt{implicitOnly=False},
+preprocessing normalizes the molecule,
+applies RDKit's \texttt{RemoveHs}
+with \texttt{implicitOnly=False},
 and counts the remaining atoms as graph nodes.
 %
 RDKit can retain hydrogen atoms carrying isotopic labels,
@@ -356,8 +363,8 @@ to equal the molecular hydrogen count.%
 \label{app:data-scaling}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We scale reported values that pass the numerical
-checks separately for each nucleus,
+We scale reported values that pass
+the numerical checks separately for each nucleus,
 using fixed statistics fitted on a \SI{10}{\percent}
 hash subset of the original training partition.
 %
@@ -376,8 +383,9 @@ Shift-range widths use root-mean-square scaling without centering.%
 Missing and invalid measurements have separate learned
 representations; coupling slots marked absent contribute zero.
 %
-The numerical bounds and the maximum of eight coupling
-values are preprocessing choices for this model.%
+The numerical bounds and the maximum
+of eight coupling values
+are preprocessing choices for this model.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
