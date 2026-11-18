@@ -1739,15 +1739,15 @@ and are not confidence scores for individual candidate identifications.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{What does distributional next-token supervision contribute?}
-One-hot supervision assigns the next-token
-label to the one token sampled at
-that reference-derived \SMILES prefix.
+One-hot supervision assigns
+the next-token label to the one token
+sampled at that reference-derived \SMILES prefix.
 %
 At a fixed prefix, cross-entropy
 with the complete next-token target distribution
 has the same expected gradient as cross-entropy
-with a one-hot label sampled from
-that distribution.
+with a one-hot label
+sampled from that distribution.
 %
 Using the complete distribution removes
 this conditional label-sampling variance,
@@ -1763,29 +1763,30 @@ that can also continue to the reference molecule.
 Does supervising all allowed next tokens
 at the sampled prefixes improve recovery or learning
 efficiency compared with sampled one-hot labels?
-A comparison must state its budget in
-molecular examples, supervised token positions,
-optimizer updates or elapsed time; equal exposure
-and equal computational cost answer different questions.
+A comparison must state its budget
+in molecular examples, supervised token positions,
+optimizer updates or elapsed time;
+equal exposure and equal computational cost
+answer different questions.
 %
 Does the additional off-support penalty improve
 recovery beyond \KL supervision alone?
 
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
 At a fixed number of spectral training examples,
-does adding reconstruction
-from reference molecular graphs improve recovery
-from \NMR peaks and atom inventories?
+does adding reconstruction from reference molecular graphs
+improve recovery from \NMR peaks and atom inventories?
 This measures an effect on the whole conditioned generator,
 not a benefit attributable to the peak encoder alone.
 %
 Does explicitly encouraging agreement
-between the two learned representations of
-each molecule add a benefit beyond sharing the decoder?
+between the two learned representations of each molecule
+add a benefit beyond sharing the decoder?
 
 \paragraph*{Does graph-conditioned reconstruction predict recovery from NMR?}
-Does the per-draw reconstruction rate predict recovery
-from \NMR after accounting for molecule size
+Does the per-draw reconstruction rate
+predict recovery from \NMR
+after accounting for molecule size
 and structural similarity to training molecules?
 
 \paragraph*{Which spectral measurements carry discriminative information?}
@@ -1809,8 +1810,8 @@ How does selecting proton and carbon records
 from different publications or solvents affect recovery?
 
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
-How does recovery change when training and
-evaluation populations are disjoint
+How does recovery change
+when training and evaluation populations are disjoint
 under molecular comparisons both retaining
 and ignoring stereochemistry?
 %
