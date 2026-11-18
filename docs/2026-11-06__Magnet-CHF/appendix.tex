@@ -341,10 +341,10 @@ The central public operations are:
     \midrule
     \texttt{MolToSmilesEnum} & Complete supported strings across the
       selected root domain. \\
-    \texttt{MolToSmilesDecoder} and
-      \texttt{MolToSmilesDeterminizedDecoder} &
-      Incremental choices and successor states; the first preserves
-      writer branches, the second merges equal-text choices. \\
+    Incremental decoder views &
+      Next-token choices and successor states; the branch-preserving
+      view keeps writer branches, the determinized view merges
+      equal-text choices. \\
     \texttt{MolToSmilesSample} & One seeded supported string and
       the visible choices at each sampled prefix. \\
     \bottomrule
@@ -358,7 +358,7 @@ The central public operations are:
 
 For example, enumeration of ethanol with implicit hydrogens and
 nonisomeric writing uses:
-\begin{quote}
+\begingroup
 \footnotesize
 \begin{verbatim}
 from rdkit import Chem
@@ -368,7 +368,7 @@ flags = dict(canonical=False, doRandom=True,
              isomericSmiles=False)
 strings = sorted(grimace.MolToSmilesEnum(mol, **flags))
 \end{verbatim}
-\end{quote}
+\endgroup
 This returns \smiles{C(C)O}, \smiles{C(O)C}, \smiles{CCO} and
 \smiles{OCC}, in sorted order, as illustrated in \Fig{f:ethanol}.
 
