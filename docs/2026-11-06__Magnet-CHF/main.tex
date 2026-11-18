@@ -1705,67 +1705,90 @@ and are not confidence scores for individual candidate identifications.%
 \subsection{Open scientific questions}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \paragraph*{What does distributional next-token supervision contribute?}
-One-hot supervision assigns the next-token label to the one token sampled
-at that reference-derived \SMILES prefix.
+One-hot supervision assigns the next-token
+label to the one token sampled at
+that reference-derived \SMILES prefix.
 %
-At a fixed prefix, cross-entropy with the complete next-token target
-distribution has the same expected gradient as cross-entropy with a one-hot
-label sampled from that distribution.
+At a fixed prefix, cross-entropy
+with the complete next-token target distribution
+has the same expected gradient as cross-entropy
+with a one-hot label sampled from
+that distribution.
 %
-Using the complete distribution removes this conditional label-sampling
-variance, not variation due to sampled prefixes or training runs.
+Using the complete distribution removes
+this conditional label-sampling variance,
+not variation due to sampled prefixes
+or training runs.
 %
-The additional off-support penalty must be treated separately. Defining
-its allowed tokens by one sampled label would penalize other next tokens
+The additional off-support penalty must be treated separately.
+%
+Defining its allowed tokens by one sampled
+label would penalize other next tokens
 that can also continue to the reference molecule.
 %
-Does supervising all allowed next tokens at the sampled prefixes improve
-recovery or learning efficiency compared with sampled one-hot labels?
-A comparison must state its budget in molecular examples, supervised token
-positions, optimizer updates or elapsed time; equal exposure and equal
-computational cost answer different questions.
+Does supervising all allowed next tokens
+at the sampled prefixes improve recovery or learning
+efficiency compared with sampled one-hot labels?
+A comparison must state its budget in
+molecular examples, supervised token positions,
+optimizer updates or elapsed time; equal exposure
+and equal computational cost answer different questions.
 %
-Does the additional off-support penalty improve recovery beyond \KL supervision alone?
+Does the additional off-support penalty improve
+recovery beyond \KL supervision alone?
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
-At a fixed number of spectral training examples, does adding reconstruction
-from reference molecular graphs improve recovery from \NMR peaks and atom
-inventories? This measures an effect on the whole conditioned generator,
+At a fixed number of spectral training examples,
+does adding reconstruction
+from reference molecular graphs improve recovery
+from \NMR peaks and atom inventories?
+This measures an effect on the whole conditioned generator,
 not a benefit attributable to the peak encoder alone.
 %
-Does explicitly encouraging agreement between the two learned representations
-of each molecule add a benefit beyond sharing the decoder?
+Does explicitly encouraging agreement
+between the two learned representations of
+each molecule add a benefit beyond sharing the decoder?
 \paragraph*{Does graph-conditioned reconstruction predict recovery from NMR?}
-Does the per-draw reconstruction rate predict recovery from \NMR after
-accounting for molecule size and structural similarity to training molecules?
+Does the per-draw reconstruction rate predict recovery
+from \NMR after accounting for molecule size
+and structural similarity to training molecules?
 \paragraph*{Which spectral measurements carry discriminative information?}
-For held-out constitutional isomers with the same encoded atom inventory,
-does exchanging the \IH/\IC records increase the fraction of generated
-sequences matching the reference isomer associated with those records?
-The test must specify which signal attributes and acquisition metadata
-are exchanged or held fixed, rather than leaving \enquote{only the peaks}
-undefined.
+For held-out constitutional isomers
+with the same encoded atom inventory,
+does exchanging the \IH/\IC records increase
+the fraction of generated sequences matching
+the reference isomer associated with those records?
+The test must specify which signal attributes
+and acquisition metadata are exchanged or held fixed,
+rather than leaving \enquote{only the peaks} undefined.
 %
-How much recovery is attributable to the atom inventory, each nucleus,
-multiplicities and $J$ couplings?
+How much recovery is attributable to the atom inventory,
+each nucleus, multiplicities and $J$ couplings?
 %
-Does distinguishing unreported measurements, values failing numerical checks
-and unused coupling positions improve recovery relative to numerical imputation?
+Does distinguishing unreported measurements,
+values failing numerical checks and unused
+coupling positions improve recovery relative to numerical imputation?
 %
-How does selecting proton and carbon records from different publications
-or solvents affect recovery?
+How does selecting proton and carbon records
+from different publications or solvents affect recovery?
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
-How does recovery change when training and evaluation populations are
-disjoint under molecular comparisons both retaining and ignoring stereochemistry?
+How does recovery change when training and
+evaluation populations are disjoint
+under molecular comparisons both retaining
+and ignoring stereochemistry?
 %
-Would using the same eligibility rules, molecule-size distributions and
-peak-annotation coverage reduce the difference between the \NMRexp and
-NMRBank panels?
+Would using the same eligibility rules,
+molecule-size distributions and peak-annotation
+coverage reduce the difference between the \NMRexp
+and NMRBank panels?
 %
-At the same number of generation attempts per molecule, how does recovery
-compare with methods using only composition information or other methods
-on those evaluation molecules? Such a baseline must specify whether it
-retrieves structures from a catalogue or generates them, and whether its
-input is a molecular formula or the fuller formal-charge breakdown used here.
+At the same number of generation attempts per molecule,
+how does recovery compare with methods
+using only composition information
+or other methods on those evaluation molecules?
+Such a baseline must specify whether it retrieves
+structures from a catalogue or generates them,
+and whether its input is a molecular formula
+or the fuller formal-charge breakdown used here.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Discussion}
