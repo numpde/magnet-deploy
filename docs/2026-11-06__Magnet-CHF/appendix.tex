@@ -55,10 +55,11 @@ rather than assigning one licence to an entire provider.
     \bottomrule
   \end{tabular}
   \caption{%
-    Inspected implementation and licence evidence for the scientific
-    offerings in \Tab{t:platform-analyses}.
-    The two NMRPeak offerings share the same inspected source-code and
-    model-deposit references. An unspecified licence does not establish
+    Inspected implementation and licence evidence
+    for the scientific offerings in \Tab{t:platform-analyses}.
+    The two NMRPeak offerings share
+    the same inspected source-code and model-deposit references.
+    An unspecified licence does not establish
     either artifact availability or permission to redistribute it.
   }
   \label{t:platform-licences}
@@ -441,8 +442,8 @@ The central public operations are:
     \bottomrule
   \end{tabular}
   \caption{Selected public \texttt{grimace-py} interfaces.
-    These are molecular writer operations, not the learned
-    Magnet-CHF neural decoder.}
+    These are molecular writer operations,
+    not the learned Magnet-CHF neural decoder.}
   \label{t:grimace-interface}
 \end{table}
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L70-L235}
@@ -596,11 +597,12 @@ in the following subsections.
     \bottomrule
   \end{tabular}
   \caption{%
-    Selected model capacities and normalization settings of the evaluated
-    Magnet-CHF checkpoint. The internal feature-slot count is not the
-    number of generated molecular candidates or a measured upper bound
-    on molecule size; the 32-node eligibility limit is a separate
-    preprocessing choice.
+    Selected model capacities and normalization settings
+    of the evaluated Magnet-CHF checkpoint.
+    The internal feature-slot count is not
+    the number of generated molecular candidates
+    or a measured upper bound on molecule size;
+    the 32-node eligibility limit is a separate preprocessing choice.
   }
   \label{t:architecture-config}
 \end{table}
@@ -803,13 +805,15 @@ over the checkpoint's entire history.
     \bottomrule
   \end{tabular}
   \caption{%
-    Journal-reported per-epoch molecular examples at two identifiable
-    stages, after eligibility and target construction.
-    The final stage emitted \num{414232} of \num{414296} cached training
-    examples and \num{104056} of \num{104068} cached validation examples,
+    Journal-reported per-epoch molecular examples
+    at two identifiable stages, after eligibility and target construction.
+    The final stage emitted
+    \num{414232} of \num{414296} cached training examples
+    and \num{104056} of \num{104068} cached validation examples,
     excluding 64 and 12 GRIMACE traversal failures, respectively.
-    The historical \SI{20}{\percent} intermediate subset is not counted as an
-    additional independent training population in this table.
+    The historical \SI{20}{\percent} intermediate subset
+    is not counted as an additional independent training population
+    in this table.
   }
   \label{t:training-cohorts}
 \end{table}
@@ -856,9 +860,10 @@ The active coefficients are in \Tab{t:active-losses}.
   \end{tabular}
   \caption{%
     Active coefficients in the saved final-stage objective.
-    \SIGReg is applied separately to the two feature branches, not as
-    a pairwise graph--NMR alignment loss. Terms with a null or zero
-    weight in the saved configuration are not active training losses.
+    \SIGReg is applied separately to the two feature branches,
+    not as a pairwise graph--NMR alignment loss.
+    Terms with a null or zero weight
+    in the saved configuration are not active training losses.
   }
   \label{t:active-losses}
 \end{table}
@@ -927,10 +932,11 @@ checkpoint are summarized in \Tab{t:training-settings}.
     \bottomrule
   \end{tabular}
   \caption{%
-    Selected saved sequence-sampling and optimizer settings for the
-    final training stage. The 255-token limit applies to the sampled
-    GRIMACE training sequence, not to the separate generation-length
-    limit used during evaluation. These values do not reconstruct
+    Selected saved sequence-sampling and optimizer settings
+    for the final training stage.
+    The 255-token limit applies to the sampled GRIMACE training sequence,
+    not to the separate generation-length limit used during evaluation.
+    These values do not reconstruct
     unavailable earlier-stage optimizer states.
   }
   \label{t:training-settings}
