@@ -651,6 +651,45 @@ selection epochs.
 \subsection{Evaluation-panel selection and provenance}
 \label{app:evaluation-panel-selection}
 
+The NMRBank screen examined 1,027 source records before accepting
+128 molecules. \Tab{t:nmrbank-screening} records the first applicable
+rejection reason for each of the other 899 records, as counted by the
+pinned rejection-sampling implementation.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}lr@{}}
+    \toprule
+    Recorded rejection reason & Records \\
+    \midrule
+    Above the graph-node capacity & 130 \\
+    Duplicate publication (article) & 7 \\
+    Missing required source field & 78 \\
+    Disconnected molecular structure & 46 \\
+    Structure present in the retained NMRexp catalogue &
+      51 \\
+    Explicit stereochemical SMILES notation & 236 \\
+    Unsupported record or failed input processing & 351 \\
+    \midrule
+    Total rejected & 899 \\
+    Accepted & 128 \\
+    Total examined & \num{1027} \\
+    \bottomrule
+  \end{tabular}
+  \caption{%
+    Archived sequential NMRBank selection counts, not independent
+    prevalences of these chemical or publication properties.
+    A source record is counted under the first exclusion encountered
+    by the selector. The retraction flag is checked as part of the
+    selection procedure; it is not a separate recorded category
+    in this archived nonzero exclusion breakdown.
+  }
+  \label{t:nmrbank-screening}
+\end{table}
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
+
+
 The NMRexp panel selected 128 eligible test-partition molecules by
 reservoir sampling. Its selection seed and epoch are recorded in
 Appendix~\ref{app:evaluation-generation}. The NMRBank panel instead
