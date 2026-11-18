@@ -648,3 +648,22 @@ confused with the per-molecule generator seeds or training record-
 selection epochs.
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
 
+\subsection{Evaluation-panel selection and provenance}
+\label{app:evaluation-panel-selection}
+
+The NMRexp panel selected 128 eligible test-partition molecules by
+reservoir sampling. Its selection seed and epoch are recorded in
+Appendix~\ref{app:evaluation-generation}. The NMRBank panel instead
+applied its stated eligibility and overlap rules in a seeded
+rejection-sampling traversal. The source-row screening and archive
+identifiers are preserved here rather than treated as equivalent
+sampling designs.
+
+Of \num{1027} examined records, 128 met these criteria.
+%
+The source ZIP had SHA-256
+\texttt{7a8877d6\ldots37264}; the retained full digest and
+source-row selection checksum identify the material used.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
+%
