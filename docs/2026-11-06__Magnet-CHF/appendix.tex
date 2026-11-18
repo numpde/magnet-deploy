@@ -390,17 +390,24 @@ values are preprocessing choices for this model.%
 \label{app:grimace-interface}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The Python distribution is named \texttt{grimace-py} and is imported as
-\texttt{grimace}. Its Rust core provides the writer runtime; RDKit supplies
-the molecular object at the Python preparation boundary. The supported
-public runtime enumerates and traverses the noncanonical random-writer
-language using \texttt{canonical=False} and \texttt{doRandom=True}.
+The Python distribution is named \texttt{grimace-py}
+and is imported as \texttt{grimace}.
 %
-The default \texttt{rootedAtAtom=-1} combines all permitted roots; a
-nonnegative atom index fixes the traversal root. Writer flags govern
-stereochemistry, Kekulization, explicit bonds and hydrogens, and atom maps.
-The support set is defined for the chosen settings, not for all valid
-\SMILES spellings of the molecule.%
+Its Rust core provides the writer runtime; RDKit supplies
+the molecular object at the Python preparation boundary.
+%
+The supported public runtime enumerates and traverses
+the noncanonical random-writer language using
+\texttt{canonical=False} and \texttt{doRandom=True}.
+%
+The default \texttt{rootedAtAtom=-1} combines all permitted
+roots; a nonnegative atom index fixes the traversal root.
+%
+Writer flags govern stereochemistry, Kekulization,
+explicit bonds and hydrogens, and atom maps.
+%
+The support set is defined for the chosen settings,
+not for all valid \SMILES spellings of the molecule.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/runtime.md\#L11-L76}
 
 The central public operations are:
@@ -430,8 +437,8 @@ The central public operations are:
 \end{table}
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L70-L235}
 
-For example, enumeration of ethanol with implicit hydrogens and
-nonisomeric writing uses:
+For example, enumeration of ethanol with
+implicit hydrogens and nonisomeric writing uses:
 \begingroup
 \footnotesize
 \begin{verbatim}
@@ -443,15 +450,19 @@ flags = dict(canonical=False, doRandom=True,
 strings = sorted(grimace.MolToSmilesEnum(mol, **flags))
 \end{verbatim}
 \endgroup
-This returns \smiles{C(C)O}, \smiles{C(O)C}, \smiles{CCO} and
-\smiles{OCC}, in sorted order, as illustrated in \Fig{f:ethanol}.
+This returns \smiles{C(C)O}, \smiles{C(O)C},
+\smiles{CCO} and \smiles{OCC}, in sorted order,
+as illustrated in \Fig{f:ethanol}.
 
-For diagnostic and data-preparation use, the package also exposes
-\texttt{MolToSmilesDeviation} (the first departure from its supported
-language), exact and conservative \SMILES-token inventories, and
-\texttt{PrepareMol}/\texttt{PreparedMol} for reusable prepared molecular
-data. These inventories concern writer tokens, not the molecular atom
-inventory supplied to Magnet-CHF.%
+For diagnostic and data-preparation use,
+the package also exposes \texttt{MolToSmilesDeviation}
+(the first departure from its supported language),
+exact and conservative \SMILES-token inventories,
+and \texttt{PrepareMol}/\texttt{PreparedMol}
+for reusable prepared molecular data.
+%
+These inventories concern writer tokens,
+not the molecular atom inventory supplied to Magnet-CHF.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L256-L318}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L37-L69}
 
@@ -460,7 +471,8 @@ inventory supplied to Magnet-CHF.%
 \label{app:grimace-tokens}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Each atom spelling is one token, including its brackets and any isotope,
+Each atom spelling is one token,
+including its brackets and any isotope,
 hydrogen-count, charge or chirality annotations:
 \tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
 \tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
@@ -485,38 +497,48 @@ Concatenation recovers the \SMILES string.
 \label{app:grimace-continuations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-In the conceptual \GRIMACE continuation graph, states with identical
-sets of remaining token sequences can share the same continuation
-subgraph; agreement on the next token alone is insufficient.
-The graph describes serialization states and possible suffixes, rather
-than an explicitly materialized list of complete strings.
+In the conceptual \GRIMACE continuation graph,
+states with identical sets of remaining token
+sequences can share the same continuation subgraph;
+agreement on the next token alone is insufficient.
+%
+The graph describes serialization states
+and possible suffixes, rather than an explicitly
+materialized list of complete strings.
 
 At a prefix, different writer branches may emit the same token text.
+%
 \texttt{MolToSmilesDecoder} preserves those branch choices.
-\texttt{MolToSmilesDeterminizedDecoder} exposes each next-token text only
-once, with a successor that retains the union of the underlying
-continuations.
 %
-For the all-roots ethanol example, the branch-preserving first choices
-have texts \smiles{C}, \smiles{C}, \smiles{O}; the determinized interface
-exposes \smiles{C} and \smiles{O}, with local branch counts two and one.
+\texttt{MolToSmilesDeterminizedDecoder} exposes
+each next-token text only once, with a successor
+that retains the union of the underlying continuations.
 %
-A branch count is neither the number of completed support strings after
-that token nor its probability under RDKit's randomized writer.%
+For the all-roots ethanol example, the branch-preserving
+first choices have texts \smiles{C}, \smiles{C},
+\smiles{O}; the determinized interface exposes \smiles{C}
+and \smiles{O}, with local branch counts two and one.
+%
+A branch count is neither the number of completed
+support strings after that token nor its probability
+under RDKit's randomized writer.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L192}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L250-L278}
 %
-The earlier package wrapper is retained as separately pinned
-implementation evidence.%
+The earlier package wrapper is retained
+as separately pinned implementation evidence.%
 \codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
 
-The current package distinguishes molecular equivalence from exact
-RDKit writer parity: a string may parse as the intended molecule but lie
-outside this writer's supported language.
+The current package distinguishes molecular equivalence
+from exact RDKit writer parity:
+a string may parse as the intended molecule but
+lie outside this writer's supported language.
 %
-Its public runtime is exact within the supported language, while known
-RDKit parity gaps remain in coupled directional-stereo and ring-closure
-cases. These are not a claim that stereochemistry is generally unsupported.%
+Its public runtime is exact within the supported language,
+while known RDKit parity gaps remain in coupled
+directional-stereo and ring-closure cases.
+%
+These are not a claim that stereochemistry is generally unsupported.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/known-gaps.md\#L15-L43}
 
