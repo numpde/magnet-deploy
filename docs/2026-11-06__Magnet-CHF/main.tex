@@ -875,17 +875,10 @@ These are capacities of the evaluated model, not intrinsic size limits
 of the molecular-generation approach.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
-We project each slot vector to 64 dimensions and apply root-mean-square
-normalization. We then subtract 1.01 times the mean feature vector over
-all 80 slots for that molecule from each slot vector.
-%
-Unlike the corresponding operation on molecular-graph rows, this mean
-includes slots not initialized from the supplied atom inventory.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
-%
-The resulting $80\times64$ matrix of learned slot representations
-conditions the decoder described in \S\ref{s:decoder}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
+The normalized, per-molecule-centered matrix of learned slot features
+conditions the shared decoder. Unlike molecular-graph centering, its
+mean includes all feature slots, including those not initialized from
+the atom inventory (Appendix~\ref{app:slot-translation}).
 %
 We do not supervise attention between signals and slots with peak--atom
 assignments. Attention weights are therefore not evaluated atom assignments.
