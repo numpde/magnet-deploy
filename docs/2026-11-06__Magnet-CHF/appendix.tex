@@ -212,10 +212,19 @@ resolved by the lower source entry index.
 %
 The epoch contributes to the hash score, so source records are re-ranked
 each training epoch, although the same record may be selected again.
-Evaluation selection is held fixed. Proton and carbon records are paired by
-reference molecular structure, not by publication, solvent or
-acquisition conditions. The exact selection code is preserved at
-the pinned revision below.%
+The released configuration sets the selection seed to 42. During training
+the epoch offset is 41, with no fixed epoch; training epoch 1 therefore
+uses effective epoch 42 in the hash. Validation and test both use
+effective epoch 0, with zero offset and a fixed epoch.
+These are the settings of the evaluated release, rather than
+a generic property of the selector.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L150-L159}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L233-L242}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
+%
+Proton and carbon records are paired by reference molecular structure,
+not by publication, solvent or acquisition conditions. The exact
+selection code is preserved at the pinned revision below.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 
 \subsection{Molecular-graph eligibility and hydrogen handling}
