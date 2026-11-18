@@ -11,12 +11,14 @@
 \label{app:hub-licences}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\Tab{t:platform-licences} records the implementation or publication
-associated with each offering in \Tab{t:platform-analyses}.
-The scientific inputs and outputs are compared in the main text; the
-entries here distinguish source-code licensing, model-artifact licensing
-and documentary evidence rather than assigning one licence to an
-entire provider.
+\Tab{t:platform-licences} records
+the implementation or publication associated
+with each offering in \Tab{t:platform-analyses}.
+%
+The scientific inputs and outputs are compared in the main text;
+the entries here distinguish source-code licensing,
+model-artifact licensing and documentary evidence
+rather than assigning one licence to an entire provider.
 
 \begin{table}[htbp]
   \centering
@@ -61,20 +63,29 @@ entire provider.
   \label{t:platform-licences}
 \end{table}
 
-The listed licences describe different materials, not one licence for each
-entire provider. NMRNet++'s source carries MIT terms, while its retained
-checkpoint provenance does not establish an artifact-specific licence.
-NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial); the provider
-documentation records CC BY 4.0 for its Zenodo model deposit.%
+The listed licences describe different materials,
+not one licence for each entire provider.
+%
+NMRNet++'s source carries MIT terms,
+while its retained checkpoint provenance does
+not establish an artifact-specific licence.
+%
+NMRPeak's source is CC BY-NC-SA 4.0 (non-commercial);
+the provider documentation records
+CC BY 4.0 for its Zenodo model deposit.%
 \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html\#L66-L68}
 %
-SECS has an unresolved conflict between AGPLv3 in its \texttt{LICENSE}
-and MIT in its package metadata; no licence for its external model
-artifacts was verified here. The inspected Magnet implementation sources
-do not state licences for the provider code or trained models.
-The deployed E01/E02 descriptions identify their \NMRexp training
-data as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData}; this does not
-establish a licence for trained model parameters.
+SECS has an unresolved conflict between AGPLv3
+in its \texttt{LICENSE} and MIT in its package metadata;
+no licence for its external model artifacts was verified here.
+%
+The inspected Magnet implementation sources do not
+state licences for the provider code or trained models.
+%
+The deployed E01/E02 descriptions
+identify their \NMRexp training data
+as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData};
+this does not establish a licence for trained model parameters.
 %
 \TODO{Action: resolve the source-code and checkpoint licensing uncertainties
 for integrated providers before making redistribution claims.}%
@@ -89,29 +100,32 @@ for integrated providers before making redistribution claims.}%
 
 \paragraph*{Browser workspace.}
 
-In the web workspace, researchers can import, select, retain and forget
-signing credentials.
+In the web workspace, researchers can import,
+select, retain and forget signing credentials.
 %
-They select an accessible Project, choose an enabled analysis kind,
-read the listed providers' input descriptions and create a Job.%
+They select an accessible Project,
+choose an enabled analysis kind, read the listed
+providers' input descriptions and create a Job.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
 %
-The workspace also supports file upload and download, editing Upload
-descriptions, associating files with Jobs, changing Job descriptions,
-provider selection and state, and requesting cancellation or deletion.
+The workspace also supports file upload and download,
+editing Upload descriptions, associating files with Jobs,
+changing Job descriptions, provider selection and state,
+and requesting cancellation or deletion.
 %
-It displays the Job history, individual execution attempts and returned
-results, including failure details.%
+It displays the Job history, individual execution attempts
+and returned results, including failure details.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
 
-Researchers can inspect results as text or formatted JSON and download
-their original bytes.
+Researchers can inspect results as text
+or formatted JSON and download their original bytes.
 %
-When candidate \SMILES are present, the browser also supplies molecular
-depictions and structure-browsing tools; these are presentation aids,
+When candidate \SMILES are present,
+the browser also supplies molecular depictions
+and structure-browsing tools; these are presentation aids,
 not another structure-elucidation model.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
@@ -119,48 +133,64 @@ not another structure-elucidation model.%
 
 \paragraph*{Programmatic client.}
 
-A software agent can discover the API's resource groups and individual
-operation contracts from the catalog at
-\texttt{/.well-known/api-catalog}; complete OpenAPI descriptions and
-operation-specific schema views are linked from this discovery surface.%
+A software agent can discover the API's resource
+groups and individual operation contracts
+from the catalog at \texttt{/.well-known/api-catalog};
+complete OpenAPI descriptions and operation-specific
+schema views are linked from this discovery surface.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
 %
-An operator-issued signing credential identifies the caller, while
-Project permissions determine which resources it may access.
+An operator-issued signing credential identifies the caller,
+while Project permissions determine which resources it may access.
 %
-Through the client-facing API, programmatic callers can list accessible
-Projects, analysis kinds and provider offerings; read Project usage;
-create and inspect Jobs; and read execution attempts and analysis results.%
+Through the client-facing API, programmatic
+callers can list accessible Projects,
+analysis kinds and provider offerings;
+read Project usage; create and inspect Jobs;
+and read execution attempts and analysis results.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
 
-A new Job specifies a Project, an analysis kind, a scientific
-\texttt{specification}, and a separate human-readable description.
+A new Job specifies a Project, an analysis kind,
+a scientific \texttt{specification},
+and a separate human-readable description.
 %
 The scientific specification remains fixed after Job creation;
 editing the description does not change it.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
 %
-Clients can also select the provider set, manage attached Uploads,
-open or close the Job, and request cancellation or deletion.
+Clients can also select the provider set,
+manage attached Uploads, open or close the Job,
+and request cancellation or deletion.
 %
 Clients can create, describe, list, download and delete Uploads.
-The \emph{publish-capability} operation grants temporary permission to
-transfer file bytes directly to the separate Upload store. Here
+%
+The \emph{publish-capability} operation
+grants temporary permission to transfer file
+bytes directly to the separate Upload store.
+%
+Here
 \enquote{publish} means issuing transfer access, not making a file public
 or confirming that its bytes have been transferred.
 %
-After transfer, a separate \emph{finalize} operation checks storage and,
-on success, records the byte count, checksum and finalization time.
-Completing a transfer does not finalize an Upload. These storage
-operations do not validate the file's scientific content.%
+After transfer, a separate \emph{finalize}
+operation checks storage and, on success,
+records the byte count, checksum and finalization time.
+%
+Completing a transfer does not finalize an Upload.
+%
+These storage operations do not
+validate the file's scientific content.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
 %
-After submission, a client can inspect provider execution attempts,
-including failures, and results accepted by the API. A recorded provider
-result is not independent verification of molecular identity or the
-scientific validity of that result.%
+After submission, a client can inspect
+provider execution attempts, including failures,
+and results accepted by the API.
+%
+A recorded provider result is not independent
+verification of molecular identity
+or the scientific validity of that result.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -168,21 +198,26 @@ scientific validity of that result.%
 \label{app:hub-execution}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-One configured provider process can host several scientific
-implementations, each with its own analysis lane. This shared runtime
-coordinates Job intake and execution reporting; it does not make the
-implementations' input requirements, model parameters or scientific
-outputs interchangeable. Runner-backed implementations can execute
-their models in separate workers behind private sessions, while the
-provider process retains API access and execution-lifecycle control.%
+One configured provider process can host several
+scientific implementations, each with its own analysis lane.
+%
+This shared runtime coordinates Job intake
+and execution reporting; it does not make
+the implementations' input requirements,
+model parameters or scientific outputs interchangeable.
+%
+Runner-backed implementations can execute their models
+in separate workers behind private sessions,
+while the provider process retains API access
+and execution-lifecycle control.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L62-L70}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L101-L156}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_process.py\#L239-L263}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/models/e_02_ch_nmrexp/runner/serving_worker.py\#L1-L29}
 
-For a selected Job, the provider checks its implementation and
-the bound input, then establishes processor readiness before admitting
-an execution attempt.
+For a selected Job, the provider checks its implementation
+and the bound input, then establishes processor
+readiness before admitting an execution attempt.
 %
 The current provider controller delegates attempt admission,
 state observation and terminal handoff to the shared
