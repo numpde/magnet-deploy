@@ -1109,3 +1109,52 @@ and the original file contents. Reformatting or reserializing JSON
 would change that identity and fail the check.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L24-L44}
 
+\subsection{Report recount and manuscript build procedure}
+\label{app:repro-procedure}
+
+\paragraph*{Obtain the archived reports.}
+Given authorized access to the private \texttt{numpde/magnet}
+repository and its original Git blob objects, retrieve the exact
+bytes of both reports without parsing and reserializing their JSON.
+For example, from a checkout containing the retained objects, run:
+
+\begin{verbatim}
+git cat-file blob b8c042df53e6a25d8f923927cf0f53cc4940a116 > nmrexp.v1.json
+git cat-file blob 6ca9341a7bad54d9501f684d7cfa80f4439ba798 > nmrbank.v1.json
+\end{verbatim}
+
+This retrieval requires read permission and local availability of the
+referenced objects. If the objects are unavailable, the commands do
+not reconstruct the reports.
+
+\paragraph*{Recount stored outcomes.}
+From the \texttt{docs/2026-11-06\_\_Magnet-CHF} directory in an existing
+Python-enabled container, invoke the maintained standard-library
+recounter, passing NMRexp first and NMRBank second:
+
+\begin{verbatim}
+python3 scripts/recount_reports.py /path/to/nmrexp.v1.json \
+    /path/to/nmrbank.v1.json
+\end{verbatim}
+
+Replace the example paths with the actual extracted report paths
+visible inside the container. The script checks the Git blob
+identities before it prints a JSON summary of order-invariant counts.
+It does not recreate the original molecular-registration flags,
+score-ranked candidate lists, model generation or training.
+
+\paragraph*{Build the manuscript.}
+In a separate existing container environment with Inkscape,
+XeLaTeX, Biber and latexmk available, from the same manuscript
+directory, run the maintained \texttt{make pdf} target. It updates
+the two SVG-derived architecture figure PDFs and compiles
+\texttt{main.tex} including this \texttt{appendix.tex}.
+The separate \texttt{make figures} target refreshes only the figure
+PDFs. No second manuscript build script or host installation is
+required by this description.
+
+These are reproducible entrypoints and prerequisites, not evidence
+that report retrieval, the current paper build or independent
+molecular comparisons were performed as part of this editorial
+revision.
+
