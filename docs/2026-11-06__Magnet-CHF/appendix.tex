@@ -1158,3 +1158,61 @@ that report retrieval, the current paper build or independent
 molecular comparisons were performed as part of this editorial
 revision.
 
+\subsection{Evidence map and verification levels}
+\label{app:repro-evidence-map}
+
+\Tab{t:repro-evidence-map} indexes the evidence used for the main
+scientific claims. An exact source-code revision locates a cited
+implementation, but neither that citation nor an artifact checksum
+demonstrates independently reproduced scientific results.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}p{0.23\linewidth}p{0.34\linewidth}p{0.36\linewidth}@{}}
+    \toprule
+    Claim or check & Preserved evidence & Verification boundary \\
+    \midrule
+    NMRexp source populations &
+      Source snapshot, selected example records and dataset manifest
+      (Appendix~\ref{app:repro-data-lineage}) &
+      Count and checksum records identify the inspected source
+      population, not the eligible historical training population. \\
+    Evaluated model configuration &
+      Checkpoint digest and saved release manifest
+      (Appendix~\ref{app:repro-checkpoint}) &
+      Identifies model weights and dependent artifacts; it does not
+      reconstruct the complete training history. \\
+    Training-stage progression &
+      Training journal and retained lineage summary
+      (Appendix~\ref{app:training-stages}) &
+      Selected stage ancestry and approximate exposures are
+      documented; some intermediate artifacts are unavailable. \\
+    Molecular recovery and diagnostics &
+      Two original evaluation JSON reports, evidence index and
+      recounter (Appendix~\ref{app:repro-reports}) &
+      Original blob identities and aggregate statistics were checked
+      from stored fields, not regenerated model predictions. \\
+    Molecular identity comparison &
+      Archived RDKit comparison implementation and stored
+      candidate match flags (Appendix~\ref{app:evaluation-identity}) &
+      The historical RDKit version is unknown; independent
+      candidate/reference identity comparisons remain open. \\
+    Hub client and provider operation &
+      Pinned GUI, API and provider sources
+      (Appendix~\ref{app:hub-operations} and
+      Appendix~\ref{app:hub-execution}) &
+      Source-described operations do not establish scientific accuracy
+      or end-to-end performance of integrated workflows. \\
+    \bottomrule
+  \end{tabular}
+  \caption{%
+    Scientific evidence sources and the level of verification described
+    in this paper. Pinned Git links and manifests require authorized
+    source or artifact access where the repositories are private.
+  }
+  \label{t:repro-evidence-map}
+\end{table}
+
