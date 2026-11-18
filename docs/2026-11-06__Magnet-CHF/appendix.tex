@@ -169,9 +169,9 @@ The \emph{publish-capability} operation
 grants temporary permission to transfer file
 bytes directly to the separate Upload store.
 %
-Here
-\enquote{publish} means issuing transfer access, not making a file public
-or confirming that its bytes have been transferred.
+Here \enquote{publish} means issuing transfer access,
+not making a file public or confirming
+that its bytes have been transferred.
 %
 After transfer, a separate \emph{finalize}
 operation checks storage and, on success,
@@ -437,8 +437,8 @@ The central public operations are:
 \end{table}
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L70-L235}
 
-For example, enumeration of ethanol with
-implicit hydrogens and nonisomeric writing uses:
+For example, enumeration of ethanol
+with implicit hydrogens and nonisomeric writing uses:
 \begingroup
 \footnotesize
 \begin{verbatim}
@@ -685,8 +685,8 @@ conditions the decoder described in \S\ref{s:decoder}.%
 \label{app:decoder-config}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The decoder is a causal
-transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
+The decoder is a causal transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
+%
 its token width and attention-layer geometry
 are collected in \Tab{t:architecture-config}.
 %
@@ -754,8 +754,8 @@ Thus, \SI{20}{\percent} and \SI{50}{\percent} refer
 to the training partition before those filters,
 not to fractions of the eligible population.
 
-Each resumed training stage started from
-the preceding model weights with a new optimizer.
+Each resumed training stage started
+from the preceding model weights with a new optimizer.
 %
 The final checkpoint therefore descends
 from weights trained on the full eligible
@@ -938,13 +938,20 @@ Token sampling uses temperature 1, top-$p$ threshold
 and a limit of 96 generated tokens.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
 %
-Both branches use the same reference molecules and per-molecule sampling
-seeds; these do not imply identical token sequences across branches.
-The archived NMRexp evaluation selected its 128 reference molecules by
-reservoir sampling with seed 12345 and selection epoch 0. The NMRBank
-panel used seeded rejection sampling without replacement with seed
-12345. These seeds select evaluation molecules and must not be
-confused with the per-molecule generator seeds or training record-
+Both branches use the same reference molecules
+and per-molecule sampling seeds;
+these do not imply identical token sequences across branches.
+%
+The archived NMRexp evaluation selected
+its 128 reference molecules by reservoir sampling
+with seed 12345 and selection epoch 0.
+%
+The NMRBank panel used seeded rejection sampling
+without replacement with seed 12345.
+%
+These seeds select evaluation molecules
+and must not be confused with the per-molecule generator seeds
+or training record-
 selection epochs.
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
 
@@ -1038,8 +1045,10 @@ This is not a pooled average over all token positions
 or an average of separately computed per-molecule losses.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-For validation, we fix the selected spectrum records but resample the
-\GRIMACE token sequences. These metrics measure next-token prediction
+For validation, we fix the selected spectrum records
+but resample the \GRIMACE token sequences.
+%
+These metrics measure next-token prediction
 at reference-derived prefixes,
 not recovery during autoregressive generation.
 
@@ -1245,8 +1254,10 @@ to establish a reference structure match.
 
 Of the \num{1280} sequences generated
 by the \NMR-conditioned branch in each panel,
-\num{1222} (\SI{95.5}{\percent}) on \NMRexp and
-\num{1116} (\SI{87.2}{\percent}) on NMRBank were successfully parsed.
+\num{1222} (\SI{95.5}{\percent}) on \NMRexp
+and \num{1116} (\SI{87.2}{\percent}) on NMRBank
+were successfully parsed.
+%
 In each panel, \num{1279} sequences emitted an end-token.
 %
 
@@ -1363,20 +1374,24 @@ not a test with formula-derived inventories.
 \label{app:evaluation-intervals}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a panel of \(n\) reference molecules, let \(k\) be
-the number recovered among ten generation attempts, and let
-\(\hat p=k/n\). The descriptive two-sided Wilson interval used in
-\Tab{t:recovery} is
+For a panel of \(n\) reference molecules,
+let \(k\) be the number recovered
+among ten generation attempts,
+and let \(\hat p=k/n\).
+%
+The descriptive two-sided Wilson interval
+used in \Tab{t:recovery} is
 \[
   \frac{\hat p+z^2/(2n)\ \pm\
     z\sqrt{\hat p(1-\hat p)/n+z^2/(4n^2)}}{1+z^2/n},
   \qquad z=1.959963984540054.
 \]
 With \(n=128\) and stereochemistry-sensitive NMR any-hit counts
-\(k=64\) and \(k=33\), the stored recounter yields
-\SIrange{41.47}{58.53}{\percent} for the NMRexp panel and
-\SIrange{18.99}{33.99}{\percent} for NMRBank (rounded to two decimal
-places).
+\(k=64\) and \(k=33\),
+the stored recounter yields
+\SIrange{41.47}{58.53}{\percent} for the NMRexp panel
+and \SIrange{18.99}{33.99}{\percent} for NMRBank
+(rounded to two decimal places).
 %
 The main-text intervals round to one decimal place.
 
@@ -1404,9 +1419,10 @@ estimate for transfer between NMRexp and NMRBank.
 \label{app:repro-checkpoint}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The evaluated Magnet-CHF checkpoint is \texttt{checkpoint.pt}
-in the release identified by an exact
-source-code commit; its SHA-256 is
+The evaluated Magnet-CHF checkpoint
+is \texttt{checkpoint.pt} in the release
+identified by an exact source-code commit;
+its SHA-256 is
 \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
 %
 The release manifest identifies
