@@ -324,6 +324,54 @@ The \texttt{grimace-py} interface groups these choices by token text
 while retaining the union of their continuations.%
 \codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
 
+The principal capacities of the evaluated checkpoint are collected
+in \Tab{t:architecture-config}; the source-linked operations are
+described in the following subsections.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}p{0.23\linewidth}p{0.71\linewidth}@{}}
+    \toprule
+    Component & Evaluated configuration \\
+    \midrule
+    Molecular-graph encoder &
+      Four residual edge-aware graph-isomorphism layers;
+      64-dimensional atom features; learned-softmax layer readout. \\
+    NMR signal encoder &
+      Eight self-attention layers with eight heads;
+      64-dimensional signal features. \\
+    Feature-slot translator &
+      80 slots with 64-dimensional features; four translator blocks.
+      Slot self-attention uses eight query heads and two key/value heads. \\
+    Per-molecule centering &
+      RMS normalization followed by subtraction of 1.01 times the
+      row mean: non-padding atom rows for the graph branch, all 80
+      feature slots for the NMR branch. \\
+    Shared decoder &
+      Six causal transformer layers, four attention heads,
+      96-dimensional token embeddings, and 306 vocabulary entries
+      including sequence markers. \\
+    Decoder conditioning &
+      Two six-vector sets of 96-dimensional conditioning features.
+      One is broadcast across decoder layers; a six-layer transformer
+      updates the other. Each decoder layer reads twelve vectors
+      from one encoder branch. \\
+    \bottomrule
+  \end{tabular}
+  \caption{%
+    Selected model capacities and normalization settings of the evaluated
+    Magnet-CHF checkpoint. The internal feature-slot count is not the
+    number of generated molecular candidates or a measured upper bound
+    on molecule size; the 32-node eligibility limit is a separate
+    preprocessing choice.
+  }
+  \label{t:architecture-config}
+\end{table}
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L659-L784}
+
 \subsection{Molecular-graph encoder configuration}
 \label{app:graph-encoder}
 
