@@ -627,3 +627,24 @@ authority for optimizer grouping and the complete parameter set.
   \label{t:training-settings}
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L169-L183}
+
+\section{Evaluation implementation and additional diagnostics}
+\label{app:evaluation}
+
+\subsection{Generation settings and sampling}
+\label{app:evaluation-generation}
+
+Token sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
+or beam search, and a limit of 96 generated tokens.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
+%
+Both branches use the same reference molecules and per-molecule sampling
+seeds; these do not imply identical token sequences across branches.
+The archived NMRexp evaluation selected its 128 reference molecules by
+reservoir sampling with seed 12345 and selection epoch 0. The NMRBank
+panel used seeded rejection sampling without replacement with seed
+12345. These seeds select evaluation molecules and must not be
+confused with the per-molecule generator seeds or training record-
+selection epochs.
+\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
+

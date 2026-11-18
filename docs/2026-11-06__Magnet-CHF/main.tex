@@ -1205,9 +1205,8 @@ outputs, rather than guaranteeing ten distinct molecular candidates.
 Both branches use the same per-molecule seed and decoding settings;
 their generated token sequences need not coincide.
 %
-Token sampling uses temperature 1, top-$p$ threshold 0.95, no top-$k$ cutoff
-or beam search, and a limit of 96 generated tokens.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
+The generation settings and exact panel-selection seeds are recorded
+in Appendix~\ref{app:evaluation-generation}.
 %
 The \NMR-conditioned branch receives the selected peak annotations and
 the reference-derived atom inventory, but no reference connectivity.
