@@ -474,7 +474,7 @@ masking of padding rows and does not enforce molecular validity.%
 We first trained on eligible molecules in the training partition:
 those with proton and carbon spectrum records, at most 32 preprocessed graph nodes
 (\S\ref{s:nmr}), and successful computational preprocessing.
-The first epoch used \about{\SI{830}{\k}} molecular examples.
+Its initial example count is recorded in \Tab{t:training-cohorts}.
 Training continued on this full eligible population before switching to
 fixed 20\% and then 50\% subsets of the original training partition.
 The 20\% subset was contained within the 50\% subset.%
@@ -488,8 +488,8 @@ of the eligible population.
 Each resumed training stage started from the preceding model weights with
 a new optimizer. The final checkpoint therefore descends from weights
 trained on the full eligible population, not just its final subset.
-The final stage used \about{\SI{410}{\k}} training and
-\about{\SI{100}{\k}} validation molecular examples in one epoch.%
+The final-stage per-epoch training and validation counts are given
+in \Tab{t:training-cohorts}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
 %
 These are per-epoch counts, not the total number of distinct molecules
@@ -565,25 +565,25 @@ coefficients are in \Tab{t:active-losses}.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 
-The \SIGReg loss coefficients were 3 for the molecular-graph branch and
-5 for the \NMR-conditioned branch. No active loss explicitly enforced
-agreement between their representations molecule by molecule.%
+The branch-specific \SIGReg weights are given in
+\Tab{t:active-losses}. No active loss explicitly enforced agreement
+between the representations molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 
 \subsection{Training token limits and optimizer allocation}
 \label{app:training-implementation}
 
 Each molecular example supplies one sampled sequence of \GRIMACE token
-choices, capped at 255 tokens. This sequence provides multiple supervised
-token positions for both conditioning branches; truncated sequences have
-no end-token target.
+choices, with the configured cap shown in \Tab{t:training-settings}.
+This sequence provides multiple supervised token positions for both
+conditioning branches; truncated sequences have no end-token target.
 %
 The length cap limits this training run; it does not establish which
 sequence length is adequate for larger or more complex molecules.
 %
 The final training stage used Muon for selected matrix parameters and
-AdamW for the remainder; its optimizer settings are recorded in the
-saved release configuration.%
+AdamW for the remainder; its parameter groups and principal optimizer
+settings are summarized in \Tab{t:training-settings}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
 
