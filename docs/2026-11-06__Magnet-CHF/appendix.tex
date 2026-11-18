@@ -1010,11 +1010,12 @@ as counted by the pinned rejection-sampling implementation.
     \bottomrule
   \end{tabular}
   \caption{%
-    Archived sequential NMRBank selection counts, not independent
-    prevalences of these chemical or publication properties.
-    A source record is counted under the first exclusion encountered
-    by the selector. The retraction flag is checked as part of the
-    selection procedure; it is not a separate recorded category
+    Archived sequential NMRBank selection counts,
+    not independent prevalences of these chemical or publication properties.
+    A source record is counted
+    under the first exclusion encountered by the selector.
+    The retraction flag is checked as part of the selection procedure;
+    it is not a separate recorded category
     in this archived nonzero exclusion breakdown.
   }
   \label{t:nmrbank-screening}
@@ -1230,14 +1231,15 @@ atom inventories rather than the known connectivity.
     \bottomrule
   \end{tabular}
   \caption{%
-    Reference-matching generated sequences among all 1,280 attempts
-    per branch and panel, including duplicates, unfinished sequences
-    and parsing failures. The graph-conditioned measure additionally
-    requires the end-token by definition; all recorded matching
-    candidates in both branches happened to emit it.
-    The two branches use different conditioning information, so these
-    measurements are descriptive rather than a controlled NMR
-    ablation.
+    Reference-matching generated sequences
+    among all 1,280 attempts per branch and panel,
+    including duplicates, unfinished sequences and parsing failures.
+    The graph-conditioned measure additionally requires
+    the end-token by definition;
+    all recorded matching candidates in both branches happened to emit it.
+    The two branches use different conditioning information,
+    so these measurements are descriptive
+    rather than a controlled NMR ablation.
   }
   \label{t:evaluation-per-draw}
 \end{table}
@@ -1301,12 +1303,13 @@ In each panel, \num{1279} sequences emitted an end-token.
     \bottomrule
   \end{tabular}
   \caption{%
-    Source-recorded diagnostics for ten generation attempts per reference
-    molecule, 128 reference molecules per panel, from the archived
-    candidate reports. The distinct-candidate row sums the counts of
-    unique non-null canonical candidate molecules within each reference;
-    it is not a panel-wide count of unique molecular structures. An
-    end-token does not establish that a generated sequence parses.
+    Source-recorded diagnostics for ten generation attempts
+    per reference molecule, 128 reference molecules per panel,
+    from the archived candidate reports.
+    The distinct-candidate row sums the counts
+    of unique non-null canonical candidate molecules within each reference;
+    it is not a panel-wide count of unique molecular structures.
+    An end-token does not establish that a generated sequence parses.
   }
   \label{t:evaluation-generation-quality}
 \end{table}
@@ -1343,12 +1346,13 @@ candidates and inferred evidence are different.
     \bottomrule
   \end{tabular}
   \caption{%
-    Paired contingency of recorded molecule-level recoveries under
-    stereochemistry-sensitive molecular comparison. The graph branch
-    receives reference connectivity, so a graph-only hit is not evidence
+    Paired contingency of recorded molecule-level recoveries
+    under stereochemistry-sensitive molecular comparison.
+    The graph branch receives reference connectivity,
+    so a graph-only hit is not evidence
     that an NMR analysis should have recovered that reference molecule.
-    The contingency does not identify the causal effect of auxiliary
-    reconstruction during training.
+    The contingency does not identify the causal effect
+    of auxiliary reconstruction during training.
   }
   \label{t:evaluation-branch-overlap}
 \end{table}
@@ -1382,10 +1386,12 @@ not a test with formula-derived inventories.
     \bottomrule
   \end{tabular}
   \caption{%
-    Archived descriptive subgroups, determined from the
-    reference-derived atom inventory rather than reported formulas.
-    These small, differently selected groups do not establish a
-    causal penalty from charge ambiguity or the effect of isotope labels.
+    Archived descriptive subgroups,
+    determined from the reference-derived atom inventory
+    rather than reported formulas.
+    These small, differently selected groups do not establish
+    a causal penalty from charge ambiguity
+    or the effect of isotope labels.
     Neither evaluation was rerun with weaker composition evidence.
   }
   \label{t:evaluation-inventory-subgroups}
@@ -1608,10 +1614,12 @@ not by the model checkpoint's SHA-256 checksum:
     \bottomrule
   \end{tabular}
   \caption{%
-    Original evaluated JSON report file identities. These hashes
-    identify exact source bytes stored as Git blobs and are distinct
-    from the checkpoint and dataset SHA-256 checksums.
-    Access to the private source objects is required to retrieve them.
+    Original evaluated JSON report file identities.
+    These hashes identify exact source bytes stored as Git blobs
+    and are distinct from the checkpoint
+    and dataset SHA-256 checksums.
+    Access to the private source objects
+    is required to retrieve them.
   }
   \label{t:repro-report-blobs}
 \end{table}
@@ -1741,8 +1749,9 @@ demonstrates independently reproduced scientific results.
     \bottomrule
   \end{tabular}
   \caption{%
-    Scientific evidence sources and the level of verification described
-    in this paper. Pinned Git links and manifests require authorized
+    Scientific evidence sources
+    and the level of verification described in this paper.
+    Pinned Git links and manifests require authorized
     source or artifact access where the repositories are private.
   }
   \label{t:repro-evidence-map}
