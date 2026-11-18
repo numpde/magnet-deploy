@@ -7,7 +7,40 @@ Branch: docs
 Reviewed revision: cae2a9379b8c4893df2a1c3dd9de92bb1c08a6c7
 Reviewed manuscript: docs/2026-11-06__Magnet-CHF/main.tex
 Manuscript Git blob: 94f0f1b06d41643381079102c48ac811cae585f9
-Status: Proposed editorial allocation; no manuscript material moved.
+Status: Implementation in progress; Appendices A--C populated; D/E pending.
+
+Implementation progress (2026-11-18)
+-----------------------------------
+
+The original plan and its source references below remain the reviewed
+allocation proposal. Subsequent commits have applied it incrementally
+to main.tex and the single appendix.tex on docs:
+
+- Appendix A: provider/licence comparison and Hub client operations,
+  starting at 5e3db205 and b824ef27; provider execution clarification
+  followed at 265c57ca.
+- Appendix B: example source records, selection, hydrogen handling,
+  numerical thresholds, status encoding and normalization, through
+  9daa27af; subsequent terminology and source audit through 482e7294
+  and released selection-seed/epoch settings at f0021f1.
+- Appendix C: token conventions and writer-state mechanics (C1/C2)
+  through 50a4b459; architecture configuration (C3) through 690b4739;
+  training stages, active losses, token limits and optimizer settings
+  (C4) through 2f2e67af. Numerical settings are consolidated in
+  architecture, loss, training-cohort and optimizer tables.
+
+The main text retains GRIMACE target-law and ethanol explanations,
+two-encoder/shared-decoder information flow, the training objectives,
+essential exposure and information-availability limitations, and all
+central evaluation claims. The original Appendix A and B contents are
+not modified by C1--C4.
+
+Appendices D (evaluation implementation and secondary diagnostics) and
+E (reproduction evidence map) remain to be relocated. The paper and
+appendix have been audited at source level; this note does not record
+a new end-to-end XeLaTeX build or rendered-page inspection after C4.
+No new experiments or independent molecular-identity computations
+were carried out as part of the relocation.
 
 Purpose and decision
 --------------------
