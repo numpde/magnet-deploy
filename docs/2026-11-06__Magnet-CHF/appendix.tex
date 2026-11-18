@@ -496,6 +496,44 @@ These are per-epoch counts, not the total number of distinct molecules
 seen across all training stages.
 
 
+For comparison of the recorded training stages,
+\Tab{t:training-cohorts} reports molecular examples emitted during
+the first full-population epoch and the final fixed-subset run.
+These are distinct supervised molecular examples per epoch after the
+reported preprocessing steps, not unique molecules encountered over
+the checkpoint's entire history.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Recorded stage & Training examples & Validation examples \\
+    \midrule
+    Initial full eligible population & \num{828842} & \num{104056} \\
+    Final fixed 50\% training subset & \num{414232} & \num{104056} \\
+    \bottomrule
+  \end{tabular}
+  \caption{%
+    Journal-reported per-epoch molecular examples at two identifiable
+    stages, after eligibility and target construction.
+    The final stage emitted \num{414232} of \num{414296} cached training
+    examples and \num{104056} of \num{104068} cached validation examples,
+    excluding 64 and 12 GRIMACE traversal failures, respectively.
+    The historical 20\% intermediate subset is not counted as an
+    additional independent training population in this table.
+  }
+  \label{t:training-cohorts}
+\end{table}
+
+The archived lineage records a full-eligible checkpoint, a fixed 20\%
+subset stage and its descendant on a fixed 50\% subset (subset seed
+20260815), followed by further 50\% training and the deployed E02
+checkpoint. This establishes saved-parameter ancestry, not a complete
+list of all optimizer updates or unique molecular exposures.
+Some intermediate checkpoints and optimizer states are unavailable;
+the detailed journal is the source for these stage identities.
+
 \subsection{Active training objectives and coefficients}
 \label{app:loss-config}
 
