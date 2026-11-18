@@ -309,3 +309,10 @@ For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
 %
 Concatenation recovers the \SMILES string.
 %
+
+\subsection{Continuation-state equivalence and choice grouping}
+\label{app:grimace-continuations}
+
+In the conceptual \GRIMACE continuation graph, States with identical sets of remaining token sequences can share the same
+continuation subgraph; agreement on the next token alone is insufficient.
+%

@@ -523,8 +523,8 @@ rather than atoms; edges carry tokens.
 Each path from the initial state to a terminal state spells a complete
 \SMILES string for the reference molecule.
 %
-States with identical sets of remaining token sequences can share the same
-continuation subgraph; agreement on the next token alone is insufficient.
+The state-equivalence criterion for the conceptual continuation graph is
+explained in Appendix~\ref{app:grimace-continuations}.
 %
 Outgoing edges give next-token choices that preserve a continuation to the
 reference molecule, rather than merely valid \SMILES syntax. These choices
