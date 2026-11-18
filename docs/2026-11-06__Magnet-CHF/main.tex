@@ -53,170 +53,106 @@
 \label{s:introduction}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Nuclear magnetic resonance (\NMR) measurements
-support complementary computational tasks.
+Interpreting nuclear magnetic resonance (\NMR) data
+can involve both proposing molecular structures
+and predicting spectral features
+for structures under consideration.
 %
-Given a molecular structure, chemical-shift prediction
-supplies spectral features that can be compared
-with experiments.
-%
-Given experimental measurements, structure
-elucidation instead seeks molecules consistent
-with those observations.
-%
-The tasks require different inputs: atom-resolved geometry,
-a molecular graph, unassigned peak annotations
-or a digitized spectrum.
-%
-For someone interpreting
-unassigned \IH and/or \IC peak annotations from one compound,
-structure generators and forward predictors
-need not accept the same evidence or return scores
-with the same meaning.
-%
-A common execution interface preserves those distinctions,
-but does not by itself establish molecular identity.
-%
-Earlier methods automate spectrum processing
-for candidate-structure verification~\cite{Howarth-2020-DP4AI},
-assemble molecular graphs from routine
-one-dimensional \NMR~\cite{Huang-2021-NMRFramework},
-or annotate molecular structures from \NMR data~\cite{Kim-2023-DeepSAT}.
-%
-Transformer models have generated
-molecular structures from \IH/\IC
-spectra~\cite{Alberts-2023-TransformerNMR,Hu-2024-MultitaskNMR};
-generation conditioned on \IC spectra, formulas
-and fragments also predates this work~\cite{Yao-2023-CMGNet}.
-%
-A recent review covers the wider range
-of machine-learning applications
-to \NMR spectroscopy~\cite{Klukowski-2025-MachineLearningNMR}.
-%
-Recent methods span
-chemical-shift prediction~\cite{Jin-2026-LiteratureShifts},
-set-based \NMR-conditioned
-\SMILES generation~\cite{Yang-2026-NMRTrans},
-multispectral structure generation~\cite{Priessner-2025-MMST},
-and spectrum-guided search~\cite{Xu-2026-CrossModalNMR,Mirza-2026-SECS}.
-%
-NMRPeak also combines several analysis functions
-within one system~\cite{Xu-2026-CrossModalNMR}.
-%
-The Hub instead provides common job and result interfaces
-for methods run by separately implemented provider services.
+We present three components for this work:
+the \NMR Hub, a shared platform for molecular-analysis methods;
+\GRIMACE, a method for teaching molecular structures to generative models;
+and Magnet-CHF, an \NMR-conditioned generator
+trained with \GRIMACE and offered through the Hub.
 
-We present the \NMR Hub,
-which exposes these complementary analyses
-through a common service.
+Neural models already generate molecular structures
+from \IH and \IC \NMR data~\cite{Alberts-2023-TransformerNMR,Hu-2024-MultitaskNMR}.
 %
-A web graphical user interface (GUI) supports
-human users; an authenticated HTTP application
-programming interface (API) accepts digitally
-signed requests from programmatic clients,
-including agents.
+Other generators use \IC spectra together with
+molecular formulas and fragments~\cite{Yao-2023-CMGNet}.
 %
-Projects, uploaded experimental data, analysis Jobs,
-independent providers, execution attempts
-and returned results share one interface,
-while the scientific input requirements
-and meaning of a result remain provider-specific (\S\ref{s:platform}).
+Chemical-shift predictors work in the complementary direction,
+from molecular structures to expected spectral features~\cite{Jin-2026-LiteratureShifts}.
 %
-The separation of common execution
-from provider-specific scientific requirements
-is deliberate: it makes different methods accessible
-without treating their outputs as interchangeable evidence.
+Input requirements vary across methods:
+some use peak annotations,
+others a digitized spectrum or a three-dimensional molecular structure
+(\Tab{t:platform-analyses}).
 %
-Evidence-aware combinations of those methods
-remain a separate goal,
-not an evaluated capability of this Hub release.
+The choice of method therefore depends on the evidence available.
 
-We also present Magnet-CHF, a molecular generator
-conditioned on experimental \IH and \IC
-\NMR peak lists used without peak-to-atom assignments,
-and a specified atom inventory.
+The \NMR Hub gives researchers and software agents
+access to such analyses through a common workspace (\S\ref{s:platform}).
 %
-The C, H and F in its name refer to carbon-13,
-proton and formula-derived composition.
+Users can submit jobs, organize experimental data
+and inspect returned results in a web interface
+or through a programmatic API.
 %
-The network receives an atom inventory
-rather than a molecular-formula field; in the evaluation,
-we derived this atom inventory from reference structures,
-including a formal-charge breakdown
-that the formula alone does not determine.
+Separately implemented providers perform the scientific calculations.
 %
-During training, the \GRIMACE \SMILES-writing algorithm,
-or writer, uses the reference molecular graph
-to identify allowed next tokens
-at each sampled prefix~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
-%
-Each allowed token preserves at least one continuation
-to that reference molecule.
-%
-The next-token target distribution includes all these choices,
-not only the sampled token (\S\ref{s:grimace}).
-%
-A graph-conditioned reconstruction task trains the same
-decoder on reference molecular connectivity;
-the other branch uses peak annotations
-and the atom inventory to generate candidates.
-%
-Both encoder branches condition
-the same decoder during training
-on reference-derived \SMILES prefixes.
-%
-Their matrices of learned feature vectors
-are not required to coincide (\S\ref{s:magnet-chf}).
+The Hub manages the work and records which method produced each result,
+while each provider defines its scientific inputs and outputs.
 
-Magnet-CHF is one implementation of a broader approach:
-learning \NMR-conditioned molecular generation
-from alternative \SMILES continuations
-that preserve molecular identity.
+\SMILES strings represent molecular structures as text,
+and one molecule can have several spellings~\cite{Weininger-1988-SMILES}.
 %
-Its shared-decoder architecture,
-reference-derived atom inventories,
-staged training schedule and vocabulary-masked
-sampling characterize the evaluated checkpoint,
-meaning the saved trained model parameters,
-not an established optimal realization.
+A next-token target taken from one spelling records only one choice,
+even when other tokens after the same partial string
+can lead to the same molecule.
 %
-Their individual contributions and performance
-with evidence available for unknown samples require separate evaluation.
+\GRIMACE identifies these alternatives
+so they can be used together as a training target.
+%
+The Rust-backed Python package \texttt{grimace-py}
+finds the next-token choices supported by its writing rules
+directly from the reference molecular graph (\S\ref{s:grimace}).
+%
+Each choice leaves at least one way
+to complete the string as the reference molecule.
+%
+Earlier \GRIMACE work already trained models
+on distributions over alternative next tokens~\cite{Andreev-2025-NMRTransformers};
+the implementation presented here derives the choices
+without first enumerating or sampling complete strings~\cite{RA-2026-GrimacePy}.
 
-We evaluated the \TODO{checkpoint}
-on separate 128-molecule \NMRexp test
-and external NMRBank panels.
+Magnet-CHF applies this supervision
+to generation from experimental \IH and \IC \NMR peak lists
+and a supplied atom inventory (\S\ref{s:magnet-chf}).
 %
-Among ten generated candidates per molecule,
-at least one matched the reference structure
-under the stereochemistry-sensitive comparison
-for 64/128 and 33/128 molecules,
-respectively.
+The peaks are unassigned:
+the model is not told which atoms produced each signal.
 %
-The panels have different selection rules.
+The inventory specifies atom counts by element, isotope and formal charge.
 %
-The evaluations used reported peak annotations
-and reference-derived atom inventories; they did
-not measure the Hub's free-text interpretation
-or end-to-end service accuracy.
+During training, an \NMR-conditioned branch
+and a branch that reconstructs known molecules from their graphs
+share a decoder:
+the part of the model that predicts which \SMILES token to write next.
 %
-The contributions are distinct: the Hub
-exposes independently implemented methods
-through common interfaces; earlier \GRIMACE work
-already represented alternative next tokens
-and used distributional supervision;
-here the writer obtains alternatives directly
-from the molecular graph, and Magnet-CHF trains
-a shared decoder with equal target probabilities
-for the distinct allowed next tokens at each sampled prefix.
+Both use \GRIMACE next-token targets.
 %
-We report quantitative results only
-for Magnet-CHF: teacher-forced prediction metrics
-and molecular recovery from supplied peak lists
-and atom inventories.
+\NMR-conditioned generation uses the peaks and inventory
+without the reference graph or its allowed-token choices.
+
+We evaluated the trained model on two selected panels of 128 molecules,
+using reported peak annotations
+and atom inventories derived from the reference structures.
 %
-These results do not establish a gain
-from the training choices or end-to-end scientific accuracy of the Hub.
+These inventories include a formal-charge breakdown
+that is not generally determined by a molecular formula.
+%
+Within ten generation attempts per molecule,
+the \NMR-conditioned branch recovered
+at least one reference-matching structure
+for 64/128 molecules (\SI{50.0}{\percent}) from the \NMRexp test partition
+and 33/128 (\SI{25.8}{\percent}) from the external NMRBank dataset,
+under the stereochemistry-sensitive comparison (\S\ref{s:results}).
+%
+The panels were selected by different rules (\S\ref{s:evaluation}).
+%
+These experiments assess recovery with supplied annotations
+and reference-derived inventories;
+they do not isolate the benefit of individual training choices
+or evaluate the Hub's full submission-to-result workflow.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
