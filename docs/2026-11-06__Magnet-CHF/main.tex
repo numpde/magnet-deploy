@@ -711,8 +711,8 @@ dataset contains \num{1499720} molecular structures under this grouping rule.
 Across all spectrum records, there are \num{37019275} parsed signal entries;
 a signal reported in several records is counted in each one.
 %
-We split the molecular groups into approximately 80\% training, 10\%
-validation and 10\% test partitions using a fixed hash of the canonical
+We split the molecular groups into approximately \SI{80}{\percent} training, \SI{10}{\percent}
+validation and \SI{10}{\percent} test partitions using a fixed hash of the canonical
 isomeric \SMILES. All records with the same \SMILES remain in the same
 partition. \Tab{t:nmrexp-source} summarizes the source data and this split.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
@@ -1039,7 +1039,7 @@ aligns spectral features with a pretrained, frozen molecular encoder~\cite[\S3.3
 We first trained on eligible molecules with proton and carbon spectrum
 records and at most 32 preprocessed graph nodes (\S\ref{s:nmr}).
 The first full-population epoch used \about{\SI{830}{\k}} molecular
-examples. Later stages resumed with fixed 20\% and then 50\% subsets
+examples. Later stages resumed with fixed \SI{20}{\percent} and then \SI{50}{\percent} subsets
 of the original training partition, selected before eligibility filtering.
 The final stage used \about{\SI{410}{\k}} training examples per epoch.
 Each resumed stage inherited the preceding trained parameters but started
@@ -1287,7 +1287,7 @@ for both branches are in \Tab{t:evaluation-generation-quality}.
 %
 All reference-matching sequences emitted the end-token.
 %
-Descriptive 95\% Wilson intervals for recovery among ten candidates
+Descriptive \SI{95}{\percent} Wilson intervals for recovery among ten candidates
 under the stereochemistry-sensitive comparison were
 \SIrange{41.5}{58.5}{\percent} on \NMRexp and
 \SIrange{19.0}{34.0}{\percent} on NMRBank.
@@ -1437,7 +1437,7 @@ than assert distinctions unsupported by its inputs.
 %
 Reference structures may also contain extraction errors.
 %
-In the NMRexp authors' 300-entry manual audit, 98\% of molecular
+In the NMRexp authors' 300-entry manual audit, \SI{98}{\percent} of molecular
 skeletons were correct, while stereochemistry was correct for 72/87
 single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang-2025-NMRexp}.
 %
