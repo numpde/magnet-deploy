@@ -393,79 +393,32 @@ modality described by the original method.%
 
 \subsection{GUI for human users}
 
-In the web workspace, researchers can import, select, retain and forget
-signing credentials.
+Researchers use the browser workspace to select an accessible Project
+and analysis kind, review a provider's input requirements, and submit
+a Job. They can attach files, select providers, and inspect the Job's
+execution history, failures and returned results.
 %
-They select an accessible Project, choose an enabled analysis kind,
-read the listed providers' input descriptions and create a Job.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
+When a result contains candidate \SMILES, the browser provides molecular
+depictions and structure-browsing tools. These are presentation aids,
+not an additional structure-elucidation method.
 %
-The workspace also supports file upload and download, editing Upload
-descriptions, associating files with Jobs, changing Job descriptions,
-provider selection and state, and requesting cancellation or deletion.
-%
-It displays the Job history, individual execution attempts and returned
-results, including failure details.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
-
-Researchers can inspect results as text or formatted JSON and download
-their original bytes.
-%
-When candidate \SMILES are present, the browser also supplies molecular
-depictions and structure-browsing tools; these are presentation aids,
-not another structure-elucidation model.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L440-L467}
+Credential, file and Job controls are detailed in
+Appendix~\ref{app:hub-operations}.
 
 \subsection{API for agents}
 
-A software agent can discover the API's resource groups and individual
-operation contracts from the catalog at
-\texttt{/.well-known/api-catalog}; complete OpenAPI descriptions and
-operation-specific schema views are linked from this discovery surface.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
-%
+Programmatic clients use the authenticated, signed HTTP API to discover
+operations and input schemas, submit Jobs, manage associated files and
+permitted providers, and retrieve execution attempts and results.
 An operator-issued signing credential identifies the caller, while
-Project permissions determine which resources it may access.
+Project permissions determine which resources the caller can access.
 %
-Through the client-facing API, programmatic callers can list accessible
-Projects, analysis kinds and provider offerings; read Project usage;
-create and inspect Jobs; and read execution attempts and analysis results.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
-
-A new Job specifies a Project, an analysis kind, a scientific
-\texttt{specification}, and a separate human-readable description.
+Each Job has a fixed scientific specification. A provider result accepted
+by the API is not an independent verification of molecular identity or
+scientific correctness.
 %
-The scientific specification remains fixed after Job creation;
-editing the description does not change it.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
-%
-Clients can also select the provider set, manage attached Uploads,
-open or close the Job, and request cancellation or deletion.
-%
-Clients can create, describe, list, download and delete Uploads.
-The \emph{publish-capability} operation grants temporary permission to
-transfer file bytes directly to the separate Upload store. Here
-\enquote{publish} means issuing transfer access, not making a file public
-or confirming that its bytes have been transferred.
-%
-After transfer, a separate \emph{finalize} operation checks storage and,
-on success, records the byte count, checksum and finalization time.
-Completing a transfer does not finalize an Upload. These storage
-operations do not validate the file's scientific content.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
-%
-After submission, a client can inspect provider execution attempts,
-including failures, and results accepted by the API. A recorded provider
-result is not independent verification of molecular identity or the
-scientific validity of that result.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
+The API resource operations and Upload transfer/finalization rules
+are described in Appendix~\ref{app:hub-operations}.
 
 \subsection{Input interpretation and combined workflows}
 
