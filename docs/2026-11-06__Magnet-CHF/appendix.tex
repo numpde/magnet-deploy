@@ -547,9 +547,10 @@ These are not a claim that stereochemistry is generally unsupported.%
 \label{app:architecture-overview}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The principal capacities of the evaluated checkpoint are collected
-in \Tab{t:architecture-config}; the source-linked operations are
-described in the following subsections.
+The principal capacities of the evaluated
+checkpoint are collected in \Tab{t:architecture-config};
+the source-linked operations are described
+in the following subsections.
 
 \begin{table}[htbp]
   \centering
@@ -601,21 +602,29 @@ described in the following subsections.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The graph neural network (\GNN) uses residual edge-aware
-graph-isomorphism blocks~\cite{Hu-2020-Pretraining} to update each
-atom's representation from its bonded neighbours and bond features.%
+graph-isomorphism blocks~\cite{Hu-2020-Pretraining}
+to update each atom's representation
+from its bonded neighbours and bond features.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
 %
 We project atom and bond inputs into the configured feature space.
-A learned softmax-weighted combination of layer outputs produces one
-feature vector per atom, followed by root-mean-square normalization.%
+%
+A learned softmax-weighted combination of layer
+outputs produces one feature vector per atom,
+followed by root-mean-square normalization.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
 %
-Within each molecule, we compute the mean feature vector over its
-non-padding atom rows and subtract the scaled mean from each atom row.
-Padding rows remain unchanged. The multiplier in
-\Tab{t:architecture-config} makes the result not exactly zero-mean.
-The resulting matrix of learned atom representations conditions the
-decoder described in \S\ref{s:decoder}.%
+Within each molecule, we compute the mean
+feature vector over its non-padding atom rows
+and subtract the scaled mean from each atom row.
+%
+Padding rows remain unchanged.
+%
+The multiplier in \Tab{t:architecture-config}
+makes the result not exactly zero-mean.
+%
+The resulting matrix of learned atom representations
+conditions the decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
 
@@ -624,11 +633,15 @@ decoder described in \S\ref{s:decoder}.%
 \label{app:nmr-encoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We project the numerical measurements into learned vectors and sum
-them, concatenate the result with multiplicity, nucleus and solvent
-embeddings, then project and normalize the combined representation.
-Set self-attention contextualizes each signal using the other reported
-entries. The layer geometry is given in \Tab{t:architecture-config}.%
+We project the numerical measurements into learned
+vectors and sum them, concatenate the result
+with multiplicity, nucleus and solvent embeddings,
+then project and normalize the combined representation.
+%
+Set self-attention contextualizes
+each signal using the other reported entries.
+%
+The layer geometry is given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
 %
 
@@ -637,28 +650,33 @@ entries. The layer geometry is given in \Tab{t:architecture-config}.%
 \label{app:slot-translation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We randomly order the atoms represented in the atom inventory during training
-and sort them by element, isotope and formal charge at evaluation;
-slots not initialized from these atoms retain learned slot embeddings.
+We randomly order the atoms represented in the atom inventory
+during training and sort them by element, isotope
+and formal charge at evaluation; slots not initialized
+from these atoms retain learned slot embeddings.
 %
-The slot translator updates each slot through self-attention,
-cross-attention to the signal representations and a feed-forward update.
-Its layer and head configuration is given in
-\Tab{t:architecture-config}.%
+The slot translator updates each slot through
+self-attention, cross-attention to the signal
+representations and a feed-forward update.
+%
+Its layer and head configuration
+is given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
 %
 
-We project and root-mean-square-normalize the slot features, then
-subtract the scaled mean over all slots of that molecule. The exact
-feature width and centering multiplier are in
-\Tab{t:architecture-config}.
+We project and root-mean-square-normalize the slot features,
+then subtract the scaled mean over all slots of that molecule.
 %
-Unlike the corresponding operation on molecular-graph rows, this mean
-includes slots not initialized from the supplied atom inventory.%
+The exact feature width and centering
+multiplier are in \Tab{t:architecture-config}.
+%
+Unlike the corresponding operation on molecular-graph rows,
+this mean includes slots not initialized
+from the supplied atom inventory.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
 %
-The resulting matrix of learned slot representations conditions the
-decoder described in \S\ref{s:decoder}.%
+The resulting matrix of learned slot representations
+conditions the decoder described in \S\ref{s:decoder}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
 %
 
@@ -667,36 +685,46 @@ decoder described in \S\ref{s:decoder}.%
 \label{app:decoder-config}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The decoder is a causal transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
-its token width and attention-layer geometry are collected in
-\Tab{t:architecture-config}.
+The decoder is a causal
+transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
+its token width and attention-layer geometry
+are collected in \Tab{t:architecture-config}.
 %
-Causal self-attention combines representations across the entire \SMILES
-prefix, including its last token, without accessing the token being predicted.
+Causal self-attention combines representations across
+the entire \SMILES prefix, including its last token,
+without accessing the token being predicted.
 %
-Cross-attention reads conditioning vectors derived from the selected
-encoder branch.%
+Cross-attention reads conditioning vectors
+derived from the selected encoder branch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
 
-Two attention-pooling modules read the same encoder matrix of learned
-atom or slot vectors. Each produces a fixed-size conditioning set,
+Two attention-pooling modules read the same
+encoder matrix of learned atom or slot vectors.
+%
+Each produces a fixed-size conditioning set,
 with dimensions given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
 
 The decoder reuses one conditioning set unchanged at every layer.
-A separate transformer updates the other set, with the output from
-each layer conditioning the corresponding decoder layer. Each decoder
-layer receives both sets from one encoder branch, not a mixture of
-molecular-graph and \NMR representations.%
+%
+A separate transformer updates the other set,
+with the output from each layer conditioning
+the corresponding decoder layer.
+%
+Each decoder layer receives both sets from one encoder branch,
+not a mixture of molecular-graph and \NMR representations.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%
 
-The output projection uses the token-embedding matrix to score the
-configured vocabulary, including sequence markers.
+The output projection uses the token-embedding matrix to score
+the configured vocabulary, including sequence markers.
 %
-A fixed output-vocabulary mask suppresses input-only markers, such as the
-beginning and padding markers. Softmax then gives the model's next-token
-probability distribution. This restriction is separate from attention
-masking of padding rows and does not enforce molecular validity.%
+A fixed output-vocabulary mask suppresses input-only
+markers, such as the beginning and padding markers.
+%
+Softmax then gives the model's next-token probability distribution.
+%
+This restriction is separate from attention masking
+of padding rows and does not enforce molecular validity.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -705,36 +733,50 @@ masking of padding rows and does not enforce molecular validity.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 We first trained on eligible molecules in the training partition:
-those with proton and carbon spectrum records, at most 32 preprocessed graph nodes
+those with proton and carbon spectrum records,
+at most 32 preprocessed graph nodes
 (\S\ref{s:nmr}), and successful computational preprocessing.
 Its initial example count is recorded in \Tab{t:training-cohorts}.
-Training continued on this full eligible population before switching to
-fixed \SI{20}{\percent} and then \SI{50}{\percent} subsets of the original training partition.
-The \SI{20}{\percent} subset was contained within the \SI{50}{\percent} subset.%
+%
+Training continued on this full eligible population
+before switching to fixed \SI{20}{\percent} and then
+\SI{50}{\percent} subsets of the original training partition.
+%
+The \SI{20}{\percent} subset was contained
+within the \SI{50}{\percent} subset.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
 %
-Subset membership was determined before filtering for available spectrum
-records and successful molecular-structure preprocessing. Thus, \SI{20}{\percent} and
-\SI{50}{\percent} refer to the training partition before those filters, not to fractions
-of the eligible population.
+Subset membership was determined before
+filtering for available spectrum records
+and successful molecular-structure preprocessing.
+%
+Thus, \SI{20}{\percent} and \SI{50}{\percent} refer
+to the training partition before those filters,
+not to fractions of the eligible population.
 
-Each resumed training stage started from the preceding model weights with
-a new optimizer. The final checkpoint therefore descends from weights
-trained on the full eligible population, not just its final subset.
-The final-stage per-epoch training and validation counts are given
-in \Tab{t:training-cohorts}.%
+Each resumed training stage started from
+the preceding model weights with a new optimizer.
+%
+The final checkpoint therefore descends
+from weights trained on the full eligible
+population, not just its final subset.
+%
+The final-stage per-epoch training and validation
+counts are given in \Tab{t:training-cohorts}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
 %
-These are per-epoch counts, not the total number of distinct molecules
-seen across all training stages.
+These are per-epoch counts, not the total number
+of distinct molecules seen across all training stages.
 
 
 For comparison of the recorded training stages,
-\Tab{t:training-cohorts} reports molecular examples emitted during
-the first full-population epoch and the final fixed-subset run.
-These are distinct supervised molecular examples per epoch after the
-reported preprocessing steps, not unique molecules encountered over
-the checkpoint's entire history.
+\Tab{t:training-cohorts} reports molecular examples
+emitted during the first full-population
+epoch and the final fixed-subset run.
+%
+These are distinct supervised molecular examples per
+epoch after the reported preprocessing steps, not unique
+molecules encountered over the checkpoint's entire history.
 
 \begin{table}[htbp]
   \centering
@@ -759,21 +801,28 @@ the checkpoint's entire history.
   \label{t:training-cohorts}
 \end{table}
 
-The archived lineage records a full-eligible checkpoint, a fixed \SI{20}{\percent}
-subset stage and its descendant on a fixed \SI{50}{\percent} subset (subset seed
-20260815), followed by further \SI{50}{\percent} training and the deployed E02
-checkpoint. This establishes saved-parameter ancestry, not a complete
-list of all optimizer updates or unique molecular exposures.
-Some intermediate checkpoints and optimizer states are unavailable;
-the detailed journal is the source for these stage identities.
+The archived lineage records a full-eligible checkpoint,
+a fixed \SI{20}{\percent} subset stage
+and its descendant on a fixed \SI{50}{\percent}
+subset (subset seed 20260815), followed by further
+\SI{50}{\percent} training and the deployed E02 checkpoint.
+%
+This establishes saved-parameter ancestry,
+not a complete list of all optimizer updates
+or unique molecular exposures.
+%
+Some intermediate checkpoints and optimizer
+states are unavailable; the detailed journal
+is the source for these stage identities.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Active training objectives and coefficients}
 \label{app:loss-config}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The final-stage GRIMACE decoder losses were weighted equally across
-the two encoder passes, and each pass combined the target-to-prediction
+The final-stage GRIMACE decoder losses
+were weighted equally across the two encoder passes,
+and each pass combined the target-to-prediction
 \KL divergence with an additional off-support penalty. The active
 coefficients are in \Tab{t:active-losses}.
 
@@ -800,8 +849,10 @@ coefficients are in \Tab{t:active-losses}.
 \end{table}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 
-The branch-specific \SIGReg weights are given in
-\Tab{t:active-losses}. No active loss explicitly enforced agreement
+The branch-specific \SIGReg weights
+are given in \Tab{t:active-losses}.
+%
+No active loss explicitly enforced agreement
 between the representations molecule by molecule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L923}
 
@@ -810,25 +861,28 @@ between the representations molecule by molecule.%
 \label{app:training-implementation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Each molecular example supplies one sampled sequence of \GRIMACE token
-choices, with the configured cap shown in \Tab{t:training-settings}.
-This sequence provides multiple supervised token positions for both
-conditioning branches; truncated sequences have no end-token target.
+Each molecular example supplies one
+sampled sequence of \GRIMACE token choices,
+with the configured cap shown in \Tab{t:training-settings}.
 %
-The length cap limits this training run; it does not establish which
-sequence length is adequate for larger or more complex molecules.
+This sequence provides multiple supervised
+token positions for both conditioning branches;
+truncated sequences have no end-token target.
 %
-The final training stage used Muon for selected matrix parameters and
-AdamW for the remainder; its parameter groups and principal optimizer
-settings are summarized in \Tab{t:training-settings}.%
+The length cap limits this training run;
+it does not establish which sequence length
+is adequate for larger or more complex molecules.
+%
+The final training stage used Muon for selected matrix
+parameters and AdamW for the remainder;
+its parameter groups and principal optimizer settings
+are summarized in \Tab{t:training-settings}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
 %
 
-The exact settings
-of the evaluated checkpoint
-are summarized in
-\Tab{t:training-settings}.
+The exact settings of the evaluated
+checkpoint are summarized in \Tab{t:training-settings}.
 
 %
 
