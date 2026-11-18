@@ -813,6 +813,40 @@ out of all generation attempts, not reference molecules
 (\S\ref{s:self-recovery}).%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+\Tab{t:evaluation-per-draw} adds the stereochemistry-ignored
+measurements and the NMR-conditioned matching-draw counts. The latter
+are not called graph-conditioned reconstruction: they use measured
+peak annotations and reference-derived atom inventories rather than
+the known connectivity.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}llrr@{}}
+    \toprule
+    Panel & Molecular comparison &
+      NMR matching draws & Graph reconstruction draws \\
+    \midrule
+    \NMRexp & Stereochemistry retained & 273/1280 & 796/1280 \\
+           & Stereochemistry ignored & 370/1280 & 918/1280 \\
+    NMRBank & Stereochemistry retained & 128/1280 & 770/1280 \\
+            & Stereochemistry ignored & 131/1280 & 770/1280 \\
+    \bottomrule
+  \end{tabular}
+  \caption{%
+    Reference-matching generated sequences among all 1,280 attempts
+    per branch and panel, including duplicates, unfinished sequences
+    and parsing failures. The graph-conditioned measure additionally
+    requires the end-token by definition; all recorded matching
+    candidates in both branches happened to emit it.
+    The two branches use different conditioning information, so these
+    measurements are descriptive rather than a controlled NMR
+    ablation.
+  }
+  \label{t:evaluation-per-draw}
+\end{table}
+\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+
 \subsection{Molecular identity comparison and RDKit provenance}
 \label{app:evaluation-identity}
 
