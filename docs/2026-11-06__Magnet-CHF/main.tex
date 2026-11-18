@@ -64,21 +64,26 @@ the \NMR Hub, a shared platform for molecular-analysis methods;
 and Magnet-CHF, an \NMR-conditioned generator
 trained with \GRIMACE and offered through the Hub.
 
-Neural models already generate molecular structures
-from \IH and \IC \NMR data~\cite{Alberts-2023-TransformerNMR,Hu-2024-MultitaskNMR}.
+Computer-assisted \NMR structure elucidation combines
+spectral constraints with candidate generation
+and ranking~\cite{Aurich-2026-CASEReview}.
 %
-Other generators use \IC spectra together with
-molecular formulas and fragments~\cite{Yao-2023-CMGNet}.
+Neural generators infer structures from one-dimensional
+\IH and \IC \NMR data~\cite{Hu-2026-PushingLimits},
+including experimental peak sets with optional
+molecular-formula constraints~\cite{Yang-2026-NMRTrans}.
 %
-Chemical-shift predictors work in the complementary direction,
-from molecular structures to expected spectral features~\cite{Jin-2026-LiteratureShifts}.
+Other generators combine \IC data with molecular formulas
+and known fragments~\cite{Yao-2023-CMGNet}.
 %
-Input requirements vary across methods:
-some use peak annotations,
-others a digitized spectrum or a three-dimensional molecular structure
+Predicting chemical shifts from proposed structures
+supports peak assignment and comparison with
+experiment~\cite{Dong-2026-NMRReview}.
+%
+These methods address different tasks and require
+different inputs, so the appropriate tool depends on
+the question and available data
 (\Tab{t:platform-analyses}).
-%
-The choice of method therefore depends on the available data or ``evidence''.
 
 The \NMR Hub is intended
 to give people and agents
