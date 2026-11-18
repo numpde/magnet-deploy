@@ -1177,12 +1177,10 @@ molecules with at least one reference-matching sequence among the ten
 generation attempts. Its denominator is the number of reference molecules,
 not the number of generated sequences.
 %
-The archived comparison uses RDKit, a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
-to parse generated \SMILES into molecular structures. It adds explicit
-hydrogens before computing molecular registration hashes with
-\texttt{RegistrationHash.HashScheme}. The \texttt{ALL\_LAYERS} comparison
-retains stereochemistry; \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
+Candidate SMILES are parsed as molecular structures and compared with
+the reference using stereochemistry-sensitive and stereo-ignored
+molecular registration rules. The exact RDKit operations are specified
+in Appendix~\ref{app:evaluation-identity}.
 %
 An exact match in this report means agreement under the
 stereochemistry-sensitive comparison, not identical \SMILES strings.
