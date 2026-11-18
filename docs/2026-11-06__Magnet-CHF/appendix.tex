@@ -312,6 +312,75 @@ model.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{Package interface and writer conventions}
+\label{app:grimace-interface}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The Python distribution is named \texttt{grimace-py} and is imported as
+\texttt{grimace}. Its Rust core provides the writer runtime; RDKit supplies
+the molecular object at the Python preparation boundary. The supported
+public runtime enumerates and traverses the noncanonical random-writer
+language using \texttt{canonical=False} and \texttt{doRandom=True}.
+%
+The default \texttt{rootedAtAtom=-1} combines all permitted roots; a
+nonnegative atom index fixes the traversal root. Writer flags govern
+stereochemistry, Kekulization, explicit bonds and hydrogens, and atom maps.
+The support set is defined for the chosen settings, not for all valid
+\SMILES spellings of the molecule.%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/runtime.md\#L11-L76}
+
+The central public operations are:
+%
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}p{0.43\linewidth}p{0.51\linewidth}@{}}
+    \toprule
+    Operation & Returned information \\
+    \midrule
+    \texttt{MolToSmilesEnum} & Complete supported strings across the
+      selected root domain. \\
+    \texttt{MolToSmilesDecoder} and
+      \texttt{MolToSmilesDeterminizedDecoder} &
+      Incremental choices and successor states; the first preserves
+      writer branches, the second merges equal-text choices. \\
+    \texttt{MolToSmilesSample} & One seeded supported string and
+      the visible choices at each sampled prefix. \\
+    \bottomrule
+  \end{tabular}
+  \caption{Selected public \texttt{grimace-py} interfaces.
+    These are molecular writer operations, not the learned
+    Magnet-CHF neural decoder.}
+  \label{t:grimace-interface}
+\end{table}
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L70-L235}
+
+For example, enumeration of ethanol with implicit hydrogens and
+nonisomeric writing uses:
+\begin{quote}
+\footnotesize
+\begin{verbatim}
+from rdkit import Chem
+import grimace
+mol = Chem.MolFromSmiles("CCO")
+flags = dict(canonical=False, doRandom=True,
+             isomericSmiles=False)
+strings = sorted(grimace.MolToSmilesEnum(mol, **flags))
+\end{verbatim}
+\end{quote}
+This returns \smiles{C(C)O}, \smiles{C(O)C}, \smiles{CCO} and
+\smiles{OCC}, in sorted order, as illustrated in \Fig{f:ethanol}.
+
+For diagnostic and data-preparation use, the package also exposes
+\texttt{MolToSmilesDeviation} (the first departure from its supported
+language), exact and conservative \SMILES-token inventories, and
+\texttt{PrepareMol}/\texttt{PreparedMol} for reusable prepared molecular
+data. These inventories concern writer tokens, not the molecular atom
+inventory supplied to Magnet-CHF.%
+\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L237-L338}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Token conventions and serialization examples}
 \label{app:grimace-tokens}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
