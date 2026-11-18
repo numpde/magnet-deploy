@@ -508,10 +508,9 @@ Atom spellings, explicit bond marks, branch and ring marks, and component
 separators have writer-defined token boundaries; Appendix~\ref{app:grimace-tokens}
 specifies their individual spellings.
 %
-For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
-\mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
-%
-Concatenation recovers the \SMILES string.
+Concatenating the writer's emitted tokens recovers a \SMILES string;
+the tokenization of \smiles{C(=O)Cl} is shown in
+Appendix~\ref{app:grimace-tokens}.
 %
 A \SMILES prefix consists of the tokens already emitted; a continuation
 supplies the remaining tokens needed to complete the string.

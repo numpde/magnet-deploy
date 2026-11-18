@@ -303,3 +303,9 @@ and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
 Implicit bonds emit no token.
 %
+
+For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
+\mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
+%
+Concatenation recovers the \SMILES string.
+%
