@@ -686,14 +686,16 @@ In a separate evaluation using embedding similarity,
 the tested chemical language models did not always
 retrieve the equivalent \SMILES first~\cite[AMORE]{Ganeeva-2024-AMORE}.
 %
-A molecular string representation
-called SELFIES
+The molecular string representation SELFIES
 guarantees that decoded graphs
-satisfy its encoded valence constraints~\cite{Krenn-2020-SELFIES},
-but it has been argued
-(and we support this view)
-that this reduces the ability to express uncertainty
-\TODO{\cite{}}.
+satisfy its encoded valence constraints~\cite{Krenn-2020-SELFIES}.
+%
+However, in comparative experiments,
+disabling these constraints during decoding
+and discarding invalid outputs
+brought the distribution of generated molecules
+closer to the training distribution,
+as measured by the Fréchet ChemNet distance~\cite{Skinnider-2024-InvalidSMILES}.
 
 %
 
