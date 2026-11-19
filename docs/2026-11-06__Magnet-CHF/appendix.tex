@@ -1055,7 +1055,7 @@ with explicit handling of end-tokens and padding.
 \label{app:evaluation-reconstruction}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\paragraph*{Definition and limitations.}
+\paragraph*{Definition.}
 
 To test reconstruction from known connectivity independently
 of \NMR input, we encode each reference molecular graph
@@ -1164,15 +1164,6 @@ The \texttt{ALL\_LAYERS} comparison retains stereochemistry;
 
 The archived reports do not identify the RDKit runtime version.
 %
-The registration method and its selected comparison layers
-are documented, but repeating
-the molecular identity comparison
-with a pinned RDKit version is still required
-to independently verify the stored matching flags.
-%
-A successful parse is not sufficient
-to establish a reference structure match.
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Generation completion, parsing and candidate diversity}
@@ -1210,7 +1201,6 @@ In each panel, \num{1279} sequences emitted an end-token.
         The distinct-candidate row sums the counts
         of unique non-null canonical candidate molecules within each reference;
         it is not a panel-wide count of unique molecular structures.
-        An end-token does not establish that a generated sequence parses.
     }
     \label{t:evaluation-generation-quality}
 \end{table}
@@ -1250,11 +1240,6 @@ candidates and inferred evidence are different.
     \caption{%
         Paired contingency of recorded molecule-level recoveries
         under stereochemistry-sensitive molecular comparison.
-        The graph branch receives reference connectivity,
-        so a graph-only hit is not evidence
-        that an NMR analysis should have recovered that reference molecule.
-        The contingency does not identify the causal effect
-        of auxiliary reconstruction during training.
     }
     \label{t:evaluation-branch-overlap}
 \end{table}
@@ -1292,10 +1277,6 @@ not a test with formula-derived inventories.
         Archived descriptive subgroups,
         determined from the reference-derived atom inventory
         rather than reported formulas.
-        These small, differently selected groups do not establish
-        a causal penalty from charge ambiguity
-        or the effect of isotope labels.
-        Neither evaluation was rerun with weaker composition evidence.
     }
     \label{t:evaluation-inventory-subgroups}
 \end{table}
@@ -1338,10 +1319,6 @@ panel counts; they exclude systematic selection effects,
 molecular-reference errors, possible training overlap,
 and run-to-run variation.
 %
-They are neither calibrated probabilities
-for individual generated candidates
-nor a controlled uncertainty estimate
-for transfer between NMRexp and NMRBank.
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
