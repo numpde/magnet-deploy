@@ -1,0 +1,57 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section*{Reproducibility and availability}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The evaluated model weights, saved configuration,
+\SMILES-token inventory and numerical feature-scaling
+parameters are identified by the release manifest
+(Appendix~\ref{app:repro-checkpoint}).
+%
+The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
+%
+The source-data snapshot records dataset counts and archive checksums;
+the training journal records checkpoint ancestry,
+with some intermediate checkpoints unavailable
+(Appendix~\ref{app:repro-data-lineage}).
+
+%
+
+Two archived evaluation JSON reports are identified
+by their Git object hashes.
+%
+The Python recounter checks those identities and recalculates
+candidate and panel statistics from the recorded outcomes
+(Appendix~\ref{app:repro-reports}).
+%
+Panel-selection procedures, seeds and generation settings
+are specified in Appendix~\ref{app:evaluation-generation}.
+
+%
+
+The Magnet training and archived evaluation repositories
+and the Hub's GUI and API implementation repositories are private.
+%
+The linked sources require repository access;
+a public reproduction bundle remains to be provided.
+
+\TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, panel selections, seeds and instructions through a documented access route; validate inference and identity independently.}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\section*{Declarations}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\paragraph*{Acknowledgements}
+\TODO{Author decision: confirm non-author contributions and acknowledgements.}
+
+\paragraph*{Funding}
+\TODO{Author decision: confirm funding sources, grant numbers and funder
+roles, or state explicitly that no funding applies.}
+
+\paragraph*{Author contributions}
+\TODO{Author decision: agree contributor roles after finalizing authorship.}
+
+\paragraph*{Competing interests}
+\TODO{Author decision: obtain a competing-interests declaration from every author.}

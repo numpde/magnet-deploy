@@ -1,0 +1,268 @@
+Researchers access computational \NMR analyses
+through the Hub's browser-based GUI;
+programmatic clients use its signed HTTP API.
+%
+It is distinct from the independently developed
+NMRhub ecosystem, which connects instrument data,
+NMRbox processing resources and biomolecular
+NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
+%
+The service described here makes computational
+molecular-analysis methods available
+through provider runtimes.
+%
+One runtime may host several scientific implementations
+(Appendix~\ref{app:hub-execution}).
+%
+A Project groups analysis Jobs and uploaded files
+and controls access to analysis kinds,
+meaning types of scientific analysis.
+%
+A Job records a request for an analysis kind
+and its fixed scientific specification.
+%
+An Upload is a stored file that may be attached to a Job.
+%
+An execution attempt records a provider's work on a Job
+%
+Both access paths expose these resources.
+%
+The API manages access and work records;
+the providers perform the scientific calculations.%
+\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
+\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
+%
+\Fig{f:platform} shows both access paths
+and the provider boundary.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[
+        block/.style={
+            draw,
+            line width=0.4pt,
+            align=center,
+            font=\footnotesize,
+            minimum height=12mm,
+            inner sep=4pt,
+        },
+        client/.style={
+            block,
+            minimum width=0.42\linewidth,
+            text width=0.36\linewidth,
+        },
+        service/.style={
+            block,
+            minimum width=0.90\linewidth,
+            text width=0.84\linewidth,
+        },
+        flow/.style={->, line width=0.4pt},
+    ]
+        % The equal client boxes have a 6%-width gap and align with the
+        % outer edges of the shared 90%-width service boxes.
+        \node[client] (human) at (-0.24\linewidth, 0) {
+            \textbf{Human user}\\
+            Browser workspace
+        };
+        \node[client] (agent) at (0.24\linewidth, 0) {
+            \textbf{Agent client}\\
+            API discovery and signed requests
+        };
+
+        % Every row is 19 mm below the preceding one.
+        \node[service] (api) at (0, -19mm) {
+            \textbf{Client-facing \NMR API}\\
+            Projects, jobs, uploads, attempts and results
+        };
+        \node[service] (providers) at (0, -38mm) {
+            \textbf{Scientific provider runtimes}\\
+            Structure inference and \NMR prediction
+        };
+
+        % Separate arrows for requests (down) and responses (up).
+        % Keep the parallel paths centered below each client.
+        \coordinate (human-api) at (human.south |- api.north);
+        \coordinate (agent-api) at (agent.south |- api.north);
+        \draw[flow] ([xshift=-2mm]human.south) -- ([xshift=-2mm]human-api);
+        \draw[flow] ([xshift=2mm]human-api) -- ([xshift=2mm]human.south);
+        \draw[flow] ([xshift=-2mm]agent.south) -- ([xshift=-2mm]agent-api);
+        \draw[flow] ([xshift=2mm]agent-api) -- ([xshift=2mm]agent.south);
+        \draw[flow] ([xshift=-2mm]api.south) -- ([xshift=-2mm]providers.north);
+        \draw[flow] ([xshift=2mm]providers.north) -- ([xshift=2mm]api.south);
+    \end{tikzpicture}
+    \caption{%
+        Access to the same analysis resources
+        through the browser GUI or signed programmatic requests.
+        Provider runtimes use a separate API surface
+        for Job discovery and execution reporting.
+    }
+    \label{f:platform}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Available scientific methods}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+The provider implementations cover both directions
+of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
+%
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.12}
+    \begin{tabular}{@{}p{0.16\linewidth}p{0.40\linewidth}p{0.39\linewidth}@{}}
+        \toprule
+        Method & Scientific input & Reported output \\
+        \midrule
+        \multicolumn{3}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
+        \addlinespace[3pt]
+        NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
+        conformers & Atom-resolved \IH/\IC chemical shifts \\
+        Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
+        \IH multiplicities and candidate $J$ values \\
+        \midrule
+        \multicolumn{3}{@{}l}{\textbf{Inverse methods}: \NMR observations $\rightarrow$ molecular candidates} \\
+        \addlinespace[3pt]
+        Magnet E01 & Molecular formula and unassigned \IH peak list &
+        Candidate \SMILES ordered by provider score \\
+        Magnet-CHF (E02) & Formula or atom-count statement with unassigned
+        \IH/\IC peak lists & Candidate \SMILES ordered by provider score \\
+        NMRPeak HF & Molecular formula and \IH peak annotations &
+        Candidate \SMILES \\
+        NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
+        Candidate \SMILES \\
+        SECS & Digitized \IH intensity spectrum and molecular formula &
+        Candidate \SMILES ordered by provider score, with search evidence \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \NMR Hub scientific offerings and their input requirements.
+        G01 remains in development;
+        SECS requires digitized spectral intensities
+        rather than peak annotations.
+        For NMRPeak, HF denotes formula and proton (\IH) input,
+        while CHF additionally includes carbon-13 (\IC).
+        Magnet-CHF's service converts supplied formula information
+        into an atom inventory,
+        but the reported evaluation uses atom counts
+        by element, isotope and formal charge
+        derived from reference structures.
+        Availability depends on Project access and operating providers.
+    }
+    \label{t:platform-analyses}
+\end{table}
+
+Implementation sources and artifact-specific
+licence evidence are given in Appendix~\ref{app:hub}.
+
+%
+
+NMRNet++ predicts each supplied coordinate record separately,
+without averaging over conformers~\cite{Jin-2026-LiteratureShifts}.%
+\codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
+%
+NMRPeak can interpret free-form submission text
+in addition to structured inputs~\cite{Xu-2026-CrossModalNMR}.%
+\codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
+%
+SECS retrieves initial molecular candidates from an index
+and refines them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
+%
+Its current \NMR API offering does
+not expose every spectroscopy modality described by the original method.%
+\codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{GUI for human users}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Researchers use the browser workspace
+to select an accessible Project and analysis kind,
+review a provider's input requirements,
+and submit a Job.
+%
+They can attach files, select providers,
+and inspect the Job's execution history,
+failures and returned results.
+%
+When a result contains candidate \SMILES, the browser
+provides molecular depictions and structure-browsing tools.
+%
+Credential, file and Job controls are detailed
+in Appendix~\ref{app:hub-operations}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{API for agents}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Programmatic clients use the authenticated,
+signed HTTP API to discover operations
+and input schemas, submit Jobs,
+manage associated files and permitted providers,
+and retrieve execution attempts and results.
+%
+An operator-issued signing credential identifies the caller,
+while Project permissions determine
+which resources the caller can access.
+%
+Each Job has a fixed scientific specification.
+%
+The API resource operations and Upload
+transfer/finalization rules are described in Appendix~\ref{app:hub-operations}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Input interpretation and combined workflows}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Provider-specific instructions determine
+how submitted text and files
+become scientific model inputs.
+%
+For Magnet-CHF, \emph{input interpretation} means
+using a language model to convert submitted text
+into structured \IH/\IC peak lists
+and an atom inventory.
+%
+Unreported measurements remain marked as missing.
+%
+This conversion is neither peak-to-atom assignment
+nor molecular structure identification.
+%
+The input policy uses zero formal charge
+where no atom charge was reported;
+it does not infer the internal distribution of formal charges
+from a molecular formula.
+%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
+%
+The recovery experiments in \S\ref{s:results}
+bypassed the deployed text-interpretation step
+and used reported \NMR peak annotations
+with atom inventories constructed from the reference structures.
+
+%
+
+Different providers also return different kinds of scientific output.
+%
+The deployed Magnet-CHF provider reports
+token-derived scores for its generated candidates.
+%
+Historical candidate ordering has a separate
+scoring limitation (\S\ref{s:evaluation}).
+%
+SECS combines retrieval and refinement criteria in its scores.
+%
+Researchers and agents can submit separate analyses
+and retrieve provider results through the Hub.
+%
+A researcher or software agent may submit candidates
+from a structure-inference Job to a forward predictor
+for further examination.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
+\codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
+
+\TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}

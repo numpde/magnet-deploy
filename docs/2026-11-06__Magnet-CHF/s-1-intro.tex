@@ -1,0 +1,166 @@
+\begin{review}{protected}
+    Interpreting nuclear magnetic resonance (\NMR) data
+    can involve both proposing molecular structures
+    and predicting spectral features
+    for structures under consideration.
+    %
+    We present three components for this work:
+    the \NMR Hub, a shared platform for molecular-analysis methods;
+    \GRIMACE, a method for teaching molecular structures to generative models;
+    and
+    Magnet-CHF,
+    an \NMR-conditioned \SMILES generator
+    trained with \GRIMACE and offered through the Hub.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    Classical approaches to computational \NMR structure inference
+    include library retrieval and structure assembly
+    under explicit spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
+    %
+    A modern hybrid method combines learned spectrum--structure matching
+    with evolutionary refinement of retrieved graphs
+    to propose structures beyond the source library~\cite[SECS]{Mirza-2026-SECS}.
+    %
+    Several neural generators instead produce candidate \SMILES strings
+    directly from one-dimensional \IH/\IC spectra.
+    %
+    One is trained on simulated spectra
+    and uses no formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR};
+    others are trained on experimental peak lists
+    and accept optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
+    \cite[NMRTrans]{Yang-2026-NMRTrans},
+    \cite[PRISM]{Hoque-2026-PRISM}.
+    %
+    Another neural approach generates atomic coordinates
+    before bond assignment;
+    it requires a molecular formula
+    and is trained on experimental and simulated spectra~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
+    %
+    Neural forward predictors can estimate chemical shifts
+    from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts};
+    candidates can be ranked by agreement between
+    predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions}.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    The \NMR Hub is intended
+    to give people and agents
+    access to such analyses through a common workspace (\S\ref{s:nmr-hub}).
+    %
+    You can submit jobs, organize experimental data
+    and inspect returned results in
+    a graphical web interface
+    or through a programmatic self-describing API.
+    %
+    Separately and independently implemented
+    providers perform the scientific calculations
+    asynchronously.
+    %
+    We aim to connect as many providers as possible,
+    which means porting open source code or collaborating
+    with existing APIs,
+    subject to the applicable licenses.
+    %
+    People and agents can be analyses providers too (or in tandem, of course).
+    %
+    The Hub manages the work and records which method produced each result,
+    while each provider defines its scientific inputs and outputs.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    In cheminformatics,
+    a molecular graph is serialized as \SMILES text~\cite{Weininger-1988-SMILES}.
+    %
+    Different traversals of the same molecule usually produce different \SMILES strings,
+    and the number of possible representations grows combinatorially
+    with the size of the molecule.
+    %
+    A next-token target taken from one spelling records only one choice,
+    even when other tokens after the same partial string
+    can lead to the same molecule.
+    %
+    Frequently, machine learning models are trained
+    using the so-called \emph{canonical} form,
+    which is in fact software-dependent.
+    %
+    Instead,
+    \GRIMACE identifies all reasonable alternatives
+    so they can be used together as a training target~\cite{Andreev-2025-NMRTransformers}.
+    %
+    The Rust-backed Python package \texttt{grimace-py}~\cite{RA-2026-GrimacePy}
+    takes a molecule and serialization settings
+    to determine the reasonable next tokens
+    that serialize the molecule into a \SMILES string,
+    \emph{without} first enumerating or sampling complete strings
+    (\S\ref{s:grimace}).
+    %
+    Each choice leaves at least one way
+    to complete (or ``terminate'') the \SMILES.
+    %
+    Supervision with \GRIMACE is akin to distillation,
+    in that
+    the next-token target in each decoding step
+    is a distribution of a handful of tokens.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    Magnet-CHF
+    is a model trained by applying
+    \GRIMACE next-token teacher-forced supervision
+    to molecular \SMILES generation
+    from
+    experimental \IH and \IC \NMR peak lists
+    with an atom inventory (\S\ref{s:magnet-chf}).
+    %
+    The peaks are unassigned,
+    meaning
+    the model is not told which atoms produced which signal.
+    %
+    The atom inventory counts atoms by element,
+    isotope and formal charge.
+    For example, nitrogen atoms with formal charges 0 and +1
+    are counted separately.
+    A molecular formula and net charge do not generally
+    determine this breakdown.
+    %
+    During training, an \NMR-conditioned branch
+    and
+    a branch that reconstructs known molecules from their graphs
+    \emph{share a decoder},
+    the final part of the model that autoregressively chooses
+    which token to write next.
+    %
+    Naturally,
+    \NMR-conditioned generation at inference time
+    uses peaks and atom inventory
+    without the reference molecule.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    The model was trained on a subsect of the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
+    (\S\ref{s:nmr}, \S\ref{s:training}).
+    %
+    We evaluated it on two selected panels of held-out molecules.
+    %
+    Within ten generation attempts per molecule,
+    the \NMR-conditioned branch recovered
+    at least one stereochemistry-sensitive match
+    about \SI{50.0}{\percent} of the time
+    from the \NMRexp test partition,
+    and
+    about \SI{25.8}{\percent} of the time
+    from the external NMRBank dataset~\cite{Wang-2025-NMRExtractor}
+    \emph{excluding} any \NMRexp molecules
+    (\S\ref{s:results}, \S\ref{s:evaluation}).
+\end{review}
