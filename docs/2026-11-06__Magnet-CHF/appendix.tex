@@ -497,31 +497,19 @@ as the following sequence of tokens:
 \label{app:grimace-continuations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-In the conceptual \GRIMACE continuation graph,
-states with identical sets
-of remaining token sequences
-can share the same continuation subgraph;
-agreement on the next token alone is insufficient.
-%
-The graph describes serialization states
-and possible suffixes, rather than an explicitly
-materialized list of complete strings.
+Matching next-token text does not establish equivalent
+serialization states: their sets of remaining token sequences
+must also agree before they can share a continuation subgraph.
 
 %
 
 \TODO{cf. above; this needs to be explained with care in the main, here probably no need to rehash}
-At a prefix, distinct serialization choices may emit identical token text.
+With all starting atoms included for ethanol,
+\texttt{MolToSmilesDecoder} exposes
+\smiles{C}, \smiles{C} and \smiles{O} as first-token choices.
 %
-\texttt{MolToSmilesDecoder} retains those choices.
-%
-\texttt{MolToSmilesDeterminizedDecoder} combines identical
-next-token texts while preserving their continuations.
-%
-For the all-roots ethanol example,
-the branch-preserving first choices have texts
-\smiles{C}, \smiles{C}, \smiles{O};
-the determinized interface exposes \smiles{C}
-and \smiles{O}, with local branch counts two and one.
+\texttt{MolToSmilesDeterminizedDecoder} instead exposes
+\smiles{C} and \smiles{O}, with local branch counts two and one.
 %
 A branch count is neither the number of complete
 serializations after that token nor its probability
