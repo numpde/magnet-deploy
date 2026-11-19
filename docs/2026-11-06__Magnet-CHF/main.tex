@@ -509,9 +509,6 @@ of that molecule.
 Its incremental interface derives these choices directly
 from the molecular graph.
 %
-Neither operation requires \NMR measurements
-or a neural decoder.
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Serializations of a molecule}
@@ -655,9 +652,6 @@ without losing their possible continuations.%
 Conceptually, \GRIMACE represents
 complete \SMILES serializations as token-labelled paths
 through a continuation graph.
-%
-Its states describe serialization progress,
-not molecular atoms.
 %
 States with the same remaining token sequences
 can share a continuation subgraph.
@@ -823,8 +817,6 @@ Thus, the supervision covers all allowed
 next tokens at sampled prefixes,
 not every possible prefix or every complete \SMILES string.
 %
-The neural decoder's predictions
-do not select those training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
 
 %
