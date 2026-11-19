@@ -140,6 +140,10 @@ the ethanol serialization still needs \smiles{O}.%
 %
 
 \TODO{this is IMPORTANT and should be re-written with great care}
+For a fixed molecule and serialization settings,
+the continuation graph represents complete \SMILES serializations
+as token-labelled paths from an initial state to a terminal state.
+%
 From a given serialization state,
 distinct choices can emit the same next-token text
 yet lead to states with different possible continuations.
@@ -158,32 +162,30 @@ This is \emph{nondeterminism} in finite-automaton terminology~%
 
 The determinized interface,
 \texttt{MolToSmilesDeterminizedDecoder},
-carries a set of serialization states
-consistent with the emitted prefix.
+represents all serialization states
+consistent with the emitted prefix as one combined state.
 %
 It presents each possible next-token text once.
 %
 Selecting a token gathers all successors reached
 by emitting it from any state in that set.
 %
-The gathered states form one combined successor,
-from which a token remains possible
-if at least one of them can emit it.
+The gathered states form one combined successor.
+%
+At the following step, a token is possible
+if at least one of these states can emit it.
 %
 This is the \emph{subset construction}
 for automaton determinization~%
 \cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
 [\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
 %
-For a fixed molecule and serialization settings,
-both interfaces produce the same set of complete \SMILES strings.%
+Both interfaces therefore produce the same set
+of complete \SMILES strings for the molecule and settings.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
 
 %
 
-Conceptually, complete \SMILES serializations
-are token-labelled paths through a continuation graph.
-%
 \GRIMACE computes the next choices as serialization proceeds,
 without constructing the complete graph.
 %
