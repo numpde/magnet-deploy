@@ -1985,29 +1985,13 @@ rather than structure inference from \NMR peaks.
 
 %
 
-The \NMR-conditioned evaluations used atom inventories
-constructed from reference structures,
-with counts by element,
-isotope and formal charge (\S\ref{s:nmr}),
-not merely a molecular formula.
+The deployed text interpreter does not infer
+unreported atomic formal charges,
+whereas the experiments used inventories derived
+from reference structures (\S\ref{s:nmr}).
 %
-Atom inventories containing atoms
-with nonzero formal charges occur in 8/128 \NMRexp
-and 10/128 NMRBank reference molecules,
-including charge-separated structures.
-%
-The deployed text interpreter does
-not infer unreported atomic formal charges.
-%
-We have not measured the effect of this input difference
-on recovery; the descriptive charged-reference and isotope counts
-are in \Tab{t:evaluation-inventory-subgroups}.
-%
-The external NMRBank panel has different eligibility criteria,
-so the difference in recovery cannot be attributed solely to the source dataset.
-%
-We have not measured possible training--test overlap
-under a molecular comparison that ignores stereochemistry (\S\ref{s:evaluation}).
+The effect of this input difference on recovery
+has not been measured (\Tab{t:evaluation-inventory-subgroups}).
 
 %
 
