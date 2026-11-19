@@ -1346,8 +1346,6 @@ the saved configuration packaged with the checkpoint,
 the \texttt{grimace-py} v0.1.10 token inventory
 and the saved numerical feature-scaling parameters.
 %
-These are release artifacts, not a complete
-record of the historical training schedule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1362,10 +1360,8 @@ to \texttt{numpde/grimace-py} source revision
 \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
 which declares version 0.1.18.
 %
-This identifies the package implementation
-whose molecular serialization behavior is described;
-it is not the software-version record
-of the historical Magnet-CHF training campaign.%
+This revision identifies the package implementation
+whose molecular serialization behavior is described.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 
 %
@@ -1375,10 +1371,6 @@ The evaluated checkpoint's release manifest instead
 identifies an inventory of \GRIMACE tokens produced
 under \texttt{grimace-py} v0.1.10, as stated above.
 %
-A token inventory fixes vocabulary coverage for that artifact;
-it does not establish the runtime version used
-in every training stage or show that the current
-package reproduces the historical model results.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L165-L183}
 
 %
@@ -1388,9 +1380,6 @@ under PolyForm Noncommercial 1.0.0;
 commercial use requires separate permission
 from its author.
 %
-The availability of its public source
-does not make the privately archived Magnet-CHF checkpoint
-and training artifacts independently reproducible.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/README.md\#L108-L113}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1403,16 +1392,10 @@ The dataset summary accompanying
 \Tab{t:nmrexp-source} includes example records
 and the configuration used to obtain the source counts.
 %
-The examples were selected in file order
-to illustrate the record format,
-not to represent the distribution of compounds.
-%
 A manifest gives SHA-256 checksums for the original
 \nolinkurl{NMRexp_10to24_1_1004.parquet},
 the grouped dataset and the summary files.
 %
-The saved settings describe this dataset inspection,
-not the historical training run.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
 %
 The training journal records the checkpoint ancestry.
