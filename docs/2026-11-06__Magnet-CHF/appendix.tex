@@ -127,6 +127,8 @@ and returned results, including failure details.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
 
+%
+
 Researchers can inspect results as text
 or formatted JSON and download their original bytes.
 %
@@ -156,6 +158,8 @@ analysis kinds and provider offerings;
 read Project usage; create and inspect Jobs;
 and read execution attempts and analysis results.%
 \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
+
+%
 
 A new Job specifies a Project, an analysis kind,
 a scientific \texttt{specification},
@@ -222,6 +226,8 @@ and execution-lifecycle control.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L101-L156}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_process.py\#L239-L263}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/models/e_02_ch_nmrexp/runner/serving_worker.py\#L1-L29}
+
+%
 
 For a selected Job, the provider checks its implementation
 and the bound input, then establishes
@@ -519,6 +525,8 @@ and the component separator \tokenbox{\smiles{.}} are separate tokens.
 %
 Implicit bonds emit no token.
 
+%
+
 For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
@@ -539,6 +547,8 @@ agreement on the next token alone is insufficient.
 The graph describes serialization states
 and possible suffixes, rather than an explicitly
 materialized list of complete strings.
+
+%
 
 At a prefix, different writer branches may emit the same token text.
 %
@@ -563,6 +573,8 @@ under RDKit's randomized writer.%
 The earlier package wrapper is retained
 as separately pinned implementation evidence.%
 \codelink{https://github.com/numpde/grimace-py/blob/e3278d6efca910836bc44ea4fd9c82bac9b1c51a/python/grimace/_runtime.py\#L574-L615}
+
+%
 
 The current package distinguishes molecular equivalence
 from exact RDKit writer parity:
@@ -705,6 +717,8 @@ Its layer and head configuration
 is given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
 
+%
+
 We project and root-mean-square-normalize the slot features,
 then subtract the scaled mean over all slots of that molecule.
 %
@@ -739,12 +753,16 @@ Cross-attention reads conditioning vectors
 derived from the selected encoder branch.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
 
+%
+
 Two attention-pooling modules read the same
 encoder matrix of learned atom or slot vectors.
 %
 Each produces a fixed-size conditioning set,
 with dimensions given in \Tab{t:architecture-config}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
+
+%
 
 The decoder reuses one conditioning set unchanged at every layer.
 %
@@ -755,6 +773,8 @@ the corresponding decoder layer.
 Each decoder layer receives both sets from one encoder branch,
 not a mixture of molecular-graph and \NMR representations.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245}%
+
+%
 
 The output projection uses the token-embedding matrix to score
 the configured vocabulary, including sequence markers.
@@ -796,6 +816,8 @@ and successful molecular-structure preprocessing.
 Thus, \SI{20}{\percent} and \SI{50}{\percent} refer
 to the training partition before those filters,
 not to fractions of the eligible population.
+
+%
 
 Each resumed training stage started
 from the preceding model weights with a new optimizer.
@@ -1071,6 +1093,8 @@ The source-row screening and archive identifiers
 are preserved here rather than treated
 as equivalent sampling designs.
 
+%
+
 Of \num{1027} examined records, 128 met these criteria.
 %
 The source ZIP had SHA-256 \texttt{7a8877d6\ldots37264};
@@ -1161,6 +1185,8 @@ This version-specific investigation is not proof of the exact
 dependency environment that produced the archived runs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
+%
+
 The separately implemented deployed provider scores candidates
 from model logits after output-vocabulary masking,
 with explicit handling of end-tokens and padding.
@@ -1203,6 +1229,8 @@ reconstructed as \smiles{OCC} is a success.
 We report comparisons retaining
 and ignoring stereochemistry separately.
 
+%
+
 This per-draw rate describes reconstruction
 for the specified evaluation molecules and decoding settings.
 %
@@ -1244,6 +1272,8 @@ parsed successfully and matched the reference,
 out of all generation attempts,
 not reference molecules (\S\ref{s:self-recovery}).%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+
+%
 
 \Tab{t:evaluation-per-draw} adds
 the stereochemistry-ignored measurements
@@ -1300,6 +1330,8 @@ with \texttt{RegistrationHash.HashScheme}.
 The \texttt{ALL\_LAYERS} comparison retains stereochemistry;
 \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
+
+%
 
 The archived reports do not identify the RDKit runtime version.
 %
@@ -1467,6 +1499,8 @@ and \SIrange{18.99}{33.99}{\percent} for NMRBank
 %
 The main-text intervals round to one decimal place.
 
+%
+
 The unit is the reference molecule,
 not one of the 1,280 generated sequences.
 %
@@ -1528,6 +1562,8 @@ it is not the software-version record
 of the historical Magnet-CHF training campaign.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 
+%
+
 The evaluated checkpoint's release manifest instead
 identifies an inventory of \GRIMACE writer tokens produced
 under \texttt{grimace-py} v0.1.10, as stated above.
@@ -1537,6 +1573,8 @@ it does not establish the runtime version used
 in every training stage or show that the current
 package reproduces the historical model results.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L165-L183}
+
+%
 
 The inspected \texttt{grimace-py} source is distributed
 under PolyForm Noncommercial 1.0.0;
