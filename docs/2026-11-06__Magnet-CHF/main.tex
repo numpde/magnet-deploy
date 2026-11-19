@@ -113,9 +113,10 @@ asynchronously.
 %
 We aim to connect as many providers as possible,
 which means porting open source code or collaborating
-with closed-source APIs.
+with existing APIs,
+subject to the applicable licenses.
 %
-People and agents can be providers too (or in tandem, of course).
+People and agents can be analyses providers too (or in tandem, of course).
 %
 The Hub manages the work and records which method produced each result,
 while each provider defines its scientific inputs and outputs.
@@ -131,28 +132,32 @@ even when other tokens after the same partial string
 can lead to the same molecule.
 %
 Frequently, machine learning models are trained
-using the so-called canonical form.
+using the so-called \emph{canonical} form,
+which is in fact software-dependent.
 %
 Instead,
 \GRIMACE identifies all reasonable alternatives
-so they can be used together as a training target.
+so they can be used together as a training target~\cite{Andreev-2025-NMRTransformers}.
 %
-The Rust-backed Python package \texttt{grimace-py}
+The Rust-backed Python package \texttt{grimace-py}~\cite{RA-2026-GrimacePy}
 finds the next-token choices
 within reasonable writing rules
-directly from the underlying molecular graph (\S\ref{s:grimace}).
+directly from the underlying molecular graph,
+without first enumerating or sampling complete strings (\S\ref{s:grimace}).
 %
 Each choice leaves at least one way
-to complete (or ``terminate'') the string as the reference molecule.
+to complete (or ``terminate'') the \SMILES.
 %
-Earlier \GRIMACE work already trained models
-on distributions over alternative next tokens~\cite{Andreev-2025-NMRTransformers};
-the implementation presented here derives the choices efficiently,
-without first enumerating or sampling complete strings~\cite{RA-2026-GrimacePy}.
+Supervision with \GRIMACE is akin to distillation,
+in that
+the next-token target in each decoding step
+is a distribution of a handful of tokens.
 
 %
 
-Magnet-CHF applies \GRIMACE supervision
+Magnet-CHF
+is a model trained by applying
+\GRIMACE next-token teacher-forced supervision
 to molecular \SMILES generation
 from
 experimental \IH and \IC \NMR peak lists
@@ -168,15 +173,13 @@ The atom inventory specifies counts by element, isotope and formal charge.
 During training, an \NMR-conditioned branch
 and
 a branch that reconstructs known molecules from their graphs
-\emph{share} a decoder,
-the final of the model that autoregressively predicts
-which \SMILES token to write next.
-%
-Both use \GRIMACE,
-\ie next-token \emph{distributions} as a target in each decoding step.
+\emph{share a decoder},
+the final part of the model that autoregressively chooses
+which token to write next.
 %
 Naturally,
-\NMR-conditioned generation uses peaks and atom inventory
+\NMR-conditioned generation at inference time
+uses peaks and atom inventory
 without the reference molecule.
 
 %
@@ -184,18 +187,18 @@ without the reference molecule.
 The model was trained on a subsect of the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
 (\S\ref{s:nmr}, \S\ref{s:training}).
 %
-We evaluated it on two selected panels of 128 held-out molecules.
+We evaluated it on two selected panels of held-out molecules.
 %
 Within ten generation attempts per molecule,
 the \NMR-conditioned branch recovered
-at least one reference-matching structure
+at least one stereochemistry-sensitive match
 about \SI{50.0}{\percent} of the time
 from the \NMRexp test partition,
 and
 about \SI{25.8}{\percent} of the time
 from the external NMRBank dataset~\cite{Wang-2025-NMRExtractor}
-\emph{excluding} any \NMRexp molecules,
-under stereochemistry-sensitive comparison (\S\ref{s:results}, \S\ref{s:evaluation}).
+\emph{excluding} any \NMRexp molecules
+(\S\ref{s:results}, \S\ref{s:evaluation}).
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
