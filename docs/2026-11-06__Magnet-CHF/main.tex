@@ -230,10 +230,8 @@ The service described here makes computational
 molecular-analysis methods available
 through provider runtimes.
 %
-One runtime may host several scientific implementations;
-sharing its execution machinery neither makes
-their outputs interchangeable nor establishes
-statistically independent predictions (Appendix~\ref{app:hub-execution}).
+One runtime may host several scientific implementations
+(Appendix~\ref{app:hub-execution}).
 %
 A Project groups analysis Jobs and uploaded files
 and controls access to analysis kinds,
@@ -316,8 +314,6 @@ and the provider boundary.
         through the browser GUI or signed programmatic requests.
         Provider runtimes use a separate API surface
         for Job discovery and execution reporting.
-        One runtime may host several scientific implementations;
-        the API itself does not run their models.
     }
     \label{f:platform}
 \end{figure}
@@ -372,9 +368,6 @@ of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
         by element, isotope and formal charge
         derived from reference structures.
         Availability depends on Project access and operating providers.
-        Listing a method does not establish
-        equivalent scientific validation, calibrated candidate scores
-        or permission to redistribute its artifacts.
     }
     \label{t:platform-analyses}
 \end{table}
@@ -437,10 +430,6 @@ while Project permissions determine
 which resources the caller can access.
 %
 Each Job has a fixed scientific specification.
-%
-A provider result accepted by the API
-is not an independent verification of molecular identity
-or scientific correctness.
 %
 The API resource operations and Upload
 transfer/finalization rules are described in Appendix~\ref{app:hub-operations}.
