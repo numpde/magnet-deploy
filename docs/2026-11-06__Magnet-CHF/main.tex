@@ -701,15 +701,18 @@ as measured by the Fréchet ChemNet distance~\cite{Skinnider-2024-InvalidSMILES}
 
 The original \GRIMACE construction collected
 sampled randomized \SMILES in a prefix tree
-and merged identical suffix subgraphs~ \cite{Andreev-2025-NMRTransformers}.
+and merged identical suffix subgraphs~%
+\cite[\TODO{sec}]{Andreev-2025-NMRTransformers}.
 %
-It already used per-prefix distributions
+It used next-token distributions
+weighted by the number of possible continuations
 for neural supervision.
 %
-In contrast, \texttt{grimace-py} derives
+In contrast, \texttt{grimace-py} that we use here derives
 supported choices and successor states directly
 from the molecule as the writer advances,
-without first enumerating completed serializations~\cite{RA-2026-GrimacePy}.
+without first enumerating serializations~\cite{RA-2026-GrimacePy},
+but also not counting them and using uniform token weights instead.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
