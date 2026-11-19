@@ -872,8 +872,6 @@ The target probability $q(t\mid M,p)$ equals
 $1/|A(M,p)|$ for $t\in A(M,p)$ and zero
 for other vocabulary tokens.
 %
-This equal-token policy is a model-training choice,
-not an intrinsic probability assigned by \GRIMACE.
 \TODO{its benefit for molecular recovery has not been isolated}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
 
@@ -897,21 +895,10 @@ do not select those training prefixes.%
 
 %
 
-For ethanol (\Fig{f:ethanol}), three of the four
-supported strings start with \tokenbox{\smiles{C}}
-and one with \tokenbox{\smiles{O}}.
-%
-Uniform sampling of complete strings would
-give initial probabilities $3/4$ and $1/4$,
-whereas equal probabilities over the two distinct next tokens
-give $1/2$ each.
-%
-After \tokenbox{\smiles{C}}, the next tokens are
-\tokenbox{\smiles{(}} and \tokenbox{\smiles{C}},
-again with equal target probability.
-%
-Equal next-token probabilities therefore do
-not make complete strings equally likely.
+Uniform next-token sampling does not produce a uniform
+distribution over complete \SMILES strings:
+the possible continuations differ after each choice
+(\Fig{f:ethanol}).
 
 \begin{figure}[htbp]
     \centering
