@@ -470,6 +470,9 @@ The central public operations are:
         equal-text choices. \\
         \texttt{MolToSmilesSample} & One seeded supported string and
         the visible choices at each sampled prefix. \\
+        \texttt{MolToSmilesDeviation} & First departure of a candidate from
+        the reference support, with the accepted prefix and permitted
+        next tokens; incomplete candidates are identified separately. \\
         \bottomrule
     \end{tabular}
     \caption{Selected public \texttt{grimace-py} interfaces.
@@ -477,28 +480,15 @@ The central public operations are:
         not the learned Magnet-CHF neural decoder.}
     \label{t:grimace-interface}
 \end{table}
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L70-L235}
+\codelink{https://numpde.github.io/grimace-py/api/python.html}
 
-For example, enumeration of ethanol
-with implicit hydrogens and nonisomeric writing uses:
-\begingroup
-\footnotesize
-\begin{verbatim}
-from rdkit import Chem
-import grimace
-mol = Chem.MolFromSmiles("CCO")
-flags = dict(canonical=False, doRandom=True,
-             isomericSmiles=False)
-strings = sorted(grimace.MolToSmilesEnum(mol, **flags))
-\end{verbatim}
-\endgroup
-This returns \smiles{C(C)O}, \smiles{C(O)C},
-\smiles{CCO} and \smiles{OCC}, in sorted order,
-as illustrated in \Fig{f:ethanol}.
+Listing~\ref{l:grimace-walk} provides a complete Python example
+of incremental sampling for the ethanol support
+shown in \Fig{f:ethanol}.
 
-For diagnostic and data-preparation use,
-the package also exposes \texttt{MolToSmilesDeviation}
-(the first departure from its supported language),
+%
+
+For data preparation, the package also exposes
 exact and conservative \SMILES-token inventories,
 and \texttt{PrepareMol}/\texttt{PreparedMol}
 for reusable prepared molecular data.
