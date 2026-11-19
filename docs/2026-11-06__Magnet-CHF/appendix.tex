@@ -780,17 +780,6 @@ are given in \Tab{t:training-cohorts}.%
 These are per-epoch counts, not the total number
 of distinct molecules seen across all training stages.
 
-
-For comparison of the recorded training stages,
-\Tab{t:training-cohorts} reports molecular examples
-emitted during the first full-population epoch
-and the final fixed-subset run.
-%
-These are distinct supervised molecular examples
-per epoch after the reported preprocessing steps,
-not unique molecules encountered
-over the checkpoint's entire history.
-
 \begin{table}[htbp]
     \centering
     \small
@@ -1030,8 +1019,6 @@ as equivalent sampling designs.
 
 %
 
-Of \num{1027} examined records, 128 met these criteria.
-%
 The source ZIP had SHA-256 \texttt{7a8877d6\ldots37264};
 the retained full digest and source-row
 selection checksum identify the material used.%
