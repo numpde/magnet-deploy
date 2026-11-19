@@ -66,25 +66,28 @@ Magnet-CHF,
 an \NMR-conditioned \SMILES generator
 trained with \GRIMACE and offered through the Hub.
 
-Computer-assisted \NMR structure inference combines
-spectral constraints with candidate generation
-and ranking~\cite{Aurich-2026-CASEReview}.
+Unassigned \IH/\IC \NMR data can be consistent
+with several structures, even when the molecular
+formula is known~\cite{Aurich-2026-CASEReview}.
 %
-Recent
-neural generators infer structures from one-dimensional
-\IH and \IC \NMR data~\cite{Hu-2026-PushingLimits},
-including experimental peak sets with optional
-molecular-formula constraints~\cite{Yang-2026-NMRTrans,Hoque-2026-PRISM}.
+Computer-assisted elucidation assembles structures
+under spectroscopic constraints or retrieves library candidates;
+predicted chemical shifts help compare candidates
+with experiment~\cite{Aurich-2026-CASEReview,Dong-2026-NMRReview}.
 %
-Other generators combine \IC data with molecular formulas
-and known fragments~\cite{Yao-2023-CMGNet}.
+Neural generators learn to propose structures directly from spectra;
+like assembly methods, they can search beyond fixed libraries~\cite{Hu-2024-MultitaskNMR}.
 %
-Predicting chemical shifts from proposed structures
-supports peak assignment and comparison with
-experiment~\cite{Dong-2026-NMRReview}.
+A model trained on simulated spectra required no formula input
+but achieved lower recovery accuracy on experimental
+than simulated spectra~\cite{Hu-2024-MultitaskNMR}.
 %
-\Tab{t:platform-analyses} summarizes the inputs
-and outputs of the Hub's integrated methods.
+NMRTrans and PRISM learn from experimental peak lists
+and accept optional formula input~\cite{Yang-2026-NMRTrans,Hoque-2026-PRISM}.
+%
+Library coverage limits retrieval, while experimental data quality
+and errors in predicted shifts can hinder discrimination
+among candidates~\cite{Aurich-2026-CASEReview,Dong-2026-NMRReview}.
 
 The \NMR Hub is intended
 to give people and agents
