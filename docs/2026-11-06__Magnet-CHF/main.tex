@@ -630,7 +630,9 @@ Among the package's capabilities, four main applications
 for a reference molecule and fixed writer settings are:
 
 \begin{enumerate}
-    \item \textbf{Enumerating supported strings.}
+    \item
+
+    Enumerating supported strings.
     \texttt{MolToSmilesEnum} yields every complete
     \SMILES string in the configured support.
     %
@@ -640,7 +642,9 @@ for a reference molecule and fixed writer settings are:
     \smiles{C(O)C} and \smiles{OCC}.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
 
-    \item \textbf{Continuing a prefix.}
+    \item
+
+    Continuing a prefix.
     \texttt{MolToSmilesDeterminizedDecoder} exposes
     the distinct next-token texts that still permit
     a supported completion, together with their successor states.
@@ -649,7 +653,9 @@ for a reference molecule and fixed writer settings are:
     the choices are \smiles{(} and \smiles{C}.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
-    \item \textbf{Sampling paths with their alternatives.}
+    \item
+
+    Sampling paths with their alternatives.
     \texttt{MolToSmilesSample} draws one complete string
     and records all visible next-token choices
     at each visited prefix.
@@ -659,7 +665,9 @@ for a reference molecule and fixed writer settings are:
     while the sampled token selects the next prefix.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
 
-    \item \textbf{Diagnosing a candidate.}
+    \item
+
+    Diagnosing a candidate.
     \texttt{MolToSmilesDeviation} locates the first place
     where a proposed string leaves the reference molecule's
     supported serialization language.
