@@ -850,7 +850,7 @@ for the supplied molecule.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \GRIMACE determines which next-token texts
-have supported completions;
+can lead to complete serializations;
 it does not prescribe their probabilities.
 %
 Earlier \GRIMACE training normalized sampled outgoing-edge counts
@@ -862,8 +862,8 @@ into per-prefix target distributions.%
 For the evaluated Magnet-CHF checkpoint,
 we instead assign equal probability
 to each \emph{distinct allowed next-token text},
-without weighting by writer-branch counts
-or numbers of possible suffixes.
+without weighting by the number of serialization choices
+or complete strings.
 %
 For a reference molecule $M$ and nonterminal prefix $p$,
 let $A(M,p)$ be the possible distinct next-token texts.
@@ -947,8 +947,10 @@ not make complete strings equally likely.
     \label{f:ethanol}
 \end{figure}
 
-During training, the reference molecular graph supplies
-the writer's allowed next tokens.
+\TODO{this is rubbish; revisit:}
+During training, \GRIMACE uses the reference molecular graph
+to determine the next tokens from which
+a complete serialization of that molecule remains possible.
 %
 At inference, the neural decoder instead predicts probabilities
 from its generated \SMILES prefix,
@@ -1433,9 +1435,10 @@ and does not guarantee a chemically valid continuation
 \subsubsection{GRIMACE-supervised objective}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF maps token strings to fixed integer IDs
+Magnet-CHF maps \GRIMACE token strings to fixed integer IDs
 and adds sequence markers, including the end-token,
-separately from the \GRIMACE writer's \SMILES tokens.%
+separately from the tokens emitted when serializing
+the reference molecule.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
 %
@@ -1600,12 +1603,15 @@ for larger molecules.
 \subsubsection{Candidate generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Inference combines encoded peak annotations
-with the supplied atom inventory
-and generates \SMILES autoregressively,
-without teacher forcing: each sampled
-token extends the generated prefix used
-for the next prediction.
+\TODO{not clear:}
+In Magnet-CHF, the neural decoder auto-regressively
+predicts tokens from learned representations.
+%
+During inference, those representations come from
+\NMR peak annotations and a supplied atom inventory.
+%
+Each sampled token extends the \SMILES prefix
+used for the next prediction, without teacher forcing.
 %
 Generation starts with the beginning marker.
 %
@@ -1619,8 +1625,8 @@ Completion, successful parsing and reference matching are recorded separately.%
 %
 The output-vocabulary restriction
 is independent of the molecule and \SMILES prefix;
-it does not enforce the reference-specific choices
-allowed by the \GRIMACE writer.%
+it does not impose the next-token choices
+that \GRIMACE derives from a known reference graph.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 %
 Neither the output-vocabulary restriction
@@ -1630,7 +1636,7 @@ successful \SMILES parsing or agreement with the atom inventory.
 Chemically constrained generation
 would have to use the evidence available
 for an unknown structure,
-not the reference-specific \GRIMACE writer.
+not serialization choices derived from a known reference graph.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
