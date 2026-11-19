@@ -51,6 +51,24 @@
 \usepackage{marginnote}
 \usepackage{xurl}
 
+% ---------- Python listings (from protein-pharm) ----------
+\usepackage{listings}
+\lstdefinestyle{python}{
+    language=Python,
+    basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{orange},
+    showstringspaces=false,
+    keepspaces=true,
+    columns=fullflexible,
+    upquote=true,
+    breaklines=true,
+    frame=none,
+    tabsize=2,
+    captionpos=b
+}
+
 % A light frame encloses figure/table + caption (protein-pharm convention).
 \definecolor{frameGrey}{gray}{0.95}
 \DeclareColorBox{greyframe}{\fcolorbox{frameGrey}{white}}
@@ -101,7 +119,7 @@
 
 % The short-paper template omits the thesis-only title page, logos, emoji font,
 % manual figure/table counter synchronization, global display-math redefinition,
-% and unused listings/PDF-layer dependencies from the source manuscript.
+% and unused PDF-layer dependencies from the source manuscript.
 % ---------- Distinctive but small editorial conveniences ----------
 \pagestyle{fancy}
 \fancyhf{}

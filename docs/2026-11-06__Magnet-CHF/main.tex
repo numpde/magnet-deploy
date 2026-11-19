@@ -717,6 +717,9 @@ the entire word graph before exposing the next choices.
 The state-equivalence criterion and the two
 choice views are detailed in Appendix~\ref{app:grimace-continuations}.
 %
+Listing~\ref{l:grimace-walk} follows a randomly chosen sequence
+of permitted tokens until the writer reaches a terminal state.
+%
 Token inventories and reusable prepared molecules
 support data preparation and repeated use;
 these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
@@ -765,6 +768,59 @@ Here, we use \texttt{grimace-py} to obtain
 supported next-token choices and successor states
 directly from the molecular graph as the writer advances,
 without first enumerating complete strings~\cite{RA-2026-GrimacePy}.
+
+\clearpage
+
+\begin{lstlisting}[
+    style=python,
+    basicstyle=\ttfamily\small,
+    caption={A random token walk for ethanol.
+        Each iteration prints the current prefix, its permitted next tokens
+        and the selected token, then enters the selected successor state.},
+    label={l:grimace-walk}
+]
+import random
+
+from rdkit import Chem
+import grimace
+
+mol = Chem.MolFromSmiles("CCO")
+writer_options = dict(
+    rootedAtAtom=-1,
+    canonical=False,
+    doRandom=True,
+    isomericSmiles=False,
+)
+
+decoder = grimace.MolToSmilesDeterminizedDecoder(
+    mol,
+    **writer_options,
+)
+rng = random.Random(17)
+
+# Choose uniformly among the distinct permitted next tokens.
+while not decoder.is_terminal:
+    choices = decoder.next_choices
+    tokens = sorted(choice.text for choice in choices)
+    selected_choice = rng.choice(choices)
+
+    print("prefix:", repr(decoder.prefix))
+    print("choices:", tokens)
+    print("selected:", selected_choice.text)
+    decoder = selected_choice.next_state
+
+print("terminal:", decoder.is_terminal)
+print("SMILES:", decoder.prefix)
+\end{lstlisting}
+
+The determinized interface presents each next-token text once,
+so the loop samples uniformly among those texts.
+%
+The terminal prefix is a complete supported \SMILES string
+for the supplied molecule.%
+\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
+
+\clearpage
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
