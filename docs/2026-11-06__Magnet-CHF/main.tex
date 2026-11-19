@@ -458,48 +458,31 @@ where no atom charge was reported;
 it does not infer the internal distribution of formal charges
 from a molecular formula.
 %
-This is a provisional interpretation rule,
-not evidence that a charge assignment is chemically correct.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
 The recovery experiments in \S\ref{s:results}
 bypassed the deployed text-interpretation step
 and used reported \NMR peak annotations
-with atom inventories constructed from the reference structures;
-they therefore do not measure end-to-end service accuracy.
+with atom inventories constructed from the reference structures.
 
 %
 
 Different providers also return different kinds of scientific output.
 %
 The deployed Magnet-CHF provider reports
-token-derived scores for its generated candidates,
-but these are not calibrated probabilities of chemical correctness.
+token-derived scores for its generated candidates.
 %
 Historical candidate ordering has a separate
 scoring limitation (\S\ref{s:evaluation}).
 %
 SECS combines retrieval and refinement criteria in its scores.
 %
-We therefore cannot interpret scores
-from different workflows as comparable confidence values.
-%
 Researchers and agents can submit separate analyses
 and retrieve provider results through the Hub.
 %
-Combining those outputs into a scientific conclusion
-would additionally require preserving input provenance,
-reconciling the methods' input requirements
-and score definitions, and accounting
-for unresolved ambiguities.
-%
-The Hub does not implement or validate
-that combination.
-%
 A researcher or software agent may submit candidates
 from a structure-inference Job to a forward predictor
-for further examination,
-but this does not establish the candidates' chemical identity.%
+for further examination.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
