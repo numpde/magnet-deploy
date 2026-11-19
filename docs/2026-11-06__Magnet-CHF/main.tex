@@ -68,34 +68,32 @@ trained with \GRIMACE and offered through the Hub.
 
 %
 
-Computational approaches to \NMR structure inference
-include assembling structures under spectroscopic constraints
-and retrieving candidates from molecular libraries~\cite[Review]{Aurich-2026-CASEReview}.
+Computational \NMR structure inference includes
+retrieving library candidates and assembling structures
+under spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
 %
 Evolutionary refinement of retrieved molecular graphs
 can propose structures outside those libraries~\cite[SECS]{Mirza-2026-SECS}.
 %
-Several neural models trained on experimental peak lists
-generate candidate structures as \SMILES strings
-from spectra with optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
+Several neural models generate candidate \SMILES strings
+from one-dimensional \IH/\IC spectra.
+%
+One is trained on simulated spectra
+and uses no formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR};
+others are trained on experimental peak lists
+and accept optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
 \cite[NMRTrans]{Yang-2026-NMRTrans},
 \cite[PRISM]{Hoque-2026-PRISM}.
 %
-A \SMILES generator trained on simulated spectra
-uses no formula input;
-its recovery accuracy was lower on experimental
-than simulated test spectra~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}.
+Another neural approach generates atomic coordinates
+before bond assignment;
+it requires a molecular formula
+and is trained on experimental and simulated spectra~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
 %
-Another neural model generates atomic coordinates
-and then assigns bonds to infer candidate connectivity
-from \IH/\IC peak lists;
-it is trained on experimental and simulated spectra
-and requires a molecular formula~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
-%
-Predicting chemical shifts from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts}
-supports comparison with experiment;
-errors in predicted or reported experimental shifts
-can make candidates harder to distinguish~\cite[Review]{Dong-2026-NMRReview}.
+Neural predictors can estimate chemical shifts
+from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts};
+candidates can be ranked by agreement between
+predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions}.
 
 %
 
