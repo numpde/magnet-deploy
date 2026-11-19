@@ -669,20 +669,23 @@ their interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 
 %
 
-Randomized \SMILES have previously
-been used for molecular-model data
-augmentation~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
+Randomized \SMILES augment training data
+with alternative serializations of the same molecule~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
 %
-Other methods learn from multiple
-equivalent strings or translate between
-representations~\cite{Alperstein-2023-AllSMILES,Winter-2019-MolecularDescriptors}.
+A variational autoencoder jointly encodes several equivalent \SMILES
+and learns to decode different strings for the same molecule~\cite[All SMILES VAE]{Alperstein-2023-AllSMILES}.
 %
-Molecular string models can nevertheless respond
-differently to equivalent serializations~\cite{Ganeeva-2024-AMORE}.
+A translation model learns molecular descriptors
+by mapping randomized \SMILES to canonical \SMILES~\cite[CDDD]{Winter-2019-MolecularDescriptors}.
 %
-SELFIES addresses validity of generated molecular strings,
-a different problem from identifying continuations
-for one fixed reference molecule~ \cite{Krenn-2020-SELFIES}.
+In a separate evaluation using embedding similarity,
+the tested chemical language models did not always
+retrieve the equivalent \SMILES first~\cite[AMORE]{Ganeeva-2024-AMORE}.
+%
+A molecular string representation guarantees that decoded graphs
+satisfy its encoded valence constraints~\cite[SELFIES]{Krenn-2020-SELFIES};
+\GRIMACE requires a supported completion
+that encodes the fixed reference molecule.
 
 %
 
