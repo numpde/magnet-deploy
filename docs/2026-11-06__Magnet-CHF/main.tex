@@ -68,37 +68,34 @@ trained with \GRIMACE and offered through the Hub.
 
 %
 
-Existing computational approaches to \NMR structure inference
+Computational approaches to \NMR structure inference
 include assembling structures under spectroscopic constraints
 and retrieving candidates from molecular libraries~\cite[Review]{Aurich-2026-CASEReview}.
 %
-Retrieved candidates can seed evolutionary refinement
-of molecular graphs~\cite[SECS]{Mirza-2026-SECS}.
+Evolutionary refinement of retrieved molecular graphs
+can propose structures outside those libraries~\cite[SECS]{Mirza-2026-SECS}.
 %
-Neural predictors estimate chemical shifts
-from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts},
-supporting candidate comparison
-with experiment~\cite[Review]{Dong-2026-NMRReview}.
-%
-Neural generators learn to propose structures directly from spectra;
-like assembly methods, they can search beyond fixed libraries.
-%
-A model trained on simulated spectra did not require a molecular formula
-but achieved lower recovery accuracy on experimental
-than simulated spectra~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}.
-%
-Other generators learn from experimental peak lists
-and accept optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
+Several neural models trained on experimental peak lists
+generate candidate structures as \SMILES strings
+from spectra with optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
 \cite[NMRTrans]{Yang-2026-NMRTrans},
 \cite[PRISM]{Hoque-2026-PRISM}.
 %
-A separate approach uses flow matching to generate atomic coordinates
-from \IH/\IC peak lists and a required molecular formula,
-then assigns bonds~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
+A \SMILES generator trained on simulated spectra
+uses no formula input;
+its recovery accuracy was lower on experimental
+than simulated test spectra~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}.
 %
-Library coverage limits retrieval, while experimental data quality
-and errors in predicted shifts can hinder discrimination
-among candidates~\cite{Aurich-2026-CASEReview,Dong-2026-NMRReview}.
+Another neural model generates atomic coordinates
+and then assigns bonds to infer candidate connectivity
+from \IH/\IC peak lists;
+it is trained on experimental and simulated spectra
+and requires a molecular formula~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
+%
+Predicting chemical shifts from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts}
+supports comparison with experiment;
+errors in predicted or reported experimental shifts
+can make candidates harder to distinguish~\cite[Review]{Dong-2026-NMRReview}.
 
 %
 
