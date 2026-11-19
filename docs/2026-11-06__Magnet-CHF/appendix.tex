@@ -446,45 +446,12 @@ includes all permitted starting atoms;
 a nonnegative atom index fixes the traversal root.
 %
 Serialization settings control the root, stereochemistry,
-Kekulization, explicit bonds and hydrogens, and atom maps.
-%
-The serialization settings above determine the output.%
+Kekulization, explicit bonds and hydrogens, and atom maps.%
 \codelink{https://numpde.github.io/grimace-py/runtime.html}
 
-The central public operations are:
-%
-\begin{table}[htbp]
-    \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}p{0.43\linewidth}p{0.51\linewidth}@{}}
-        \toprule
-        Operation & Returned information \\
-        \midrule
-        \texttt{MolToSmilesEnum} & Complete \SMILES serializations across
-        the selected starting atoms. \\
-        Incremental decoder views &
-        Next-token choices and successor states; the branch-preserving
-        view retains distinct serialization choices,
-        while the determinized view combines identical token texts. \\
-        \texttt{MolToSmilesSample} & One seeded \SMILES serialization and
-        the next-token choices at each sampled prefix. \\
-        \texttt{MolToSmilesDeviation} & First departure of a candidate
-        from the reference molecule's serialization set, with the
-        accepted prefix and available next tokens. \\
-        \bottomrule
-    \end{tabular}
-    \caption{Selected \texttt{grimace-py} interfaces
-    for \SMILES serialization.
-    These operations are distinct from the learned
-    Magnet-CHF neural decoder.}
-    \label{t:grimace-interface}
-\end{table}
+The Python API reference gives the operation signatures
+and argument definitions.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html}
-
-Listing~\ref{l:grimace-walk} provides a complete Python example
-of incremental sampling for ethanol,
-using the serializations shown in \Fig{f:ethanol}.
 
 %
 
