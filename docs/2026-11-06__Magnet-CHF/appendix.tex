@@ -448,9 +448,7 @@ a nonnegative atom index fixes the traversal root.
 Serialization settings control the root, stereochemistry,
 Kekulization, explicit bonds and hydrogens, and atom maps.
 %
-The resulting strings depend on those settings
-and do not include every chemically equivalent
-\SMILES spelling of the molecule.%
+The serialization settings above determine the output.%
 \codelink{https://numpde.github.io/grimace-py/runtime.html}
 
 The central public operations are:
@@ -525,8 +523,6 @@ Implicit bonds emit no token.
 For example, \GRIMACE serializes \smiles{C(=O)Cl}
 as the following sequence of tokens:
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
-%
-Concatenation recovers the \SMILES string.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
