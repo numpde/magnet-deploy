@@ -161,14 +161,18 @@ is a model trained by applying
 to molecular \SMILES generation
 from
 experimental \IH and \IC \NMR peak lists
-with an atom inventory,
-\ie a molecular formula (\S\ref{s:magnet-chf}).
+with an atom inventory (\S\ref{s:magnet-chf}).
 %
 The peaks are unassigned,
 meaning
 the model is not told which atoms produced which signal.
 %
-The atom inventory specifies counts by element, isotope and formal charge.
+The atom inventory counts atoms by element,
+isotope and formal charge.
+For example, nitrogen atoms with formal charges 0 and +1
+are counted separately.
+A molecular formula and net charge do not generally
+determine this breakdown.
 %
 During training, an \NMR-conditioned branch
 and
@@ -500,9 +504,7 @@ it does not infer the internal distribution of formal charges
 from a molecular formula.
 %
 This is a provisional interpretation rule,
-not evidence that a charge assignment is chemically correct;
-unknown assignments require explicit treatment
-before they can be used as established input facts.%
+not evidence that a charge assignment is chemically correct.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 %
 The recovery experiments in \S\ref{s:results}
