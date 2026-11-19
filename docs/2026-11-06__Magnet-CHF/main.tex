@@ -61,14 +61,17 @@ for structures under consideration.
 We present three components for this work:
 the \NMR Hub, a shared platform for molecular-analysis methods;
 \GRIMACE, a method for teaching molecular structures to generative models;
-and Magnet-CHF, an \NMR-conditioned generator
+and
+Magnet-CHF,
+an \NMR-conditioned \SMILES generator
 trained with \GRIMACE and offered through the Hub.
 
 Computer-assisted \NMR structure elucidation combines
 spectral constraints with candidate generation
 and ranking~\cite{Aurich-2026-CASEReview}.
 %
-Neural generators infer structures from one-dimensional
+Recent
+neural generators infer structures from one-dimensional
 \IH and \IC \NMR data~\cite{Hu-2026-PushingLimits},
 including experimental peak sets with optional
 molecular-formula constraints~\cite{Yang-2026-NMRTrans}.
@@ -80,8 +83,7 @@ Predicting chemical shifts from proposed structures
 supports peak assignment and comparison with
 experiment~\cite{Dong-2026-NMRReview}.
 %
-These methods address different tasks and require
-different inputs, so the appropriate tool depends on
+The appropriate tool depends on
 the question and available data
 (\Tab{t:platform-analyses}).
 
