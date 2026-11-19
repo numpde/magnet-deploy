@@ -140,31 +140,56 @@ the ethanol serialization still needs \smiles{O}.%
 %
 
 \TODO{this is IMPORTANT and should be re-written with great care}
-In incremental serialization, each choice
-leads to a successor serialization state.
+From a given serialization state,
+distinct choices can emit the same next-token text
+yet lead to states with different possible continuations.
 %
-Distinct serialization choices can emit the same token text
-while leading to different successor states.
+The branch-preserving interface, \texttt{MolToSmilesDecoder},
+keeps these choices separate:
+selecting one commits to its successor state.
 %
-The determinized interface combines choices
-with identical token text
-without losing their possible continuations.%
+The current state and the emitted token therefore need not
+determine a unique successor.
+%
+This is \emph{nondeterminism} in finite-automaton terminology~%
+\cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
+
+%
+
+The determinized interface,
+\texttt{MolToSmilesDeterminizedDecoder},
+carries a set of serialization states
+consistent with the emitted prefix.
+%
+It presents each possible next-token text once.
+%
+Selecting a token gathers all successors reached
+by emitting it from any state in that set.
+%
+The gathered states form one combined successor,
+from which a token remains possible
+if at least one of them can emit it.
+%
+This is the \emph{subset construction}
+for automaton determinization~%
+\cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
+[\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+%
+For a fixed molecule and serialization settings,
+both interfaces produce the same set of complete \SMILES strings.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
 
 %
 
-Conceptually, \GRIMACE represents
-complete \SMILES serializations as token-labelled paths
-through a continuation graph.
+Conceptually, complete \SMILES serializations
+are token-labelled paths through a continuation graph.
 %
-States with the same remaining token sequences
-can share a continuation subgraph.
+\GRIMACE computes the next choices as serialization proceeds,
+without constructing the complete graph.
 %
-\GRIMACE can expose the next choices
-without constructing the complete continuation graph.
-%
-The state-equivalence criterion and the two
-choice views are detailed in Appendix~\ref{app:grimace-continuations}.
+The ethanol example and the separate criterion
+for sharing equivalent continuation subgraphs
+are detailed in Appendix~\ref{app:grimace-continuations}.
 %
 Listing~\ref{l:grimace-walk} follows randomly chosen tokens
 until the serialization reaches a terminal state.
