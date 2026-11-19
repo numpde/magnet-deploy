@@ -1927,6 +1927,16 @@ The test must specify which signal attributes
 and acquisition metadata are exchanged or held fixed,
 rather than leaving \enquote{only the peaks} undefined.
 %
+This counts reference-structure matches,
+not a separate spectral-fit score.
+%
+A test on selected isomer pairs does not measure
+the population-wide benefit of adding \NMR to training.
+That requires a comparison with the same molecular examples
+and a fixed training budget,
+between peak-conditioned training and training
+from atom inventories alone.
+%
 How much recovery is attributable to the atom inventory,
 each nucleus, multiplicities and $J$ couplings?
 %
@@ -1969,48 +1979,9 @@ or the fuller formal-charge breakdown used here.
 \subsection{Interpretation of molecular recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The comparison uses reference molecular graphs
-or \NMR peaks and atom inventories
-to condition the same decoder on the same evaluation molecules.
-%
-The molecular-graph branch receives reference connectivity
-and recovers more molecules overall (\Tab{t:recovery}).
-%
-A direct test with the trained model's parameters
-held fixed is to compare constitutional isomers
-with identical encoded atom inventories,
-excluded from training under a stated molecular-identity rule.
-%
-When the supplied \IH/\IC records change,
-a useful response would be an increased
-fraction of generated sequences matching
-the isomer associated with those records,
-rather than favoring the same structure
-under both inputs.
-%
-This is a reference-structure comparison,
-not a separately calculated spectral-fit score.
-%
-Such a result would demonstrate discrimination
-within the tested pairs; it would
-not quantify the population-wide improvement
-from training with \NMR measurements.
-%
-That broader claim would require a training comparison
-using the same molecular examples
-and a specified exposure budget,
-with one model receiving peaks and atom inventories
-and the other only atom inventories.
-%
-Comparing complete next-token distributions
-with sampled one-hot labels on the same
-\SMILES prefixes would test the benefit of distributional \GRIMACE supervision.
-%
-A separate question is whether adding
-the auxiliary molecular-graph reconstruction task
-improves generation from \NMR peaks and atom inventories;
-removing that task does not remove the atom inventory
-from the \NMR-conditioned input.
+The graph-conditioned branch receives the reference connectivity,
+so its higher recovery in \Tab{t:recovery} measures reconstruction
+rather than structure inference from \NMR peaks.
 
 %
 
