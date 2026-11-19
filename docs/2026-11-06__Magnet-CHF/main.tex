@@ -567,20 +567,20 @@ a Rust-backed Python implementation of \GRIMACE
 (graph representation integrating
 multiple alternate chemical equivalents)~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
 %
-Given a reference molecule and fixed writer settings,
-the package enumerates supported \SMILES strings
-or exposes next-token choices that retain a completion
-within the configured writer language.
+Given a molecule and serialization settings,
+the package lets callers enumerate complete serializations
+or determine which tokens can continue a partial serialization
+of that molecule.
 %
-Its incremental interface derives these choices
-from the molecular graph without first enumerating all complete strings.
+Its incremental interface derives these choices directly
+from the molecular graph.
 %
 Neither operation requires \NMR measurements
 or a neural decoder.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Supported molecular serializations}
+\subsection{Serializations of a molecule}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \SMILES encode molecular structures by recording
@@ -593,32 +593,32 @@ for example, both represent ethanol.
 
 %
 
-For a molecule and fixed writer settings,
-the \emph{support} is the set of complete strings
-accepted by the configured \texttt{grimace-py} writer.
+\TODO{workshop the following:}
+For a molecular graph and specified serialization settings,
+the \emph{serialization set} is the set of complete
+\SMILES strings that \GRIMACE can produce.
 %
-The settings govern details such as the traversal root
-and whether stereochemical
-and isotopic annotations are written.
+It is distinct from the set of all syntactically valid
+\SMILES strings and from all chemically equivalent
+spellings that a parser can accept.
 %
-Support is not the set of every syntactically
-valid \SMILES string, nor necessarily every
-chemically equivalent spelling a parser could accept.
-%
-The current package implements the noncanonical
-randomized-writer regime within a documented scope;
-full RDKit serializer parity is not yet complete.%
+The current package uses \texttt{canonical=False}
+and \texttt{doRandom=True}.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/current-limitations.md\#L5-L33}
 
 %
 
-A \GRIMACE token is the text emitted by one writer step,
-rather than a learned subword unit.
+A \GRIMACE token is the text emitted in one serialization step.
 %
-Atom spellings, explicit bond symbols, branch and ring marks,
-and component separators are emitted at writer-defined token boundaries.
+It is not a learned subword unit because
+it is derived from the next reasonable serialization choice
+constrained by the \SMILES grammar
+and by the atoms and bonds already visited.
 %
-Concatenating the tokens recovers a \SMILES string.
+Atom spellings, explicit bond symbols, branch parentheses,
+ring labels, and component separators have distinct token boundaries.
+%
+Concatenating the tokens produces the \SMILES string.
 %
 A \emph{prefix} contains the tokens already emitted;
 a \emph{continuation} supplies the remaining tokens of a supported complete string.
