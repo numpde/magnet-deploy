@@ -66,7 +66,7 @@ Magnet-CHF,
 an \NMR-conditioned \SMILES generator
 trained with \GRIMACE and offered through the Hub.
 
-Computer-assisted \NMR structure elucidation combines
+Computer-assisted \NMR structure inference combines
 spectral constraints with candidate generation
 and ranking~\cite{Aurich-2026-CASEReview}.
 %
@@ -428,9 +428,6 @@ failures and returned results.
 %
 When a result contains candidate \SMILES, the browser
 provides molecular depictions and structure-browsing tools.
-%
-These are presentation aids,
-not an additional structure-elucidation method.
 %
 Credential, file and Job controls are detailed
 in Appendix~\ref{app:hub-operations}.
@@ -1053,7 +1050,7 @@ The molecular-graph branch encodes the reference structure
 for an auxiliary reconstruction task.
 %
 At evaluation, it tests reconstruction
-from the known molecular graph, not structure elucidation from \NMR.
+from the known molecular graph.
 
 An edge-aware, residual graph neural network (\GNN)
 updates atom representations using bonded neighbours
@@ -1637,7 +1634,7 @@ On NMRBank it recovered 111/128 under either comparison rule.%
 %
 These outcomes describe reconstruction
 from known molecular graphs,
-not structure elucidation from \NMR measurements.
+not inference from \NMR measurements.
 %
 Within ten generation attempts, the \NMR-conditioned
 branch recovered three \NMRexp reference molecules
@@ -1680,8 +1677,8 @@ denominator of \Tab{t:recovery}.
         and a reference-derived atom inventory
         with counts by formal charge.
         The molecular-graph branch receives the known reference structure
-        and is a reconstruction comparator,
-        not an independent elucidation method.
+        for a self-consistency check
+        (epistemic uncertainty).
         The columns use the molecular comparison rules
         described in \S\ref{s:evaluation},
         retaining or ignoring stereochemistry.
@@ -1834,12 +1831,7 @@ or \NMR peaks and atom inventories
 to condition the same decoder on the same evaluation molecules.
 %
 The molecular-graph branch receives reference connectivity
-and recovers more molecules overall (\Tab{t:recovery});
-it is a reconstruction comparator,
-not an independent method of \NMR structure elucidation.
-%
-This comparison does not isolate spectral information,
-encoder capacity, supervision or decoding.
+and recovers more molecules overall (\Tab{t:recovery}).
 %
 A direct test with the trained model's parameters
 held fixed is to compare constitutional isomers
@@ -1949,16 +1941,11 @@ through common project, job, upload, attempt
 and result interfaces (\S\ref{s:platform}).
 %
 The browser allows researchers to inspect
-submitted materials and provider results;
-the API allows programmatic clients to orchestrate the same operations.
+submitted materials and provider results,
+while
+the API allows programmatic access and orchestration.
+
 %
-This shared interface does not make the underlying
-models scientifically interchangeable.
-%
-In particular, a forward predictor,
-a generative structure model and an index-based
-elucidation method answer different questions,
-and their scores do not share a calibrated interpretation.
 
 The deployed Magnet-CHF provider also converts
 submitted free-form text into structured model inputs before generation.
@@ -2015,6 +2002,8 @@ to continuations of the reference molecule
 does not guarantee that the neural decoder generates
 chemically valid molecules at inference.
 
+%
+
 For structure elucidation of an unknown sample,
 a desirable workflow would use only reported
 or independently inferred composition information,
@@ -2024,8 +2013,9 @@ and distinguish unsupported stereochemical choices.
 Constraints on candidate generation
 and methods for ranking or quantifying uncertainty
 should be evaluated for recovery,
-diversity, calibration and computational cost,
-not accepted as improvements in advance.
+diversity, calibration and computational cost.
+
+%
 
 The Hub can execute separate provider analyses
 and expose their results.
@@ -2034,8 +2024,6 @@ Drawing one scientific conclusion
 from those results would additionally
 require reconciling evidence requirements,
 recording transformations and testing the combined workflow.
-%
-The common API does not perform those steps.
 %
 \TODO{Author decision: specify which evidence-aware composition and
 uncertainty capabilities belong to the Hub's planned scope, rather than
