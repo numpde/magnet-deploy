@@ -1053,10 +1053,6 @@ are specified in Appendix~\ref{app:data-record-selection}.
 The training stages and the numbers of molecular examples
 used per epoch are reported in \S\ref{s:training}.
 %
-These are not counts of token-prediction positions
-or decoder passes; they also reflect failures to construct \GRIMACE training targets.
-
-%
 
 We derive the atom inventory from the known structure during training and evaluation.
 %
@@ -1117,10 +1113,6 @@ values rejected by numerical checks,
 and zero-valued coupling slots (including
 unused padding) as missing, invalid and absent,
 respectively.
-%
-These are preprocessing states,
-not claims about physical impossibility
-or the absence of a coupling.
 %
 We do not require summed proton integrals to equal the molecular hydrogen count.
 %
@@ -1233,12 +1225,8 @@ but here the slots also receive atom-inventory information.
 All 80 feature slots remain active,
 including those not initialized from atom attributes.
 %
-Their number is distinct from the 32-node graph limit;
-it is not a count of atoms predicted
-for the unknown molecule.
-%
-These are capacities of the evaluated model,
-not intrinsic size limits of the molecular-generation approach.%
+The 80 feature slots and 32-node graph limit
+are separate model capacities.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
 %
@@ -1253,9 +1241,6 @@ from the atom inventory (Appendix~\ref{app:slot-translation}).
 %
 We do not supervise attention between signals
 and slots with peak--atom assignments.
-%
-Attention weights are therefore not evaluated atom assignments.
-
 %
 
 \Fig{f:architecture} (p.~\pageref{f:architecture})
@@ -1284,11 +1269,6 @@ not a mixture of molecular-graph and \NMR representations.
 %
 The decoder scores its fixed output token vocabulary,
 excluding input-only markers before computing probabilities.
-%
-This output-vocabulary mask is distinct
-from the NMR encoder's padding mask
-and does not guarantee a chemically valid continuation
-(Appendix~\ref{app:decoder-config}).
 %
 % Keep both architecture panels together, but allow surrounding text to flow.
 \begin{figure}[tbp]
@@ -1327,10 +1307,6 @@ and does not guarantee a chemically valid continuation
         of encoder feature vectors,
         not refinement of candidate molecular structures
         (\S\ref{s:encoder-nmr}).
-        The inference loop stops after an end-token
-        or the generation-length limit;
-        stopping alone does not establish
-        a valid or reference-matching structure.
     }
     \label{f:architecture}
 \end{figure}
