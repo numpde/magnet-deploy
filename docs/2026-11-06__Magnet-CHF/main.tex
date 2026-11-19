@@ -790,10 +790,10 @@ without first enumerating complete strings~\cite{RA-2026-GrimacePy}.
 
 \begin{lstlisting}[
     style=python,
-    basicstyle=\ttfamily\small,
-    caption={A random token walk for ethanol.
-        Each iteration prints the current prefix, its permitted next tokens
-        and the selected token, then enters the selected successor state.},
+    basicstyle=\ttfamily\footnotesize,
+    caption={A randomly constructed SMILES serialization of ethanol.
+        Each step prints the current prefix, its permitted next tokens
+        and the selected token, then enters the next serialization state.},
     label={l:grimace-walk}
 ]
 import random
@@ -802,20 +802,23 @@ from rdkit import Chem
 import grimace
 
 mol = Chem.MolFromSmiles("CCO")
-writer_options = dict(
+
+# Select all starting atoms and non-canonical SMILES serialization.
+serialization_options = dict(
     rootedAtAtom=-1,
     canonical=False,
     doRandom=True,
     isomericSmiles=False,
 )
 
+# Expose distinct next-token choices for the current prefix.
 decoder = grimace.MolToSmilesDeterminizedDecoder(
     mol,
-    **writer_options,
+    **serialization_options,
 )
-rng = random.Random(17)
+rng = random.Random(17)  # Reproducible token choices
 
-# Choose uniformly among the distinct permitted next tokens.
+# Continue until the chosen serialization is complete.
 while not decoder.is_terminal:
     choices = decoder.next_choices
     tokens = sorted(choice.text for choice in choices)
@@ -824,6 +827,8 @@ while not decoder.is_terminal:
     print("prefix:", repr(decoder.prefix))
     print("choices:", tokens)
     print("selected:", selected_choice.text)
+
+    # The choice carries the state for the extended prefix.
     decoder = selected_choice.next_state
 
 print("terminal:", decoder.is_terminal)
@@ -833,7 +838,7 @@ print("SMILES:", decoder.prefix)
 The determinized interface presents each next-token text once,
 so the loop samples uniformly among those texts.
 %
-The terminal prefix is a complete supported \SMILES string
+The terminal prefix is the complete \SMILES string
 for the supplied molecule.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
