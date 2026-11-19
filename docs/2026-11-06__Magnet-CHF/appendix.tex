@@ -426,31 +426,32 @@ are preprocessing choices for this model.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Package interface and writer conventions}
+\subsection{Package interface and serialization settings}
 \label{app:grimace-interface}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The Python distribution is named \texttt{grimace-py}
 and is imported as \texttt{grimace}.
 %
-Its Rust core provides the writer runtime;
+The Rust core implements molecular graph serialization;
 RDKit supplies the molecular object
 at the Python preparation boundary.
 %
-The supported public runtime enumerates and traverses
-the noncanonical random-writer language using
+The package enumerates \SMILES serializations
+and provides incremental token choices with
 \texttt{canonical=False} and \texttt{doRandom=True}.
 %
 The default \texttt{rootedAtAtom=-1}
-combines all permitted roots;
+includes all permitted starting atoms;
 a nonnegative atom index fixes the traversal root.
 %
-Writer flags govern stereochemistry, Kekulization,
-explicit bonds and hydrogens, and atom maps.
+Serialization settings control the root, stereochemistry,
+Kekulization, explicit bonds and hydrogens, and atom maps.
 %
-The support set is defined for the chosen settings,
-not for all valid \SMILES spellings of the molecule.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/runtime.md\#L11-L76}
+The resulting strings depend on those settings
+and do not include every chemically equivalent
+\SMILES spelling of the molecule.%
+\codelink{https://numpde.github.io/grimace-py/runtime.html}
 
 The central public operations are:
 %
@@ -462,29 +463,30 @@ The central public operations are:
         \toprule
         Operation & Returned information \\
         \midrule
-        \texttt{MolToSmilesEnum} & Complete supported strings across the
-        selected root domain. \\
+        \texttt{MolToSmilesEnum} & Complete \SMILES serializations across
+        the selected starting atoms. \\
         Incremental decoder views &
         Next-token choices and successor states; the branch-preserving
-        view keeps writer branches, the determinized view merges
-        equal-text choices. \\
-        \texttt{MolToSmilesSample} & One seeded supported string and
-        the visible choices at each sampled prefix. \\
-        \texttt{MolToSmilesDeviation} & First departure of a candidate from
-        the reference support, with the accepted prefix and permitted
-        next tokens; incomplete candidates are identified separately. \\
+        view retains distinct serialization choices,
+        while the determinized view combines identical token texts. \\
+        \texttt{MolToSmilesSample} & One seeded \SMILES serialization and
+        the next-token choices at each sampled prefix. \\
+        \texttt{MolToSmilesDeviation} & First departure of a candidate
+        from the reference molecule's serialization set, with the
+        accepted prefix and available next tokens. \\
         \bottomrule
     \end{tabular}
-    \caption{Selected public \texttt{grimace-py} interfaces.
-    These are molecular writer operations,
-        not the learned Magnet-CHF neural decoder.}
+    \caption{Selected \texttt{grimace-py} interfaces
+    for \SMILES serialization.
+    These operations are distinct from the learned
+    Magnet-CHF neural decoder.}
     \label{t:grimace-interface}
 \end{table}
 \codelink{https://numpde.github.io/grimace-py/api/python.html}
 
 Listing~\ref{l:grimace-walk} provides a complete Python example
-of incremental sampling for the ethanol support
-shown in \Fig{f:ethanol}.
+of incremental sampling for ethanol,
+using the serializations shown in \Fig{f:ethanol}.
 
 %
 
@@ -493,7 +495,7 @@ exact and conservative \SMILES-token inventories,
 and \texttt{PrepareMol}/\texttt{PreparedMol}
 for reusable prepared molecular data.
 %
-These inventories concern writer tokens,
+These inventories concern \GRIMACE tokens,
 not the molecular atom inventory supplied to Magnet-CHF.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L256-L318}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L37-L69}
@@ -520,7 +522,8 @@ Implicit bonds emit no token.
 
 %
 
-For example, the \GRIMACE writer emits \smiles{C(=O)Cl} as
+For example, \GRIMACE serializes \smiles{C(=O)Cl}
+as the following sequence of tokens:
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 %
 Concatenation recovers the \SMILES string.
@@ -543,13 +546,13 @@ materialized list of complete strings.
 
 %
 
-At a prefix, different writer branches may emit the same token text.
+\TODO{cf. above; this needs to be explained with care in the main, here probably no need to rehash}
+At a prefix, distinct serialization choices may emit identical token text.
 %
-\texttt{MolToSmilesDecoder} preserves those branch choices.
+\texttt{MolToSmilesDecoder} retains those choices.
 %
-\texttt{MolToSmilesDeterminizedDecoder} exposes
-each next-token text only once, with a successor
-that retains the union of the underlying continuations.
+\texttt{MolToSmilesDeterminizedDecoder} combines identical
+next-token texts while preserving their continuations.
 %
 For the all-roots ethanol example,
 the branch-preserving first choices have texts
@@ -557,9 +560,9 @@ the branch-preserving first choices have texts
 the determinized interface exposes \smiles{C}
 and \smiles{O}, with local branch counts two and one.
 %
-A branch count is neither the number of completed
-support strings after that token nor its probability
-under RDKit's randomized writer.%
+A branch count is neither the number of complete
+serializations after that token nor its probability
+under RDKit's randomized SMILES serialization.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L192}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L250-L278}
 %
@@ -569,16 +572,15 @@ as separately pinned implementation evidence.%
 
 %
 
-The current package distinguishes molecular equivalence
-from exact RDKit writer parity:
+The package distinguishes molecular equivalence
+from exact agreement with RDKit's \SMILES serialization output:
 a string may parse as the intended molecule but
-lie outside this writer's supported language.
+lie outside the serializations GRIMACE produces
+for the selected settings.
 %
-Its public runtime is exact within the supported language,
-while known RDKit parity gaps remain
-in coupled directional-stereo and ring-closure cases.
-%
-These are not a claim that stereochemistry is generally unsupported.%
+GRIMACE's serialization set differs from RDKit's output
+in documented coupled directional-stereo
+and ring-closure cases.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/known-gaps.md\#L15-L43}
 
@@ -962,8 +964,8 @@ checkpoint are summarized in \Tab{t:training-settings}.
         Setting & Saved final-stage value \\
         \midrule
         GRIMACE trajectory &
-        One sampled writer sequence per molecular example, using uniform
-        next-token selection; a maximum of 255 writer tokens. \\
+        One sampled \SMILES token sequence per molecular example, using uniform
+        next-token selection; a maximum of 255 \GRIMACE tokens. \\
         Muon parameter group &
         Selected rank-two matrix parameters, excluding embeddings,
         output head, normalization parameters and
@@ -1549,16 +1551,17 @@ to \texttt{numpde/grimace-py} source revision
 \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
 which declares version 0.1.18.
 %
-This identifies the source
-whose current writer behavior is described;
+This identifies the package implementation
+whose molecular serialization behavior is described;
 it is not the software-version record
 of the historical Magnet-CHF training campaign.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 
 %
 
+\TODO{Clarify why the current package revision is v0.1.18 while the historical Magnet-CHF token inventory names v0.1.10.}
 The evaluated checkpoint's release manifest instead
-identifies an inventory of \GRIMACE writer tokens produced
+identifies an inventory of \GRIMACE tokens produced
 under \texttt{grimace-py} v0.1.10, as stated above.
 %
 A token inventory fixes vocabulary coverage for that artifact;
