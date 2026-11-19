@@ -1542,8 +1542,8 @@ and independently recomputed
 the candidate and panel statistics
 from stored result fields.
 %
-We did not repeat the RDKit molecular comparisons
-that produced the stored match flags.%
+The original RDKit molecular comparisons
+were not repeated.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 %
 The hash of canonical \SMILES used for assigning
@@ -1566,15 +1566,8 @@ parsing outcomes, atom inventories and uncertainty fields.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L59}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
 %
-It can be run without model weights
-or a GPU once the reports have been obtained.
-%
-This independently checks the saved files' identities
-and the arithmetic over recorded outcomes.
-%
-It does not recompute molecular identity
-from candidate and reference structures,
-regenerate candidates or repeat training.
+The recounter requires neither model weights nor a GPU;
+it does not regenerate candidates or repeat training.
 %
 A future reproduction package should support independent
 identity comparisons and candidate generation
