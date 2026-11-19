@@ -704,36 +704,41 @@ the ethanol serialization still needs \smiles{O}.%
 
 %
 
-In incremental decoding, each choice leads to a successor writer state.
+\TODO{this is IMPORTANT and should be re-written with great care}
+In incremental serialization, each choice
+leads to a successor serialization state.
 %
-The branch-preserving interface may expose
-several choices with identical token text;
-the determinized interface groups same-text choices
-while retaining their possible successors.%
+Distinct serialization choices can emit the same token text
+while leading to different successor states.
+%
+The determinized interface combines choices
+with identical token text
+without losing their possible continuations.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
 
 %
 
 Conceptually, \GRIMACE represents
-supported strings as token-labelled paths
+complete \SMILES serializations as token-labelled paths
 through a continuation graph.
 %
 Its states describe serialization progress,
 not molecular atoms.
 %
 States with the same remaining token sequences
-can share a continuation subgraph,
-but the online writer does not need to construct
-the entire word graph before exposing the next choices.
+can share a continuation subgraph.
+%
+\GRIMACE can expose the next choices
+without constructing the complete continuation graph.
 %
 The state-equivalence criterion and the two
 choice views are detailed in Appendix~\ref{app:grimace-continuations}.
 %
-Listing~\ref{l:grimace-walk} follows a randomly chosen sequence
-of permitted tokens until the writer reaches a terminal state.
+Listing~\ref{l:grimace-walk} follows randomly chosen tokens
+until the serialization reaches a terminal state.
 %
 Token inventories and reusable prepared molecules
-support data preparation and repeated use;
+are used for data preparation and repeated serialization;
 these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 
 %
@@ -776,9 +781,9 @@ sampled randomized \SMILES in a prefix tree
 and merged identical suffix subgraphs~%
 \cite[\S2.7]{Andreev-2025-NMRTransformers}.
 %
-Here, we use \texttt{grimace-py} to obtain
-supported next-token choices and successor states
-directly from the molecular graph as the writer advances,
+Here, \texttt{grimace-py} derives next-token choices
+and successor states directly from the molecular graph
+as serialization proceeds,
 without first enumerating complete strings~\cite{RA-2026-GrimacePy}.
 
 \clearpage
