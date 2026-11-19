@@ -1038,8 +1038,6 @@ The archived JSON reports lack the transition scores
 required to establish the historical magnitude
 of this effect or to reconstruct a corrected ranking.
 %
-This version-specific investigation is not proof of the exact
-dependency environment that produced the archived runs.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %
@@ -1048,8 +1046,6 @@ The separately implemented deployed provider scores candidates
 from model logits after output-vocabulary masking,
 with explicit handling of end-tokens and padding.
 %
-That implementation did not produce the archived reports
-and does not validate their candidate ordering.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
 
@@ -1077,8 +1073,6 @@ The model parameters and decoding settings are held fixed.
 Every generation attempt is in the denominator,
 including duplicates, parse failures and unfinished sequences.
 %
-The latter two are failures, not exclusions from the denominator.
-%
 The comparison concerns molecular structures,
 not string equality: \smiles{CCO}
 reconstructed as \smiles{OCC} is a success.
@@ -1088,30 +1082,15 @@ and ignoring stereochemistry separately.
 
 %
 
-This per-draw rate describes reconstruction
-for the specified evaluation molecules and decoding settings.
-%
-It is not the fraction of molecules recovered
-in at least one of several attempts,
-and it does not establish which parts
-of molecular space are reconstructible in general.
-%
 Reconstruction loss has also been used
 to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
 our diagnostic instead compares molecular structures
 generated without teacher forcing.
 %
-Whether this rate predicts recovery from \NMR,
-actual inclusion in the training set,
-or structural similarity to training molecules
-remains untested; these are distinct properties.
-%
 Reconstruction from the reference molecular graph
 but not from \NMR peaks and an atom inventory
 shows that the decoder can generate
 the molecule with graph-derived conditioning.
-%
-It does not identify the cause of failure in the other branch.
 %
 The two-branch generation comparison uses
 the same reference molecules, decoding settings
@@ -1124,10 +1103,6 @@ The per-draw graph-conditioned reconstruction rates
 were instead 796/1280 (\SI{62.2}{\percent}) on \NMRexp
 and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
 %
-These count sequences that emitted the end-token,
-parsed successfully and matched the reference,
-out of all generation attempts,
-not reference molecules (\S\ref{s:self-recovery}).%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %
@@ -1162,9 +1137,6 @@ atom inventories rather than the known connectivity.
         The graph-conditioned measure additionally requires
         the end-token by definition;
         all recorded matching candidates in both branches happened to emit it.
-        The two branches use different conditioning information,
-        so these measurements are descriptive
-        rather than a controlled NMR ablation.
     }
     \label{t:evaluation-per-draw}
 \end{table}
