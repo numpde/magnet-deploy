@@ -68,15 +68,16 @@ trained with \GRIMACE and offered through the Hub.
 
 %
 
-Classical computational \NMR structure inference includes
-retrieving library candidates and assembling structures
-under spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
+Classical approaches to computational \NMR structure inference
+include library retrieval and structure assembly
+under explicit spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
 %
-Evolutionary refinement of retrieved molecular graphs
-can propose structures outside those libraries~\cite[SECS]{Mirza-2026-SECS}.
+A modern hybrid method combines learned spectrum--structure matching
+with evolutionary refinement of retrieved graphs
+to propose structures beyond the source library~\cite[SECS]{Mirza-2026-SECS}.
 %
-Several neural models generate candidate \SMILES strings
-from one-dimensional \IH/\IC spectra.
+Several neural generators instead produce candidate \SMILES strings
+directly from one-dimensional \IH/\IC spectra.
 %
 One is trained on simulated spectra
 and uses no formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR};
@@ -86,15 +87,13 @@ and accept optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
 \cite[PRISM]{Hoque-2026-PRISM}.
 %
 Another neural approach generates atomic coordinates
-before bond assignment,
-and
-requires a molecular formula
+before bond assignment;
+it requires a molecular formula
 and is trained on experimental and simulated spectra~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
 %
-Neural predictors can estimate chemical shifts
-from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts}.
-%
-Candidates can be ranked by agreement between
+Neural forward predictors can estimate chemical shifts
+from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts};
+candidates can be ranked by agreement between
 predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions}.
 
 %
