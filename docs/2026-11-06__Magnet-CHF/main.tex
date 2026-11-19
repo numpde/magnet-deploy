@@ -1317,9 +1317,6 @@ while the other is updated across layers.
 Both come from the same branch,
 not a mixture of molecular-graph and \NMR representations.
 %
-The exact conditioning geometry
-is given in Appendix~\ref{app:decoder-config}.
-%
 The decoder scores its fixed output token vocabulary,
 excluding input-only markers before computing probabilities.
 %
@@ -1518,23 +1515,12 @@ in Appendix~\ref{app:training-stages}.
 
 %
 
-In the final training stage, we weighted
-the graph- and \NMR-conditioned \GRIMACE decoder losses equally.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
-%
-The final stage applied separate \SIGReg
-weights to the two encoder branches; no active loss
-explicitly enforced molecule-by-molecule agreement
-between them.
-%
-Exact coefficients are reported in \Tab{t:active-losses}
-(Appendix~\ref{app:loss-config}).
+The final-stage loss coefficients are reported in
+\Tab{t:active-losses} (Appendix~\ref{app:loss-config}).
 %
 Each molecular example contributes
 a sampled \GRIMACE token sequence
 with multiple supervised positions for both encoder branches.
-%
-Truncated sequences have no end-token target.
 %
 The selected sequence-length cap and optimizer settings
 are documented in Appendix~\ref{app:training-implementation};
