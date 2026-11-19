@@ -1669,10 +1669,6 @@ and 118/128 with stereochemistry ignored on \NMRexp.
 On NMRBank it recovered 111/128 under either comparison rule.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L22-L44}
 %
-These outcomes describe reconstruction
-from known molecular graphs,
-not inference from \NMR measurements.
-%
 Within ten generation attempts, the \NMR-conditioned
 branch recovered three \NMRexp reference molecules
 that the molecular-graph branch missed (\Tab{t:evaluation-branch-overlap}).
@@ -1687,9 +1683,6 @@ of graph-conditioned generation attempts
 reconstructed their reference
 under the completion-gated diagnostic (Appendix~\ref{app:evaluation-reconstruction}).
 %
-This draw-level outcome does not have the molecule-level
-denominator of \Tab{t:recovery}.
-
 \begin{table}[htbp]
     \centering
     \footnotesize
@@ -1709,13 +1702,10 @@ denominator of \Tab{t:recovery}.
         reference molecules with at least one matching sequence
         among ten generation attempts,
         out of 128 molecules in each evaluation subset.
-        Duplicates and parse failures are not replaced.
         The \NMR-conditioned branch uses reported peak annotations
         and a reference-derived atom inventory
         with counts by formal charge.
-        The molecular-graph branch receives the known reference structure
-        for a self-consistency check
-        (epistemic uncertainty).
+        The molecular-graph branch receives the known reference structure.
         The columns use the molecular comparison rules
         described in \S\ref{s:evaluation},
         retaining or ignoring stereochemistry.
@@ -1726,9 +1716,6 @@ denominator of \Tab{t:recovery}.
 The archived candidate scores
 do not support a verified top-$k$ ordering for $k<10$,
 so we do not report recovery at those ranks.
-%
-Recovery among all ten candidates in \Tab{t:recovery}
-does not depend on their order.
 %
 Not every generated sequence parsed as a molecule,
 despite nearly all sequences emitting an end-token.
@@ -1749,10 +1736,6 @@ These nominal binomial intervals summarize
 the recorded panel hit counts;
 their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %
-They do not include variation between training runs,
-errors in reference structures
-or systematic effects of panel selection,
-and are not confidence scores for individual candidate identifications.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
