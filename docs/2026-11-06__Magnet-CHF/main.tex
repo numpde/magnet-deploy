@@ -672,20 +672,28 @@ their interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 Randomized \SMILES augment training data
 with alternative serializations of the same molecule~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
 %
-A variational autoencoder jointly encodes several equivalent \SMILES
-and learns to decode different strings for the same molecule~\cite[All SMILES VAE]{Alperstein-2023-AllSMILES}.
+A variational autoencoder
+that jointly encodes several equivalent \SMILES
+and learns to decode different strings for the same molecule
+was presented in~\cite[All SMILES VAE]{Alperstein-2023-AllSMILES}.
 %
-A translation model learns molecular descriptors
-by mapping randomized \SMILES to canonical \SMILES~\cite[CDDD]{Winter-2019-MolecularDescriptors}.
+Another translation model learns molecular descriptors
+by mapping
+randomized \SMILES to canonical \SMILES~\cite[CDDD]{Winter-2019-MolecularDescriptors}.
 %
+\TODO{explain this better:}
 In a separate evaluation using embedding similarity,
 the tested chemical language models did not always
 retrieve the equivalent \SMILES first~\cite[AMORE]{Ganeeva-2024-AMORE}.
 %
-A molecular string representation guarantees that decoded graphs
-satisfy its encoded valence constraints~\cite[SELFIES]{Krenn-2020-SELFIES};
-\GRIMACE requires a supported completion
-that encodes the fixed reference molecule.
+A molecular string representation
+called SELFIES
+guarantees that decoded graphs
+satisfy its encoded valence constraints~\cite{Krenn-2020-SELFIES},
+but it has been argued
+(and we support this view)
+that this reduces the ability to express uncertainty
+\TODO{\cite{}}.
 
 %
 
