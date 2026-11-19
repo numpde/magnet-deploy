@@ -1554,7 +1554,6 @@ source field \texttt{Retracted}: the converter
 maps \enquote{yes} to \texttt{true},
 and the selection rejects those rows.
 %
-We did not independently reassess publication retractions.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets_gen/nmrbank.py\#L156-L166}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
 %
@@ -1567,14 +1566,6 @@ The complete screening counts and source-archive
 identities are given in Appendix~\ref{app:evaluation-panel-selection}.
 %
 The two panels therefore differ in selection criteria as well as source dataset.
-%
-They are descriptive checkpoint evaluations,
-not a controlled comparison of source datasets
-or out-of-distribution generalization.
-%
-Here, external identifies a different
-source dataset; the exclusions above
-define the specific overlap checks applied to the NMRBank panel.
 %
 Of the \num{128} selected \NMRexp reference structures,
 \num{42} include explicit stereochemical \SMILES notation;
@@ -1604,7 +1595,7 @@ parse failures and unfinished outputs,
 rather than guaranteeing ten distinct molecular candidates.
 %
 Both branches use the same per-molecule seed
-and decoding settings; their generated token sequences need not coincide.
+and decoding settings.
 %
 The generation settings and exact panel-selection
 seeds are recorded in Appendix~\ref{app:evaluation-generation}.
