@@ -1985,24 +1985,6 @@ rather than structure inference from \NMR peaks.
 
 %
 
-Validation-set next-token metrics measure
-predictions at reference-derived \SMILES prefixes,
-not molecular identity during autoregressive generation.
-%
-The per-draw graph-conditioned reconstruction
-rate counts successful individual generations,
-requiring an end-token and a molecular match.
-%
-Recovery among ten candidates counts
-reference molecules recovered at least once
-and used no end-token requirement in the archived
-comparison (\S\ref{s:self-recovery};
-\S\ref{s:evaluation}).
-%
-All archived matching sequences happened to emit the end-token.
-
-%
-
 The \NMR-conditioned evaluations used atom inventories
 constructed from reference structures,
 with counts by element,
