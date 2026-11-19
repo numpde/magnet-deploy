@@ -1971,60 +1971,36 @@ presenting them as currently implemented.}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 The evaluated model weights, saved configuration,
-SMILES-token inventory and numerical feature-scaling
-parameters are identified by the pinned release
-manifest (Appendix~\ref{app:repro-checkpoint}).
+\SMILES-token inventory and numerical feature-scaling
+parameters are identified by the release manifest
+(Appendix~\ref{app:repro-checkpoint}).
 %
-These artifacts do not provide a complete historical training record.
-
-%
-
 The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
 %
-The source-data snapshot records dataset counts
-and archive checksums,
-but its inspection configuration
-is not a record of historical training.
-%
-The training journal establishes partial checkpoint ancestry;
-missing intermediate checkpoints prevent verification of total historical exposure.
-%
-Supporting sources are indexed in Appendix~\ref{app:repro-data-lineage}.
+The source-data snapshot records dataset counts and archive checksums;
+the training journal records checkpoint ancestry,
+with some intermediate checkpoints unavailable
+(Appendix~\ref{app:repro-data-lineage}).
 
 %
 
-We verified the identities of the two
-archived evaluation-report files
-and recounted their candidate and panel statistics
-from stored fields.
+Two archived evaluation JSON reports are identified
+by their Git object hashes.
 %
-This checks saved bytes and recorded arithmetic,
-not the RDKit molecular comparisons
-that originally set the match flags.
+The Python recounter checks those identities and recalculates
+candidate and panel statistics from the recorded outcomes
+(Appendix~\ref{app:repro-reports}).
 %
-It also does not regenerate candidates
-or reproduce training.
-%
-The report identifiers, hash distinctions,
-recounter and limits are documented in Appendix~\ref{app:repro-reports}.
+Panel-selection procedures, seeds and generation settings
+are specified in Appendix~\ref{app:evaluation-generation}.
 
 %
 
-At present, the cited
-Magnet training and archived evaluation repositories,
-and the Hub's GUI and API implementation repositories,
-are private.
+The Magnet training and archived evaluation repositories
+and the Hub's GUI and API implementation repositories are private.
 %
-Links to exact Git commits identify the cited evidence
-but do not provide access to private repositories
-or a runnable reproduction package.
-%
-A public bundle or documented controlled-access procedure is still needed.
-%
-The recorded seeds and settings describe
-historical evaluation runs;
-we have not established bit-exact model inference
-or retraining of the historical checkpoint.
+The linked sources require repository access;
+a public reproduction bundle remains to be provided.
 
 \TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, panel selections, seeds and instructions through a documented access route; validate inference and identity independently.}
 
