@@ -15,16 +15,19 @@
 \date{}  % Do not add date
 \IfFileExists{author.tex}{\input{author.tex}}{\input{author.example.tex}}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \begin{document}
+
     % Source-style DOI/URL-linked bibliography labels (defer until after begin-document).
     \DeclareFieldFormat{labelnumber}{%
         \iffieldundef{doi}
         {\iffieldundef{url}{#1}{\href{\strfield{url}}{#1}}}
         {\href{https://doi.org/\strfield{doi}}{#1}}%
     }
+
     \maketitle
+
     \thispagestyle{empty}
-    \TODO{Author decision: verify the loaded author list, affiliations and correspondence before submission.}
 
     \begin{abstract}
         \input{abstract}
@@ -32,10 +35,7 @@
 
     \begin{review}{protected}
         \footnotesize
-        %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
         \subsubsection*{Abbreviations}
-        %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
         \noindent
         \textbf{NMR}: nuclear magnetic resonance;
         \textbf{SMILES}: simplified molecular input line entry system~\cite{Weininger-1988-SMILES};
@@ -107,4 +107,5 @@
     \clearpage
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \end{document}
