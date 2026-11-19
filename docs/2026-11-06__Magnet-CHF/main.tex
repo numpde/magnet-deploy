@@ -681,10 +681,13 @@ Another translation model learns molecular descriptors
 by mapping
 randomized \SMILES to canonical \SMILES~\cite[CDDD]{Winter-2019-MolecularDescriptors}.
 %
-\TODO{explain this better:}
-In a separate evaluation using embedding similarity,
-the tested chemical language models did not always
-retrieve the equivalent \SMILES first~\cite[AMORE]{Ganeeva-2024-AMORE}.
+In a separate retrieval benchmark,
+candidate \SMILES were ranked
+by embedding similarity to a query \SMILES.
+%
+The tested chemical language models sometimes ranked
+a string for a different molecule
+above an alternative \SMILES for the query molecule~\cite[AMORE]{Ganeeva-2024-AMORE}.
 %
 The molecular string representation SELFIES
 guarantees that decoded graphs
@@ -702,10 +705,10 @@ as measured by the Fréchet ChemNet distance~\cite{Skinnider-2024-InvalidSMILES}
 The original \GRIMACE construction collected
 sampled randomized \SMILES in a prefix tree
 and merged identical suffix subgraphs~%
-\cite[\TODO{sec}]{Andreev-2025-NMRTransformers}.
+\cite[\S2.7]{Andreev-2025-NMRTransformers}.
 %
 It used next-token distributions
-weighted by the number of possible continuations
+derived from sampled transition counts
 for neural supervision.
 %
 In contrast, \texttt{grimace-py} that we use here derives
