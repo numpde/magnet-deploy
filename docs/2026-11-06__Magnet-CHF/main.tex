@@ -1488,15 +1488,6 @@ it does not impose the next-token choices
 that \GRIMACE derives from a known reference graph.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 %
-Neither the output-vocabulary restriction
-nor end-token termination establishes
-successful \SMILES parsing or agreement with the atom inventory.
-%
-Chemically constrained generation
-would have to use the evidence available
-for an unknown structure,
-not serialization choices derived from a known reference graph.
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Graph-conditioned per-draw reconstruction}
@@ -1635,27 +1626,14 @@ An exact match in this report means agreement
 under the stereochemistry-sensitive comparison,
 not identical \SMILES strings.
 %
-Successful parsing alone establishes
-neither a reference match nor agreement
-with the supplied atom inventory.
-%
 The historical reports do not record the runtime RDKit version.
 %
 \TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
-Repeated structures and parse failures consume
-generation attempts; we do not replace them
-with additional candidates.
-%
 The archived reference-match rule
 did not require an end-token,
 although all matching sequences in these reports did emit one.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
 %
-Recovery among ten candidates is therefore distinct
-from the per-draw graph-conditioned reconstruction rate
-(\S\ref{s:self-recovery}), both in denominator
-and in its end-token requirement.
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Results}
