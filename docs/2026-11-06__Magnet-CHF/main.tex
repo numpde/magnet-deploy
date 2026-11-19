@@ -66,6 +66,8 @@ Magnet-CHF,
 an \NMR-conditioned \SMILES generator
 trained with \GRIMACE and offered through the Hub.
 
+%
+
 Unassigned \IH/\IC \NMR data can be consistent
 with several structures, even when the molecular
 formula is known~\cite{Aurich-2026-CASEReview}.
@@ -88,6 +90,8 @@ and accept optional formula input~\cite{Yang-2026-NMRTrans,Hoque-2026-PRISM}.
 Library coverage limits retrieval, while experimental data quality
 and errors in predicted shifts can hinder discrimination
 among candidates~\cite{Aurich-2026-CASEReview,Dong-2026-NMRReview}.
+
+%
 
 The \NMR Hub is intended
 to give people and agents
@@ -370,6 +374,8 @@ equivalent validation or rights to redistribute model artifacts.
 Implementation sources and artifact-specific
 licence evidence are given in Appendix~\ref{app:hub}.
 
+%
+
 Magnet E01 uses an unassigned \IH peak list
 and an atom inventory derived from the supplied formula;
 Magnet-CHF (E02) requires both \IH and \IC peak lists (\S\ref{s:nmr}).
@@ -382,6 +388,8 @@ Its provider description explicitly labels the offering as in development.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}
+
+%
 
 The NMRNet++ provider uses released models
 for atom-resolved chemical-shift prediction
@@ -495,6 +503,8 @@ and used reported \NMR peak annotations
 with atom inventories constructed from the reference structures;
 they therefore do not measure end-to-end service accuracy.
 
+%
+
 Different providers also return different kinds of scientific output.
 %
 The deployed Magnet-CHF provider reports
@@ -565,6 +575,8 @@ Changing the starting atom or branch order can
 change the written string: \smiles{CCO} and \smiles{OCC},
 for example, both represent ethanol.
 
+%
+
 For a molecule and fixed writer settings,
 the \emph{support} is the set of complete strings
 accepted by the configured \texttt{grimace-py} writer.
@@ -581,6 +593,8 @@ The current package implements the noncanonical
 randomized-writer regime within a documented scope;
 full RDKit serializer parity is not yet complete.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/current-limitations.md\#L5-L33}
+
+%
 
 A \GRIMACE token is the text emitted by one writer step,
 rather than a learned subword unit.
@@ -620,6 +634,8 @@ the determinized interface groups same-text choices
 while retaining their possible successors.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L111-L192}
 
+%
+
 Conceptually, \GRIMACE represents
 supported strings as token-labelled paths
 through a continuation graph.
@@ -640,6 +656,8 @@ with per-prefix choices, deviation diagnostics,
 token inventories and reusable prepared molecules;
 their interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 
+%
+
 Randomized \SMILES have previously
 been used for molecular-model data
 augmentation~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
@@ -654,6 +672,8 @@ differently to equivalent serializations~\cite{Ganeeva-2024-AMORE}.
 SELFIES addresses validity of generated molecular strings,
 a different problem from identifying continuations
 for one fixed reference molecule~ \cite{Krenn-2020-SELFIES}.
+
+%
 
 The original \GRIMACE construction collected
 sampled randomized \SMILES in a prefix tree
@@ -681,6 +701,8 @@ and earlier training already used its per-prefix
 probability tables as distributional targets.%
 \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
 
+%
+
 For the evaluated Magnet-CHF checkpoint,
 we assign equal probability
 to each \emph{distinct allowed next-token text},
@@ -699,6 +721,8 @@ not an intrinsic probability assigned by \GRIMACE.
 \TODO{its benefit for molecular recovery has not been isolated}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
 
+%
+
 For each visited prefix, training records
 the complete next-token target distribution
 and samples one token to extend the prefix.
@@ -714,6 +738,8 @@ not every possible prefix or every complete \SMILES string.
 The neural decoder's predictions
 do not select those training prefixes.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
+
+%
 
 For ethanol (\Fig{f:ethanol}), three of the four
 supported strings start with \tokenbox{\smiles{C}}
@@ -837,6 +863,8 @@ therefore appear as separate records.
 A compound can also have several records
 for the same nucleus.
 
+%
+
 Each peak-list entry describes one reported \NMR signal,
 which may be a multiplet or a chemical-shift range
 rather than one resolved spectral line.
@@ -859,6 +887,8 @@ phosphorus, boron and silicon records.
 %
 Magnet-CHF uses only the proton and carbon data.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L122}
+
+%
 
 An illustrative pair of proton and carbon-13 records
 from the same publication is shown in Appendix~\ref{app:data-records}.
@@ -955,6 +985,8 @@ used per epoch are reported in \S\ref{s:training}.
 These are not counts of token-prediction positions
 or decoder passes; they also reflect failures to construct \GRIMACE training targets.
 
+%
+
 We derive the atom inventory from the known structure during training and evaluation.
 %
 It counts atoms by element, isotope and formal charge,
@@ -1022,6 +1054,8 @@ or the absence of a coupling.
 We do not require summed proton integrals to equal the molecular hydrogen count.
 %
 The detailed encoding rules are given in Appendix~\ref{app:data-status}.
+
+%
 
 We scale numeric measurements separately
 for each nucleus using fixed statistics fitted
@@ -1098,6 +1132,8 @@ NMRTrans also encodes experimental peaks as sets,
 but processes the two nuclei in separate encoders
 before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
 
+%
+
 We next initialize 80 encoder feature slots
 using learned embeddings for slot position
 and for the element, isotope and formal charge
@@ -1134,6 +1170,8 @@ These are capacities of the evaluated model,
 not intrinsic size limits of the molecular-generation approach.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
 
+%
+
 The normalized, per-molecule-centered
 matrix of learned slot features conditions the shared decoder.
 %
@@ -1146,6 +1184,8 @@ We do not supervise attention between signals
 and slots with peak--atom assignments.
 %
 Attention weights are therefore not evaluated atom assignments.
+
+%
 
 \Fig{f:architecture} (p.~\pageref{f:architecture})
 summarizes the training and inference branches.
@@ -1242,6 +1282,8 @@ and adds sequence markers, including the end-token,
 separately from the \GRIMACE writer's \SMILES tokens.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 
+%
+
 We train with teacher forcing:
 the decoder receives reference-derived \SMILES prefixes
 rather than its own generated tokens.
@@ -1261,6 +1303,8 @@ next-token targets without adding an end-token target.
 %
 We exclude padding positions from the loss.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
+
+%
 
 The decoder loss is the sum of target-to-prediction
 \KL divergence and \emph{off-support mass}:
@@ -1314,6 +1358,8 @@ improves generation from \NMR peaks and atom inventories
 remains untested against training
 that uses only the \NMR-conditioned branch.
 
+%
+
 Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
 the two branches share a supervised decoder
 rather than a representation-prediction objective.
@@ -1364,6 +1410,8 @@ These are per-epoch population sizes,
 not a complete account of distinct historical training exposures;
 details and evidence are collected
 in Appendix~\ref{app:training-stages}.
+
+%
 
 In the final training stage, we weighted
 the graph- and \NMR-conditioned \GRIMACE decoder losses equally.%
@@ -1627,6 +1675,8 @@ their difference does not isolate an effect of source dataset.
 %
 In both panels, we supplied the model with the reference-derived atom inventory.
 
+%
+
 For comparison, the molecular-graph branch,
 which receives the reference connectivity,
 recovered 114/128 molecules with stereochemistry retained
@@ -1872,6 +1922,8 @@ improves generation from \NMR peaks and atom inventories;
 removing that task does not remove the atom inventory
 from the \NMR-conditioned input.
 
+%
+
 Validation-set next-token metrics measure
 predictions at reference-derived \SMILES prefixes,
 not molecular identity during autoregressive generation.
@@ -1887,6 +1939,8 @@ comparison (\S\ref{s:self-recovery};
 \S\ref{s:evaluation}).
 %
 All archived matching sequences happened to emit the end-token.
+
+%
 
 The \NMR-conditioned evaluations used atom inventories
 constructed from reference structures,
@@ -1911,6 +1965,8 @@ so the difference in recovery cannot be attributed solely to the source dataset.
 %
 We have not measured possible training--test overlap
 under a molecular comparison that ignores stereochemistry (\S\ref{s:evaluation}).
+
+%
 
 In an achiral environment,
 ordinary \IH/\IC spectra do not distinguish enantiomers.
@@ -1990,6 +2046,8 @@ Combining methods through one interface must
 preserve their scientific input requirements
 and the meaning of their outputs.
 
+%
+
 The evaluated checkpoint is one provisional realization of these principles.
 %
 It learns from extracted peak annotations
@@ -2046,6 +2104,8 @@ manifest (Appendix~\ref{app:repro-checkpoint}).
 %
 These artifacts do not provide a complete historical training record.
 
+%
+
 The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
 %
 The source-data snapshot records dataset counts
@@ -2057,6 +2117,8 @@ The training journal establishes partial checkpoint ancestry;
 missing intermediate checkpoints prevent verification of total historical exposure.
 %
 Supporting sources are indexed in Appendix~\ref{app:repro-data-lineage}.
+
+%
 
 We verified the identities of the two
 archived evaluation-report files
@@ -2072,6 +2134,8 @@ or reproduce training.
 %
 The report identifiers, hash distinctions,
 recounter and limits are documented in Appendix~\ref{app:repro-reports}.
+
+%
 
 At present, the cited
 Magnet training and archived evaluation repositories,
