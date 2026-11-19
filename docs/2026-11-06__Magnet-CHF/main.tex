@@ -623,29 +623,82 @@ The token spellings and an example are in Appendix~\ref{app:grimace-tokens}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Enumeration and incremental continuation}
+\subsection{Four applications of the molecular writer}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The package exposes complete-string support
-through \texttt{MolToSmilesEnum}
-\TODO{code sample}
-and incremental next-token choices
-through its stateful writer interfaces.
+The package exposes four complementary operations
+for a reference molecule and fixed writer settings:
+
+\begin{enumerate}
+    \item \textbf{Enumerating supported strings.}
+    \texttt{MolToSmilesEnum} yields every complete
+    \SMILES string in the configured support.
+    %
+    For ethanol, with all starting atoms allowed
+    and hydrogens and single bonds implicit,
+    these are \smiles{CCO}, \smiles{C(C)O},
+    \smiles{C(O)C} and \smiles{OCC}.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
+
+    \item \textbf{Continuing a prefix.}
+    \texttt{MolToSmilesDeterminizedDecoder} exposes
+    the distinct next-token texts that still permit
+    a supported completion, together with their successor states.
+    %
+    With these settings, after the ethanol prefix \smiles{C},
+    the choices are \smiles{(} and \smiles{C}.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
+
+    \item \textbf{Sampling paths with their alternatives.}
+    \texttt{MolToSmilesSample} draws one complete string
+    and records all visible next-token choices
+    at each visited prefix.
+    %
+    These records can supply training targets
+    that assign probability to every allowed alternative,
+    while the sampled token selects the next prefix.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
+
+    \item \textbf{Diagnosing a candidate.}
+    \texttt{MolToSmilesDeviation} locates the first place
+    where a proposed string leaves the reference molecule's
+    supported serialization language.
+    %
+    It reports the accepted prefix, incompatible text
+    and permitted next tokens,
+    or identifies a candidate that ends before completion.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}
+\end{enumerate}
+
 %
-At a prefix, a token is allowed only if at least
-one supported complete string extends that prefix
-with the token.
+
+The diagnostic answers a question beyond parsing a \SMILES string.
 %
-This is a molecule-specific completion condition,
-not merely a test of valid \SMILES syntax.
+RDKit's \texttt{MolFromSmiles} returns the molecular graph
+described by a candidate; its interface neither accepts
+a reference molecule nor reports its permitted continuations.%
+\codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolFromSmiles}
 %
-Each choice leads to a successor writer state.
+For example, \smiles{CCN} is a valid \SMILES for ethylamine.
+%
+With ethanol as the reference, the \GRIMACE diagnostic
+accepts the prefix \smiles{CC}, identifies \smiles{N}
+as the first incompatible text,
+and reports \smiles{O} as the permitted next token.
+%
+A candidate ending at \smiles{CC} is reported as incomplete:
+the ethanol serialization still needs \smiles{O}.%
+\codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
+
+%
+
+In incremental decoding, each choice leads to a successor writer state.
 %
 The branch-preserving interface may expose
 several choices with identical token text;
 the determinized interface groups same-text choices
 while retaining their possible successors.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L111-L192}
+\codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
 
 %
 
@@ -664,10 +717,9 @@ the entire word graph before exposing the next choices.
 The state-equivalence criterion and the two
 choice views are detailed in Appendix~\ref{app:grimace-continuations}.
 %
-The package also offers seeded sampling
-with per-prefix choices, deviation diagnostics,
-token inventories and reusable prepared molecules;
-their interfaces are summarized in Appendix~\ref{app:grimace-interface}.
+Token inventories and reusable prepared molecules
+support data preparation and repeated use;
+these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 
 %
 
