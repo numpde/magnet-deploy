@@ -709,15 +709,10 @@ sampled randomized \SMILES in a prefix tree
 and merged identical suffix subgraphs~%
 \cite[\S2.7]{Andreev-2025-NMRTransformers}.
 %
-It used next-token distributions
-derived from sampled transition counts
-for neural supervision.
-%
-In contrast, \texttt{grimace-py} that we use here derives
-supported choices and successor states directly
-from the molecule as the writer advances,
-without first enumerating serializations~\cite{RA-2026-GrimacePy},
-but also not counting them and using uniform token weights instead.
+Here, we use \texttt{grimace-py} to obtain
+supported next-token choices and successor states
+directly from the molecular graph as the writer advances,
+without first enumerating complete strings~\cite{RA-2026-GrimacePy}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -726,17 +721,16 @@ but also not counting them and using uniform token weights instead.
 
 \GRIMACE determines which next-token texts
 have supported completions;
-it does not prescribe a probability distribution over them.
+it does not prescribe their probabilities.
 %
-The earlier construction normalized sampled outgoing-edge counts,
-and earlier training already used its per-prefix
-probability tables as distributional targets.%
+Earlier \GRIMACE training normalized sampled outgoing-edge counts
+into per-prefix target distributions.%
 \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
 
 %
 
 For the evaluated Magnet-CHF checkpoint,
-we assign equal probability
+we instead assign equal probability
 to each \emph{distinct allowed next-token text},
 without weighting by writer-branch counts
 or numbers of possible suffixes.
