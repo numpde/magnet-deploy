@@ -1376,10 +1376,6 @@ and add them with equal loss coefficients.
 %
 We also weight graph-conditioned and \NMR-conditioned decoder losses equally.
 %
-Equal target probabilities, the additional
-off-support penalty and the coefficients
-combining the losses are experimental choices;
-their independent benefits have not been established.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
 \TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
@@ -1396,13 +1392,6 @@ the reference molecule from its graph.
 The \NMR-conditioned branch uses the same
 next-token target distributions without the reference connectivity.
 %
-Whether adding the molecular-graph reconstruction task
-improves generation from \NMR peaks and atom inventories
-remains untested against training
-that uses only the \NMR-conditioned branch.
-
-%
-
 Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
 the two branches share a supervised decoder
 rather than a representation-prediction objective.
@@ -1420,9 +1409,6 @@ separately to the learned atom vectors
 and encoder slot vectors to encourage an isotropic
 Gaussian distribution in each branch.
 %
-This regularizer does not explicitly enforce
-alignment of the two representations of a molecule;
-it does not establish whether such alignment emerges during training.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 %
 A related structural-reference strategy appears in DiffNMR,
@@ -1464,9 +1450,7 @@ a sampled \GRIMACE token sequence
 with multiple supervised positions for both encoder branches.
 %
 The selected sequence-length cap and optimizer settings
-are documented in Appendix~\ref{app:training-implementation};
-neither establishes a suitable generation length
-for larger molecules.
+are documented in Appendix~\ref{app:training-implementation}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
