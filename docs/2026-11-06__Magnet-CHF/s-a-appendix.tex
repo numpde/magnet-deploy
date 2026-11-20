@@ -1131,12 +1131,18 @@ atom inventories rather than the known connectivity.
         \bottomrule
     \end{tabular}
     \caption{%
-        Reference-matching generated sequences
-        among all 1,280 attempts per branch and panel,
-        including duplicates, unfinished sequences and parsing failures.
-        The graph-conditioned measure additionally requires
-        the end-token by definition;
-        all recorded matching candidates in both branches happened to emit it.
+        \begin{review}{toreview}
+            Reference-matching sequences among \num{1280}
+            generation attempts per branch and panel
+            (ten attempts for each of 128 reference molecules).
+            The denominator includes repeated, unfinished
+            and unparseable outputs; the numerator counts
+            matching molecules, including repeated matches.
+            %
+            Graph-conditioned reconstruction additionally requires
+            an end-token.
+            Every recorded match in either branch emitted one.
+        \end{review}
     }
     \label{t:evaluation-per-draw}
 \end{table}
@@ -1238,8 +1244,13 @@ candidates and inferred evidence are different.
         \bottomrule
     \end{tabular}
     \caption{%
-        Paired contingency of recorded molecule-level recoveries
-        under stereochemistry-sensitive molecular comparison.
+        \begin{review}{toreview}
+            Overlap in molecule-level recovery
+            by the \NMR-conditioned and molecular-graph branches.
+            Each panel contains 128 reference molecules,
+            with ten generation attempts per branch and reference.
+            Molecular comparison retains stereochemistry.
+        \end{review}
     }
     \label{t:evaluation-branch-overlap}
 \end{table}
@@ -1274,9 +1285,14 @@ not a test with formula-derived inventories.
         \bottomrule
     \end{tabular}
     \caption{%
-        Archived descriptive subgroups,
-        determined from the reference-derived atom inventory
-        rather than reported formulas.
+        \begin{review}{toreview}
+            Descriptive counts for references containing
+            charged atoms or isotope labels.
+            Subgroups are determined from reference-derived
+            atom inventories, not reported molecular formulas.
+            The \NMR exact-match row counts references recovered
+            in at least one of ten generation attempts.
+        \end{review}
     }
     \label{t:evaluation-inventory-subgroups}
 \end{table}
