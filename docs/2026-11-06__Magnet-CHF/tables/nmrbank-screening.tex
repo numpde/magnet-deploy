@@ -1,11 +1,18 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \begin{tabular}{@{}lr@{}}
+    \sisetup{group-separator={\,}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.82\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.18\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Recorded rejection reason                     & Records    \\
+        \emph{Selection outcome or rejection reason} & \emph{Records}    \\
         \midrule
-        Above the graph-node capacity                 & 130        \\
+        More than 32 preprocessed graph nodes         & 130        \\
         Duplicate publication (article)               & 7          \\
         Missing required source field                 & 78         \\
         Disconnected molecular structure              & 46         \\
@@ -15,7 +22,7 @@
         Unsupported record or failed input processing & 351        \\
         \midrule
         Total rejected                                & 899        \\
-        Accepted                                      & 128        \\
+        Accepted for evaluation                       & 128        \\
         Total examined                                & \num{1027} \\
         \bottomrule
     \end{tabular}
@@ -25,6 +32,10 @@
             Each rejected source record is counted
             under the first exclusion encountered by the selector.
             No record was excluded by the retraction check.
+            Catalogue-overlap screening ignores stereochemistry.
+            Each accepted record supplies one reference molecule.
+            Selection rules and source provenance are given
+            in Appendix~\ref{app:evaluation-panel-selection}.
         \end{review}
     }
     \label{t:nmrbank-screening}

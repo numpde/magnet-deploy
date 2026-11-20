@@ -1,14 +1,21 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.66\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.17\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.17\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Input or recorded result & \shortstack{\NMRexp\\panel}
-        & \shortstack{NMRBank\\panel}          \\
+        \emph{Reference subgroup or outcome} & \emph{\NMRexp} & \emph{NMRBank}          \\
         \midrule
-        Reference inventories with a charged atom   & 8/128   & 10/128   \\
-        NMR recovery among references with a charged atom & 4/8 & 0/10  \\
-        Reference inventories with a nonzero isotope label & 1/128 & 0/128  \\
+        References with a formally charged atom   & 8/128   & 10/128   \\
+        \hspace{1em}\NMR recoveries in this subgroup & 4/8 & 0/10  \\
+        \addlinespace[4pt]
+        References with an explicit isotope label & 1/128 & 0/128  \\
         \bottomrule
     \end{tabular}
     \caption{%
@@ -19,7 +26,8 @@
             atom inventories, not reported molecular formulas.
             The \NMR recovery row counts references recovered
             in at least one of ten generation attempts
-            under stereochemistry-sensitive comparison.
+            under stereochemistry-sensitive comparison
+            (Appendix~\ref{app:evaluation-identity}).
         \end{review}
     }
     \label{t:evaluation-inventory-subgroups}

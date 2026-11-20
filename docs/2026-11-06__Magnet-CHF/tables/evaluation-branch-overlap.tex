@@ -1,10 +1,16 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.64\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.18\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.18\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Recovery outcome & \shortstack{\NMRexp\\panel}
-        & \shortstack{NMRBank\\panel}     \\
+        \emph{Recovery outcome} & \emph{\NMRexp} & \emph{NMRBank}     \\
         \midrule
         Recovered by both branches & 61  & 33  \\
         Recovered by graph branch only   & 53   & 78   \\
@@ -21,6 +27,8 @@
             Each panel contains 128 reference molecules,
             with ten generation attempts per branch and reference.
             Molecular comparison retains stereochemistry.
+            \Tab{t:recovery} gives the branch totals;
+            archived sources are listed in Appendix~\ref{app:repro-reports}.
         \end{review}
     }
     \label{t:evaluation-branch-overlap}

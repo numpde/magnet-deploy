@@ -1,16 +1,23 @@
 \begin{table}[htbp]
     \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}p{0.34\linewidth}rrrr@{}}
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \small
+    \sisetup{group-separator={\,}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.52\linewidth}
+        *{4}{>{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}}
+        @{}}
         \toprule
-        & \shortstack{\NMRexp\\NMR} & \shortstack{\NMRexp\\graph}
-        & \shortstack{NMRBank\\NMR}       & \shortstack{NMRBank\\graph} \\
+        & \multicolumn{2}{c}{\textbf{\NMRexp}} & \multicolumn{2}{c}{\textbf{NMRBank}} \\
+        \cmidrule(lr){2-3}\cmidrule(l){4-5}
+        \emph{Diagnostic} & \emph{NMR} & \emph{Graph} & \emph{NMR} & \emph{Graph} \\
         \midrule
         Generated sequences                        & \num{1280}  & \num{1280}  & \num{1280}  & \num{1280}  \\
         End-token emitted                        & \num{1279}  & \num{1280}  & \num{1279}  & \num{1280}  \\
         RDKit parsing succeeded                        & \num{1222}  & \num{1235}  & \num{1116}  & \num{1216}  \\
-        Sum of per-reference distinct canonical \SMILES
+        Distinct candidates\newline (sum of within-reference counts)
         & \num{842}  & \num{406}  & \num{893}  & \num{479}  \\
         \bottomrule
     \end{tabular}
@@ -22,6 +29,8 @@
             \SMILES strings within each reference molecule's candidate pool
             and then sums these counts.
             It does not deduplicate candidates across references.
+            Archived reports and recount definitions are documented
+            in Appendix~\ref{app:repro-reports}.
         \end{review}
     }
     \label{t:evaluation-generation-quality}
