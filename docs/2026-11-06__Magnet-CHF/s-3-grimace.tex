@@ -160,6 +160,22 @@ This is \emph{nondeterminism} in finite-automaton terminology~%
 
 %
 
+For example, consider ethanol with all starting atoms included
+and hydrogens and single bonds implicit.
+%
+Both carbon atoms emit an initial \smiles{C}.
+%
+Starting at the terminal carbon leads to \smiles{CCO};
+starting at the carbon bonded to oxygen
+leads to \smiles{C(C)O} or \smiles{C(O)C}.
+%
+Although both choices produce the prefix \smiles{C},
+their successor states have different next-token choices:
+\smiles{C} from the first and \smiles{(} from the second.%
+\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}
+
+%
+
 The determinized interface,
 \texttt{MolToSmilesDeterminizedDecoder},
 represents all serialization states
@@ -186,10 +202,26 @@ of complete \SMILES strings for the molecule and settings.%
 
 %
 
+In the ethanol example, selecting the initial \smiles{C}
+in the determinized interface keeps both carbon atoms
+as possible starting points.
+%
+The next-token choices are therefore \smiles{C} and \smiles{(}.
+%
+Selecting \smiles{C} gives the prefix \smiles{CC};
+only the traversal from the terminal carbon remains,
+and \smiles{O} completes \smiles{CCO}.
+%
+Selecting \smiles{(} instead gives the prefix \smiles{C(},
+from which both \smiles{C(C)O} and \smiles{C(O)C}
+remain possible.
+
+%
+
 \GRIMACE computes the next choices as serialization proceeds,
 without constructing the complete graph.
 %
-The ethanol example and the separate criterion
+Local branch counts and the separate criterion
 for sharing equivalent continuation subgraphs
 are detailed in Appendix~\ref{app:grimace-continuations}.
 %
