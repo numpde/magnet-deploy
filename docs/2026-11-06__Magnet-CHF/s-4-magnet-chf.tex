@@ -419,8 +419,9 @@ excluding input-only markers before computing probabilities.
             but make separate forward passes using the same
             reference-derived \SMILES prefixes
             and next-token target distributions.
-            The two decoder-to-loss arrows show their separate predictions;
-            the decoder loss and \SIGReg apply to each branch separately.
+            The two decoder-to-loss arrows show separate predictions.
+            The decoder loss is evaluated per branch,
+            and \SIGReg acts on each branch's learned representations.
             %
             At inference, peak lists and a supplied atom inventory
             condition generation without a reference molecular graph
