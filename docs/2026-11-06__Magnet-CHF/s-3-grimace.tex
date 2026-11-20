@@ -329,12 +329,11 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     to choose tokens at random until a complete \SMILES string has been produced.
 \end{review}
 
-\lstinputlisting[
-    style=python,
-    float=htbp,
-    caption={Online SMILES sampling for ethanol. Each step reports the current prefix, permitted next tokens and selected token.},
-    label={l:grimace-walk}
-]{listings/grimace_ethanol.py}
+\begin{listing}[htbp]
+    \lstinputlisting[style=python,nolol=true]{listings/grimace_ethanol.py}
+    \caption{Online SMILES sampling for ethanol. Each step reports the current prefix, permitted next tokens and selected token.}
+    \label{l:grimace-walk}
+\end{listing}
 
 The determinized interface presents each next-token text once,
 so the loop samples uniformly among those texts.

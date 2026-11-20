@@ -80,31 +80,28 @@
     breaklines=true,
     frame=none,
     tabsize=2,
-    captionpos=t,
-    aboveskip=\smallskipamount,
-    belowskip=\smallskipamount
-}
-\captionsetup[lstlisting]{
-    font=small,
-    labelfont=bf,
-    justification=raggedright,
-    singlelinecheck=false,
-    margin=0pt
+    captionpos=b,
+    xleftmargin=10pt,
+    xrightmargin=10pt,
+    aboveskip=0pt,
+    belowskip=0pt
 }
 
-% A light frame encloses figure/table + caption (protein-pharm convention).
+% The outer float owns the listing caption, number and frame.
+\DeclareNewFloatType{listing}{name=Listing,placement=htbp,fileext=lol}
+
+% One light frame encloses each object and its bottom caption.
+% Share the protein-pharm convention across figures, tables and listings.
 \definecolor{frameGrey}{gray}{0.95}
 \DeclareColorBox{greyframe}{\fcolorbox{frameGrey}{white}}
-\floatsetup[figure]{
+\DeclareFloatStyle{manuscript}{
     style=BOXED,framestyle=colorbox,framearound=all,
     colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
-    framefit=yes
+    framefit=yes,capposition=bottom
 }
-\floatsetup[table]{
-    style=BOXED,framestyle=colorbox,framearound=all,
-    colorframeset=greyframe,frameset={\fboxrule=0.4pt\fboxsep=4pt},
-    framefit=yes
-}
+\floatsetup[figure]{style=manuscript}
+\floatsetup[table]{style=manuscript}
+\floatsetup[listing]{style=manuscript}
 
 % ---------- Numeric bibliography with live DOI/URL links ----------
 \usepackage[
