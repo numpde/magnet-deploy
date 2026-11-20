@@ -196,122 +196,138 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 \subsection{Traversal states and next-token choices}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\TODO{this is IMPORTANT and should be re-written with great care}
-A \emph{hidden traversal state} contains the information needed
-to continue a traversal, including the atoms already visited
-and the branch and ring operations still pending.
-%
-It is hidden from the emitted prefix
-because different traversal states can have the same prefix.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L127-L136}
+\begin{review}{toreview}
+    \TODO{this is IMPORTANT and should be re-written with great care}
+    A \emph{hidden traversal state} contains the information needed
+    to continue a traversal, including the atoms already visited
+    and the branch and ring operations still pending.
+    %
+    It is hidden from the emitted prefix
+    because different traversal states can have the same prefix.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L127-L136}
+\end{review}
 
 %
 
-Consider ethanol, allowing any atom as the starting atom
-and leaving hydrogens and single bonds implicit.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L215-L230}
-%
-Starting at either carbon writes \smiles{C}.
-%
-After visiting the methyl carbon, the next token text is \smiles{C}.
-%
-After visiting the carbon bonded to oxygen, it is \smiles{(}:
-one of the two remaining neighbours must be written in a branch.
+\begin{review}{toreview}
+    Consider ethanol, allowing any atom as the starting atom
+    and leaving hydrogens and single bonds implicit.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L215-L230}
+    %
+    Starting at either carbon writes \smiles{C}.
+    %
+    After visiting the methyl carbon, the next token text is \smiles{C}.
+    %
+    After visiting the carbon bonded to oxygen, it is \smiles{(}:
+    one of the two remaining neighbours must be written in a branch.
+\end{review}
 
 %
 
-A \emph{decoder state} represents one or more traversal states.
-%
-The caller requests choices from this decoder state;
-each choice pairs token text with a successor decoder state.
-%
-\texttt{MolToSmilesDecoder} initially offers
-three choices for ethanol: \smiles{C}, \smiles{C} and \smiles{O}
-(Appendix~\ref{app:grimace-continuations}).
-%
-Selecting a \smiles{C} choice fixes the starting carbon
-and returns a decoder state with that one traversal state.
-%
-The package calls this interface \emph{branch-preserving}
-because it keeps the individual serialization alternatives separate.%
-\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L174}
+\begin{review}{toreview}
+    A \emph{decoder state} represents one or more traversal states.
+    %
+    The caller requests choices from this decoder state;
+    each choice pairs token text with a successor decoder state.
+    %
+    \texttt{MolToSmilesDecoder} initially offers
+    three choices for ethanol: \smiles{C}, \smiles{C} and \smiles{O}
+    (Appendix~\ref{app:grimace-continuations}).
+    %
+    Selecting a \smiles{C} choice fixes the starting carbon
+    and returns a decoder state with that one traversal state.
+    %
+    The package calls this interface \emph{branch-preserving}
+    because it keeps the individual serialization alternatives separate.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L174}
+\end{review}
 
 %
 
-In \texttt{MolToSmilesDeterminizedDecoder},
-a decoder state represents the set of all traversal states
-reachable by emitting the current prefix.
-%
-Each possible next-token text is offered once.
-%
-Selecting a token collects every successor reachable
-by emitting that token from any member of the current set.
-%
-One traversal state can contribute several successors
-with the same token text.
+\begin{review}{toreview}
+    In \texttt{MolToSmilesDeterminizedDecoder},
+    a decoder state represents the set of all traversal states
+    reachable by emitting the current prefix.
+    %
+    Each possible next-token text is offered once.
+    %
+    Selecting a token collects every successor reachable
+    by emitting that token from any member of the current set.
+    %
+    One traversal state can contribute several successors
+    with the same token text.
+\end{review}
 
 %
 
-For ethanol, this interface initially offers \smiles{C} and \smiles{O} once each.
-%
-Its \smiles{C} choice retains two traversal states,
-one for each starting carbon.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L924-L930}
-%
-The next tokens are therefore \smiles{C} and \smiles{(}.
-%
-A second \smiles{C} produces a single successor traversal state:
-the traversal started at the methyl carbon,
-both carbons have now been visited, and the prefix is \smiles{CC}.
-%
-The next token \smiles{O} completes \smiles{CCO}.
-%
-A second token \smiles{(} instead advances the traversal
-from the carbon bonded to oxygen,
-producing two successor traversal states with prefix \smiles{C(}.
-%
-One will write the methyl carbon inside the branch;
-the other will write oxygen there.
-%
-The next tokens from these states are \smiles{C} and \smiles{O},
-respectively, leading to \smiles{C(C)O} and \smiles{C(O)C}.
-%
-The branch-preserving interface offers two separate \smiles{(} choices,
-one leading to each successor state.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L981-L1018}
+\begin{review}{toreview}
+    For ethanol, this interface initially offers \smiles{C} and \smiles{O} once each.
+    %
+    Its \smiles{C} choice retains two traversal states,
+    one for each starting carbon.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L924-L930}
+    %
+    The next tokens are therefore \smiles{C} and \smiles{(}.
+    %
+    A second \smiles{C} produces a single successor traversal state:
+    the traversal started at the methyl carbon,
+    both carbons have now been visited, and the prefix is \smiles{CC}.
+    %
+    The next token \smiles{O} completes \smiles{CCO}.
+    %
+    A second token \smiles{(} instead advances the traversal
+    from the carbon bonded to oxygen,
+    producing two successor traversal states with prefix \smiles{C(}.
+    %
+    One will write the methyl carbon inside the branch;
+    the other will write oxygen there.
+    %
+    The next tokens from these states are \smiles{C} and \smiles{O},
+    respectively, leading to \smiles{C(C)O} and \smiles{C(O)C}.
+    %
+    The branch-preserving interface offers two separate \smiles{(} choices,
+    one leading to each successor state.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L981-L1018}
+\end{review}
 
 %
 
-The determinized interface supplies the distinct next-token alternatives
-used in the training targets below.
-%
-For a fixed molecule and serialization settings,
-both interfaces produce the same set of complete \SMILES strings.%
-\codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L132}
+\begin{review}{toreview}
+    The determinized interface supplies the distinct next-token alternatives
+    used in the training targets below.
+    %
+    For a fixed molecule and serialization settings,
+    both interfaces produce the same set of complete \SMILES strings.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L132}
+\end{review}
 
 %
 
-In automata terminology, the branch-preserving interface
-is \emph{nondeterministic}:
-a decoder state and token text can lead to different successor decoder states~%
-\cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
-%
-The determinized interface uses the \emph{subset construction}
-for automaton determinization:
-for a selected token, it collects every matching successor
-of the current traversal states into one successor set~%
-\cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
-[\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+\begin{review}{toreview}
+    In automata terminology, the branch-preserving interface
+    is \emph{nondeterministic}:
+    a decoder state and token text can lead to different successor decoder states~%
+    \cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
+    %
+    The determinized interface uses the \emph{subset construction}
+    for automaton determinization:
+    for a selected token, it collects every matching successor
+    of the current traversal states into one successor set~%
+    \cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
+    [\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+\end{review}
 
 %
 
-\GRIMACE computes these choices as serialization proceeds,
-without constructing the complete graph of traversal states.
-%
-Listing~\ref{l:grimace-walk} uses the determinized interface
-to choose tokens at random until a complete \SMILES string has been produced.
+\begin{review}{toreview}
+    \GRIMACE computes these choices as serialization proceeds,
+    without constructing the complete graph of traversal states.
+    %
+    Listing~\ref{l:grimace-walk} uses the determinized interface
+    to choose tokens at random until a complete \SMILES string has been produced.
+\end{review}
 
 \begin{lstlisting}[
     style=python,

@@ -24,8 +24,6 @@
 \setlength{\emergencystretch}{1em}
 \usepackage{parskip}
 
-% Editorial review scopes carry no typeset content or formatting.
-\newenvironment{review}[1]{}{}
 \usepackage{enumitem}
 \setlist{nosep}
 \usepackage{xspace}
@@ -40,6 +38,14 @@
 \mhchemoptions{textfontcommand=\rmfamily\selectfont,
     mathfontcommand=\mathrm\selectfont}
 \usepackage[svgnames,table]{xcolor}
+
+% Editorial review scopes change color without adding layout elements.
+\ExplSyntaxOn
+\newenvironment{review}[1]
+    { \str_if_eq:nnT {#1} {toreview} { \color{DarkGreen} } }
+    {}
+\ExplSyntaxOff
+
 \usepackage{graphicx}
 \usepackage{tikz}
 \usepackage{booktabs}
