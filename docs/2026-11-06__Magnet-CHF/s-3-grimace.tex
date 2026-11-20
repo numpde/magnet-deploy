@@ -62,36 +62,51 @@ for example, both represent ethanol.
 %
 
 \TODO{workshop the following:}
-For a molecular graph and specified serialization settings,
-the \emph{serialization set} is the set of complete
-\SMILES strings that \GRIMACE can produce.
-%
-It is distinct from the set of all syntactically valid
-\SMILES strings and from all chemically equivalent
-spellings that a parser can accept.
-%
-The current package uses \texttt{canonical=False}
-and \texttt{doRandom=True}.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/current-limitations.md\#L5-L33}
+\begin{review}{toreview}
+    For a molecular graph and fixed serialization settings,
+    the \emph{serialization set} is the set of complete
+    \SMILES strings that \GRIMACE can produce.
+    %
+    A string may parse as the same molecule
+    yet lie outside this set.%
+    \codelink{https://numpde.github.io/grimace-py/concepts.html\#support}
+    %
+    The serialization settings are described
+    in Appendix~\ref{app:grimace-interface}.
+\end{review}
 
 %
 
-A \GRIMACE token is the text emitted in one serialization step.
+\begin{review}{toreview}
+    A \GRIMACE token is the text emitted in one serialization step.
+    %
+    Its boundaries are specified by the serialization procedure,
+    rather than learned from a text corpus.%
+    \codelink{https://numpde.github.io/grimace-py/concepts.html\#decoder-token}
+    %
+    A token can contain several characters:
+    the chloromethane serialization \smiles{CCl} consists of two tokens,
+    \tokenbox{\smiles{C}} and \tokenbox[2]{\smiles{Cl}}.
+    %
+    Appendix~\ref{app:grimace-tokens} gives the token conventions
+    and further examples.
+\end{review}
+
 %
-It is not a learned subword unit because
-it is derived from the next reasonable serialization choice
-constrained by the \SMILES grammar
-and by the atoms and bonds already visited.
-%
-Atom spellings, explicit bond symbols, branch parentheses,
-ring labels, and component separators have distinct token boundaries.
-%
-Concatenating the tokens produces the \SMILES string.
-%
-A \emph{prefix} contains the tokens already emitted;
-a \emph{continuation} supplies the remaining tokens of a supported complete string.
-%
-The token spellings and an example are in Appendix~\ref{app:grimace-tokens}.
+
+\begin{review}{toreview}
+    The \emph{prefix} at a serialization step
+    is the text formed by concatenating the tokens emitted so far.
+    %
+    A \emph{continuation} is a sequence of further tokens
+    that completes the prefix to a string in the serialization set.
+    %
+    Thus, after the prefix \smiles{C} in the chloromethane example,
+    \tokenbox[2]{\smiles{Cl}} is a one-token continuation.
+    %
+    The possible next tokens are those
+    that begin at least one such continuation.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
