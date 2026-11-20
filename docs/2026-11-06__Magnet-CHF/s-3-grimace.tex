@@ -298,12 +298,10 @@ is \emph{nondeterministic}:
 a decoder state and token text can lead to different successor decoder states~%
 \cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
 %
-In the determinized interface, the current set and selected token
-determine one successor set.
-%
-Representing traversal alternatives as sets
-and updating them by collecting every matching successor
-is the \emph{subset construction} for automaton determinization~%
+The determinized interface uses the \emph{subset construction}
+for automaton determinization:
+for a selected token, it collects every matching successor
+of the current traversal states into one successor set~%
 \cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
 [\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
 
@@ -313,7 +311,7 @@ is the \emph{subset construction} for automaton determinization~%
 without constructing the complete graph of traversal states.
 %
 Listing~\ref{l:grimace-walk} uses the determinized interface
-to choose tokens at random until a complete \SMILES string is reached.
+to choose tokens at random until a complete \SMILES string has been produced.
 
 \begin{lstlisting}[
     style=python,
