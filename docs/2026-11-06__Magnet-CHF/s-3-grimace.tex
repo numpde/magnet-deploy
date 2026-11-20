@@ -473,7 +473,13 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 
 \begin{listing}[htbp]
     \lstinputlisting[style=python,nolol=true]{listings/grimace_ethanol.py}
-    \caption{Online SMILES sampling for ethanol. Each step reports the current prefix, permitted next tokens and selected token.}
+    \caption{%
+        \begin{review}{toreview}
+            Online \SMILES sampling for ethanol.
+            At each step, the listing prints the current prefix,
+            possible next tokens, and the selected token.
+        \end{review}
+    }
     \label{l:grimace-walk}
 \end{listing}
 
