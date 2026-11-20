@@ -158,8 +158,9 @@ for example, both represent ethanol.
 %
 
 \begin{review}{toreview}
-    Chemical validity is a separate property
-    from membership in a reference molecule's serialization set.
+    Chemical validity and similarity to a training distribution
+    are distinct from membership
+    in a reference molecule's serialization set.
     %
     The molecular string representation SELFIES
     guarantees that decoded graphs
@@ -167,11 +168,13 @@ for example, both represent ethanol.
     \cite[\S2, Fig.~2]{Krenn-2020-SELFIES}.
     %
     In experiments with language models trained on ChEMBL,
-    decoding sampled SELFIES without these constraints
-    and discarding invalid outputs
-    reduced the Fréchet ChemNet distance
-    between the retained novel molecules and the training set,
-    relative to default SELFIES decoding~%
+    sampled SELFIES were decoded without these constraints,
+    and invalid outputs were discarded.
+    %
+    Compared with default SELFIES decoding,
+    this procedure reduced the Fréchet ChemNet distance
+    (a measure of distributional difference)
+    between the retained novel molecules and the training set~%
     \cite[Fig.~3a]{Skinnider-2024-InvalidSMILES}.
 \end{review}
 
