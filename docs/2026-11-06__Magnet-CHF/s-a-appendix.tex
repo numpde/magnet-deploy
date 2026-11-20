@@ -24,18 +24,21 @@ rather than assigning one licence to an entire provider.
 
 \input{tables/platform-licences}
 
-The cited SECS materials do not state a licence
-for its external model artifacts.
-%
-The deployed E01/E02 descriptions
-identify their \NMRexp training data
-as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData};
-this does not establish a licence for trained model parameters.
-%
-\TODO{Action: resolve the source-code and checkpoint licensing uncertainties
-for integrated providers before making redistribution claims.}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
+\begin{review}{toreview}
+    The SECS source-code references in the table
+    do not state a licence
+    for its external model artifacts.
+    %
+    The deployed E01/E02 descriptions
+    identify their \NMRexp training data
+    as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData};
+    this does not establish a licence for trained model parameters.
+    %
+    \TODO{Action: resolve the source-code and checkpoint licensing uncertainties
+    for integrated providers before making redistribution claims.}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
+\end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -81,23 +84,38 @@ and structure-browsing tools.%
 
 \paragraph*{Programmatic client.}
 
-A software agent can discover
-the API's resource groups
-and individual operation contracts
-from the catalog at \texttt{/.well-known/api-catalog};
-complete OpenAPI descriptions and operation-specific
-schema views are linked from this discovery surface.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
+\begin{review}{toreview}
+    A software agent can discover
+    the API's resource groups
+    and individual operation contracts
+    from the catalog at \texttt{/.well-known/api-catalog};
+    complete OpenAPI descriptions and operation-specific
+    schema views are linked from this discovery surface.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
+    %
+    An operator-issued signing credential identifies the caller,
+    while Project permissions determine which resources it may access.
+\end{review}
+
 %
-An operator-issued signing credential identifies the caller,
-while Project permissions determine which resources it may access.
-%
-Through the client-facing API,
-programmatic callers can list accessible Projects,
-analysis kinds and provider offerings;
-read Project usage; create and inspect Jobs;
-and read execution attempts and analysis results.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
+
+\begin{review}{toreview}
+    Through the client-facing API,
+    programmatic callers can list accessible Projects
+    and the analysis kinds enabled for a selected Project,
+    then retrieve provider offerings
+    for that Project and a selected analysis kind.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1191-L1231}
+    %
+    Project-usage responses report resource counts and quota limits,
+    including retained Jobs, Uploads and reserved upload bytes.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/project_usage_contract.py\#L10-L17}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/project_usage_response.py\#L13-L25}
+    %
+    Clients can create and inspect Jobs
+    and read their execution attempts and analysis results.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
+\end{review}
 
 %
 
@@ -145,38 +163,44 @@ and results accepted by the API.
 \label{app:hub-execution}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-One configured provider process can host several
-scientific implementations, each with its own analysis lane.
-%
-This shared runtime coordinates Job intake
-and execution reporting.
-%
-Runner-backed implementations can execute their models
-in separate workers behind private sessions,
-while the provider process retains API access
-and execution-lifecycle control.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L62-L70}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L101-L156}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_process.py\#L239-L263}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/models/e_02_ch_nmrexp/runner/serving_worker.py\#L1-L29}
+\begin{review}{toreview}
+    One provider process can host several
+    scientific implementations,
+    each configured and managed separately.
+    %
+    This shared runtime coordinates Job intake
+    and execution reporting.
+    %
+    Runner-backed implementations can execute their models
+    in separate workers through private communication sessions,
+    while the provider process retains API access
+    and execution-lifecycle control.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L62-L70}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L101-L156}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_process.py\#L239-L263}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/models/e_02_ch_nmrexp/runner/serving_worker.py\#L1-L29}
+\end{review}
 
 %
 
-For a selected Job, the provider checks its implementation
-and the bound input, then establishes
-processor readiness before admitting an execution attempt.
-%
-The shared \texttt{provider\_core} attempt controller
-admits execution attempts, observes their state
-and hands prepared result or failure reports
-to a shared outbox.
-%
-The outbox handles delivery to the API,
-retrying the same report when needed
-without repeating the scientific calculation.%
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L107-L150}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L216-L263}
+\begin{review}{toreview}
+    For a selected Job, the provider checks the analysis kind,
+    verifies its input against the recorded byte count and checksum,
+    and confirms processor readiness before starting an execution attempt.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L107-L158}%
+    \codelink{https://github.com/numpde/nmr-provider-tools/blob/dc7c0016c3c28908c7a19ee0e03f75e1a85cddfa/packages/provider-core/src/provider_core/job_input.py\#L58-L75}
+    %
+    The shared \texttt{provider\_core} attempt controller
+    starts execution attempts, monitors their state
+    and passes prepared result or failure reports
+    to a shared delivery queue.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L216-L263}
+    %
+    The delivery worker sends these reports to the API,
+    retrying the same report when needed
+    without repeating the scientific calculation.%
+    \codelink{https://github.com/numpde/nmr-provider-tools/blob/dc7c0016c3c28908c7a19ee0e03f75e1a85cddfa/packages/provider-core/src/provider_core/delivery_worker.py\#L94-L138}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
