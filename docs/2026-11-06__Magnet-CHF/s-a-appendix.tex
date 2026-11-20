@@ -295,22 +295,27 @@ without repeating the scientific calculation.%
 \label{app:data-eligibility}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For Magnet-CHF, we retain molecules
-with both \HNMR and \CNMR records,
-at most 32 nodes in the preprocessed molecular graph,
-and successful molecular-structure preprocessing.
-%
-The saved configuration sets
-\texttt{add\_ordinary\_hydrogens=false};
-preprocessing normalizes the molecule,
-applies RDKit's \texttt{RemoveHs}
-with \texttt{implicitOnly=False},
-and counts the remaining atoms as graph nodes.
-%
-RDKit can retain hydrogen atoms carrying isotopic labels,
-so this limit is not necessarily a strict 32-heavy-atom cutoff.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
+\begin{review}{toreview}
+    Magnet-CHF retains molecules with both \HNMR
+    and \CNMR records only if molecular preprocessing
+    succeeds and the resulting graph has at most 32 nodes.
+    %
+    The saved configuration sets
+    \texttt{add\_ordinary\_hydrogens=false}.
+    %
+    Preprocessing therefore normalizes the molecule
+    and calls RDKit's \texttt{RemoveHs}
+    with \texttt{implicitOnly=False}
+    before counting the graph nodes.
+    %
+    Ordinary hydrogens are removed,
+    but isotope-labelled hydrogens may remain.
+    %
+    The limit therefore applies to the preprocessed graph,
+    not necessarily to the number of heavy atoms.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -318,21 +323,23 @@ so this limit is not necessarily a strict 32-heavy-atom cutoff.%
 \label{app:data-numeric}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For \IH, the accepted chemical-shift range
-is \SIinterval{-30}{30}{\ppm},
-the observation-frequency range
-is \SIinterval{0}{1000}{\mega\hertz},
-and the bound on $|J|$ is \SI{1000}{\hertz}.
-%
-For \IC, the corresponding ranges are
-\SIinterval{-200}{400}{\ppm}
-and \SIinterval{0}{300}{\mega\hertz},
-with $|J|$ bounded by \SI{500}{\hertz}.
-%
-For either nucleus, the maximum accepted width
-of a reported chemical-shift range
-is \SI{5}{\ppm}.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
+\begin{review}{toreview}
+    For \IH, the numerical checks use
+    \SIinterval{-30}{30}{\ppm} for both endpoints
+    of a reported chemical-shift range,
+    \SIinterval{0}{1000}{\mega\hertz}
+    for observation frequency,
+    and $|J| \leq \SI{1000}{\hertz}$ for couplings.
+    %
+    For \IC, the corresponding limits are
+    \SIinterval{-200}{400}{\ppm},
+    \SIinterval{0}{300}{\mega\hertz},
+    and $|J| \leq \SI{500}{\hertz}$.
+    %
+    A reported shift range wider than \SI{5}{\ppm}
+    fails the numerical check for either nucleus.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
