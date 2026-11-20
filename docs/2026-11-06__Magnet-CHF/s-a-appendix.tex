@@ -1240,12 +1240,14 @@ In each panel, \num{1279} sequences emitted an end-token.
         \bottomrule
     \end{tabular}
     \caption{%
-        Source-recorded diagnostics for ten generation attempts
-        per reference molecule, 128 reference molecules per panel,
-        from the archived candidate reports.
-        The distinct-candidate row sums the counts
-        of unique non-null canonical candidate molecules within each reference;
-        it is not a panel-wide count of unique molecular structures.
+        \begin{review}{toreview}
+            Archived generation diagnostics for ten attempts
+            per reference molecule (128 references per panel).
+            The final row counts distinct, non-null canonicalized
+            candidate molecules within each reference
+            and then sums these counts.
+            It does not deduplicate candidates across references.
+        \end{review}
     }
     \label{t:evaluation-generation-quality}
 \end{table}
