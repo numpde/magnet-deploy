@@ -1,58 +1,60 @@
-In this note
-we present three components for
-molecular analysis
-with nuclear magnetic resonance:
+\begin{review}{protected}
+    In this note
+    we present three components for
+    molecular analysis
+    with nuclear magnetic resonance:
 
-\begin{enumerate}
-    \item
+    \begin{enumerate}
+        \item
 
-    \textbf{NMR Hub}
-    is
-    a shared platform for scientific tools
-    that gives access to different molecular analysis methods
-    through one interface.
-    %
-    Researchers (and autonomous agents)
-    can submit jobs and retrieve results,
-    while separate registered analysis providers,
-    that can be machine learning models, autonomous agents and/or humans,
-    perform
-    structure inference and chemical-shift prediction.
+        \textbf{NMR Hub}
+        is
+        a shared platform for scientific tools
+        that gives access to different molecular analysis methods
+        through one interface.
+        %
+        Researchers (and autonomous agents)
+        can submit jobs and retrieve results,
+        while separate registered analysis providers,
+        that can be machine learning models, autonomous agents and/or humans,
+        perform
+        structure inference and chemical-shift prediction.
 
-    \item
+        \item
 
-    \textbf{GRIMACE}  % no \GRIMACE here
-    is a method for teaching molecular structures to language models
-    % (a graph representation integrating multiple alternate chemical equivalents),
-    which distills
-    the reasonable next-token choices at a given \SMILES prefix
-    directly from the molecular graph.
-    %
-    It is implemented
-    in a fast Rust-backed Python package \texttt{grimace-py}
-    that
-    provides the next-token choices
-    \emph{without} enumerating or sampling complete \SMILES strings.
+        \textbf{GRIMACE}  % no \GRIMACE here
+        is a method for teaching molecular structures to language models
+        % (a graph representation integrating multiple alternate chemical equivalents),
+        which distills
+        the reasonable next-token choices at a given \SMILES prefix
+        directly from the molecular graph.
+        %
+        It is implemented
+        in a fast Rust-backed Python package \texttt{grimace-py}
+        that
+        provides the next-token choices
+        \emph{without} enumerating or sampling complete \SMILES strings.
 
-    \item
+        \item
 
-    \textbf{Magnet-CHF}
-    is a sub-\SI{3}{\M} neural model
-    offered through the NMR Hub,
-    that generates
-    molecular structures from unassigned experimental \IH and \IC \NMR peak lists
-    and
-    an atom inventory.
-    %
-    The atom inventory specifies counts by element, isotope and formal charge.
-    %
-    An \NMR-conditioned branch and a molecular-graph reconstruction branch
-    share a decoder distilled on \GRIMACE distributions.
-    %
-    Within ten generation attempts per molecule,
-    the \NMR-conditioned branch recovers the reference molecule
-    under a stereochemistry-sensitive comparison
-    about \SI{50.0}{\percent} of the time
-    in a selected test panel from the \NMRexp dataset
-    (a.k.a.~top-10 accuracy).
-\end{enumerate}
+        \textbf{Magnet-CHF}
+        is a sub-\SI{3}{\M} neural model
+        offered through the NMR Hub,
+        that generates
+        molecular structures from unassigned experimental \IH and \IC \NMR peak lists
+        and
+        an atom inventory.
+        %
+        The atom inventory specifies counts by element, isotope and formal charge.
+        %
+        An \NMR-conditioned branch and a molecular-graph reconstruction branch
+        share a decoder distilled on \GRIMACE distributions.
+        %
+        Within ten generation attempts per molecule,
+        the \NMR-conditioned branch recovers the reference molecule
+        under a stereochemistry-sensitive comparison
+        about \SI{50.0}{\percent} of the time
+        in a selected test panel from the \NMRexp dataset
+        (a.k.a.~top-10 accuracy).
+    \end{enumerate}
+\end{review}
