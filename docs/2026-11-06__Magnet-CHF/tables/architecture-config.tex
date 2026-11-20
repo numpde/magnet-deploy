@@ -8,8 +8,11 @@
         Component & Evaluated configuration \\
         \midrule
         Molecular-graph encoder &
-        Four residual edge-aware graph-isomorphism layers;
-        64-dimensional atom features; learned-softmax layer readout. \\
+        \begin{review}{toreview}
+            Four residual edge-aware graph-isomorphism layers;
+            64-dimensional atom features; a learned, softmax-weighted
+            combination of layer outputs.
+        \end{review} \\
         NMR signal encoder &
         Eight self-attention layers with eight heads;
         64-dimensional signal features. \\
@@ -17,9 +20,11 @@
         80 slots with 64-dimensional features; four translator blocks.
         Slot self-attention uses eight query heads and two key/value heads. \\
         Per-molecule centering &
-        RMS normalization followed by subtraction of 1.01 times the
-        row mean: non-padding atom rows for the graph branch, all 80
-        feature slots for the NMR branch. \\
+        \begin{review}{toreview}
+            RMS normalization followed by subtraction of 1.01 times
+            the mean feature vector across rows: non-padding atom rows
+            for the graph branch, all 80 feature slots for the NMR branch.
+        \end{review} \\
         Shared decoder &
         Six causal transformer layers, four attention heads,
         96-dimensional token embeddings, and 306 vocabulary entries

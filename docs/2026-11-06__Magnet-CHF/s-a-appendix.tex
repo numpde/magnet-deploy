@@ -618,18 +618,20 @@ in the following subsections.
 \label{app:nmr-encoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We project the numerical measurements
-into learned vectors and sum them,
-concatenate the result with multiplicity,
-nucleus and solvent embeddings,
-then project and normalize the combined representation.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L354}
-%
-Set self-attention contextualizes
-each signal using the other reported entries.
-%
-The layer geometry is given in \Tab{t:architecture-config}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
+\begin{review}{toreview}
+    For each signal entry, we project the numerical measurements
+    into learned vectors and sum them,
+    concatenate the result with multiplicity,
+    nucleus and solvent embeddings,
+    then project and normalize the combined representation.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L354}
+    %
+    Set self-attention contextualizes
+    each signal using the other reported entries.
+    %
+    The layer and head counts are given in \Tab{t:architecture-config}.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -679,19 +681,21 @@ conditions the decoder described in \S\ref{s:decoder}.%
 \label{app:decoder-config}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The decoder is a causal transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
-%
-its token width and attention-layer geometry
-are collected in \Tab{t:architecture-config}.
-%
-Causal self-attention combines representations across
-the entire \SMILES prefix, including its last token,
-without accessing the token being predicted.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L835-L858}
-%
-Cross-attention reads conditioning vectors
-derived from the selected encoder branch.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
+\begin{review}{toreview}
+    The decoder is a causal transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
+    %
+    its embedding dimension, layer count and number of attention heads
+    are collected in \Tab{t:architecture-config}.
+    %
+    Causal self-attention combines representations across
+    the entire \SMILES prefix, including its last token,
+    without accessing the token being predicted.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L835-L858}
+    %
+    Cross-attention reads conditioning vectors
+    derived from the selected encoder branch.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
+\end{review}
 
 %
 
