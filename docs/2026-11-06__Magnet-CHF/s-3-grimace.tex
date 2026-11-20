@@ -248,15 +248,17 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 %
 
 \begin{review}{toreview}
-    Consider ethanol, allowing any atom as the starting atom
-    and leaving hydrogens and single bonds implicit.%
+    For example, consider ethanol
+    \ce{CH3-CH2-OH}
+    (leaving hydrogens and single bonds implicit).%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L215-L230}
     %
     Starting at either carbon writes \tokenbox{\smiles{C}}.
     %
-    After visiting the methyl carbon, the next token text is \tokenbox{\smiles{C}}.
+    If it's the \ce{CH3-} carbon, the next token text is \tokenbox{\smiles{C}}.
     %
-    After visiting the carbon bonded to oxygen, it is \tokenbox{\smiles{(}}:
+    If it's the central \ce{-CH2-} carbon, the next token is \tokenbox{\smiles{(}}
+    because
     one of the two remaining neighbours must be written in a branch.
 \end{review}
 
