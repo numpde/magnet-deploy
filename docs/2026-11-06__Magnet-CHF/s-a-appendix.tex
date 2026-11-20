@@ -396,35 +396,36 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    We scale observed numerical values
-    separately for \IH and \IC.
-    %
-    The fixed scaling parameters were fitted on a
-    \SI{10}{\percent} hash subset
-    of the original training partition.
+    Separate numerical normalization parameters for \IH
+    and \IC were fitted on a \SI{10}{\percent}
+    hash subset of the original training partition.
     %
     Unlike the model-training population,
     this fitting subset includes molecules
     with spectrum records for only one nucleus.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
     %
-    For a molecule with $m$ source records
-    for one nucleus, each observed measurement
-    in those records has fitting weight $1/m$.
+    For a molecule with $m$ source records for one nucleus,
+    the fitter gives each observed feature value
+    on each signal row weight $1/m$.
     %
-    This gives the expected contribution
-    under uniform selection of one record.%
-    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}
+    This corresponds to uniform selection of one record
+    followed by pooling its observed signal rows;
+    it does not give each molecule equal total weight.
+    %
+    When observation frequency is observed,
+    its value is repeated on every signal row of its record.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L160-L174}
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    Shift-range midpoints, integrals,
+    At model input, shift-range midpoints, integrals,
     observation frequencies and couplings
-    use z-score scaling:
-    the fitted mean is subtracted,
-    then the result is divided by the fitted standard deviation.
+    are normalized by subtracting their fitted means
+    and dividing by their stored standard-deviation scales.
     %
     Each coupling slot has its own statistics.
     %
@@ -441,13 +442,17 @@ and structure-browsing tools.%
 %
 
 \begin{review}{toreview}
-    Missing and invalid measurements
-    have separate learned representations,
-    while coupling slots marked absent contribute zero.
+    The numeric projection uses normalized values
+    only where their measurement status is observed.
+    %
+    Missing and invalid values instead have separate learned
+    representations, while coupling slots marked absent
+    contribute zero.
     %
     The numerical bounds and the maximum
     of eight coupling values per signal
     are preprocessing choices for this model.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L316-L345}
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 \end{review}
 
