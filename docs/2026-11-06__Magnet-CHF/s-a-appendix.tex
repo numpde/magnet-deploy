@@ -439,24 +439,26 @@ and structure-browsing tools.%
 \label{app:grimace-interface}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The Python distribution is named \texttt{grimace-py}
-and is imported as \texttt{grimace}.
-%
-The Rust core implements molecular graph serialization;
-RDKit supplies the molecular object
-at the Python preparation boundary.
-%
-The package enumerates \SMILES serializations
-and provides incremental token choices with
-\texttt{canonical=False} and \texttt{doRandom=True}.
-%
-The default \texttt{rootedAtAtom=-1}
-includes all permitted starting atoms;
-a nonnegative atom index fixes the traversal root.
-%
-Serialization settings control the root, stereochemistry,
-Kekulization, explicit bonds and hydrogens, and atom maps.%
-\codelink{https://numpde.github.io/grimace-py/runtime.html}
+\begin{review}{toreview}
+    The Python distribution is named \texttt{grimace-py}
+    and is imported as \texttt{grimace}.
+    %
+    The Rust core implements molecular graph serialization;
+    the Python preparation interface accepts
+    an RDKit molecular object.
+    %
+    The package enumerates \SMILES serializations
+    and provides incremental token choices with
+    \texttt{canonical=False} and \texttt{doRandom=True}.
+    %
+    The default \texttt{rootedAtAtom=-1}
+    includes all permitted starting atoms;
+    a nonnegative atom index fixes the traversal root.
+    %
+    Serialization settings control the root, stereochemistry,
+    Kekulization, explicit bonds and hydrogens, and atom maps.%
+    \codelink{https://numpde.github.io/grimace-py/runtime.html}
+\end{review}
 
 %
 
@@ -466,15 +468,21 @@ and argument definitions.%
 
 %
 
-For data preparation, the package also exposes
-exact and conservative \SMILES-token inventories,
-and \texttt{PrepareMol}/\texttt{PreparedMol}
-for reusable prepared molecular data.
-%
-These inventories concern \texttt{grimace-py} tokens,
-not the molecular atom inventory supplied to Magnet-CHF.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L256-L318}%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L37-L69}
+\begin{review}{toreview}
+    For a molecule and selected serialization settings,
+    the package provides the exact set of reachable \SMILES tokens
+    and a conservative superset for vocabulary construction.
+    %
+    The superset may include tokens that cannot occur for those settings.
+    %
+    The \texttt{PrepareMol}/\texttt{PreparedMol} interface
+    allows prepared molecular data to be reused.
+    %
+    These token inventories differ from the molecular atom inventory
+    supplied to Magnet-CHF.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L256-L318}%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L37-L69}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -498,9 +506,11 @@ Implicit bonds emit no token.
 
 %
 
-For example, \texttt{grimace-py} serializes \smiles{C(=O)Cl}
-as the following sequence of tokens:
-\mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
+\begin{review}{toreview}
+    For example, the serialization \smiles{C(=O)Cl}
+    consists of the following tokens:
+    \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -538,15 +548,16 @@ as the following sequence of tokens:
 %
 
 \begin{review}{toreview}
-    The package distinguishes molecular equivalence
-    from exact agreement with RDKit's \SMILES serialization output:
-    a string may parse as the intended molecule but
-    lie outside the serializations \texttt{grimace-py} produces
+    A \SMILES string may encode the intended molecule
+    yet fall outside the strings produced by \texttt{grimace-py}
     for the selected settings.
     %
-    Documented differences from RDKit's output occur
-    in coupled directional-stereo cases,
-    including directional ring-closure notation.%
+    For the same settings, \texttt{grimace-py} and RDKit
+    can also differ in which strings they produce.
+    %
+    Documented differences involve slash and backslash
+    bond-direction tokens whose placement depends on
+    ring closures, traversal order or neighbouring directional bonds.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/known-gaps.md\#L15-L43}
 \end{review}
