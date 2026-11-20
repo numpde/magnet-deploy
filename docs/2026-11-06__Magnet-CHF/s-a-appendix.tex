@@ -1268,15 +1268,14 @@ In each panel, \num{1279} sequences emitted an end-token.
 \label{app:grimace-provenance}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The package interface described in \S\ref{s:grimace}
-and Appendix~\ref{app:grimace-interface} is pinned
-to \texttt{numpde/grimace-py} source revision
-\texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
-which declares version 0.1.18.
-%
-This revision identifies the package implementation
-whose molecular serialization behavior is described.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
+\begin{review}{toreview}
+    The package interface described in \S\ref{s:grimace}
+    and Appendix~\ref{app:grimace-interface} is pinned
+    to \texttt{numpde/grimace-py} source revision
+    \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
+    which declares version 0.1.18.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
+\end{review}
 
 %
 
@@ -1313,13 +1312,21 @@ A manifest gives SHA-256 checksums for the original
 the grouped dataset and the summary files.
 %
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
+
 %
-The training journal records the checkpoint ancestry.
-%
-Some intermediate checkpoints are unavailable,
-so cumulative exposure cannot be verified.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L199-L203}
+
+\begin{review}{toreview}
+    The training journal records checkpoint ancestry,
+    but missing intermediate checkpoint files
+    prevent independent verification of every recorded link.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L199-L203}
+    %
+    Complete membership manifests and historical software environments
+    were not recovered, so the exact set of molecules used
+    across training stages also remains unverified.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L396-L400}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1355,8 +1362,8 @@ used for archived files serve different purposes.
 %
 
 \begin{review}{toreview}
-    A Python standard-library recounter,
-    \texttt{recount\_reports.py}, accepts
+    The recount script \texttt{recount\_reports.py},
+    which uses only Python's standard library, accepts
     the two original JSON report files
     in \NMRexp/NMRBank order
     and checks their Git blob identifiers.
@@ -1383,15 +1390,16 @@ not by the model checkpoint's SHA-256 checksum:
 
 \input{tables/repro-report-blobs}
 
-The Python recounter checks
-each report's Git object digest
-by hashing the byte sequence \texttt{"blob "}
-followed by the decimal byte count,
-one zero byte and the original file contents.
-%
-Reformatting or reserializing JSON would
-change that identity and fail the check.
-\codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L24-L44}
+\begin{review}{toreview}
+    The script checks each report's Git object digest
+    by hashing the byte sequence \texttt{"blob "}
+    followed by the decimal byte count,
+    one zero byte and the original file contents.
+    %
+    Reformatting or reserializing JSON would
+    change that identity and fail the check.
+    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L24-L44}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1412,14 +1420,13 @@ git cat-file blob b8c042df53e6a25d8f923927cf0f53cc4940a116 > nmrexp.v1.json
 git cat-file blob 6ca9341a7bad54d9501f684d7cfa80f4439ba798 > nmrbank.v1.json
 \end{verbatim}
 
-This retrieval requires read permission
-and local availability of the referenced objects.
-%
 \paragraph*{Recount stored outcomes.}
-From the \texttt{docs/2026-11-06\_\_Magnet-CHF}
-directory in an existing Python-enabled container,
-invoke the maintained standard-library recounter,
-passing NMRexp first and NMRBank second:
+\begin{review}{toreview}
+    From the \texttt{docs/2026-11-06\_\_Magnet-CHF}
+    directory in a container with Python 3,
+    run the maintained recount script,
+    passing NMRexp first and NMRBank second:
+\end{review}
 
 \begin{verbatim}
 python3 scripts/recount_reports.py /path/to/nmrexp.v1.json \
@@ -1434,7 +1441,7 @@ it prints a JSON summary of order-invariant counts.
 %
 \paragraph*{Build the manuscript.}
 \begin{review}{toreview}
-    In a separate existing container
+    In a container
     with Inkscape, XeLaTeX, Biber and latexmk available,
     run the maintained \texttt{make pdf} target
     from the same manuscript directory.
