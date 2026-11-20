@@ -259,7 +259,11 @@ and structure-browsing tools.%
     For each candidate record, we calculate
     the SHA-256 digest of a compact JSON array containing
     the selection seed, selection epoch, the molecule's \SMILES,
-    source nucleus ID and source entry index.%
+    source nucleus ID and source entry index.
+    %
+    The index is the position of that source record
+    in the molecule's grouped entry list.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/dataset.py\#L99-L114}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_select_nmr_source_entries.py\#L54-L74}
     %
     We select the record with the largest digest;
@@ -269,7 +273,9 @@ and structure-browsing tools.%
 %
 
 \begin{review}{toreview}
-    Proton and carbon candidates are ranked separately.
+    For each molecular structure,
+    the available \IH and \IC source records
+    are ranked separately.
     %
     The proton and carbon records refer to the same molecular structure
     but may come from different publications
