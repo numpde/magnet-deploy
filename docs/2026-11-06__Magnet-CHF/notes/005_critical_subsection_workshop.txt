@@ -1,0 +1,231 @@
+005 - Critical workshop procedure for scientific manuscript subsections
+=====================================================================
+
+Date: 2026-11-20
+Repository: numpde/magnet-deploy
+Branch: docs
+Scope: docs/2026-11-06__Magnet-CHF/
+Status: Standing procedure for substantive subsection workshops.
+
+Purpose
+-------
+
+Work from the latest manuscript and primary evidence to produce the
+smallest scientifically justified revision. Criticism is independent,
+explicitly scored and tied to concrete defects. Revisions are committed
+in meaningful increments, not withheld until the workshop ends.
+
+Scientific correctness precedes prose quality. Clarity precedes elegance.
+Restraint precedes completeness pursued for its own sake.
+
+This note specifies the workshop loop. Note 003 owns general editing
+scope, protection, voice, TODOs, review states and commit discipline.
+Note 004 owns LaTeX source style. Follow all three together, with the
+user's latest instruction taking precedence.
+
+1. Define the job of the subsection
+-----------------------------------
+
+Read the latest authoritative source from the docs branch. Inspect the
+whole subsection, its section opening, neighbouring subsections, relevant
+appendix material, figures, citations, TODOs and editorial states.
+Read the applicable repository instructions and check for concurrent edits.
+
+Write down what this subsection must establish for its reader, which
+distinctions it depends on, and which details belong elsewhere. Judge
+the material in the context of the manuscript, not as an isolated essay.
+
+Distinguish read-and-rate, workshop-in-chat, authorized implementation,
+and formatting-only tasks. A chat-only workshop is not permission to
+edit the repository. When implementation is authorized, do not ask again
+before each revision. Do not change protected passages without explicit
+authorization. Never touch abstract.tex or the abstract passage.
+
+2. Establish the evidence before polishing
+------------------------------------------
+
+Trace consequential statements to their source of truth: primary papers,
+exact source-code revisions, saved configurations, actual experimental
+records and the manuscript's defined comparison rules. Use precise
+sections, equations, figures, tables or code lines, not merely a paper's
+general subject.
+
+Keep distinct:
+- A method's design, its implemented behavior and its measured result.
+- Historical implementations, the current package and the evaluated model.
+- Molecules, SMILES strings, traversal states, token choices and
+  probability distributions.
+- Mathematical implications, empirical observations and open questions.
+
+Recompute numerical illustrations when feasible. Check units, domains,
+conditional probabilities, denominators and edge cases. An apparent
+problem with scientific meaning must be resolved before style work.
+Missing evidence stays unresolved; retain the appropriate TODO rather
+than inventing a fact, control experiment or interpretation.
+
+3. Select criteria suited to the passage
+----------------------------------------
+
+Define approximately eight or nine criteria before substantive revision.
+For a method subsection, a useful set is:
+
+1. Scientific correctness: are the scientific statements true?
+2. Source and implementation fidelity: do cited sources establish them?
+3. Mathematical and example precision: do definitions and examples work?
+4. Specificity: are objects, operations and conditions named concretely?
+5. Scope and relevance: does each sentence belong here?
+6. Clarity: can the intended reader recover the meaning on first reading?
+7. Natural English: is the prose direct, idiomatic and readable?
+8. Flow: do ideas arrive in the right order?
+9. Manuscript consistency: does the account fit adjacent text and appendix?
+
+Adapt the criteria for introductions, related work, implementation
+descriptions and results. For related work, claim-to-source precision
+and comparative fairness may need separate scores; for introductions,
+purpose and roadmap may take priority. Define success before grading.
+
+Scientific correctness and source fidelity are hard gates: excellent
+prose does not compensate for an inaccurate claim.
+
+4. Assign genuinely independent critics
+---------------------------------------
+
+Use separate critical assessments for distinct risks:
+
+- Scientific/source auditors verify individual claims against primary
+  evidence and challenge unjustified comparisons.
+- Mathematical/implementation auditors reconstruct formulas, examples,
+  runtime behavior and boundary cases as relevant.
+- Manuscript-scope auditors read nearby sections and the appendix to
+  identify repetition, missing prerequisites, premature detail and
+  misplaced explanation. Prefer two independent scope assessments when
+  the role of the subsection is in doubt.
+- Three independent natural-English auditors assess first-reading
+  comprehension, idiomatic English and flow. Use fresh, partial-context
+  readers when practical.
+
+Do not tell one critic the other critics' verdicts, previous grades,
+author identity or desired score before its independent assessment.
+Give each critic enough text and context to do its assigned job without
+substituting editorial preferences for evidence. A reader teach-back
+(what the text actually says, without hints) is useful for difficult
+explanations.
+
+Use actual independent reviewers where available. Never fabricate an
+audit, a score, a source check or a consensus.
+
+5. Require inspectable scores and criticism
+-------------------------------------------
+
+For every assigned criterion, require an x/10 grade, the precise phrase
+or claim causing each deduction, why it is a problem, and the smallest
+repair that could resolve it. Ask for explicit acknowledgment when an
+auditor finds no defect.
+
+Interpret 10/10 as "no concrete remaining defect for this passage's
+intended function"; it does not mean perfect writing or independent
+experimental verification. Keep individual grades visible instead of
+averaging them. If a score has no articulated defect, clarify the
+assessor's standard rather than requesting a higher score.
+
+Record substantive disagreements. A proposed alternative is not
+automatically an improvement merely because a critic prefers it.
+
+6. Triage findings by consequence
+---------------------------------
+
+P0 - Mandatory: incorrect scientific claims, equations, examples or data.
+P1 - Mandatory: false attribution, unsupported interpretation or misleading
+                 comparisons.
+P2 - High: ambiguity that changes the reader's scientific understanding.
+P3 - High: missing context, redundancy or material in the wrong section.
+P4 - Medium: awkward English, sentence structure and weak flow.
+P5 - Low: optional stylistic improvements; apply only if demonstrably better.
+P6 - Avoid: extra apparatus, mechanical rewriting or validation without a
+            specific defect ("validation fetish").
+
+Classify each finding as a definite defect, an editorial option or an
+out-of-scope question. Repair defects, exercise judgment on options,
+and leave unrelated questions where they belong. Avoid gratuitous
+caveats that answer objections the manuscript has not made.
+
+7. Revise and commit after meaningful rounds
+--------------------------------------------
+
+Address the highest-consequence defects first, then reassess the whole
+passage for new problems introduced by the repair. Use the author's
+latest wording as the starting point. Preserve good prose, natural
+signposting, established terminology, citations and intentional repetition.
+
+Keep the revision proportionate: do not expand a section into an API
+manual or repeat the appendix. Move or eliminate repetition only when
+the surrounding argument remains clear.
+
+For newly drafted substantive paragraphs, use individual
+\begin{review}{toreview} ... \end{review} scopes (DarkGreen).
+Preserve the existing protected/revised/toreview states and all author
+TODO decisions. Keep mathematical notation, token boxes, LaTeX spacing
+and source line wrapping consistent with Notes 003 and 004.
+
+Commit each coherent, meaningful revision promptly on docs. Each commit
+gets a sentence-case title and a body recording problem, rationale,
+change, source-based checks and verification limits. Avoid unrelated
+paths and preserve concurrent edits. Send the commit link after the
+round, not only in the final workshop report.
+
+8. Reassess the exact changed text
+----------------------------------
+
+Return the revised passage, as actually committed or proposed, to
+independent critics. Require fresh x/10 scores against the original
+criteria, with actionable deductions. Test whether the repairs harmed
+science, clarity, proportion or natural English.
+
+Continue while concrete defects remain and revision is warranted.
+Work toward the user's stated threshold (for example, 9.5/10 or 10/10)
+without pressuring critics or declaring a fictitious consensus.
+Report unresolved issues if the requested threshold cannot honestly
+be reached. Do not keep rewriting solely to turn a defensible 9.5
+into 10; the remaining half-point must name a real defect.
+
+A small agreed wording correction may receive a focused check instead
+of restarting the full panel. This is a quality-control method, not a
+mandatory repetition ritual.
+
+9. Verify the outcome
+---------------------
+
+Check the final remote diff and confirm that only authorized material
+changed. Read back the committed source. Confirm that it matches the
+exact text assessed by the critics, with no damaged LaTeX environments,
+equations, references, figures, TODOs, review states or source links.
+
+Re-run the applicable calculation or focused source check when claims
+change. Render the PDF when layout materially changes and the reviewed
+build environment is available. Separate source-level verification,
+executed tests and rendered-page inspection in the report; never claim
+one for another.
+
+10. Deliver the substantive record
+----------------------------------
+
+Report:
+- Which subsection was changed and why.
+- The scientific findings that governed the revision.
+- The consequential changes and decisions to retain existing wording.
+- Individual criterion scores, including dissent and remaining defects.
+- Links to each meaningful commit and the final source revision.
+- Exactly what verification was performed, and what was not performed.
+
+Keep the report proportionate. The goal is a clearer, scientifically
+correct passage and a traceable series of small commits, not a large
+ceremony around scores.
+
+Related notes
+-------------
+
+003_strict_editing_workflow.txt
+004_latex_source_style.txt
+
+The workshop uses the actual manuscript and pinned primary sources for
+its current task; this procedural note is not a substitute for either.
