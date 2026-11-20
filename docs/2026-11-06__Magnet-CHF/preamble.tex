@@ -34,6 +34,9 @@
 \DeclareSIUnit{\k}{k}
 \DeclareSIUnit{\M}{M}
 \DeclareSIUnit{\ppm}{ppm}
+\newcommand{\SIinterval}[3]{%
+    \SI[parse-numbers=false]{[ #1, #2 ]}{#3}%
+}
 \newcommand{\about}[1]{\mbox{\textasciitilde{#1}}}
 \mhchemoptions{textfontcommand=\rmfamily\selectfont,
     mathfontcommand=\mathrm\selectfont}
