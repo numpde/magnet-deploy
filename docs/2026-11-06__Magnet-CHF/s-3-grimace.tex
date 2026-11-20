@@ -44,16 +44,19 @@
     for the Magnet-CHF model
     described in \S\ref{s:magnet-chf}.
 \end{review}
-%
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Serializations of a molecule}
 \label{s:grimace-serializations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\SMILES encode molecular structures by recording
+Molecules are encoded as \SMILES strings
+by recording
 traversals of a molecular graph, including branches
 and ring closures~\cite{Weininger-1988-SMILES}.
+%
+Often, hydrogens are omitted but implied.
 %
 Changing the starting atom or branch order can
 change the written string: \smiles{CCO} and \smiles{OCC},
@@ -61,17 +64,20 @@ for example, both represent ethanol.
 
 %
 
-\TODO{workshop the following:}
 \begin{review}{toreview}
     For a molecular graph and fixed serialization settings,
     the \emph{serialization set} is the set of complete
     \SMILES strings that \GRIMACE can produce.
+    \TODO{why "serialization set", not "support"? what does the manuscript use elsewhere?}
     %
     A string may parse as the same molecule
     yet lie outside this set.%
     \codelink{https://numpde.github.io/grimace-py/concepts.html\#support}
+    \TODO{cite and explain OpenSMILES}
     %
-    The serialization settings are described
+    The serialization settings
+    \TODO{of?}
+    are described
     in Appendix~\ref{app:grimace-interface}.
 \end{review}
 
@@ -82,6 +88,7 @@ for example, both represent ethanol.
     %
     Its boundaries are specified by the serialization procedure,
     rather than learned from a text corpus.%
+    \TODO{explain specifically, how}
     \codelink{https://numpde.github.io/grimace-py/concepts.html\#decoder-token}
     %
     A token can contain several characters:
@@ -107,6 +114,8 @@ for example, both represent ethanol.
     The possible next tokens are those
     that begin at least one such continuation.
 \end{review}
+
+\TODO{need to explain (in the appropriate place), that this is specific to grimace-py but not specific to the grimace concept; this distinction needs to be clarified also}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
