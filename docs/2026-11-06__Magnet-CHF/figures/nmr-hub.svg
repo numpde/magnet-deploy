@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="40.8mm" viewBox="0 0 1280 408" role="img" aria-labelledby="figure-title figure-description">
   <title id="figure-title">NMR Hub access and scientific execution</title>
-  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The Hub manages Project access and records scientific requests, execution attempts and returned results. Provider runtimes discover Jobs and report status and results through a separate provider API. They perform structure inference and NMR prediction.</desc>
+  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The Hub applies Project permissions and records scientific requests, provider work and status, and provider outputs. Provider runtimes discover Jobs and report execution status and results through a separate provider API. They perform structure inference and NMR prediction.</desc>
   <defs>
     <style>
       text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
@@ -36,17 +36,17 @@
   </g>
 
   <g id="nmr-hub">
-    <title>One Hub retains scientific requests, execution history and returned outputs</title>
-    <rect x="464" y="24" width="352" height="360" class="box hub"/>
-    <text x="640" y="68" class="heading center">NMR Hub</text>
-    <text x="640" y="102" class="detail center">Project access</text>
-    <line x1="488" y1="122" x2="792" y2="122" class="divider"/>
-    <text x="640" y="166" class="label center">Jobs</text>
-    <text x="640" y="198" class="detail center">Scientific requests</text>
-    <text x="640" y="246" class="label center">Execution attempts</text>
-    <text x="640" y="278" class="detail center">Execution history</text>
-    <text x="640" y="326" class="label center">Results</text>
-    <text x="640" y="358" class="detail center">Returned outputs</text>
+    <title>The Hub retains Job specifications, execution records and provider outputs</title>
+    <rect x="432" y="24" width="360" height="360" class="box hub"/>
+    <text x="612" y="68" class="heading center">NMR Hub</text>
+    <text id="project-permissions-label" x="612" y="102" class="detail center">Project permissions</text>
+    <line x1="456" y1="122" x2="768" y2="122" class="divider"/>
+    <text x="612" y="166" class="label center">Jobs</text>
+    <text x="612" y="198" class="detail center">Scientific requests</text>
+    <text x="612" y="246" class="label center">Execution attempts</text>
+    <text id="provider-work-status-label" x="612" y="278" class="detail center">Provider work and status</text>
+    <text x="612" y="326" class="label center">Results</text>
+    <text id="provider-outputs-label" x="612" y="358" class="detail center">Provider outputs</text>
   </g>
 
   <g id="providers">
@@ -63,16 +63,17 @@
 
   <!-- Bidirectional links denote API interactions, not work dispatch. -->
   <g id="client-api">
-    <text x="348" y="170" class="label center">Client API</text>
-    <path d="M 232 216 H 464" class="interaction" data-from="clients" data-to="nmr-hub"/>
-    <text x="348" y="266" class="detail center">Submit Jobs</text>
-    <text x="348" y="304" class="detail center">Read records</text>
+    <text x="332" y="170" class="label center">Client API</text>
+    <path d="M 232 216 H 432" class="interaction" data-from="clients" data-to="nmr-hub"/>
+    <text x="332" y="266" class="detail center">Submit Jobs</text>
+    <text x="332" y="304" class="detail center">Read records</text>
   </g>
   <g id="provider-api">
-    <text x="932" y="170" class="label center">Provider API</text>
-    <path d="M 816 216 H 1048" class="interaction" data-from="nmr-hub" data-to="providers"/>
-    <text x="932" y="266" class="detail center">Discover Jobs</text>
-    <text id="provider-report-status" x="932" y="304" class="detail center">Report status</text>
-    <text id="provider-report-results" x="932" y="338" class="detail center">and results</text>
+    <text x="920" y="170" class="label center">Provider API</text>
+    <path d="M 792 216 H 1048" class="interaction" data-from="nmr-hub" data-to="providers"/>
+    <text x="920" y="266" class="detail center">Discover Jobs</text>
+    <text id="provider-report-action" x="920" y="310" class="detail center">Report</text>
+    <text id="provider-report-status" x="920" y="340" class="detail center">execution status</text>
+    <text id="provider-report-results" x="920" y="370" class="detail center">and results</text>
   </g>
 </svg>
