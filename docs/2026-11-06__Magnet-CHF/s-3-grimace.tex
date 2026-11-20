@@ -231,14 +231,17 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 \label{s:grimace-traversal-states}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
-    \TODO{this is IMPORTANT and should be re-written with great care}
-    A \emph{hidden traversal state} contains the information needed
-    to continue a traversal, including the atoms already visited
-    and the branch and ring operations still pending.
+\begin{review}{revised}
+    The \emph{hidden traversal state} contains the information needed
+    to continue traversing the molecule,
+    including the atoms already visited
+    and the branch and ring operations still pending
+    (e.g., ring closures).
     %
-    It is hidden from the emitted prefix
-    because different traversal states can have the same prefix.%
+    It is ``hidden'' and distinct from the so-far emitted partial \SMILES
+    because different traversal states can have the same prefix,
+    for example if they originate
+    from similar parts of an otherwise non-symmetric molecule.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L127-L136}
 \end{review}
 
