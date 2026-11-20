@@ -1,0 +1,327 @@
+004 - LaTeX source style for the Magnet-CHF manuscript
+=====================================================
+
+Date: 2026-11-20
+Repository: numpde/magnet-deploy
+Branch: docs
+Scope: docs/2026-11-06__Magnet-CHF/
+Status: Agreed source conventions; companion to Note 003.
+
+Purpose
+-------
+
+Write mathematical source so that an author can read, inspect and revise
+it comfortably. Use simple notation at the point of use, a small shared
+vocabulary of meaningful macros, and line breaks that expose the argument.
+
+This note records the conventions established through the formula and
+quantity revisions. Read it with 003_strict_editing_workflow.txt, which
+owns scope, protected text, review states and commit discipline.
+
+A request to apply this source style can include the notation changes
+illustrated here. A whitespace-only or reflow-only request preserves
+commands and math environments. Neither kind of task authorizes a change
+to scientific meaning or an unrelated rewrite.
+
+Style references
+----------------
+
+The first reference is numpde/protein-pharm/tex, especially its preamble
+and mathematical passages in the design and training sections.
+
+The second is the supplied LaTeX example on the heat equation, collocation
+Runge--Kutta methods and space-time variational forms. Its useful patterns
+include named operations, named connective words, compact mathematical
+commands, deliberate source decomposition and explicit size choices.
+
+The conventions below are the manuscript's adopted choices. The references
+are examples of judgment, not uniform specifications: their occasional
+inconsistencies do not override an explicit author preference. This note
+is self-contained as a style reference; code snippets assume the manuscript
+preamble. Consulting the original supplied document is not necessary.
+
+1. Inline mathematics and whitespace
+------------------------------------
+
+Use $...$ for inline mathematics and \[...\] for an unnumbered display.
+Keep existing numbered or aligned environments when they serve the text.
+Do not import the upstream preamble's global redefinition of \[ and \].
+
+Use spaces after mathematical argument and tuple commas, and around
+relations and binary arithmetic operators:
+
+    $A(M, p)$
+    $q(t \given M, p)$
+    $t \in A(M, p)$
+    $k < 10$
+    $\beta = (0.9, 0.95)$
+    $2.9296875 \times 10^{-7}$
+
+Apply the convention to every occurrence, including the prose introducing
+an equation. Correcting a display while leaving A(M,p) nearby is incomplete.
+
+Use source spaces to make products and nested expressions readable:
+
+    z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
+
+Ordinary source spaces inside mathematics do not require spacing commands.
+Use \quad, \qquad or smaller explicit spacing only for a typographic reason.
+A binary operator such as \pm ordinarily supplies its own mathematical
+spacing.
+
+Keep compact single-token forms where they are clear: \hat p, _H and
+\tfrac12 are legitimate source. There is no rule to add braces around
+every token. Group compound arguments correctly and consistently.
+
+These whitespace rules apply to mathematical source. Preserve literal
+SMILES, code, API names, data records, citation keys and URLs.
+
+2. A small vocabulary of meaningful macros
+------------------------------------------
+
+Reuse the current preamble before introducing a helper. Give a recurring
+operation or notation a clear name when that makes its uses easier to read.
+Keep definitions in preamble.tex, with their related helpers.
+
+The manuscript's mathematical vocabulary includes:
+
+- \given for the conditional separator.
+- \card{A(M, p)} for the cardinality of a set.
+- \norm{w} for a norm.
+- \defas for a defining relation.
+- \FOR for a displayed "for" clause with shared spacing.
+- \shift{H} and \shift{C} for the chemical-shift symbols.
+
+Representative definitions already owned by the preamble are:
+
+    \newcommand{\given}{\mathrel{\mid}}
+    \newcommand{\card}[1]{| #1 |}
+    \newcommand{\defas}{\coloneqq}
+    \newcommand{\FOR}{\quad \text{for} \quad}
+    \newcommand{\shift}[1]{\delta_{\mathrm{#1}}}
+
+The existing \ie prose helper already includes the comma in "i.e.,".
+Use it without adding a second comma.
+
+Plain bars remain appropriate for a short expression such as $|J|$.
+Cardinality and absolute value are different operations; do not replace
+|J| with \card{J}. Avoid repeating verbose delimiter construction in body
+source when plain notation or an existing semantic macro expresses it.
+
+Keep ordinary equalities for equations and reported values. For example:
+
+    $\hat p \defas k / n$
+    $n = 128$
+
+A macro needs a real use and a useful name. Do not wrap every symbol,
+introduce nucleus-specific duplicates of \shift, or invent a helper for
+a straightforward isolated expression.
+
+Math-only helpers may have math-only bodies, as above. Use \ensuremath
+when the intended interface needs it; do not add it automatically or
+remove it mechanically from existing helpers.
+
+The supplied example has deliberate fixed-size and expanding pairs such
+as \norm/\Norm and \scalar/\Scalar. These illustrate an interface choice;
+they do not require importing unused variants into this manuscript.
+
+3. Let source lines follow the mathematics
+------------------------------------------
+
+Wrap prose by phrase or thought. In longer formulas, put meaningful units
+on separate source lines: the quantity being defined, its defining
+relation, its value, and a condition or connective clause.
+
+Use four-space indentation for nested blocks, following nearby source.
+Allow compact expressions to remain compact. Do not impose one token per
+line or split a coherent term solely to satisfy a line-length rule.
+
+Source line breaks and typeset line breaks are different. Inline $...$
+may span several source lines and remain inline. In a display, ordinary
+source newlines do not create separate displayed rows. Use an appropriate
+alignment environment and its row breaks when the rendered equation
+actually needs multiple rows.
+
+For a structured display, put terminal punctuation on its own source line.
+The punctuation still belongs to the surrounding sentence. The established
+target-probability passage shows the intended pattern:
+
+    For a reference molecule $M$ and nonterminal prefix $p$,
+    let $A(M, p)$ be the possible distinct next-token texts.
+    %
+    We define the target probabilities by
+    \[
+        q(t \given M, p)
+        \defas
+        \tfrac{1}{\card{A(M, p)}}
+        \FOR
+        t \in A(M, p)
+        .
+    \]
+    All other vocabulary tokens receive probability zero.
+
+The domain and the zero-probability statement are part of the definition.
+A formatting edit must preserve both.
+
+Use the existing connective macros where they help. The second reference
+also demonstrates \WITH, \AND and \WHERE; introduce one only when a real
+use justifies it and supply its definition in the preamble.
+
+4. Choose fraction and delimiter sizes deliberately
+---------------------------------------------------
+
+The references use \tfrac inside displays as well as inline mathematics.
+Choose \tfrac or \frac for the expression and its surroundings; being in
+a display is not by itself a reason to substitute \frac.
+
+Compact numerical fractions work in the probability tuples:
+
+    $(\tfrac12, \tfrac12)$
+    $(\tfrac34, \tfrac14)$
+    $(\tfrac23, \tfrac13)$
+
+For a larger fraction, separate the numerator and denominator in source.
+Keep readable interior slash fractions and coherent terms together. For
+example, the Wilson expression is written as:
+
+    \[
+        \frac{
+            \hat p + z^2 / (2 n)
+            \pm z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
+        }{
+            1 + z^2 / n
+        }
+        ,
+        \qquad z = 1.959963984540054
+        .
+    \]
+
+Expanding every interior fraction or adding \left and \right everywhere
+would be a separate typographic choice, not an automatic source cleanup.
+Likewise, empirical count strings such as 64/128 do not automatically
+need conversion to a stacked mathematical fraction.
+
+5. Keep quantities and their units together
+-------------------------------------------
+
+Use the existing \SI interface for a scalar value with a unit. In an
+equation, keep the complete quantity inside the mathematical expression:
+
+    $\shift{H} = \SI{3.68}{\ppm}$
+    $J = \SI{3.8}{\hertz}$
+
+Avoid splitting a mathematical value from a separately formatted unit,
+such as $... = 3.68$~\si{\ppm}. The shared quantity command owns number-unit
+spacing.
+
+Use \shift for the chemical-shift notation. The existing \IH and \IC
+commands are prose isotope macros with their own boxing, mass numbers
+and spacing; they are not substitutes for the H and C labels here.
+
+Use \SIrange for an ordinary range in prose:
+
+    \SIrange{41.5}{58.5}{\percent}
+
+Use the local \SIinterval helper when the expression is explicitly a
+closed interval:
+
+    \SIinterval{-30}{30}{\ppm}
+    \SIinterval{0}{1000}{\mega\hertz}
+
+Its definition preserves the brackets and delegates quantity spacing
+to siunitx:
+
+    \newcommand{\SIinterval}[3]{%
+        \SI[parse-numbers=false]{[ #1, #2 ]}{#3}%
+    }
+
+\SIinterval is a manuscript helper, not a built-in siunitx command.
+The documented parse-numbers=false option accepts mathematical TeX in
+the value argument. Keep this option local to the helper.
+
+Preserve scalar values, signs, endpoints, open or closed boundaries,
+unit prefixes and nucleus associations. A closed-interval helper is
+not appropriate for an open or half-open interval. Preserve a meaningful
+difference between bracketed intervals and reported prose ranges.
+
+6. Paragraphs and within-paragraph thought groups
+-------------------------------------------------
+
+Between prose paragraphs, use an empty line, a standalone %, and another
+empty line:
+
+    First paragraph.
+
+    %
+
+    Second paragraph.
+
+A standalone % without blank lines separates source thought groups within
+the same paragraph:
+
+    First thought.
+    %
+    Next thought in the same paragraph.
+
+Preserve the distinction. Do not turn every existing % line into a
+paragraph boundary. Comments attached to macro definitions or source
+links also have their own whitespace role.
+
+7. Apply the convention throughout the authorized scope
+-------------------------------------------------------
+
+A representative correction identifies a pattern to inspect throughout
+the requested scope. Check introductions to formulas, surrounding prose,
+tables, captions, main-text sections, appendices and included TeX files.
+
+Read the current source and its preamble rather than assuming an older
+snapshot is still authoritative. Change every applicable occurrence in
+the authorized scope. Leave already suitable notation and literal data
+alone; consistency does not require identical syntax for different
+mathematical meanings.
+
+Use this short completion check:
+
+- Does every repeated expression follow the same argument spacing and
+  notation, including its occurrences outside a display?
+- Are the chosen macros already defined, semantically appropriate and
+  useful at their actual call sites?
+- Are quantities, units and interval boundaries represented together
+  without changing their meaning?
+- Does the full diff preserve the numerical values, assumptions, domains,
+  zero cases, citations, review scopes and paragraph boundaries?
+- Has the same pattern been checked throughout the authorized scope?
+- Does the reported verification match what was actually checked?
+
+Source whitespace, macro substitution and visual typography are distinct.
+A new display, a different fraction size, a definition symbol or changed
+number-unit spacing can affect the PDF even when the mathematics is
+equivalent. Check the rendered result when layout is materially affected,
+as directed by Note 003. Report source review and compilation separately.
+
+References and implementation record
+-------------------------------------
+
+Companion procedure:
+003_strict_editing_workflow.txt
+
+Upstream mathematical source:
+https://github.com/numpde/protein-pharm/blob/6ca06bf05216f070750b26f27141ce7798b3e841/tex/c-2-design.tex
+
+Upstream preamble:
+https://github.com/numpde/protein-pharm/blob/6ca06bf05216f070750b26f27141ce7798b3e841/tex/preamble.tex
+
+Upstream quantity inside an inline equation:
+https://github.com/numpde/protein-pharm/blob/6ca06bf05216f070750b26f27141ce7798b3e841/tex/c-3-training.tex#L394
+
+Initial formula-style revision:
+https://github.com/numpde/magnet-deploy/commit/c5cc787d3ab5c356682b8f8c9c801ffd9e31221d
+
+Chemical-shift and scalar-quantity revision:
+https://github.com/numpde/magnet-deploy/commit/058288b1bea3080d2060adf30081abb25f895c8b
+
+Closed-interval quantity revision:
+https://github.com/numpde/magnet-deploy/commit/b676889c6b5e26dced4fee4a2a31d47c079548bf
+
+siunitx manual, section 4.3, parse-numbers:
+https://ctan.net/macros/latex2e/contrib/siunitx/siunitx.pdf
