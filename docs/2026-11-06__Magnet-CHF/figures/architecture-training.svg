@@ -78,22 +78,6 @@
         <text id="graph-features-label-2" x="727.5" y="400.8" class="center">features</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L95-L106" target="_blank" rel="noopener noreferrer">
-      <title>Graph decoder input: reference tokens with BOS/EOS framing</title>
-      <g id="graph-prefix-port">
-        <rect id="graph-prefix-port-box" x="840" y="230" width="200" height="64" class="box port"/>
-        <text id="graph-prefix-port-label-1" x="940.0" y="256.0" class="center" style="font-size: 26px">Reference</text>
-        <text id="graph-prefix-port-label-2" x="940.0" y="284.0" class="center" style="font-size: 26px">prefix</text>
-      </g>
-    </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
-      <title>Graph next-token target distribution: allowed token probabilities and terminal EOS supervision</title>
-      <g id="graph-target-port">
-        <rect id="graph-target-port-box" x="1080" y="230" width="160" height="64" class="box port"/>
-        <text id="graph-target-port-label-1" x="1160.0" y="256.0" class="center" style="font-size: 26px">Next-token</text>
-        <text id="graph-target-port-label-2" x="1160.0" y="284.0" class="center" style="font-size: 26px">targets</text>
-      </g>
-    </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
       <title>Training decoder: conditioned layer loop and output token logits</title>
       <g id="graph-decoder">
@@ -108,10 +92,17 @@
       <text id="graph-decoder-loss-label-1" x="1160.0" y="366.8" class="center">Decoder</text>
       <text id="graph-decoder-loss-label-2" x="1160.0" y="400.8" class="center">loss</text>
     </g>
+    <!-- The prefix and target distribution are prepared once per reference
+         and consumed by both training branches. A gap in the prefix bus
+         distinguishes its crossing of the graph feature flow. -->
+    <path id="shared-prefix-to-graph" d="M 810 152 H 822 V 286 H 940 V 326" class="flow" data-from="common-prefix" data-to="graph-decoder"/>
+    <path id="shared-prefix-to-spectral" d="M 822 286 V 366 M 822 382 V 638 H 940 V 658" class="flow" data-from="common-prefix" data-to="spectral-decoder"/>
+    <circle cx="822" cy="286" r="4" fill="#263747"/>
+    <path id="shared-target-to-graph-loss" d="M 1240 152 H 1258 V 308 H 1160 V 326" class="flow" data-from="common-target" data-to="graph-decoder-loss"/>
+    <path id="shared-target-to-spectral-loss" d="M 1258 308 V 638 H 1160 V 658" class="flow" data-from="common-target" data-to="spectral-decoder-loss"/>
+    <circle cx="1258" cy="308" r="4" fill="#263747"/>
     <path id="graph-encoder-to-features" d="M 620 374 H 650" class="flow" data-from="graph-encoder" data-to="graph-features"/>
     <path id="graph-features-to-decoder" d="M 805 374 H 840" class="flow" data-from="graph-features" data-to="graph-decoder"/>
-    <path id="graph-prefix-to-decoder" d="M 940 294 V 326" class="flow" data-from="graph-prefix-port" data-to="graph-decoder"/>
-    <path id="graph-target-to-loss" d="M 1160 294 V 326" class="flow" data-from="graph-target-port" data-to="graph-decoder-loss"/>
     <path id="graph-prediction-to-loss" d="M 1040 374 H 1080" class="flow" data-from="graph-decoder" data-to="graph-decoder-loss"/>
     <g id="training-sigreg">
       <title>Apply SIGReg separately to graph node features and NMR slot features; the diagram does not combine their representations.</title>
@@ -168,22 +159,6 @@
         <text id="spectral-features-label-2" x="727.5" y="732.8" class="center">features</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L95-L106" target="_blank" rel="noopener noreferrer">
-      <title>Spectral decoder input: reference tokens with BOS/EOS framing</title>
-      <g id="spectral-prefix-port">
-        <rect id="spectral-prefix-port-box" x="840" y="562" width="200" height="64" class="box port"/>
-        <text id="spectral-prefix-port-label-1" x="940.0" y="588.0" class="center" style="font-size: 26px">Reference</text>
-        <text id="spectral-prefix-port-label-2" x="940.0" y="616.0" class="center" style="font-size: 26px">prefix</text>
-      </g>
-    </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
-      <title>Spectral next-token target distribution: allowed token probabilities and terminal EOS supervision</title>
-      <g id="spectral-target-port">
-        <rect id="spectral-target-port-box" x="1080" y="562" width="160" height="64" class="box port"/>
-        <text id="spectral-target-port-label-1" x="1160.0" y="588.0" class="center" style="font-size: 26px">Next-token</text>
-        <text id="spectral-target-port-label-2" x="1160.0" y="616.0" class="center" style="font-size: 26px">targets</text>
-      </g>
-    </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
       <title>Training decoder: conditioned layer loop and output token logits</title>
       <g id="spectral-decoder">
@@ -203,8 +178,6 @@
     <path id="training-initialized-slots-to-refinement" d="M 530 608 V 658" class="flow" data-from="training-slot-init" data-to="training-slot-refinement"/>
     <path id="training-refinement-to-features" d="M 620 706 H 650" class="flow" data-from="training-slot-refinement" data-to="spectral-features"/>
     <path id="spectral-features-to-decoder" d="M 805 706 H 840" class="flow" data-from="spectral-features" data-to="spectral-decoder"/>
-    <path id="spectral-prefix-to-decoder" d="M 940 626 V 658" class="flow" data-from="spectral-prefix-port" data-to="spectral-decoder"/>
-    <path id="spectral-target-to-loss" d="M 1160 626 V 658" class="flow" data-from="spectral-target-port" data-to="spectral-decoder-loss"/>
     <path id="spectral-prediction-to-loss" d="M 1040 706 H 1080" class="flow" data-from="spectral-decoder" data-to="spectral-decoder-loss"/>
     <path id="spectral-features-to-sigreg" d="M 727.5 658 V 568" class="flow" data-from="spectral-features" data-to="training-sigreg"/>
     <path id="decoder-parameter-sharing" d="M 1040 408 H 1058 V 672 H 1040" class="sharing"/>
