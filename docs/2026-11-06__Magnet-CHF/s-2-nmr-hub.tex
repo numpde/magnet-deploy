@@ -40,13 +40,15 @@ and the provider boundary.
     \includegraphics[width=\linewidth]{figures/nmr-hub.pdf}
     \caption{%
         \begin{review}{toreview}
+            Browser users and programmatic clients submit Jobs
+            and read records through the same client API,
+            subject to Project permissions.
+            %
             The Hub retains each Job's fixed scientific specification
             and its execution history.
             %
-            Browser users and programmatic clients access these records
-            according to Project permissions.
-            %
-            Providers discover Jobs, perform the calculations,
+            Provider runtimes perform the calculations
+            and use a separate provider API to discover Jobs
             and report execution status and results.
         \end{review}
     }
