@@ -1,21 +1,53 @@
 \TODO{Explain grimace briefly again}
 
-We present \texttt{grimace-py},
-a Rust-backed Python implementation of \GRIMACE
-(graph representation integrating
-multiple alternate chemical equivalents)~\cite{Andreev-2025-NMRTransformers,RA-2026-GrimacePy}.
+\begin{review}{toreview}
+    In this section we describe
+    how \GRIMACE identifies next-token choices
+    for a reference molecule
+    and how we use them to construct training targets.
+    %
+    A single \SMILES string supplies one next-token label at each step,
+    even when other choices after the same partial string
+    can lead to the same molecule.
+    %
+    For fixed serialization settings,
+    \GRIMACE's Python implementation, \texttt{grimace-py},
+    derives these choices directly from the molecular graph
+    without first enumerating complete strings~\cite{RA-2026-GrimacePy}.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html}
+\end{review}
+
 %
-Given a molecule and serialization settings,
-the package lets callers enumerate complete serializations
-or determine which tokens can continue a partial serialization
-of that molecule.
-%
-Its incremental interface derives these choices directly
-from the molecular graph.
+
+\begin{review}{toreview}
+    We define which \SMILES strings \GRIMACE can produce
+    and how they are divided into tokens (\S\ref{s:grimace-serializations}),
+    then relate \GRIMACE to earlier methods (\S\ref{s:grimace-related}).
+    %
+    Section~\ref{s:grimace-applications} describes the package's tools
+    for enumerating these strings
+    and checking candidate strings against them.
+    %
+    If a candidate fails this check,
+    the diagnostic locates the first incompatible part of the string
+    or reports that the candidate ends before completion.%
+    \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
+    %
+    We then explain why different traversals
+    can produce the same partial string
+    and how \GRIMACE's incremental interfaces
+    determine which tokens can follow it (\S\ref{s:grimace-traversal-states}).
+    %
+    Finally, in \S\ref{s:grimace-training-targets}
+    we assign probabilities to the distinct next tokens
+    to form training targets
+    for the Magnet-CHF model described in \S\ref{s:magnet-chf}.
+\end{review}
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Serializations of a molecule}
+\label{s:grimace-serializations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \SMILES encode molecular structures by recording
@@ -63,6 +95,7 @@ The token spellings and an example are in Appendix~\ref{app:grimace-tokens}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Related approaches}
+\label{s:grimace-related}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Randomized \SMILES augment training data
@@ -111,6 +144,7 @@ without first enumerating complete strings~\cite{RA-2026-GrimacePy}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Four applications of the molecular writer}
+\label{s:grimace-applications}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Among the package's capabilities, four main applications
@@ -194,6 +228,7 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Traversal states and next-token choices}
+\label{s:grimace-traversal-states}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
@@ -345,6 +380,7 @@ for the supplied molecule.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{From continuations to training targets}
+\label{s:grimace-training-targets}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \GRIMACE determines which next-token texts
