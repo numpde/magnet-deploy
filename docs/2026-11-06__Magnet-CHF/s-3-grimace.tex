@@ -228,81 +228,98 @@ for example, both represent ethanol.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Four applications of the molecular writer}
+\subsection{Four main applications}
 \label{s:grimace-applications}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Among the package's capabilities, four main applications
-for a reference molecule and fixed writer settings are:
+\begin{review}{toreview}
+    For a reference molecule and fixed serialization settings,
+    four main applications are:
+\end{review}
 
 \begin{enumerate}
     \item
 
-    Enumerating supported strings.
-    \texttt{MolToSmilesEnum} yields every complete
-    \SMILES string in the configured support.
-    %
-    For ethanol, with all starting atoms allowed
-    and hydrogens and single bonds implicit,
-    these are \smiles{CCO}, \smiles{C(C)O},
-    \smiles{C(O)C} and \smiles{OCC}.%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
+    \begin{review}{toreview}
+        Enumerating complete serializations.
+        \texttt{MolToSmilesEnum} yields every complete
+        \SMILES string in the serialization support.
+        %
+        For ethanol, with all starting atoms allowed
+        and hydrogens and single bonds implicit,
+        these are \smiles{CCO}, \smiles{C(C)O},
+        \smiles{C(O)C} and \smiles{OCC}.%
+        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
+    \end{review}
 
     \item
 
-    Continuing a prefix.
-    \texttt{MolToSmilesDeterminizedDecoder} exposes
-    the distinct next-token texts that still permit
-    a supported completion, together with their successor states.
-    %
-    With these settings, after the ethanol prefix \tokenbox{\smiles{C}},
-    the choices are \tokenbox{\smiles{(}} and \tokenbox{\smiles{C}}.%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
+    \begin{review}{toreview}
+        Continuing a prefix.
+        \texttt{MolToSmilesDeterminizedDecoder} exposes
+        the distinct next-token texts that still permit
+        a complete serialization of the reference molecule.
+        %
+        With these settings, after the ethanol prefix \smiles{C},
+        the choices are \tokenbox{\smiles{(}} and \tokenbox{\smiles{C}}.%
+        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
+    \end{review}
 
     \item
 
-    Sampling paths with their alternatives.
-    \texttt{MolToSmilesSample} draws one complete string
-    and records all visible next-token choices
-    at each visited prefix.
-    %
-    These records can supply training targets
-    that assign probability to every allowed alternative,
-    while the sampled token selects the next prefix.%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
+    \begin{review}{toreview}
+        Sampling a serialization with its alternatives.
+        In its default determinized view,
+        \texttt{MolToSmilesSample} draws one complete serialization
+        and records all possible next-token texts
+        and the selected token at each step.
+        %
+        These records can be used to construct training targets
+        (\S\ref{s:grimace-training-targets}).%
+        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
+    \end{review}
 
     \item
 
-    Diagnosing a candidate.
-    \texttt{MolToSmilesDeviation} locates the first place
-    where a proposed string leaves the reference molecule's
-    supported serialization language.
-    %
-    It reports the accepted prefix, incompatible text
-    and permitted next tokens,
-    or identifies a candidate that ends before completion.%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}
+    \begin{review}{toreview}
+        Diagnosing a candidate string.
+        \texttt{MolToSmilesDeviation} checks whether a candidate string
+        belongs to the reference molecule's serialization support.
+        %
+        It locates the first incompatible character
+        or, if the text matches only the beginning of a serialization,
+        reports that the candidate is incomplete.%
+        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}
+    \end{review}
 \end{enumerate}
 
 %
 
-The diagnostic answers a question beyond parsing a \SMILES string.
+\begin{review}{toreview}
+    The diagnostic answers a question beyond parsing a \SMILES string.
+    %
+    RDKit's \texttt{MolFromSmiles} returns a molecular graph
+    when parsing succeeds;
+    its interface neither accepts a reference molecule
+    nor reports next tokens for that molecule.%
+    \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolFromSmiles}
+\end{review}
+
 %
-RDKit's \texttt{MolFromSmiles} returns the molecular graph
-described by a candidate; its interface neither accepts
-a reference molecule nor reports its permitted continuations.%
-\codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolFromSmiles}
-%
-For example, \smiles{CCN} is a valid \SMILES for ethylamine.
-%
-With ethanol as the reference, the \GRIMACE diagnostic
-accepts the prefix \smiles{CC}, identifies \tokenbox{\smiles{N}}
-as the first incompatible text,
-and reports \tokenbox{\smiles{O}} as the permitted next token.
-%
-A candidate ending at \smiles{CC} is reported as incomplete:
-the ethanol serialization still needs \tokenbox{\smiles{O}}.%
-\codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
+
+\begin{review}{toreview}
+    For example, \smiles{CCN} is a valid \SMILES for ethylamine.
+    %
+    With ethanol as the reference and the settings above,
+    the \GRIMACE diagnostic matches the prefix \smiles{CC},
+    identifies \tokenbox{\smiles{N}} as the first incompatible text,
+    and reports \tokenbox{\smiles{O}} as the possible next token.
+    %
+    The candidate \smiles{CC} is valid \SMILES for ethane
+    but incomplete as a serialization of ethanol:
+    \tokenbox{\smiles{O}} is still needed.%
+    \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
+\end{review}
 
 %
 
