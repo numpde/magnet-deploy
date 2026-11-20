@@ -1,0 +1,34 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.12}
+    \begin{tabular}{@{}p{0.22\linewidth}p{0.72\linewidth}@{}}
+        \toprule
+        Setting & Saved final-stage value \\
+        \midrule
+        GRIMACE trajectory &
+        One sampled \SMILES token sequence per molecular example, using uniform
+        next-token selection; a maximum of 255 \GRIMACE tokens. \\
+        Muon parameter group &
+        Selected rank-two matrix parameters, excluding embeddings,
+        output head, normalization parameters and
+        \texttt{node\_slack\_bank} parameters. \\
+        Muon optimizer &
+        Learning rate $9.765625 \times 10^{-6}$;
+        momentum 0.95; weight decay 0.01; decoupled weight decay,
+        Nesterov momentum, and five Newton--Schulz steps. \\
+        Remaining parameters (AdamW) &
+        Learning rate $2.9296875 \times 10^{-7}$;
+        $\beta = (0.9, 0.95)$; weight decay 0.01;
+        $\varepsilon = 10^{-10}$. \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Selected saved sequence-sampling and optimizer settings
+        for the final training stage.
+        The 255-token limit applies to the sampled GRIMACE training sequence,
+        not to the separate generation-length limit used during evaluation.
+    }
+    \label{t:training-settings}
+\end{table}

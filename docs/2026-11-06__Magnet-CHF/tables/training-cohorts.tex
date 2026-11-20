@@ -1,0 +1,24 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}lrr@{}}
+        \toprule
+        Recorded stage                                & Training examples & Validation examples \\
+        \midrule
+        Initial full eligible population              & \num{828842}      & \num{104056}        \\
+        Final fixed \SI{50}{\percent} training subset & \num{414232}      & \num{104056}        \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Journal-reported per-epoch molecular examples
+        at two identifiable stages, after eligibility and target construction.
+        The final stage emitted
+        \num{414232} of \num{414296} cached training examples
+        and \num{104056} of \num{104068} cached validation examples,
+        excluding 64 and 12 GRIMACE traversal failures, respectively.
+        The historical \SI{20}{\percent} intermediate subset
+        is not counted as an additional independent training population
+        in this table.
+    }
+    \label{t:training-cohorts}
+\end{table}

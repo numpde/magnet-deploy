@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}lcc@{}}
+        \toprule
+        Objective term                  & Molecular-graph branch & NMR-conditioned branch \\
+        \midrule
+        GRIMACE decoder term multiplier & 1                      & 1                      \\
+        Target-to-prediction \KL weight & 1                      & 1                      \\
+        Off-support probability weight  & 1                      & 1                      \\
+        \SIGReg weight                  & 3                      & 5                      \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Active coefficients in the saved final-stage objective.
+        \SIGReg is applied separately to the two feature branches,
+        not as a pairwise graph--NMR alignment loss.
+    }
+    \label{t:active-losses}
+\end{table}

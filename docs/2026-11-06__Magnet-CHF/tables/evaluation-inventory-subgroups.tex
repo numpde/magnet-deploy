@@ -1,0 +1,25 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
+        \toprule
+        Input or recorded result & \shortstack{\NMRexp\\panel}
+        & \shortstack{NMRBank\\panel}          \\
+        \midrule
+        Reference inventories with a charged atom   & 8/128   & 10/128   \\
+        NMR exact any-hit among those charged references & 4/8 & 0/10  \\
+        Reference inventories with a nonzero isotope label & 1/128 & 0/128  \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \begin{review}{toreview}
+            Descriptive counts for references containing
+            charged atoms or isotope labels.
+            Subgroups are determined from reference-derived
+            atom inventories, not reported molecular formulas.
+            The \NMR exact-match row counts references recovered
+            in at least one of ten generation attempts.
+        \end{review}
+    }
+    \label{t:evaluation-inventory-subgroups}
+\end{table}

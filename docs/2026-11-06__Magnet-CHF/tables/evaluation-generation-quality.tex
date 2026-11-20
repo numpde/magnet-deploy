@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}p{0.34\linewidth}rrrr@{}}
+        \toprule
+        & \shortstack{\NMRexp\\NMR} & \shortstack{\NMRexp\\graph}
+        & \shortstack{NMRBank\\NMR}       & \shortstack{NMRBank\\graph} \\
+        \midrule
+        Generated sequences                        & \num{1280}  & \num{1280}  & \num{1280}  & \num{1280}  \\
+        End-token emitted                        & \num{1279}  & \num{1280}  & \num{1279}  & \num{1280}  \\
+        RDKit parsing succeeded                        & \num{1222}  & \num{1235}  & \num{1116}  & \num{1216}  \\
+        Sum of per-reference distinct canonicalized candidates
+        & \num{842}  & \num{406}  & \num{893}  & \num{479}  \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \begin{review}{toreview}
+            Archived generation diagnostics for ten attempts
+            per reference molecule (128 references per panel).
+            The final row counts distinct, non-null canonicalized
+            candidate molecules within each reference
+            and then sums these counts.
+            It does not deduplicate candidates across references.
+        \end{review}
+    }
+    \label{t:evaluation-generation-quality}
+\end{table}

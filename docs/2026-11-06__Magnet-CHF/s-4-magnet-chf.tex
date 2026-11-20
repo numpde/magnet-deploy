@@ -110,31 +110,7 @@ and this split.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
 
-\begin{table}[htbp]
-    \centering
-    \begin{tabular}{@{}lr@{}}
-        \toprule
-        Dataset component                        & Count          \\
-        \midrule
-        Structure--spectrum records              & \num{3372987}  \\
-        Parsed signal entries across all records & \num{37019275} \\
-        Distinct molecular structures            & \num{1499720}  \\
-        \midrule
-        Structures in the training partition     & \num{1199620}  \\
-        Structures in the validation partition   & \num{150218}   \\
-        Structures in the test partition         & \num{149882}   \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        \NMRexp before selection for Magnet-CHF training.
-        Structures are distinguished by canonical isomeric \SMILES,
-        including specified stereochemistry.
-        These counts precede selection for proton and carbon records,
-        the 32-node graph limit and molecular-structure preprocessing;
-        they are not the final numbers of eligible training molecules.
-    }
-    \label{t:nmrexp-source}
-\end{table}
+\input{tables/nmrexp-source}
 
 For Magnet-CHF, we retain molecules
 with both \HNMR and \CNMR records,
@@ -808,37 +784,7 @@ of graph-conditioned generation attempts
 reconstructed their reference
 under the completion-gated diagnostic (Appendix~\ref{app:evaluation-reconstruction}).
 %
-\begin{table}[htbp]
-    \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}llcc@{}}
-        \toprule
-        Panel & Input & \shortstack{Stereochemistry\\retained} & \shortstack{Stereochemistry\\ignored} \\
-        \midrule
-        \NMRexp subset & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
-        & \shortstack[l]{Reference\\molecular graph} & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
-        NMRBank subset & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
-        & \shortstack[l]{Reference\\molecular graph} & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        \begin{review}{toreview}
-            Molecule-level recovery within ten generation attempts
-            per reference molecule (128 references per subset).
-            A reference is recovered if any attempt produces
-            a molecule matching the reference under the comparison rule.
-            %
-            The \NMR-conditioned branch receives reported peak annotations
-            and a reference-derived atom inventory
-            (counts by element, isotope and formal charge).
-            The molecular-graph branch receives the reference graph.
-            The columns retain or ignore stereochemistry
-            according to \S\ref{s:evaluation}.
-        \end{review}
-    }
-    \label{t:recovery}
-\end{table}
+\input{tables/recovery}
 
 The archived candidate scores
 do not support a verified top-$k$ ordering for $k < 10$,

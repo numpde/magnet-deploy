@@ -1,0 +1,31 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}p{0.20\linewidth}p{0.24\linewidth}rr@{}}
+        \toprule
+        Panel & Comparison & \shortstack{NMR matching\\draws}
+        & \shortstack{Graph reconstruction\\draws} \\
+        \midrule
+        \NMRexp        & Stereochemistry retained  & 273/1280 & 796/1280 \\
+        & Stereochemistry ignored & 370/1280 & 918/1280 \\
+        NMRBank        & Stereochemistry retained  & 128/1280 & 770/1280 \\
+        & Stereochemistry ignored  & 131/1280 & 770/1280 \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \begin{review}{toreview}
+            Reference-matching sequences among \num{1280}
+            generation attempts per branch and panel
+            (ten attempts for each of 128 reference molecules).
+            The denominator includes repeated, unfinished
+            and unparseable outputs; the numerator counts
+            matching molecules, including repeated matches.
+            %
+            Graph-conditioned reconstruction additionally requires
+            an end-token.
+            Every recorded match in either branch emitted one.
+        \end{review}
+    }
+    \label{t:evaluation-per-draw}
+\end{table}

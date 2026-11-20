@@ -22,47 +22,7 @@ the entries here distinguish source-code licensing,
 model-artifact licensing and documentary evidence
 rather than assigning one licence to an entire provider.
 
-\begin{table}[htbp]
-    \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.18\linewidth}p{0.36\linewidth}p{0.41\linewidth}@{}}
-        \toprule
-        Offering & Implementation or scientific reference & Licence evidence \\
-        \midrule
-        NMRNet++ &
-        \cite{Jin-2026-LiteratureShifts} &
-        \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Source code: MIT};
-        \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoint licence not established} \\
-        Magnet G01 &
-        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Provider description} &
-        \TODO{Code and trained-model licences not stated sources} \\
-        Magnet E01 &
-        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Provider description} &
-        \TODO{Code and trained-model licences not stated sources} \\
-        Magnet-CHF (E02) &
-        \S\ref{s:magnet-chf};
-        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}{provider description} &
-        \TODO{Code and trained-model licences not stated sources} \\
-        NMRPeak HF and CHF &
-        \cite{Xu-2026-CrossModalNMR} &
-        \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Source code: CC BY-NC-SA 4.0};
-        \href{https://zenodo.org/records/19122815}{model deposit: CC BY 4.0} \\
-        SECS &
-        \cite{Mirza-2026-SECS} &
-        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{LICENSE file: AGPLv3};
-        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{package metadata: MIT} (conflict) \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Inspected implementation and licence evidence
-        for the scientific offerings in \Tab{t:platform-analyses}.
-        The two NMRPeak offerings share
-        the same inspected source-code and model-deposit references.
-    }
-    \label{t:platform-licences}
-\end{table}
+\input{tables/platform-licences}
 
 The cited SECS materials do not state a licence
 for its external model artifacts.
@@ -546,49 +506,7 @@ checkpoint are collected in \Tab{t:architecture-config};
 the source-linked operations are described
 in the following subsections.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \setlength{\tabcolsep}{4pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.23\linewidth}p{0.71\linewidth}@{}}
-        \toprule
-        Component & Evaluated configuration \\
-        \midrule
-        Molecular-graph encoder &
-        Four residual edge-aware graph-isomorphism layers;
-        64-dimensional atom features; learned-softmax layer readout. \\
-        NMR signal encoder &
-        Eight self-attention layers with eight heads;
-        64-dimensional signal features. \\
-        Feature-slot translator &
-        80 slots with 64-dimensional features; four translator blocks.
-        Slot self-attention uses eight query heads and two key/value heads. \\
-        Per-molecule centering &
-        RMS normalization followed by subtraction of 1.01 times the
-        row mean: non-padding atom rows for the graph branch, all 80
-        feature slots for the NMR branch. \\
-        Shared decoder &
-        Six causal transformer layers, four attention heads,
-        96-dimensional token embeddings, and 306 vocabulary entries
-        including sequence markers. \\
-        Decoder conditioning &
-        Two six-vector sets of 96-dimensional conditioning features.
-        One is broadcast across decoder layers; a six-layer transformer
-        updates the other. Each decoder layer reads twelve vectors
-        from one encoder branch. \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Selected model capacities and normalization settings
-        of the evaluated Magnet-CHF checkpoint.
-        The internal feature-slot count is not
-        the number of generated molecular candidates
-        or a measured upper bound on molecule size;
-        the 32-node eligibility limit is a separate preprocessing choice.
-    }
-    \label{t:architecture-config}
-\end{table}
+\input{tables/architecture-config}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L659-L784}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -778,30 +696,7 @@ are given in \Tab{t:training-cohorts}.%
 These are per-epoch counts, not the total number
 of distinct molecules seen across all training stages.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \begin{tabular}{@{}lrr@{}}
-        \toprule
-        Recorded stage                                & Training examples & Validation examples \\
-        \midrule
-        Initial full eligible population              & \num{828842}      & \num{104056}        \\
-        Final fixed \SI{50}{\percent} training subset & \num{414232}      & \num{104056}        \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Journal-reported per-epoch molecular examples
-        at two identifiable stages, after eligibility and target construction.
-        The final stage emitted
-        \num{414232} of \num{414296} cached training examples
-        and \num{104056} of \num{104068} cached validation examples,
-        excluding 64 and 12 GRIMACE traversal failures, respectively.
-        The historical \SI{20}{\percent} intermediate subset
-        is not counted as an additional independent training population
-        in this table.
-    }
-    \label{t:training-cohorts}
-\end{table}
+\input{tables/training-cohorts}
 
 The archived lineage records a full-eligible checkpoint,
 a fixed \SI{20}{\percent} subset stage
@@ -831,26 +726,7 @@ with an additional off-support penalty.
 %
 The active coefficients are in \Tab{t:active-losses}.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \begin{tabular}{@{}lcc@{}}
-        \toprule
-        Objective term                  & Molecular-graph branch & NMR-conditioned branch \\
-        \midrule
-        GRIMACE decoder term multiplier & 1                      & 1                      \\
-        Target-to-prediction \KL weight & 1                      & 1                      \\
-        Off-support probability weight  & 1                      & 1                      \\
-        \SIGReg weight                  & 3                      & 5                      \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Active coefficients in the saved final-stage objective.
-        \SIGReg is applied separately to the two feature branches,
-        not as a pairwise graph--NMR alignment loss.
-    }
-    \label{t:active-losses}
-\end{table}
+\input{tables/active-losses}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -875,40 +751,7 @@ are summarized in \Tab{t:training-settings}.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.22\linewidth}p{0.72\linewidth}@{}}
-        \toprule
-        Setting & Saved final-stage value \\
-        \midrule
-        GRIMACE trajectory &
-        One sampled \SMILES token sequence per molecular example, using uniform
-        next-token selection; a maximum of 255 \GRIMACE tokens. \\
-        Muon parameter group &
-        Selected rank-two matrix parameters, excluding embeddings,
-        output head, normalization parameters and
-        \texttt{node\_slack\_bank} parameters. \\
-        Muon optimizer &
-        Learning rate $9.765625 \times 10^{-6}$;
-        momentum 0.95; weight decay 0.01; decoupled weight decay,
-        Nesterov momentum, and five Newton--Schulz steps. \\
-        Remaining parameters (AdamW) &
-        Learning rate $2.9296875 \times 10^{-7}$;
-        $\beta = (0.9, 0.95)$; weight decay 0.01;
-        $\varepsilon = 10^{-10}$. \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Selected saved sequence-sampling and optimizer settings
-        for the final training stage.
-        The 255-token limit applies to the sampled GRIMACE training sequence,
-        not to the separate generation-length limit used during evaluation.
-    }
-    \label{t:training-settings}
-\end{table}
+\input{tables/training-settings}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L169-L183}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -958,37 +801,7 @@ The NMRBank screen examined
 rejection reason for each of the other 899 records,
 as counted by the pinned rejection-sampling implementation.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \begin{tabular}{@{}lr@{}}
-        \toprule
-        Recorded rejection reason                     & Records    \\
-        \midrule
-        Above the graph-node capacity                 & 130        \\
-        Duplicate publication (article)               & 7          \\
-        Missing required source field                 & 78         \\
-        Disconnected molecular structure              & 46         \\
-        Structure present in the retained NMRexp catalogue &
-        51 \\
-        Explicit stereochemical SMILES notation       & 236        \\
-        Unsupported record or failed input processing & 351        \\
-        \midrule
-        Total rejected                                & 899        \\
-        Accepted                                      & 128        \\
-        Total examined                                & \num{1027} \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Sequential NMRBank selection counts.
-        A source record is counted
-        under the first exclusion encountered by the selector.
-        The retraction flag is checked as part of the selection procedure;
-        it is not a separate recorded category
-        in this archived nonzero exclusion breakdown.
-    }
-    \label{t:nmrbank-screening}
-\end{table}
+\input{tables/nmrbank-screening}
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 
 
@@ -1154,37 +967,7 @@ The latter are not called graph-conditioned reconstruction:
 they use measured peak annotations and reference-derived
 atom inventories rather than the known connectivity.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}p{0.20\linewidth}p{0.24\linewidth}rr@{}}
-        \toprule
-        Panel & Comparison & \shortstack{NMR matching\\draws}
-        & \shortstack{Graph reconstruction\\draws} \\
-        \midrule
-        \NMRexp        & Stereochemistry retained  & 273/1280 & 796/1280 \\
-        & Stereochemistry ignored & 370/1280 & 918/1280 \\
-        NMRBank        & Stereochemistry retained  & 128/1280 & 770/1280 \\
-        & Stereochemistry ignored  & 131/1280 & 770/1280 \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        \begin{review}{toreview}
-            Reference-matching sequences among \num{1280}
-            generation attempts per branch and panel
-            (ten attempts for each of 128 reference molecules).
-            The denominator includes repeated, unfinished
-            and unparseable outputs; the numerator counts
-            matching molecules, including repeated matches.
-            %
-            Graph-conditioned reconstruction additionally requires
-            an end-token.
-            Every recorded match in either branch emitted one.
-        \end{review}
-    }
-    \label{t:evaluation-per-draw}
-\end{table}
+\input{tables/evaluation-per-draw}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1223,34 +1006,7 @@ were successfully parsed.
 %
 In each panel, \num{1279} sequences emitted an end-token.
 
-\begin{table}[htbp]
-    \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}p{0.34\linewidth}rrrr@{}}
-        \toprule
-        & \shortstack{\NMRexp\\NMR} & \shortstack{\NMRexp\\graph}
-        & \shortstack{NMRBank\\NMR}       & \shortstack{NMRBank\\graph} \\
-        \midrule
-        Generated sequences                        & \num{1280}  & \num{1280}  & \num{1280}  & \num{1280}  \\
-        End-token emitted                        & \num{1279}  & \num{1280}  & \num{1279}  & \num{1280}  \\
-        RDKit parsing succeeded                        & \num{1222}  & \num{1235}  & \num{1116}  & \num{1216}  \\
-        Sum of per-reference distinct canonicalized candidates
-        & \num{842}  & \num{406}  & \num{893}  & \num{479}  \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        \begin{review}{toreview}
-            Archived generation diagnostics for ten attempts
-            per reference molecule (128 references per panel).
-            The final row counts distinct, non-null canonicalized
-            candidate molecules within each reference
-            and then sums these counts.
-            It does not deduplicate candidates across references.
-        \end{review}
-    }
-    \label{t:evaluation-generation-quality}
-\end{table}
+\input{tables/evaluation-generation-quality}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1268,33 +1024,7 @@ Although both branches use the same reference molecules
 and a common per-molecule seed, their generated
 candidates and inferred evidence are different.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
-        \toprule
-        Recovery outcome & \shortstack{\NMRexp\\panel}
-        & \shortstack{NMRBank\\panel}     \\
-        \midrule
-        Recovered by both branches & 61  & 33  \\
-        Recovered by graph branch only   & 53   & 78   \\
-        Recovered by NMR branch only & 3  & 0  \\
-        Not recovered by either branch      & 11 & 17 \\
-        \midrule
-        Total reference molecules      & 128 & 128 \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        \begin{review}{toreview}
-            Overlap in molecule-level recovery
-            by the \NMR-conditioned and molecular-graph branches.
-            Each panel contains 128 reference molecules,
-            with ten generation attempts per branch and reference.
-            Molecular comparison retains stereochemistry.
-        \end{review}
-    }
-    \label{t:evaluation-branch-overlap}
-\end{table}
+\input{tables/evaluation-branch-overlap}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1312,31 +1042,7 @@ describes the archived inputs and outcomes among
 the references carrying nonzero formal charge,
 not a test with formula-derived inventories.
 
-\begin{table}[htbp]
-    \centering
-    \small
-    \begin{tabular}{@{}p{0.55\linewidth}cc@{}}
-        \toprule
-        Input or recorded result & \shortstack{\NMRexp\\panel}
-        & \shortstack{NMRBank\\panel}          \\
-        \midrule
-        Reference inventories with a charged atom   & 8/128   & 10/128   \\
-        NMR exact any-hit among those charged references & 4/8 & 0/10  \\
-        Reference inventories with a nonzero isotope label & 1/128 & 0/128  \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        \begin{review}{toreview}
-            Descriptive counts for references containing
-            charged atoms or isotope labels.
-            Subgroups are determined from reference-derived
-            atom inventories, not reported molecular formulas.
-            The \NMR exact-match row counts references recovered
-            in at least one of ten generation attempts.
-        \end{review}
-    }
-    \label{t:evaluation-inventory-subgroups}
-\end{table}
+\input{tables/evaluation-inventory-subgroups}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1519,31 +1225,7 @@ The two archived \texttt{magnet.paired-branch-generation.v1}
 JSON reports are identified by Git blob SHA-1,
 not by the model checkpoint's SHA-256 checksum:
 
-\begin{table}[htbp]
-    \centering
-    \footnotesize
-    \begin{tabular}{@{}lp{0.73\linewidth}@{}}
-        \toprule
-        Evaluation panel & Original report identity \\
-        \midrule
-        \NMRexp &
-        \nolinkurl{b8c042df53e6a25d8f923927cf0f53cc4940a116}
-        (\num{9424236} UTF-8 bytes) \\
-        NMRBank &
-        \nolinkurl{6ca9341a7bad54d9501f684d7cfa80f4439ba798}
-        (\num{9621548} UTF-8 bytes) \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Original evaluated JSON report file identities.
-        These hashes identify exact source bytes stored as Git blobs
-        and are distinct from the checkpoint
-        and dataset SHA-256 checksums.
-        Access to the private source objects
-        is required to retrieve them.
-    }
-    \label{t:repro-report-blobs}
-\end{table}
+\input{tables/repro-report-blobs}
 
 The Python recounter checks
 each report's Git object digest

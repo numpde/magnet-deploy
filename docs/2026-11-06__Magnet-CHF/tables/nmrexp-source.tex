@@ -1,0 +1,25 @@
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{@{}lr@{}}
+        \toprule
+        Dataset component                        & Count          \\
+        \midrule
+        Structure--spectrum records              & \num{3372987}  \\
+        Parsed signal entries across all records & \num{37019275} \\
+        Distinct molecular structures            & \num{1499720}  \\
+        \midrule
+        Structures in the training partition     & \num{1199620}  \\
+        Structures in the validation partition   & \num{150218}   \\
+        Structures in the test partition         & \num{149882}   \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        \NMRexp before selection for Magnet-CHF training.
+        Structures are distinguished by canonical isomeric \SMILES,
+        including specified stereochemistry.
+        These counts precede selection for proton and carbon records,
+        the 32-node graph limit and molecular-structure preprocessing;
+        they are not the final numbers of eligible training molecules.
+    }
+    \label{t:nmrexp-source}
+\end{table}

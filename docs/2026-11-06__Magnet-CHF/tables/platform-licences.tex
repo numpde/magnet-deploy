@@ -1,0 +1,41 @@
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.12}
+    \begin{tabular}{@{}p{0.18\linewidth}p{0.36\linewidth}p{0.41\linewidth}@{}}
+        \toprule
+        Offering & Implementation or scientific reference & Licence evidence \\
+        \midrule
+        NMRNet++ &
+        \cite{Jin-2026-LiteratureShifts} &
+        \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Source code: MIT};
+        \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoint licence not established} \\
+        Magnet G01 &
+        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Provider description} &
+        \TODO{Code and trained-model licences not stated sources} \\
+        Magnet E01 &
+        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Provider description} &
+        \TODO{Code and trained-model licences not stated sources} \\
+        Magnet-CHF (E02) &
+        \S\ref{s:magnet-chf};
+        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}{provider description} &
+        \TODO{Code and trained-model licences not stated sources} \\
+        NMRPeak HF and CHF &
+        \cite{Xu-2026-CrossModalNMR} &
+        \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Source code: CC BY-NC-SA 4.0};
+        \href{https://zenodo.org/records/19122815}{model deposit: CC BY 4.0} \\
+        SECS &
+        \cite{Mirza-2026-SECS} &
+        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{LICENSE file: AGPLv3};
+        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{package metadata: MIT} (conflict) \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Inspected implementation and licence evidence
+        for the scientific offerings in \Tab{t:platform-analyses}.
+        The two NMRPeak offerings share
+        the same inspected source-code and model-deposit references.
+    }
+    \label{t:platform-licences}
+\end{table}

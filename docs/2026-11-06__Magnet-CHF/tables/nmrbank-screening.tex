@@ -1,0 +1,31 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}lr@{}}
+        \toprule
+        Recorded rejection reason                     & Records    \\
+        \midrule
+        Above the graph-node capacity                 & 130        \\
+        Duplicate publication (article)               & 7          \\
+        Missing required source field                 & 78         \\
+        Disconnected molecular structure              & 46         \\
+        Structure present in the retained NMRexp catalogue &
+        51 \\
+        Explicit stereochemical SMILES notation       & 236        \\
+        Unsupported record or failed input processing & 351        \\
+        \midrule
+        Total rejected                                & 899        \\
+        Accepted                                      & 128        \\
+        Total examined                                & \num{1027} \\
+        \bottomrule
+    \end{tabular}
+    \caption{%
+        Sequential NMRBank selection counts.
+        A source record is counted
+        under the first exclusion encountered by the selector.
+        The retraction flag is checked as part of the selection procedure;
+        it is not a separate recorded category
+        in this archived nonzero exclusion breakdown.
+    }
+    \label{t:nmrbank-screening}
+\end{table}
