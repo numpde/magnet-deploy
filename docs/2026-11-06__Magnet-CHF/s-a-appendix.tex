@@ -307,13 +307,15 @@ and structure-browsing tools.%
     The saved configuration sets
     \texttt{add\_ordinary\_hydrogens=false}.
     %
-    Preprocessing converts the molecule to canonical, isomeric
-    \SMILES, parses it again and adds explicit hydrogens.%
+    Preprocessing first writes the molecule
+    as canonical, isomeric \SMILES,
+    parses that string back into a molecule
+    and adds explicit hydrogen atoms.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/mol/mol_and_smiles.py\#L50-L77}
     %
-    With this setting, it then calls RDKit's \texttt{RemoveHs}
-    with \texttt{implicitOnly=False}
-    before counting the graph nodes.
+    For the encoder graph, it then calls RDKit's
+    \texttt{RemoveHs} with \texttt{implicitOnly=False}
+    before counting graph nodes.
     %
     Isotope-labelled hydrogens may remain.
     %
@@ -357,6 +359,9 @@ and structure-browsing tools.%
     The numerical checks classify measurements
     as observed, missing, invalid or absent
     without discarding their signal entries.
+    %
+    Reported values passing their checks are observed,
+    apart from the zero-valued coupling convention below.
     %
     Unreported values encoded as NaNs are marked missing;
     a shift range is missing if either endpoint is NaN.
