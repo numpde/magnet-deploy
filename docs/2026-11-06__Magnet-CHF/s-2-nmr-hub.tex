@@ -60,52 +60,77 @@ and the provider boundary.
 The provider implementations cover both directions
 of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
 %
-\begin{table}[htbp]
+\begin{landscape}
+\begin{table}[p]
     \centering
     \small
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.16\linewidth}p{0.40\linewidth}p{0.39\linewidth}@{}}
+    \setlength{\tabcolsep}{7pt}
+    \renewcommand{\arraystretch}{1.10}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.16\linewidth}
+        >{\raggedright\arraybackslash}p{\dimexpr0.43\linewidth-2\tabcolsep\relax}
+        >{\raggedright\arraybackslash}p{\dimexpr0.41\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
+        \multicolumn{3}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
+        \addlinespace[4pt]
         Method & Scientific input & Reported output \\
         \midrule
-        \multicolumn{3}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
-        \addlinespace[3pt]
-        NMRNet++ & 3D atomic coordinates, a structure file, or \SMILES-derived
-        conformers & Atom-resolved \IH/\IC chemical shifts \\
-        Magnet G01 & \SMILES and solvent & Atom-linked \IH/\IC shifts,
+        NMRNet++ &
+        3D atomic coordinates, a structure file,\newline
+        or \SMILES-derived conformers &
+        Atom-resolved \IH/\IC chemical shifts \\
+        \addlinespace[5pt]
+        Magnet G01\newline\emph{In development} &
+        \SMILES and solvent &
+        Atom-linked \IH/\IC shifts,\newline
         \IH multiplicities and candidate $J$ values \\
+        \addlinespace[6pt]
         \midrule
         \multicolumn{3}{@{}l}{\textbf{Inverse methods}: \NMR observations $\rightarrow$ molecular candidates} \\
-        \addlinespace[3pt]
-        Magnet E01 & Molecular formula and unassigned \IH peak list &
+        \addlinespace[4pt]
+        Method & Scientific input & Reported output \\
+        \midrule
+        Magnet E01 &
+        Molecular formula and unassigned \IH peak list &
         Candidate \SMILES ordered by provider score \\
-        Magnet-CHF (E02) & Formula or atom-count statement with unassigned
-        \IH/\IC peak lists & Candidate \SMILES ordered by provider score \\
-        NMRPeak HF & Molecular formula and \IH peak annotations &
+        \addlinespace[5pt]
+        Magnet-CHF (E02) &
+        Either a formula or an atom-count statement,\newline
+        plus unassigned \IH/\IC peak lists &
+        Candidate \SMILES ordered by provider score \\
+        \addlinespace[5pt]
+        NMRPeak HF &
+        Molecular formula and \IH peak annotations &
         Candidate \SMILES \\
-        NMRPeak CHF & Molecular formula and \IH/\IC peak annotations &
+        \addlinespace[5pt]
+        NMRPeak CHF &
+        Molecular formula and \IH/\IC peak annotations &
         Candidate \SMILES \\
-        SECS & Digitized \IH intensity spectrum and molecular formula &
-        Candidate \SMILES ordered by provider score, with search evidence \\
+        \addlinespace[5pt]
+        SECS &
+        Molecular formula and\newline
+        digitized \IH intensity spectrum &
+        Candidate \SMILES ordered by provider score,\newline
+        with search evidence \\
         \bottomrule
     \end{tabular}
     \caption{%
-        \NMR Hub scientific offerings and their input requirements.
-        G01 remains in development;
+        \NMR Hub methods, their required inputs and reported outputs.
         SECS requires digitized spectral intensities
         rather than peak annotations.
         For NMRPeak, HF denotes formula and proton (\IH) input,
         while CHF additionally includes carbon-13 (\IC).
         Magnet-CHF's service converts supplied formula information
-        into an atom inventory,
-        but the reported evaluation uses atom counts
+        into an atom inventory.
+        The reported evaluation uses atom counts
         by element, isotope and formal charge
         derived from reference structures.
         Availability depends on Project access and operating providers.
     }
     \label{t:platform-analyses}
 \end{table}
+\end{landscape}
 
 Implementation sources and artifact-specific
 licence evidence are given in Appendix~\ref{app:hub}.
