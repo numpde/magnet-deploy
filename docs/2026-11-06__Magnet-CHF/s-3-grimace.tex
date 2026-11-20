@@ -1,47 +1,48 @@
-\TODO{Explain grimace briefly again}
-
-\begin{review}{toreview}
+\begin{review}{revised}
     In this section we describe
     how \GRIMACE identifies next-token choices
     for a reference molecule
     and how we use them to construct training targets.
     %
-    A single \SMILES string supplies one next-token label at each step,
+    Normally,
+    a single reference \SMILES string
+    supplies one next-token label at each step,
     even when other choices after the same partial string
     can lead to the same molecule.
     %
-    For fixed serialization settings,
-    \GRIMACE's Python implementation, \texttt{grimace-py},
-    derives these choices directly from the molecular graph
-    without first enumerating complete strings~\cite{RA-2026-GrimacePy}.%
+    By contrast,
+    for fixed serialization settings,
+    \GRIMACE
+    in form of a Rust-backed Python implementation \cite[\texttt{grimace-py}]{RA-2026-GrimacePy},
+    derives these choices online and directly from the molecular graph
+    without first enumerating complete strings.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html}
 \end{review}
 
 %
 
-\begin{review}{toreview}
+\begin{review}{revised}
     We define which \SMILES strings \GRIMACE can produce
-    and how they are divided into tokens (\S\ref{s:grimace-serializations}),
-    then relate \GRIMACE to earlier methods (\S\ref{s:grimace-related}).
+    and how they are ``tokenized'' (\S\ref{s:grimace-serializations}),
+    then relate it to earlier methods (\S\ref{s:grimace-related}).
     %
-    Section~\ref{s:grimace-applications} describes the package's tools
-    for enumerating these strings
-    and checking candidate strings against them.
-    %
-    If a candidate fails this check,
-    the diagnostic locates the first incompatible part of the string
-    or reports that the candidate ends before completion.%
+    Section~\ref{s:grimace-applications} describes
+    the tools for enumerating these strings
+    and checking candidate strings against them,
+    with a diagnostic that locates the first deviation.%
     \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
     %
-    We then explain why different traversals
+    We explain why different traversals
     can produce the same partial string
-    and how \GRIMACE's incremental interfaces
-    determine which tokens can follow it (\S\ref{s:grimace-traversal-states}).
+    and
+    how incremental interfaces
+    establish subsequent tokens (\S\ref{s:grimace-traversal-states}).
     %
     Finally, in \S\ref{s:grimace-training-targets}
-    we assign probabilities to the distinct next tokens
-    to form training targets
-    for the Magnet-CHF model described in \S\ref{s:magnet-chf}.
+    we assign probabilities to the set of possible next tokens
+    to form next-token distribution training targets
+    for the Magnet-CHF model
+    described in \S\ref{s:magnet-chf}.
 \end{review}
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
