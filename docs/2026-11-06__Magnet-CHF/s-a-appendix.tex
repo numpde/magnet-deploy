@@ -421,6 +421,8 @@ Serialization settings control the root, stereochemistry,
 Kekulization, explicit bonds and hydrogens, and atom maps.%
 \codelink{https://numpde.github.io/grimace-py/runtime.html}
 
+%
+
 The Python API reference gives the operation signatures
 and argument definitions.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html}
@@ -465,44 +467,52 @@ as the following sequence of tokens:
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Continuation-state equivalence and choice grouping}
+\subsection{Branch counts and serialization support}
 \label{app:grimace-continuations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Matching next-token text does not establish equivalent
-serialization states: their sets of remaining token sequences
-must also agree before they can share a continuation subgraph.
+\begin{review}{toreview}
+    In \texttt{MolToSmilesDeterminizedDecoder},
+    \texttt{branch\_count} reports the number of branch-preserving
+    choices grouped under the same token text at the current prefix.
+    %
+    Their successor traversal states may permit different continuations;
+    grouping the choices does not require those states to be equivalent.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L250-L278}
+\end{review}
 
 %
 
-\TODO{cf. above; this needs to be explained with care in the main, here probably no need to rehash}
-With all starting atoms included for ethanol,
-\texttt{MolToSmilesDecoder} exposes
-\tokenbox{\smiles{C}}, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}} as first-token choices.
-%
-\texttt{MolToSmilesDeterminizedDecoder} instead exposes
-\tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}, with local branch counts two and one.
-%
-A branch count is neither the number of complete
-serializations after that token nor its probability
-under RDKit's randomized SMILES serialization.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L192}%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L250-L278}
-%
+\begin{review}{toreview}
+    In the ethanol example of \S\ref{s:grimace-traversal-states},
+    with all starting atoms included,
+    the initial determinized choices
+    \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
+    have branch counts two and one, respectively.
+    %
+    Each choice in \texttt{MolToSmilesDecoder} instead has count one.
+    %
+    A branch count is neither the number of complete
+    serializations after that token nor its probability
+    under RDKit's randomized \SMILES serialization.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L192}
+\end{review}
 
 %
 
-The package distinguishes molecular equivalence
-from exact agreement with RDKit's \SMILES serialization output:
-a string may parse as the intended molecule but
-lie outside the serializations \texttt{grimace-py} produces
-for the selected settings.
-%
-The package's serialization support differs from RDKit's output
-in documented coupled directional-stereo
-and ring-closure cases.%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/known-gaps.md\#L15-L43}
+\begin{review}{toreview}
+    The package distinguishes molecular equivalence
+    from exact agreement with RDKit's \SMILES serialization output:
+    a string may parse as the intended molecule but
+    lie outside the serializations \texttt{grimace-py} produces
+    for the selected settings.
+    %
+    Documented differences from RDKit's output occur
+    in coupled directional-stereo cases,
+    including directional ring-closure notation.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/known-gaps.md\#L15-L43}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
