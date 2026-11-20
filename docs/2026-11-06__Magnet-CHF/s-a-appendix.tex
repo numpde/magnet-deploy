@@ -49,26 +49,29 @@ rather than assigning one licence to an entire provider.
 
 \paragraph*{Browser workspace.}
 
-In the web workspace, researchers can import,
-select, retain and forget signing credentials.
-%
-They select an accessible Project,
-choose an enabled analysis kind,
-read the listed providers' input descriptions
-and create a Job.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
-%
-The workspace also supports file upload and download,
-editing Upload descriptions, associating files with Jobs,
-changing Job descriptions, provider selection and state,
-and requesting cancellation or deletion.
-%
-It displays the Job history, individual execution attempts
-and returned results, including failure details.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
+\begin{review}{toreview}
+    In the web workspace, researchers can import,
+    select, retain and forget signing credentials.
+    %
+    They select an accessible Project,
+    choose an enabled analysis kind,
+    read the listed providers' input descriptions
+    and create a Job.%
+    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
+    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
+    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
+    %
+    The workspace also supports file upload and download,
+    editing Upload descriptions, associating files with Jobs,
+    changing Job descriptions and provider selections,
+    opening or closing Jobs,
+    and requesting cancellation or deletion.
+    %
+    It displays the Job history, individual execution attempts
+    and returned results, including failure details.%
+    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
+    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
+\end{review}
 
 %
 
@@ -87,10 +90,10 @@ and structure-browsing tools.%
 \begin{review}{toreview}
     A software agent can discover
     the API's resource groups
-    and individual operation contracts
+    and specifications for individual operations
     from the catalog at \texttt{/.well-known/api-catalog};
     complete OpenAPI descriptions and operation-specific
-    schema views are linked from this discovery surface.%
+    schema views are linked from the catalog.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
     %
     An operator-issued signing credential identifies the caller,
@@ -119,43 +122,53 @@ and structure-browsing tools.%
 
 %
 
-A new Job specifies a Project, an analysis kind,
-a scientific \texttt{specification},
-and a separate human-readable description.
+\begin{review}{toreview}
+    A new Job specifies a Project, an analysis kind,
+    a scientific \texttt{specification},
+    and a separate human-readable description.
+    %
+    The scientific specification remains fixed after Job creation;
+    editing the description does not change it.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
+    %
+    Clients can also select the provider set,
+    manage attached Uploads, open or close the Job,
+    and request cancellation or deletion.
+\end{review}
+
 %
-The scientific specification remains fixed after Job creation;
-editing the description does not change it.%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
+
+\begin{review}{toreview}
+    Clients can create, describe, list, download and delete Uploads.
+    %
+    The \emph{publish-capability} operation
+    grants temporary permission to transfer file bytes
+    directly to the separate Upload store.
+    %
+    Here \enquote{publish} means issuing transfer access,
+    not making a file public or confirming
+    that its bytes have been transferred.
+    %
+    After transfer, a separate \emph{finalize}
+    operation checks storage and, on success,
+    records the byte count, checksum and finalization time.
+    %
+    Completing a transfer does not finalize an Upload.
+    %
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
+\end{review}
+
 %
-Clients can also select the provider set,
-manage attached Uploads, open or close the Job,
-and request cancellation or deletion.
-%
-Clients can create, describe, list, download and delete Uploads.
-%
-The \emph{publish-capability} operation
-grants temporary permission to transfer file bytes
-directly to the separate Upload store.
-%
-Here \enquote{publish} means issuing transfer access,
-not making a file public or confirming
-that its bytes have been transferred.
-%
-After transfer, a separate \emph{finalize}
-operation checks storage and, on success,
-records the byte count, checksum and finalization time.
-%
-Completing a transfer does not finalize an Upload.
-%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
-%
-After submission, a client can inspect
-provider execution attempts, including failures,
-and results accepted by the API.
-%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
+
+\begin{review}{toreview}
+    After Job submission, a client can inspect
+    provider execution attempts, including failures,
+    and results accepted by the API.
+    %
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
