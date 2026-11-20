@@ -829,26 +829,33 @@ are summarized in \Tab{t:training-settings}.%
 \label{app:evaluation-generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Token sampling uses temperature 1,
-top-$p$ threshold 0.95,
-no top-$k$ cutoff or beam search,
-and a limit of 96 generated tokens.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
-%
-Both branches use the same reference molecules
-and per-molecule sampling seeds.
-%
-The archived NMRexp evaluation selected
-its 128 reference molecules by reservoir sampling
-with seed 12345 and selection epoch 0.
-%
-The NMRBank panel used seeded rejection sampling
-without replacement with seed 12345.
-%
-These seeds select evaluation molecules
-and must not be confused with the per-molecule generator seeds
-or training record-selection epochs.
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
+\begin{review}{toreview}
+    Token sampling uses temperature 1,
+    top-$p$ threshold 0.95,
+    no top-$k$ cutoff or beam search,
+    and a limit of 96 generated tokens.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
+    %
+    Both branches use the same reference molecules
+    and per-molecule sampling seeds.
+    %
+    For selected molecule $i = 0, \ldots, 127$,
+    both branches use generator seed $12345 + i$.%
+    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L259-L282}%
+    \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L349-L385}
+    %
+    The archived NMRexp evaluation selected
+    its 128 reference molecules by reservoir sampling
+    with seed 12345
+    and used spectrum-record selection epoch 0.
+    %
+    The NMRBank panel used seeded rejection sampling
+    without replacement with seed 12345.
+    %
+    The panel-selection seeds choose evaluation molecules;
+    the generator seeds control token sampling.
+    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -875,13 +882,19 @@ in Appendix~\ref{app:evaluation-generation}.
 %
 The NMRBank panel instead applied its stated eligibility
 and overlap rules in a seeded rejection-sampling traversal.
+
 %
 
-The source ZIP had SHA-256 \texttt{7a8877d6\ldots37264};
-the retained full digest and source-row
-selection checksum identify the material used.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
+\begin{review}{toreview}
+    The source ZIP had SHA-256 \texttt{7a8877d6\ldots37264}.
+    %
+    The retained full digest identifies the archive bytes;
+    a separate SHA-256 checksum of the sorted selected
+    source-line numbers identifies the NMRBank row set.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}%
+    \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L289-L304}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -898,7 +911,8 @@ and \NMR-conditioned branches
 at reference-derived \SMILES prefixes.
 %
 We first average each metric over
-supervised token positions within a batch.
+supervised token positions within a batch.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
 We then average the batch values, weighting
 each batch by its number of molecular examples.
@@ -908,7 +922,9 @@ or an average of separately computed per-molecule losses.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
 For validation, we fix the selected spectrum records
-but resample the \GRIMACE token sequences.
+but resample the \GRIMACE token sequences.%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
 %
 \paragraph*{Recorded checkpoint results.}
 
@@ -929,39 +945,54 @@ the batch-weighted aggregation described above.%
 \label{app:evaluation-ranking}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The historical reports order each ten-candidate pool
-by a sequence score intended to represent model likelihood.
-%
-The inspected scoring code can include padding
-scores after the end-token, distorting the order
-when sequences of different lengths share a batch.
-%
-We therefore report only statistics
-that do not depend on candidate order.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
-%
-\TODO{what does this mean:}
-The documented defect investigation inspected
-the non-beam Transformers 5.9.0 generation path.
-%
-Finished sequences may receive negative-infinite
-post-end-token padding transition scores that enter
-the score sum but not its non-padding length divisor.
-%
-The archived JSON reports lack the transition scores
-required to establish the historical magnitude
-of this effect or to reconstruct a corrected ranking.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\begin{review}{toreview}
+    The historical reports rank each ten-candidate pool
+    by a score intended to average next-token log-probabilities.
+    %
+    The scoring helper sums transition scores
+    for all generated positions, including padding after the end-token,
+    but divides by the number of non-padding tokens.%
+    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
+    %
+    In the non-beam Transformers 5.9.0 path
+    inspected during the defect investigation,
+    a finished sequence is padded while other sequences
+    in the batch continue.
+    %
+    A negative-infinite padding transition score then makes
+    its sequence score negative infinity,
+    regardless of its earlier token scores.
+    %
+    This can corrupt the ordering
+    when sequences of different lengths share a batch.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\end{review}
 
 %
 
-The separately implemented deployed provider scores candidates
-from model logits after output-vocabulary masking,
-with explicit handling of end-tokens and padding.
+\begin{review}{toreview}
+    The archived JSON reports lack the transition scores
+    required to establish the historical magnitude
+    of this effect or to reconstruct a corrected ranking.
+    %
+    We therefore report only statistics
+    that do not depend on candidate order.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\end{review}
+
 %
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
+
+\begin{review}{toreview}
+    The separately implemented deployed provider scores candidates
+    from model logits after output-vocabulary masking.
+    %
+    It averages token log-probabilities
+    up to and including the first end-token,
+    or over the full sequence if no end-token is emitted,
+    excluding padding in either case.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
