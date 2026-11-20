@@ -237,10 +237,10 @@ and a \IC record at \SI{126}{\mega\hertz},
 both in CDCl$_3$.
 %
 Their listed signals include
-$\delta_{\mathrm H}=3.68$~\si{\ppm}
-(d, $J=3.8$~\si{\hertz}, 2H)
-and $\delta_{\mathrm C}=178.1$~\si{\ppm}
-(d, $J=297.5$~\si{\hertz}), respectively.
+$\delta_{\mathrm{H}} = 3.68$~\si{\ppm}
+(d, $J = 3.8$~\si{\hertz}, 2H)
+and $\delta_{\mathrm{C}} = 178.1$~\si{\ppm}
+(d, $J = 297.5$~\si{\hertz}), respectively.
 Both records refer to the same structure
 and page in the Supporting Information.
 %
@@ -853,13 +853,13 @@ are summarized in \Tab{t:training-settings}.%
         output head, normalization parameters and
         \texttt{node\_slack\_bank} parameters. \\
         Muon optimizer &
-        Learning rate \(9.765625\times10^{-6}\);
+        Learning rate $9.765625 \times 10^{-6}$;
         momentum 0.95; weight decay 0.01; decoupled weight decay,
         Nesterov momentum, and five Newton--Schulz steps. \\
         Remaining parameters (AdamW) &
-        Learning rate \(2.9296875\times10^{-7}\);
-        \(\beta=(0.9,0.95)\); weight decay 0.01;
-        \(\varepsilon=10^{-10}\). \\
+        Learning rate $2.9296875 \times 10^{-7}$;
+        $\beta = (0.9, 0.95)$; weight decay 0.01;
+        $\varepsilon = 10^{-10}$. \\
         \bottomrule
     \end{tabular}
     \caption{%
@@ -1288,20 +1288,26 @@ not a test with formula-derived inventories.
 \label{app:evaluation-intervals}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a panel of \(n\) reference molecules,
-let \(k\) be the number recovered
+For a panel of $n$ reference molecules,
+let $k$ be the number recovered
 among ten generation attempts,
-and let \(\hat p=k/n\).
+and let $\hat p \defas k / n$.
 %
 The descriptive two-sided Wilson interval
 used in \Tab{t:recovery} is
 \[
-    \frac{\hat p+z^2/(2n)\ \pm\
-        z\sqrt{\hat p(1-\hat p)/n+z^2/(4n^2)}}{1+z^2/n},
-    \qquad z=1.959963984540054.
+    \frac{
+        \hat p + z^2 / (2 n)
+        \pm z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
+    }{
+        1 + z^2 / n
+    }
+    ,
+    \qquad z = 1.959963984540054
+    .
 \]
-With \(n=128\) and stereochemistry-sensitive NMR any-hit counts
-\(k=64\) and \(k=33\),
+With $n = 128$ and stereochemistry-sensitive NMR any-hit counts
+$k = 64$ and $k = 33$,
 the stored recounter yields
 \SIrange{41.47}{58.53}{\percent} for the NMRexp panel
 and \SIrange{18.99}{33.99}{\percent} for NMRBank

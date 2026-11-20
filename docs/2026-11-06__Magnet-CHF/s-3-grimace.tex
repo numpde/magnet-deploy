@@ -364,11 +364,18 @@ without weighting by the number of serialization choices
 or complete strings.
 %
 For a reference molecule $M$ and nonterminal prefix $p$,
-let $A(M,p)$ be the possible distinct next-token texts.
+let $A(M, p)$ be the possible distinct next-token texts.
 %
-The target probability $q(t\mid M,p)$ equals
-$1/|A(M,p)|$ for $t\in A(M,p)$ and zero
-for other vocabulary tokens.
+We define the target probabilities by
+\[
+    q(t \given M, p)
+    \defas
+    \tfrac{1}{\card{A(M, p)}}
+    \FOR
+    t \in A(M, p)
+    .
+\]
+All other vocabulary tokens receive probability zero.
 %
 \TODO{its benefit for molecular recovery has not been isolated}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
@@ -412,10 +419,10 @@ the possible continuations differ after each choice
         \midrule
         Empty
         & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
-        & $(1/2,\,1/2)$ & $(3/4,\,1/4)$ \\
+        & $(\tfrac12, \tfrac12)$ & $(\tfrac34, \tfrac14)$ \\
         \tokenbox{\smiles{C}}
         & \tokenbox{\cred{\smiles{(}}}\quad\tokenbox{\cred{\smiles{C}}}
-        & $(1/2,\,1/2)$ & $(2/3,\,1/3)$ \\
+        & $(\tfrac12, \tfrac12)$ & $(\tfrac23, \tfrac13)$ \\
         \bottomrule
     \end{tabular}
     \caption{%
