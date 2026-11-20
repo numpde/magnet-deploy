@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="72mm" viewBox="0 58 1280 720" role="img" aria-label="Magnet-CHF training architecture">
+<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="72mm" viewBox="0 0 1280 720" role="img" aria-label="Magnet-CHF training architecture">
   <title>Magnet-CHF training with shared conditioning and decoder</title>
   <desc>Graph node features and NMR slot features are processed in separate passes through the same conditioning modules and decoder. Both passes use the same reference prefix and next-token target distribution. Decoder loss and SIGReg are evaluated separately for each branch.</desc>
   <defs>
@@ -22,60 +22,61 @@
   </defs>
   <!-- Implementation links pin E02 source at e73e55b9908183a054ff9490098728ceaa2ac628.
        Training-only code absent from this repository remains unlinked. -->
-  <rect id="background" x="0" y="58" width="1280" height="720" fill="#ffffff"/>
+  <rect id="background" x="0" y="0" width="1280" height="720" fill="#ffffff"/>
   <g id="training">
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/data/molecule_inputs.py#L39-L52" target="_blank" rel="noopener noreferrer">
       <title>Return reference graph features, connectivity and atom identities as PyG input</title>
       <g id="reference-molecule">
-        <rect id="reference-molecule-box" x="40" y="110" width="160" height="84" class="box teacher"/>
-        <text id="reference-molecule-label-1" x="120.0" y="144.1" class="center" style="font-size: 26px">Reference</text>
-        <text id="reference-molecule-label-2" x="120.0" y="178.1" class="center" style="font-size: 26px">molecule</text>
+        <rect id="reference-molecule-box" x="32" y="64" width="160" height="112" class="box teacher"/>
+        <text id="reference-molecule-label-1" x="112.0" y="112.8" class="center" style="font-size: 26px">Reference</text>
+        <text id="reference-molecule-label-2" x="112.0" y="146.8" class="center" style="font-size: 26px">molecule</text>
       </g>
     </a>
     <g id="grimace-writer">
       <title>Source link pending: the training-time GRIMACE writer is not included in magnet-deploy.</title>
-      <rect id="grimace-writer-box" x="280" y="110" width="180" height="84" class="box teacher"/>
-      <text id="grimace-writer-label-1" x="370.0" y="144.8" class="center">GRIMACE</text>
-      <text id="grimace-writer-label-2" x="370.0" y="178.8" class="center">writer</text>
+      <rect id="grimace-writer-box" x="416" y="64" width="180" height="112" class="box teacher"/>
+      <text id="grimace-writer-label-1" x="506.0" y="112.8" class="center">GRIMACE</text>
+      <text id="grimace-writer-label-2" x="506.0" y="146.8" class="center">writer</text>
     </g>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L95-L106" target="_blank" rel="noopener noreferrer">
       <title>Construct reference token prefix, BOS and optional EOS input IDs</title>
       <g id="common-prefix">
-        <rect id="common-prefix-box" x="610" y="110" width="200" height="84" class="box teacher"/>
-        <text id="common-prefix-label-1" x="710.0" y="144.8" class="center">Reference</text>
-        <text id="common-prefix-label-2" x="710.0" y="178.8" class="center">prefix</text>
+        <rect id="common-prefix-box" x="848" y="64" width="200" height="112" class="box teacher"/>
+        <text id="common-prefix-label-1" x="948.0" y="112.8" class="center">Reference</text>
+        <text id="common-prefix-label-2" x="948.0" y="146.8" class="center">prefix</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L165-L174" target="_blank" rel="noopener noreferrer">
       <title>Collate writer-provided next-token probabilities and the terminal EOS target</title>
       <g id="common-target">
-        <rect id="common-target-box" x="1000" y="110" width="240" height="84" class="box teacher"/>
-        <text id="common-target-label-1" x="1120.0" y="144.1" class="center" style="font-size: 26px">Next-token target</text>
-        <text id="common-target-label-2" x="1120.0" y="178.1" class="center" style="font-size: 26px">distribution</text>
+        <rect id="common-target-box" x="1088" y="64" width="160" height="112" class="box teacher"/>
+        <text id="common-target-label-1" x="1168.0" y="100.0" class="center" style="font-size: 24px">Next-token</text>
+        <text id="common-target-label-2" x="1168.0" y="130.0" class="center" style="font-size: 24px">target</text>
+        <text id="common-target-label-3" x="1168.0" y="160.0" class="center" style="font-size: 24px">distribution</text>
       </g>
     </a>
-    <path id="molecule-to-grimace" d="M 200 152 H 280" class="flow" data-from="reference-molecule" data-to="grimace-writer"/>
-    <path id="grimace-to-prefix" d="M 460 152 H 610" class="flow" data-from="grimace-writer" data-to="common-prefix"/>
-    <path id="grimace-to-target" d="M 520 152 V 78 H 1120 V 110" class="flow" data-from="grimace-writer" data-to="common-target"/>
-    <circle cx="520" cy="152" r="4" fill="#263747"/>
-    <path id="molecule-to-inventory" d="M 120 194 V 530" class="flow" data-from="reference-molecule" data-to="training-inventory"/>
-    <path id="molecule-to-graph-encoder" d="M 120 374 H 440" class="flow" data-from="reference-molecule" data-to="graph-encoder"/>
-    <circle cx="120" cy="374" r="4" fill="#263747"/>
-    <text id="graph-edge-label" x="270" y="353" class="note">graph</text>
+    <path id="molecule-to-grimace" d="M 192 120 H 416" class="flow" data-from="reference-molecule" data-to="grimace-writer"/>
+    <path id="grimace-to-prefix" d="M 596 120 H 848" class="flow" data-from="grimace-writer" data-to="common-prefix"/>
+    <path id="grimace-to-target" d="M 660 120 V 24 H 1168 V 64" class="flow" data-from="grimace-writer" data-to="common-target"/>
+    <circle cx="660" cy="120" r="4" fill="#263747"/>
+    <path id="molecule-to-inventory" d="M 112 176 V 440" class="flow" data-from="reference-molecule" data-to="training-inventory"/>
+    <path id="molecule-to-graph-encoder" d="M 112 328 H 416" class="flow" data-from="reference-molecule" data-to="graph-encoder"/>
+    <circle cx="112" cy="328" r="4" fill="#263747"/>
+    <text id="graph-edge-label" x="264" y="304" class="center note">graph</text>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py#L142-L157" target="_blank" rel="noopener noreferrer">
       <title>Project atom/bond inputs, apply graph message passing and return node features</title>
       <g id="graph-encoder">
-        <rect id="graph-encoder-box" x="440" y="326" width="180" height="96" class="box graph"/>
-        <text id="graph-encoder-label-1" x="530.0" y="366.8" class="center">Graph</text>
-        <text id="graph-encoder-label-2" x="530.0" y="400.8" class="center">encoder</text>
+        <rect id="graph-encoder-box" x="416" y="280" width="180" height="96" class="box graph"/>
+        <text id="graph-encoder-label-1" x="506.0" y="320.8" class="center">Graph</text>
+        <text id="graph-encoder-label-2" x="506.0" y="354.8" class="center">encoder</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L159-L172" target="_blank" rel="noopener noreferrer">
       <title>Convert sparse graph nodes into centered, masked dense node features</title>
       <g id="graph-features">
-        <rect id="graph-features-box" x="650" y="326" width="155" height="96" class="box graph feature"/>
-        <text id="graph-features-label-1" x="727.5" y="366.8" class="center">Node</text>
-        <text id="graph-features-label-2" x="727.5" y="400.8" class="center">features</text>
+        <rect id="graph-features-box" x="628" y="280" width="160" height="96" class="box graph feature"/>
+        <text id="graph-features-label-1" x="708.0" y="320.8" class="center">Node</text>
+        <text id="graph-features-label-2" x="708.0" y="354.8" class="center">features</text>
       </g>
     </a>
     <!-- The same conditioning and decoder parameters are used in separate
@@ -84,90 +85,90 @@
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
       <title>Use the same conditioning modules and decoder for separate graph-conditioned and NMR-conditioned passes</title>
       <g id="shared-decoder">
-        <rect id="shared-decoder-box" x="840" y="468" width="200" height="144" class="box shared"/>
-        <text id="shared-decoder-label-1" x="940" y="504.8" class="center">Shared</text>
-        <text id="shared-decoder-label-2" x="940" y="540.8" class="center">conditioning</text>
-        <text id="shared-decoder-label-3" x="940" y="576.8" class="center">+ decoder</text>
+        <rect id="shared-decoder-box" x="848" y="416" width="200" height="144" class="box shared"/>
+        <text id="shared-decoder-label-1" x="948.0" y="464.8" class="center">Shared</text>
+        <text id="shared-decoder-label-2" x="948.0" y="498.8" class="center">conditioning</text>
+        <text id="shared-decoder-label-3" x="948.0" y="532.8" class="center">+ decoder</text>
       </g>
     </a>
     <g id="decoder-loss">
       <title>Apply the same KL and off-support loss separately to each branch's predictions. The training-only loss is not included in magnet-deploy.</title>
-      <rect id="decoder-loss-box" x="1080" y="468" width="160" height="144" class="box"/>
-      <text id="decoder-loss-label-1" x="1160" y="504.8" class="center">Decoder</text>
-      <text id="decoder-loss-label-2" x="1160" y="540.8" class="center">loss</text>
-      <text id="decoder-loss-label-3" x="1160" y="576.8" class="center edge-label">per branch</text>
+      <rect id="decoder-loss-box" x="1088" y="416" width="160" height="144" class="box"/>
+      <text id="decoder-loss-label-1" x="1168.0" y="464.8" class="center">Decoder</text>
+      <text id="decoder-loss-label-2" x="1168.0" y="498.8" class="center">loss</text>
+      <text id="decoder-loss-label-3" x="1168.0" y="532.8" class="center edge-label">per branch</text>
     </g>
-    <path id="shared-prefix-to-decoder" d="M 810 152 H 940 V 468" class="flow" data-from="common-prefix" data-to="shared-decoder"/>
-    <path id="shared-target-to-loss" d="M 1120 194 V 278 H 1160 V 468" class="flow" data-from="common-target" data-to="decoder-loss"/>
+    <path id="shared-prefix-to-decoder" d="M 948 176 V 416" class="flow" data-from="common-prefix" data-to="shared-decoder"/>
+    <path id="shared-target-to-loss" d="M 1168 176 V 416" class="flow" data-from="common-target" data-to="decoder-loss"/>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L124-L126" target="_blank" rel="noopener noreferrer">
       <title>Instantiate one decoder whose parameters are reused in the two training passes</title>
-      <text id="shared-pass-label" x="1040" y="652" class="center note">Separate graph / NMR passes</text>
+      <text id="shared-pass-label" x="1048" y="600" class="center note">Separate graph / NMR passes</text>
     </a>
-    <path id="graph-encoder-to-features" d="M 620 374 H 650" class="flow" data-from="graph-encoder" data-to="graph-features"/>
-    <path id="graph-features-to-decoder" d="M 805 374 H 822 V 498 H 840" class="flow" data-from="graph-features" data-to="shared-decoder" data-branch="graph"/>
-    <path id="graph-prediction-to-loss" d="M 1040 498 H 1080" class="flow" data-from="shared-decoder" data-to="decoder-loss" data-branch="graph"/>
+    <path id="graph-encoder-to-features" d="M 596 328 H 628" class="flow" data-from="graph-encoder" data-to="graph-features"/>
+    <path id="graph-features-to-decoder" d="M 788 328 H 818 V 446 H 848" class="flow" data-from="graph-features" data-to="shared-decoder" data-branch="graph"/>
+    <path id="graph-prediction-to-loss" d="M 1048 446 H 1088" class="flow" data-from="shared-decoder" data-to="decoder-loss" data-branch="graph"/>
     <g id="training-sigreg">
       <title>Apply SIGReg separately to graph node features and NMR slot features; the diagram does not combine their representations.</title>
-      <rect id="training-sigreg-box" x="650" y="492" width="155" height="96" class="box shared"/>
-      <text id="training-sigreg-label" x="727.5" y="532.8" class="center">SIGReg</text>
-      <text id="training-sigreg-scope" x="727.5" y="566.8" class="center edge-label">per branch</text>
+      <rect id="training-sigreg-box" x="628" y="440" width="160" height="96" class="box shared"/>
+      <text id="training-sigreg-label" x="708.0" y="480.8" class="center">SIGReg</text>
+      <text id="training-sigreg-scope" x="708.0" y="514.8" class="center edge-label">per branch</text>
     </g>
-    <path id="graph-features-to-sigreg" d="M 727.5 422 V 492" class="flow" data-from="graph-features" data-to="training-sigreg"/>
+    <path id="graph-features-to-sigreg" d="M 708 376 V 440" class="flow" data-from="graph-features" data-to="training-sigreg"/>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L366-L374" target="_blank" rel="noopener noreferrer">
       <title>Build training atom inventory from aligned reference graph identities</title>
       <g id="training-inventory">
-        <rect id="training-inventory-box" x="40" y="530" width="160" height="78" class="box spectral"/>
-        <text id="training-inventory-label-1" x="120.0" y="561.8" class="center">Atom</text>
-        <text id="training-inventory-label-2" x="120.0" y="595.8" class="center">inventory</text>
+        <rect id="training-inventory-box" x="32" y="440" width="160" height="96" class="box spectral"/>
+        <text id="training-inventory-label-1" x="112.0" y="480.8" class="center">Atom</text>
+        <text id="training-inventory-label-2" x="112.0" y="514.8" class="center">inventory</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L219-L231" target="_blank" rel="noopener noreferrer">
       <title>Initialize candidate slots from element, isotope, charge and position embeddings</title>
       <g id="training-slot-init">
-        <rect id="training-slot-init-box" x="440" y="530" width="180" height="78" class="box spectral"/>
-        <text id="training-slot-init-label-1" x="530.0" y="561.8" class="center">Initialize</text>
-        <text id="training-slot-init-label-2" x="530.0" y="595.8" class="center">slots</text>
+        <rect id="training-slot-init-box" x="416" y="440" width="180" height="96" class="box spectral"/>
+        <text id="training-slot-init-label-1" x="506.0" y="480.8" class="center">Initialize</text>
+        <text id="training-slot-init-label-2" x="506.0" y="514.8" class="center">slots</text>
       </g>
     </a>
-    <path id="training-inventory-to-slots" d="M 200 569 H 440" class="flow" data-from="training-inventory" data-to="training-slot-init"/>
+    <path id="training-inventory-to-slots" d="M 192 488 H 416" class="flow" data-from="training-inventory" data-to="training-slot-init"/>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L264-L284" target="_blank" rel="noopener noreferrer">
       <title>Pad selected NMR peak annotations and construct active-peak mask</title>
       <g id="training-peaks">
-        <rect id="training-peaks-box" x="40" y="658" width="160" height="96" class="box spectral"/>
-        <text id="training-peaks-label-1" x="120.0" y="698.8" class="center">¹H / ¹³C</text>
-        <text id="training-peaks-label-2" x="120.0" y="732.8" class="center">peak lists</text>
+        <rect id="training-peaks-box" x="32" y="600" width="160" height="96" class="box spectral"/>
+        <text id="training-peaks-label-1" x="112.0" y="640.8" class="center">¹H / ¹³C</text>
+        <text id="training-peaks-label-2" x="112.0" y="674.8" class="center">peak lists</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py#L367-L375" target="_blank" rel="noopener noreferrer">
       <title>NMR encoder forward: project measured peak features and contextualize tokens</title>
       <g id="training-peak-encoder">
-        <rect id="training-peak-encoder-box" x="240" y="658" width="160" height="96" class="box spectral"/>
-        <text id="training-peak-encoder-label-1" x="320.0" y="698.8" class="center">Peak</text>
-        <text id="training-peak-encoder-label-2" x="320.0" y="732.8" class="center">encoder</text>
+        <rect id="training-peak-encoder-box" x="224" y="600" width="160" height="96" class="box spectral"/>
+        <text id="training-peak-encoder-label-1" x="304.0" y="640.8" class="center">Peak</text>
+        <text id="training-peak-encoder-label-2" x="304.0" y="674.8" class="center">encoder</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py#L362-L384" target="_blank" rel="noopener noreferrer">
       <title>Refinement block: slot self-attention, masked peak cross-attention and FFN</title>
       <g id="training-slot-refinement">
-        <rect id="training-slot-refinement-box" x="440" y="658" width="180" height="96" class="box spectral"/>
-        <text id="training-slot-refinement-label-1" x="530.0" y="698.8" class="center">Slot</text>
-        <text id="training-slot-refinement-label-2" x="530.0" y="732.8" class="center">refinement</text>
+        <rect id="training-slot-refinement-box" x="416" y="600" width="180" height="96" class="box spectral"/>
+        <text id="training-slot-refinement-label-1" x="506.0" y="640.8" class="center">Slot</text>
+        <text id="training-slot-refinement-label-2" x="506.0" y="674.8" class="center">refinement</text>
       </g>
     </a>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L229-L233" target="_blank" rel="noopener noreferrer">
       <title>Normalize translated candidate slots into the dense spectral node table</title>
       <g id="spectral-features">
-        <rect id="spectral-features-box" x="650" y="658" width="155" height="96" class="box spectral feature"/>
-        <text id="spectral-features-label-1" x="727.5" y="698.8" class="center">Slot</text>
-        <text id="spectral-features-label-2" x="727.5" y="732.8" class="center">features</text>
+        <rect id="spectral-features-box" x="628" y="600" width="160" height="96" class="box spectral feature"/>
+        <text id="spectral-features-label-1" x="708.0" y="640.8" class="center">Slot</text>
+        <text id="spectral-features-label-2" x="708.0" y="674.8" class="center">features</text>
       </g>
     </a>
-    <path id="training-peaks-to-encoder" d="M 200 706 H 240" class="flow" data-from="training-peaks" data-to="training-peak-encoder"/>
-    <path id="training-peak-features-to-slots" d="M 400 706 H 440" class="flow" data-from="training-peak-encoder" data-to="training-slot-refinement"/>
-    <path id="training-initialized-slots-to-refinement" d="M 530 608 V 658" class="flow" data-from="training-slot-init" data-to="training-slot-refinement"/>
-    <path id="training-refinement-to-features" d="M 620 706 H 650" class="flow" data-from="training-slot-refinement" data-to="spectral-features"/>
-    <path id="spectral-features-to-decoder" d="M 805 706 H 822 V 582 H 840" class="flow" data-from="spectral-features" data-to="shared-decoder" data-branch="nmr"/>
-    <path id="spectral-prediction-to-loss" d="M 1040 582 H 1080" class="flow" data-from="shared-decoder" data-to="decoder-loss" data-branch="nmr"/>
-    <path id="spectral-features-to-sigreg" d="M 727.5 658 V 588" class="flow" data-from="spectral-features" data-to="training-sigreg"/>
+    <path id="training-peaks-to-encoder" d="M 192 648 H 224" class="flow" data-from="training-peaks" data-to="training-peak-encoder"/>
+    <path id="training-peak-features-to-slots" d="M 384 648 H 416" class="flow" data-from="training-peak-encoder" data-to="training-slot-refinement"/>
+    <path id="training-initialized-slots-to-refinement" d="M 506 536 V 600" class="flow" data-from="training-slot-init" data-to="training-slot-refinement"/>
+    <path id="training-refinement-to-features" d="M 596 648 H 628" class="flow" data-from="training-slot-refinement" data-to="spectral-features"/>
+    <path id="spectral-features-to-decoder" d="M 788 648 H 818 V 530 H 848" class="flow" data-from="spectral-features" data-to="shared-decoder" data-branch="nmr"/>
+    <path id="spectral-prediction-to-loss" d="M 1048 530 H 1088" class="flow" data-from="shared-decoder" data-to="decoder-loss" data-branch="nmr"/>
+    <path id="spectral-features-to-sigreg" d="M 708 600 V 536" class="flow" data-from="spectral-features" data-to="training-sigreg"/>
   </g>
 </svg>
