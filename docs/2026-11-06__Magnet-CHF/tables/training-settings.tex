@@ -1,26 +1,37 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.22\linewidth}p{0.72\linewidth}@{}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.28\linewidth}
+        >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.72\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Setting & Saved final-stage value \\
+        \emph{Setting} & \emph{Saved final-stage value} \\
         \midrule
+        \multicolumn{2}{@{}l}{\emph{Training sequence sampling}} \\
         GRIMACE trajectory &
         One sampled \SMILES token sequence per molecular example, using uniform
         next-token selection; a maximum of 255 \GRIMACE tokens. \\
-        Muon parameter group &
+        \addlinespace[5pt]
+        \multicolumn{2}{@{}l}{\emph{Parameter allocation}} \\
+        Muon &
         \begin{review}{toreview}
             Selected two-dimensional parameter tensors, excluding embeddings,
             output head, normalization parameters and
             \texttt{node\_slack\_bank} parameters.
         \end{review} \\
-        Muon optimizer &
-        Learning rate $9.765625 \times 10^{-6}$;
-        momentum 0.95; weight decay 0.01; decoupled weight decay,
-        Nesterov momentum, and five Newton--Schulz steps. \\
-        Remaining parameters (AdamW) &
+        AdamW & All remaining parameters. \\
+        \addlinespace[5pt]
+        \multicolumn{2}{@{}l}{\emph{Optimizer settings}} \\
+        Muon &
+        Learning rate $9.765625 \times 10^{-6}$; momentum 0.95;
+        decoupled weight decay 0.01; Nesterov momentum;
+        five Newton--Schulz steps. \\
+        \addlinespace[4pt]
+        AdamW &
         Learning rate $2.9296875 \times 10^{-7}$;
         $\beta = (0.9, 0.95)$; weight decay 0.01;
         $\varepsilon = 10^{-10}$. \\
@@ -30,7 +41,10 @@
         Selected saved sequence-sampling and optimizer settings
         for the final training stage.
         The 255-token limit applies to the sampled GRIMACE training sequence,
-        not to the separate generation-length limit used during evaluation.
+        not to the separate generation-length limit used during evaluation
+        (Appendix~\ref{app:evaluation-generation}).
+        Parameter allocation and the source configuration are documented
+        in Appendix~\ref{app:training-implementation}.
     }
     \label{t:training-settings}
 \end{table}

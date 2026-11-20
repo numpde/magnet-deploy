@@ -1,11 +1,15 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \setlength{\tabcolsep}{4pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.23\linewidth}p{0.71\linewidth}@{}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.25\linewidth}
+        >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Component & Evaluated configuration \\
+        \emph{Component} & \emph{Evaluated configuration} \\
         \midrule
         Molecular-graph encoder &
         \begin{review}{toreview}
@@ -13,27 +17,32 @@
             64-dimensional atom features; a learned, softmax-weighted
             combination of layer outputs.
         \end{review} \\
+        \addlinespace[4pt]
         NMR signal encoder &
         Eight self-attention layers with eight heads;
         64-dimensional signal features. \\
+        \addlinespace[4pt]
         Feature-slot translator &
         80 slots with 64-dimensional features; four translator blocks.
         Slot self-attention uses eight query heads and two key/value heads. \\
+        \addlinespace[4pt]
         Per-molecule centering &
         \begin{review}{toreview}
             RMS normalization followed by subtraction of 1.01 times
             the mean feature vector across rows: non-padding atom rows
             for the graph branch, all 80 feature slots for the NMR branch.
         \end{review} \\
+        \addlinespace[4pt]
         Shared decoder &
         Six causal transformer layers, four attention heads,
         96-dimensional token embeddings, and 306 vocabulary entries
         including sequence markers. \\
+        \addlinespace[4pt]
         Decoder conditioning &
-        Two six-vector sets of 96-dimensional conditioning features.
+        Two six-vector sets of 96-dimensional conditioning features
+        from the same encoder branch.
         One is broadcast across decoder layers; a six-layer transformer
-        updates the other. Each decoder layer reads twelve vectors
-        from one encoder branch. \\
+        updates the other. Each decoder layer reads twelve vectors. \\
         \bottomrule
     \end{tabular}
     \caption{%
@@ -43,6 +52,8 @@
         the number of generated molecular candidates
         or a measured upper bound on molecule size;
         the 32-node eligibility limit is a separate preprocessing choice.
+        Component details are in
+        Appendices~\ref{app:graph-encoder}--\ref{app:decoder-config}.
     }
     \label{t:architecture-config}
 \end{table}

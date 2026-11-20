@@ -1,20 +1,34 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \begin{tabular}{@{}lcc@{}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.50\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Objective term                  & Molecular-graph branch & NMR-conditioned branch \\
+        \emph{Objective setting} & \shortstack[r]{\emph{Molecular-graph}\\\emph{branch}} & \shortstack[r]{\emph{NMR-conditioned}\\\emph{branch}} \\
         \midrule
         GRIMACE decoder term multiplier & 1                      & 1                      \\
-        Target-to-prediction \KL weight & 1                      & 1                      \\
-        Off-support probability weight  & 1                      & 1                      \\
+        \hspace{1em}Target-to-prediction \KL weight & 1                      & 1                      \\
+        \hspace{1em}Off-support mass weight  & 1                      & 1                      \\
+        \addlinespace[4pt]
         \SIGReg weight                  & 3                      & 5                      \\
         \bottomrule
     \end{tabular}
     \caption{%
-        Active coefficients in the saved final-stage objective.
-        \SIGReg is applied separately to the two feature branches,
-        not as a pairwise graph--NMR alignment loss.
+        \begin{review}{toreview}
+            Active coefficients in the saved final-stage objective.
+            The decoder multiplier applies to the weighted sum
+            of the \KL and off-support mass terms.
+            \SIGReg is added separately for each feature branch,
+            not as a pairwise graph--NMR alignment loss.
+            Loss definitions are given in \S\ref{s:training};
+            the saved configuration is documented in Appendix~\ref{app:loss-config}.
+        \end{review}
     }
     \label{t:active-losses}
 \end{table}

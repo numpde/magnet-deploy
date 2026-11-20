@@ -1,9 +1,17 @@
 \begin{table}[htbp]
     \centering
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
     \small
-    \begin{tabular}{@{}lrr@{}}
+    \sisetup{group-separator={\,}}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.54\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.23\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.23\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Recorded stage                                & Training examples & Validation examples \\
+        \emph{Recorded stage} & \shortstack[r]{\emph{Training}\\\emph{examples}} & \shortstack[r]{\emph{Validation}\\\emph{examples}} \\
         \midrule
         Initial full eligible population              & \num{828842}      & \num{104056}        \\
         Final fixed \SI{50}{\percent} training subset & \num{414232}      & \num{104056}        \\
@@ -20,6 +28,8 @@
             The historical \SI{20}{\percent} intermediate subset
             is not counted as an additional independent training population
             in this table.
+            Subset percentages refer to the original training partition
+            before eligibility filtering (Appendix~\ref{app:training-stages}).
         \end{review}
     }
     \label{t:training-cohorts}
