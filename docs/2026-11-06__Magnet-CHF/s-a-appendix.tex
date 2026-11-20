@@ -274,12 +274,13 @@ and structure-browsing tools.%
 
 \begin{review}{toreview}
     For each molecular structure,
-    the available \IH and \IC source records
-    are ranked separately.
+    the selector chooses one \IH record
+    and one \IC record from their respective sets
+    of available source records.
     %
-    The proton and carbon records refer to the same molecular structure
-    but may come from different publications
-    or have different solvents and acquisition conditions.%
+    The selected records describe the same molecule,
+    but need not come from the same publication
+    or have matching solvents or acquisition conditions.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 \end{review}
 
