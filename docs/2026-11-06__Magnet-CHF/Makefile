@@ -3,8 +3,7 @@
 
 FIGURE_SVGS := figures/architecture-training.svg figures/architecture-inference.svg
 FIGURE_PDFS := $(FIGURE_SVGS:.svg=.pdf)
-TEX_SOURCES := main.tex appendix.tex preamble.tex z-todomech.tex references.bib \
-               $(if $(wildcard author.tex),author.tex,author.example.tex)
+TEX_SOURCES := $(wildcard *.tex listings/*.py) references.bib
 MANUSCRIPT_PDF := out/main.pdf
 
 .PHONY: pdf figures clean FORCE

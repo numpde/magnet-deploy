@@ -329,36 +329,12 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     to choose tokens at random until a complete \SMILES string has been produced.
 \end{review}
 
-\begin{lstlisting}[
+\lstinputlisting[
     style=python,
     float=htbp,
     caption={Online SMILES sampling for ethanol. Each step reports the current prefix, permitted next tokens and selected token.},
     label={l:grimace-walk}
-]
-import random
-
-from rdkit import Chem
-import grimace
-
-decoder = grimace.MolToSmilesDeterminizedDecoder(
-    Chem.MolFromSmiles("CCO"),
-    rootedAtAtom=-1,
-    canonical=False,
-    doRandom=True,
-    isomericSmiles=False,
-)
-rng = random.Random(17)
-
-while not decoder.is_terminal:
-    choices = decoder.next_choices
-    selected_choice = rng.choice(choices)
-    print("prefix:", repr(decoder.prefix))
-    print("choices:", sorted(choice.text for choice in choices))
-    print("selected:", selected_choice.text)
-    decoder = selected_choice.next_state
-
-print("SMILES:", decoder.prefix)
-\end{lstlisting}
+]{listings/grimace_ethanol.py}
 
 The determinized interface presents each next-token text once,
 so the loop samples uniformly among those texts.
