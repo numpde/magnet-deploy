@@ -21,7 +21,7 @@
         \midrule
         \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
         \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{%
-            3D coordinate records (text or structure file),\newline
+            3D coordinate records (text or structure file)\newline
             or \SMILES for conformer generation} &
         Atom-specific \IH and \IC chemical shifts\newline
         per record, without conformer averaging \\
@@ -77,9 +77,9 @@
             CHF additionally includes \IC.
             Atom assignments are not required.
             \par\smallskip
-            \textit{SECS.} The provider processes accepted
-            free induction decays (FIDs) into intensity spectra;
-            peak annotations alone are insufficient.
+            \textit{SECS.} The provider converts accepted
+            free induction decays (FIDs) to intensity spectra;
+            peak annotations do not suffice.
             \par\smallskip
             \textit{Scoring.} E01, E02 and SECS order candidates
             using scores defined by each provider.
@@ -94,8 +94,7 @@
             \textit{Documentation.} Full submission requirements are in provider documentation;
             implementation sources are listed in Appendix~\ref{app:hub-licences}.
             \par\smallskip
-            \textit{Availability.} Method access depends on Project permissions
-            and active providers.
+            \textit{Availability.} Access requires Project permissions and active providers.
         \end{minipage}
     }
 \end{table}
