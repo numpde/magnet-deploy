@@ -500,7 +500,8 @@ for the supplied molecule.%
     %
     Earlier \GRIMACE training counted token transitions
     in sampled \SMILES and normalized those counts
-    at each node of its merged graph.%
+    at each node of the merged graph of token choices
+    (\S\ref{s:grimace-related}).%
     \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/helpers/trie.py\#L75-L89}%
     \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/helpers/trie.py\#L238-L319}
 \end{review}
@@ -540,8 +541,7 @@ for the supplied molecule.%
     and samples one token from it to extend the prefix.
     %
     The sampled token determines the next prefix,
-    but it does not turn the recorded distribution
-    into a one-hot target.
+    while the recorded target remains the full distribution.
     %
     Thus, the supervision covers all allowed
     next tokens at sampled prefixes,
@@ -601,7 +601,8 @@ for the supplied molecule.%
     %
     At inference, the neural decoder predicts next-token probabilities
     from its generated \SMILES prefix and learned representations,
-    without the reference-specific \GRIMACE choices.
+    without the reference-specific set of possible next tokens
+    supplied by \GRIMACE.
     %
     The following section describes that learned model.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
