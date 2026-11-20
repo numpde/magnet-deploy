@@ -1,8 +1,15 @@
 \begin{table}[htbp]
     \centering
-    \begin{tabular}{@{}lr@{}}
+    \sisetup{group-separator={\,}}
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.80\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Dataset component                        & Count          \\
+        \emph{Dataset component}                 & \emph{Count}          \\
         \midrule
         Structure--spectrum records              & \num{3372987}  \\
         Parsed signal entries across all records & \num{37019275} \\
@@ -18,8 +25,10 @@
         Structures are distinguished by canonical isomeric \SMILES,
         including specified stereochemistry.
         These counts precede selection for proton and carbon records,
-        the 32-node graph limit and molecular-structure preprocessing;
+        the 32-node graph limit and model-specific molecular preprocessing;
         they are not the final numbers of eligible training molecules.
+        Snapshot provenance and checksums are given
+        in Appendix~\ref{app:repro-data-lineage}.
     }
     \label{t:nmrexp-source}
 \end{table}

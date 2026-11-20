@@ -1,15 +1,34 @@
 \begin{table}[htbp]
     \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \begin{tabular}{@{}llcc@{}}
+    \small
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.40\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.30\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.30\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Panel & Input & \shortstack{Stereochemistry\\retained} & \shortstack{Stereochemistry\\ignored} \\
+        \emph{Conditioning input} &
+        \shortstack[r]{\emph{Stereochemistry}\\\emph{retained}} &
+        \shortstack[r]{\emph{Stereochemistry}\\\emph{ignored}} \\
         \midrule
-        \NMRexp subset & \shortstack[l]{NMR peaks +\\atom inventory} & 64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
-        & \shortstack[l]{Reference\\molecular graph} & 114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
-        NMRBank subset & \shortstack[l]{NMR peaks +\\atom inventory} & 33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
-        & \shortstack[l]{Reference\\molecular graph} & 111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
+        \multicolumn{3}{@{}l}{\textbf{\NMRexp subset}} \\
+        \addlinespace[2pt]
+        \NMR peaks + atom inventory &
+        64/128 (\SI{50.0}{\percent}) & 72/128 (\SI{56.3}{\percent}) \\
+        \addlinespace[3pt]
+        Reference molecular graph &
+        114/128 (\SI{89.1}{\percent}) & 118/128 (\SI{92.2}{\percent}) \\
+        \addlinespace[6pt]
+        \multicolumn{3}{@{}l}{\textbf{NMRBank subset}} \\
+        \addlinespace[2pt]
+        \NMR peaks + atom inventory &
+        33/128 (\SI{25.8}{\percent}) & 34/128 (\SI{26.6}{\percent}) \\
+        \addlinespace[3pt]
+        Reference molecular graph &
+        111/128 (\SI{86.7}{\percent}) & 111/128 (\SI{86.7}{\percent}) \\
         \bottomrule
     \end{tabular}
     \caption{%
