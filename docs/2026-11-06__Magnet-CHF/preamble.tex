@@ -54,14 +54,14 @@
 \usepackage{marginnote}
 \usepackage{xurl}
 
-% ---------- Python listings (from protein-pharm) ----------
+% ---------- Python listings ----------
 \usepackage{listings}
 \lstdefinestyle{python}{
     language=Python,
-    basicstyle=\ttfamily\scriptsize,
-    keywordstyle=\color{blue},
-    commentstyle=\color{gray},
-    stringstyle=\color{orange},
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\bfseries,
+    commentstyle=\itshape\color{DimGray},
+    stringstyle=\color{black},
     showstringspaces=false,
     keepspaces=true,
     columns=fullflexible,
@@ -69,7 +69,16 @@
     breaklines=true,
     frame=none,
     tabsize=2,
-    captionpos=b
+    captionpos=t,
+    aboveskip=\smallskipamount,
+    belowskip=\smallskipamount
+}
+\captionsetup[lstlisting]{
+    font=small,
+    labelfont=bf,
+    justification=raggedright,
+    singlelinecheck=false,
+    margin=0pt
 }
 
 % A light frame encloses figure/table + caption (protein-pharm convention).
