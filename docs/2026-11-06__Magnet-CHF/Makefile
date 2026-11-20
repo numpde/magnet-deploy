@@ -3,7 +3,7 @@
 
 FIGURE_SVGS := figures/nmr-hub.svg figures/architecture-training.svg figures/architecture-inference.svg
 FIGURE_PDFS := $(FIGURE_SVGS:.svg=.pdf)
-TEX_SOURCES := $(wildcard *.tex listings/*.py) references.bib
+TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib
 MANUSCRIPT_PDF := out/main.pdf
 
 .PHONY: pdf figures clean FORCE

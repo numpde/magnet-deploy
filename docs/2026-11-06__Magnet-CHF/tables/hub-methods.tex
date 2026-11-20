@@ -1,0 +1,103 @@
+\begin{landscape}
+\begin{table}[p]
+    \centering
+    \small
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.08}
+    \captionsetup{singlelinecheck=false}
+    \thisfloatsetup{footskip=5pt}
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.20\linewidth}
+        >{\raggedright\arraybackslash}p{\dimexpr0.21\linewidth-2\tabcolsep\relax}
+        >{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}
+        >{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
+        @{}}
+        \toprule
+        \multicolumn{4}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
+        \addlinespace[3pt]
+        \emph{Method} &
+        \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{\emph{Principal input}} &
+        \emph{Reported \NMR features} \\
+        \midrule
+        \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
+        \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{%
+            3D coordinate records (text or structure file),\newline
+            or \SMILES for conformer generation} &
+        Atom-specific \IH and \IC chemical shifts\newline
+        per record, without conformer averaging \\
+        \addlinespace[5pt]
+        \textbf{Magnet G01}, App.~\ref{app:hub-licences}\newline
+        {\footnotesize\emph{In development}} &
+        \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{%
+            \SMILES and solvent} &
+        Atom-specific \IH and \IC chemical shifts;
+        \IH multiplicities and candidate $J$ values \\
+        \addlinespace[5pt]
+        \midrule
+        \multicolumn{4}{@{}l}{\textbf{Inverse methods}: composition and \NMR observations $\rightarrow$ candidates} \\
+        \addlinespace[3pt]
+        \emph{Method} & \emph{Composition input} & \emph{\NMR input} & \emph{Reported output} \\
+        \midrule
+        \textbf{Magnet E01}, App.~\ref{app:hub-licences} &
+        Formula or atom counts &
+        Unassigned \IH peak list &
+        Ranked candidate \SMILES \\
+        \addlinespace[5pt]
+        \textbf{Magnet-CHF (E02)}, \S\ref{s:magnet-chf} &
+        Formula or atom counts &
+        Unassigned \IH and \IC peak lists &
+        Ranked candidate \SMILES \\
+        \addlinespace[5pt]
+        \textbf{NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
+        Formula &
+        \IH peak annotations &
+        Candidate \SMILES \\
+        \addlinespace[5pt]
+        \textbf{NMRPeak CHF}~\cite{Xu-2026-CrossModalNMR} &
+        Formula &
+        \IH and \IC peak annotations &
+        Candidate \SMILES \\
+        \addlinespace[5pt]
+        \textbf{SECS}~\cite{Mirza-2026-SECS} &
+        Formula &
+        Digitized \IH intensity spectrum\newline
+        or \IH FID &
+        Ranked candidate \SMILES,\newline
+        with search evidence \\
+        \bottomrule
+    \end{tabular}
+    \caption{Principal inputs and reported outputs of the \NMR Hub implementations.}
+    \label{t:platform-analyses}
+    \captionsetup[floatfoot]{margin=10pt,justification=raggedright,singlelinecheck=false}
+    \floatfoot{%
+        \fontsize{8.5}{10.5}\selectfont
+        \begin{minipage}[t]{0.43\linewidth}
+            \raggedright
+            \textit{NMRPeak.} HF denotes molecular formula and \IH input;
+            CHF additionally includes \IC.
+            Atom assignments are not required.
+            \par\smallskip
+            \textit{SECS.} The provider processes accepted
+            free induction decays (FIDs) into intensity spectra;
+            peak annotations alone are insufficient.
+            \par\smallskip
+            \textit{Scoring.} E01, E02 and SECS order candidates
+            using scores defined by each provider.
+        \end{minipage}\hfill
+        \begin{minipage}[t]{0.53\linewidth}
+            \raggedright
+            \textit{Magnet-CHF.} The service converts supplied formula information
+            into an atom inventory (\S\ref{s:hub-inputs}).\newline
+            The recovery evaluation (\S\ref{s:evaluation}) bypasses that conversion
+            and uses reference-derived atom counts by element, isotope and formal charge.
+            \par\smallskip
+            \textit{Documentation.} Full submission requirements are in provider documentation;
+            implementation sources are listed in Appendix~\ref{app:hub-licences}.
+            \par\smallskip
+            \textit{Availability.} Method access depends on Project permissions
+            and active providers.
+        \end{minipage}
+    }
+\end{table}
+\end{landscape}
+
