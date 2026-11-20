@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="40.8mm" viewBox="0 0 1280 408" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">NMR Hub access and scientific execution</title>
+  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The Hub manages Project access and records scientific requests, execution attempts and returned results. Provider runtimes discover Jobs and report execution through a separate provider API. They perform structure inference and NMR prediction.</desc>
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
+      .center { text-anchor: middle; }
+      .heading { font-size: 32px; font-weight: bold; }
+      .label { font-weight: bold; }
+      .detail { font-size: 26px; fill: #354352; }
+      .box { fill: #fff; stroke: #536170; stroke-width: 2; }
+      .hub { fill: #edf4fa; stroke: #416985; }
+      .provider { fill: #f4f0f8; stroke: #75548d; }
+      .divider { stroke: #a8b2bc; stroke-width: 1.5; }
+      .interaction { fill: none; stroke: #263747; stroke-width: 2.5; marker-start: url(#arrow-start); marker-end: url(#arrow-end); }
+    </style>
+    <marker id="arrow-start" viewBox="0 0 12 10" markerWidth="12" markerHeight="10" refX="1" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 12 0 L 0 5 L 12 10 Z" fill="#263747"/>
+    </marker>
+    <marker id="arrow-end" viewBox="0 0 12 10" markerWidth="12" markerHeight="10" refX="11" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 12 5 L 0 10 Z" fill="#263747"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="408" fill="#fff"/>
+
+  <g id="clients">
+    <title>Both access mechanisms use the client API, subject to Project permissions</title>
+    <text x="128" y="48" class="heading center">Clients</text>
+    <rect x="24" y="72" width="208" height="288" class="box"/>
+    <text x="128" y="136" class="center">Browser</text>
+    <text x="128" y="170" class="center">workspace</text>
+    <line x1="48" y1="216" x2="208" y2="216" class="divider"/>
+    <text x="128" y="278" class="detail center">Programmatic</text>
+    <text x="128" y="312" class="center">client</text>
+  </g>
+
+  <g id="nmr-hub">
+    <title>One Hub retains scientific requests, execution history and returned outputs</title>
+    <rect x="464" y="24" width="352" height="360" class="box hub"/>
+    <text x="640" y="68" class="heading center">NMR Hub</text>
+    <text x="640" y="102" class="detail center">Project access</text>
+    <line x1="488" y1="122" x2="792" y2="122" class="divider"/>
+    <text x="640" y="166" class="label center">Jobs</text>
+    <text x="640" y="198" class="detail center">Scientific requests</text>
+    <text x="640" y="246" class="label center">Execution attempts</text>
+    <text x="640" y="278" class="detail center">Execution history</text>
+    <text x="640" y="326" class="label center">Results</text>
+    <text x="640" y="358" class="detail center">Returned outputs</text>
+  </g>
+
+  <g id="providers">
+    <title>Provider runtimes execute scientific methods; a runtime may host several implementations</title>
+    <rect x="1048" y="72" width="208" height="288" class="box provider"/>
+    <text x="1152" y="110" class="heading center">Provider</text>
+    <text x="1152" y="146" class="heading center">runtimes</text>
+    <line x1="1072" y1="168" x2="1232" y2="168" class="divider"/>
+    <text x="1152" y="218" class="center">Structure</text>
+    <text x="1152" y="250" class="center">inference</text>
+    <text x="1152" y="304" class="center">NMR</text>
+    <text x="1152" y="336" class="center">prediction</text>
+  </g>
+
+  <!-- Bidirectional links denote API interactions, not work dispatch. -->
+  <g id="client-api">
+    <text x="348" y="170" class="label center">Client API</text>
+    <path d="M 232 216 H 464" class="interaction" data-from="clients" data-to="nmr-hub"/>
+    <text x="348" y="266" class="detail center">Submit Jobs</text>
+    <text x="348" y="304" class="detail center">Read records</text>
+  </g>
+  <g id="provider-api">
+    <text x="932" y="170" class="label center">Provider API</text>
+    <path d="M 816 216 H 1048" class="interaction" data-from="nmr-hub" data-to="providers"/>
+    <text x="932" y="266" class="detail center">Discover Jobs</text>
+    <text x="932" y="304" class="detail center">Report execution</text>
+  </g>
+</svg>
