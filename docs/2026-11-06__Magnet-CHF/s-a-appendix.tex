@@ -260,7 +260,7 @@ and results accepted by the API.
 %
 
 \begin{review}{toreview}
-    The epoch changes the ranking,
+    The effective epoch enters the hash,
     so the selected records may change during training.
     %
     The saved configuration uses seed 42
@@ -292,8 +292,7 @@ and results accepted by the API.
     with \texttt{implicitOnly=False}
     before counting the graph nodes.
     %
-    Ordinary hydrogens are removed,
-    but isotope-labelled hydrogens may remain.
+    Isotope-labelled hydrogens may remain.
     %
     The limit therefore applies to the preprocessed graph,
     not necessarily to the number of heavy atoms.%
@@ -337,8 +336,11 @@ and results accepted by the API.
     without discarding their signal entries.
     %
     Unreported values encoded as NaNs are marked missing;
+    a shift range is missing if either endpoint is NaN.
+    %
+    For nonmissing measurements,
     infinite values, reversed shift ranges,
-    and measurements outside the limits are marked invalid.
+    and values outside the limits are marked invalid.
     %
     Nonmissing coupling slots containing zero are marked absent;
     this includes zero-filled unused slots.
@@ -348,7 +350,8 @@ and results accepted by the API.
     %
     We do not require the sum of proton integrals
     to equal the molecular hydrogen count.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L166}
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L61-L65}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L168}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -370,6 +373,11 @@ and results accepted by the API.
     with spectrum records for only one nucleus.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
     %
+    Each observed value receives weight $1/m$,
+    where $m$ is the number of source records
+    for that molecular structure and nucleus.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}
+    %
     Shift-range midpoints, integrals,
     observation frequencies and couplings
     use z-score scaling:
@@ -379,6 +387,13 @@ and results accepted by the API.
     Shift-range widths are divided
     by their root-mean-square scale without centering.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
+    %
+    Each coupling slot has its own statistics.
+    %
+    Scales are floored at $10^{-6}$;
+    a field or coupling slot with no observed fitting values
+    uses center zero and scale one.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L47-L151}
 \end{review}
 
 %
