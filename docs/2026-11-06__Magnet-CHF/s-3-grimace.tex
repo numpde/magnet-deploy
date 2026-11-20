@@ -490,61 +490,74 @@ for the supplied molecule.%
 \label{s:grimace-training-targets}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\GRIMACE determines which next-token texts
-can lead to complete serializations;
-it does not prescribe their probabilities.
-%
-Earlier \GRIMACE training normalized sampled outgoing-edge counts
-into per-prefix target distributions.%
-\codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/training/nmr_to_smiles_v2/ptl.py\#L177-L203}
+\begin{review}{toreview}
+    For fixed serialization settings,
+    \GRIMACE determines which tokens can continue
+    a serialization of the reference molecule.
+    %
+    To form a training target,
+    we assign probabilities to these tokens.
+    %
+    Earlier \GRIMACE training counted token transitions
+    in sampled \SMILES and normalized those counts
+    at each node of its merged graph.%
+    \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/helpers/trie.py\#L75-L89}%
+    \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/helpers/trie.py\#L238-L319}
+\end{review}
 
 %
 
-For the evaluated Magnet-CHF checkpoint,
-we instead assign equal probability
-to each \emph{distinct allowed next-token text},
-without weighting by the number of serialization choices
-or complete strings.
-%
-For a reference molecule $M$ and nonterminal prefix $p$,
-let $A(M, p)$ be the possible distinct next-token texts.
-%
-We define the target probabilities by
-\[
-    q(t \given M, p)
-    \defas
-    \tfrac{1}{\card{A(M, p)}}
-    \FOR
-    t \in A(M, p)
-    .
-\]
-All other vocabulary tokens receive probability zero.
-%
-\TODO{its benefit for molecular recovery has not been isolated}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
+\begin{review}{toreview}
+    For the evaluated Magnet-CHF checkpoint,
+    we instead assign equal probability
+    to each \emph{distinct possible next token},
+    without weighting by the number of serialization choices
+    or complete strings.
+    %
+    For a reference molecule $M$ and nonterminal prefix $p$,
+    let $A(M, p)$ be the set of possible distinct next tokens.
+    %
+    We define the target probabilities by
+    \[
+        q(t \given M, p)
+        \defas
+        \tfrac{1}{\card{A(M, p)}}
+        \FOR
+        t \in A(M, p)
+        .
+    \]
+    All other vocabulary tokens receive probability zero.
+    %
+    \TODO{its benefit for molecular recovery has not been isolated}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
+\end{review}
 
 %
 
-For each visited prefix, training records
-the complete next-token target distribution
-and samples one token to extend the prefix.
-%
-The sampled token determines the next visited state,
-but it does not turn the recorded distribution
-into a one-hot target.
-%
-Thus, the supervision covers all allowed
-next tokens at sampled prefixes,
-not every possible prefix or every complete \SMILES string.
-%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
+\begin{review}{toreview}
+    At each sampling step, training records
+    the complete next-token target distribution
+    and samples one token from it to extend the prefix.
+    %
+    The sampled token determines the next prefix,
+    but it does not turn the recorded distribution
+    into a one-hot target.
+    %
+    Thus, the supervision covers all allowed
+    next tokens at sampled prefixes,
+    not every possible prefix or every complete \SMILES string.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
+\end{review}
 
 %
 
-Uniform next-token sampling does not produce a uniform
-distribution over complete \SMILES strings:
-the possible continuations differ after each choice
-(\Fig{f:ethanol}).
+\begin{review}{toreview}
+    Uniform next-token sampling need not produce a uniform
+    distribution over complete \SMILES strings:
+    different next tokens can lead to different numbers
+    of complete strings
+    (\Fig{f:ethanol}).
+\end{review}
 
 \begin{figure}[htbp]
     \centering
@@ -581,14 +594,15 @@ the possible continuations differ after each choice
 \end{figure}
 
 \TODO{this is rubbish; revisit:}
-During training, \GRIMACE uses the reference molecular graph
-to determine the next tokens from which
-a complete serialization of that molecule remains possible.
-%
-At inference, the neural decoder instead predicts probabilities
-from its generated \SMILES prefix,
-\NMR peaks and atom inventory,
-without the reference-specific \GRIMACE choices.
-%
-The following section describes that learned model.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}%
+\begin{review}{toreview}
+    During training, \GRIMACE uses the reference molecular graph
+    to determine the next tokens from which
+    a complete serialization of that molecule remains possible.
+    %
+    At inference, the neural decoder predicts next-token probabilities
+    from its generated \SMILES prefix and learned representations,
+    without the reference-specific \GRIMACE choices.
+    %
+    The following section describes that learned model.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
+\end{review}
