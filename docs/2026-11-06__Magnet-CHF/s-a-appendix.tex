@@ -231,20 +231,22 @@ without repeating the scientific calculation.%
 \label{app:data-records}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For example, one compound has
-a \IH record at \SI{500}{\mega\hertz}
-and a \IC record at \SI{126}{\mega\hertz},
-both in CDCl$_3$.
-%
-Their listed signals include
-$\shift{H} = \SI{3.68}{\ppm}$
-(d, $J = \SI{3.8}{\hertz}$, 2H)
-and $\shift{C} = \SI{178.1}{\ppm}$
-(d, $J = \SI{297.5}{\hertz}$), respectively.
-Both records refer to the same structure
-and page in the Supporting Information.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
+\begin{review}{toreview}
+    For one molecular structure,
+    \NMRexp contains a \IH record at \SI{500}{\mega\hertz}
+    and a \IC record at \SI{126}{\mega\hertz}.
+    %
+    Both list CDCl$_3$ as the solvent
+    and point to the same Supporting Information page.
+    %
+    The proton record includes a doublet at
+    $\shift{H} = \SI{3.68}{\ppm}$
+    (2H, $J = \SI{3.8}{\hertz}$);
+    the carbon record includes a doublet at
+    $\shift{C} = \SI{178.1}{\ppm}$
+    ($J = \SI{297.5}{\hertz}$).%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -252,41 +254,40 @@ and page in the Supporting Information.
 \label{app:data-record-selection}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a molecular structure with multiple
-\IH or \IC source records,
-the selector chooses one record for each requested nucleus
-by a deterministic hash ranking.
+\begin{review}{toreview}
+    When several \IH or \IC records exist
+    for the same molecular structure,
+    we choose one per nucleus by a reproducible hash ranking.
+    %
+    Each candidate receives a SHA-256 digest
+    of a compact JSON array containing
+    the selection seed, epoch, molecular identity,
+    source nucleus ID and source entry index.
+    %
+    We select the record with the largest digest;
+    a tie goes to the lower source entry index.
+    %
+    Proton and carbon records are paired by molecular structure;
+    their publications, solvents and acquisition conditions
+    need not match.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
+\end{review}
+
 %
-Each candidate record is scored
-by the SHA-256 digest of a compact JSON array
-containing the selection seed, epoch, molecular identity,
-source nucleus ID and source entry index.
-%
-The record with the largest digest is selected;
-a digest tie is resolved by the lower source entry index.
-%
-The epoch contributes to the hash score,
-so source records are re-ranked each training epoch,
-although the same record may be selected again.
-%
-The released configuration sets the selection seed to 42.
-%
-During training the epoch offset is 41,
-with no fixed epoch; training epoch 1
-therefore uses effective epoch 42 in the hash.
-%
-Validation and test both use effective epoch 0,
-with zero offset and a fixed epoch.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L150-L159}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L233-L242}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
-%
-Proton and carbon records are paired
-by reference molecular structure,
-not by publication, solvent or acquisition conditions.
-%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
+
+\begin{review}{toreview}
+    The epoch changes the ranking,
+    so the selected records may change during training.
+    %
+    The saved configuration uses seed 42
+    and adds 41 to the training epoch;
+    training epoch 1 therefore uses effective epoch 42.
+    %
+    Validation and test instead use fixed effective epoch 0.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L150-L159}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L233-L242}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
