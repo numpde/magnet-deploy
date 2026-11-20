@@ -300,8 +300,11 @@ and structure-browsing tools.%
     The saved configuration sets
     \texttt{add\_ordinary\_hydrogens=false}.
     %
-    Preprocessing normalizes the molecule
-    and, with this setting, calls RDKit's \texttt{RemoveHs}
+    Preprocessing converts the molecule to canonical, isomeric
+    \SMILES, parses it again and adds explicit hydrogens.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/mol/mol_and_smiles.py\#L50-L77}
+    %
+    With this setting, it then calls RDKit's \texttt{RemoveHs}
     with \texttt{implicitOnly=False}
     before counting the graph nodes.
     %
@@ -386,7 +389,8 @@ and structure-browsing tools.%
     with spectrum records for only one nucleus.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
     %
-    Each observed value receives weight $1/m$,
+    When fitting these parameters, each observed value
+    receives weight $1/m$,
     where $m$ is the number of source records
     for that molecular structure and nucleus.%
     \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}
