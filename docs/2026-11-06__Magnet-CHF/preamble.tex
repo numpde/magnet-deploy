@@ -62,12 +62,17 @@
 
 % ---------- Python listings ----------
 \usepackage{listings}
+% Print-legible, muted syntax colors for manuscript listings.
+\definecolor{codeKeyword}{HTML}{234D77}
+\definecolor{codeComment}{HTML}{376B51}
+\definecolor{codeString}{HTML}{914A2A}
+
 \lstdefinestyle{python}{
     language=Python,
     basicstyle=\ttfamily\footnotesize,
-    keywordstyle=\bfseries,
-    commentstyle=\itshape\color{DimGray},
-    stringstyle=\color{black},
+    keywordstyle=\color{codeKeyword},
+    commentstyle=\itshape\color{codeComment},
+    stringstyle=\color{codeString},
     showstringspaces=false,
     keepspaces=true,
     columns=fullflexible,
