@@ -267,8 +267,9 @@ both carbons have now been visited, and the prefix is \smiles{CC}.
 %
 The next token \smiles{O} completes \smiles{CCO}.
 %
-A second token \smiles{(} instead advances the other traversal
-to two successor traversal states, both with prefix \smiles{C(}.
+A second token \smiles{(} instead advances the traversal
+from the carbon bonded to oxygen,
+producing two successor traversal states with prefix \smiles{C(}.
 %
 One will write the methyl carbon inside the branch;
 the other will write oxygen there.
@@ -282,9 +283,6 @@ one leading to each successor state.%
 
 %
 
-In the determinized interface, the caller chooses token text
-and \GRIMACE retains every traversal consistent with that choice.
-%
 The determinized interface supplies the distinct next-token alternatives
 used in the training targets below.
 %
@@ -303,7 +301,9 @@ a decoder state and token text can lead to different successor decoder states~%
 In the determinized interface, the current set and selected token
 determine one successor set.
 %
-This is the \emph{subset construction} for automaton determinization~%
+Representing traversal alternatives as sets
+and updating them by collecting every matching successor
+is the \emph{subset construction} for automaton determinization~%
 \cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
 [\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
 
