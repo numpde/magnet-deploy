@@ -877,17 +877,8 @@ are summarized in \Tab{t:training-settings}.%
     \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L259-L282}%
     \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L349-L385}
     %
-    The archived NMRexp evaluation selected
-    its 128 reference molecules by reservoir sampling
-    with seed 12345
-    and used spectrum-record selection epoch 0.
-    %
-    The NMRBank panel used seeded rejection sampling
-    without replacement with seed 12345.
-    %
-    The panel-selection seeds choose evaluation molecules;
-    the generator seeds control token sampling.
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
+    Panel selection is described
+    in Appendix~\ref{app:evaluation-panel-selection}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -895,6 +886,19 @@ are summarized in \Tab{t:training-settings}.%
 \subsection{Evaluation-panel selection and provenance}
 \label{app:evaluation-panel-selection}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{toreview}
+    The archived NMRexp evaluation selected 128 eligible
+    test-partition molecules by reservoir sampling with seed 12345
+    and used spectrum-record selection epoch 0.
+    %
+    The NMRBank panel applied its eligibility and overlap rules
+    by seeded rejection sampling without replacement,
+    also with seed 12345.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
+\end{review}
+
+%
 
 The NMRBank screen examined
 1,027 source records before accepting 128 molecules.
@@ -907,19 +911,8 @@ as counted by the pinned rejection-sampling implementation.
 \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
 
 
-The NMRexp panel selected 128 eligible
-test-partition molecules by reservoir sampling.
-%
-Its selection seed and epoch are recorded
-in Appendix~\ref{app:evaluation-generation}.
-%
-The NMRBank panel instead applied its stated eligibility
-and overlap rules in a seeded rejection-sampling traversal.
-
-%
-
 \begin{review}{toreview}
-    The source ZIP had SHA-256 \texttt{7a8877d6\ldots37264}.
+    The NMRBank source ZIP had SHA-256 \texttt{7a8877d6\ldots37264}.
     %
     The retained full digest identifies the archive bytes;
     a separate SHA-256 checksum of the sorted selected
@@ -1004,9 +997,11 @@ the batch-weighted aggregation described above.%
 %
 
 \begin{review}{toreview}
-    The archived JSON reports lack the transition scores
-    required to establish the historical magnitude
-    of this effect or to reconstruct a corrected ranking.
+    The archived JSON reports lack the transition scores.
+    %
+    We cannot establish whether this mechanism affected
+    their candidate ordering, quantify any effect
+    or reconstruct a corrected ranking.
     %
     We therefore report only statistics
     that do not depend on candidate order.%
