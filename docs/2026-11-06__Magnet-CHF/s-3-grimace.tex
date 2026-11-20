@@ -257,7 +257,7 @@ for example, both represent ethanol.
     \begin{review}{toreview}
         Continuing a prefix.
         \texttt{MolToSmilesDeterminizedDecoder} exposes
-        the distinct next-token texts that still permit
+        the distinct next tokens that still permit
         a complete serialization of the reference molecule.
         %
         With these settings, after the ethanol prefix \smiles{C},
@@ -269,9 +269,9 @@ for example, both represent ethanol.
 
     \begin{review}{toreview}
         Sampling a serialization with its alternatives.
-        In its default determinized view,
+        With its default sampling options,
         \texttt{MolToSmilesSample} draws one complete serialization
-        and records all possible next-token texts
+        and records all possible next tokens
         and the selected token at each step.
         %
         These records can be used to construct training targets
@@ -312,7 +312,7 @@ for example, both represent ethanol.
     %
     With ethanol as the reference and the settings above,
     the \GRIMACE diagnostic matches the prefix \smiles{CC},
-    identifies \tokenbox{\smiles{N}} as the first incompatible text,
+    identifies \tokenbox{\smiles{N}} as the first incompatible character,
     and reports \tokenbox{\smiles{O}} as the possible next token.
     %
     The candidate \smiles{CC} is valid \SMILES for ethane
