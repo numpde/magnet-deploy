@@ -787,16 +787,17 @@ Softmax then gives the model's next-token probability distribution.%
 \input{tables/training-cohorts}
 
 \begin{review}{toreview}
-    The archived journal records a full-eligible checkpoint,
-    a fixed \SI{20}{\percent} subset stage
-    and its descendant on a fixed \SI{50}{\percent}
+    The archived training journal records a checkpoint trained
+    on the full eligible population,
+    a stage using a fixed \SI{20}{\percent} subset
+    and a continuation using a fixed \SI{50}{\percent}
     subset (subset seed 20260815), followed by further
     \SI{50}{\percent} training and the deployed E02 checkpoint.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
     %
     This record identifies selected parent checkpoints,
     not a complete list of all optimizer updates
-    or unique molecular exposures.
+    or the distinct molecules used across training stages.
     %
     Some intermediate checkpoint files are unavailable,
     preventing independent verification of every recorded link.%
