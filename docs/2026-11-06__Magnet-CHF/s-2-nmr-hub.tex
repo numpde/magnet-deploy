@@ -1,39 +1,41 @@
-Researchers access computational \NMR analyses
-through the Hub's browser-based GUI;
-programmatic clients use its signed HTTP API.
-%
-It is distinct from the independently developed
-NMRhub ecosystem, which connects instrument data,
-NMRbox processing resources and biomolecular
-NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
-%
-The service described here makes computational
-molecular-analysis methods available
-through provider runtimes.
-%
-One runtime may host several scientific implementations
-(Appendix~\ref{app:hub-execution}).
-%
-A Project groups analysis Jobs and uploaded files
-and controls access to analysis kinds,
-meaning types of scientific analysis.
-%
-A Job records a request for an analysis kind
-and its fixed scientific specification.
-%
-An Upload is a stored file that may be attached to a Job.
-%
-An execution attempt records a provider's work on a Job
-%
-Both access paths expose these resources.
-%
-The API manages access and work records;
-the providers perform the scientific calculations.%
-\codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
-\codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
-%
-\Fig{f:platform} shows both access paths
-and the provider boundary.
+\begin{review}{draft}
+    Researchers access computational \NMR analyses
+    through the Hub's browser-based GUI;
+    programmatic clients use its signed HTTP API.
+    %
+    It is distinct from the independently developed
+    NMRhub ecosystem, which connects instrument data,
+    NMRbox processing resources and biomolecular
+    NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
+    %
+    The service described here makes computational
+    molecular-analysis methods available
+    through provider runtimes.
+    %
+    One runtime may host several scientific implementations
+    (Appendix~\ref{app:hub-execution}).
+    %
+    A Project groups analysis Jobs and uploaded files
+    and controls access to analysis kinds,
+    meaning types of scientific analysis.
+    %
+    A Job records a request for an analysis kind
+    and its fixed scientific specification.
+    %
+    An Upload is a stored file that may be attached to a Job.
+    %
+    An execution attempt records a provider's work on a Job
+    %
+    Both access paths expose these resources.
+    %
+    The API manages access and work records;
+    the providers perform the scientific calculations.%
+    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
+    %
+    \Fig{f:platform} shows both access paths
+    and the provider boundary.
+\end{review}
 
 \begin{figure}[htb]
     \centering
@@ -63,8 +65,6 @@ and the provider boundary.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 The provider implementations cover both directions
 of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
-%
-\input{tables/hub-methods}
 
 Implementation sources and artifact-specific
 licence evidence are given in Appendix~\ref{app:hub}.
@@ -180,3 +180,7 @@ for further examination.%
 \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
 \TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\input{tables/platform-analyses}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
