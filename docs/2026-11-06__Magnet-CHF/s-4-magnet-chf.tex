@@ -410,12 +410,12 @@ excluding input-only markers before computing probabilities.
     \caption{%
         Magnet-CHF architecture.
         The molecular-graph and \NMR-conditioned branches
-        train one shared decoder in separate passes,
-        using identical reference-derived \SMILES prefixes
+        use the same conditioning modules and decoder in separate passes,
+        with identical reference-derived \SMILES prefixes
         and next-token target distributions.
-        Repeated dashed input boxes denote the same supervision;
-        the arrowless bracket denotes shared neural parameters,
-        not feature exchange.
+        The two arrows from the decoder to the loss
+        denote the predictions from these separate passes.
+        The decoder loss is evaluated separately for each branch.
         \SIGReg acts separately on each branch's learned representations.
         Inference uses peak lists and a supplied atom inventory,
         without a reference molecular graph or \GRIMACE targets.

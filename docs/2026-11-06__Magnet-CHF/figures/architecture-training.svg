@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="72mm" viewBox="0 58 1280 720" role="img" aria-label="Magnet-CHF training architecture">
+  <title>Magnet-CHF training with shared conditioning and decoder</title>
+  <desc>Graph node features and NMR slot features are processed in separate passes through the same conditioning modules and decoder. Both passes use the same reference prefix and next-token target distribution. Decoder loss and SIGReg are evaluated separately for each branch.</desc>
   <defs>
     <style>
       text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
@@ -12,9 +14,7 @@
       .shared { fill: #f1f3f5; stroke: #536170; }
       .teacher { fill: #f8f8f8; stroke: #68727c; }
       .feature { fill: #ffffff; }
-      .port { fill: #ffffff; stroke: #68727c; stroke-width: 1.8; stroke-dasharray: 6 5; }
       .flow { fill: none; stroke: #263747; stroke-width: 2.5; stroke-linejoin: round; marker-end: url(#arrow); }
-      .sharing { fill: none; stroke: #536170; stroke-width: 2; stroke-dasharray: 7 6; }
     </style>
     <marker id="arrow" viewBox="0 0 12 10" markerWidth="12" markerHeight="10" refX="11" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M 0 0 L 12 5 L 0 10 Z" fill="#263747"/>
@@ -78,38 +78,41 @@
         <text id="graph-features-label-2" x="727.5" y="400.8" class="center">features</text>
       </g>
     </a>
+    <!-- The same conditioning and decoder parameters are used in separate
+         graph and NMR passes. Distinct input and prediction arrows keep the
+         two applications visible; their feature streams never join. -->
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
-      <title>Training decoder: conditioned layer loop and output token logits</title>
-      <g id="graph-decoder">
-        <rect id="graph-decoder-box" x="840" y="326" width="200" height="96" class="box shared"/>
-        <text id="graph-decoder-label-1" x="940.0" y="366.8" class="center">Conditioning</text>
-        <text id="graph-decoder-label-2" x="940.0" y="400.8" class="center">+ decoder</text>
+      <title>Use the same conditioning modules and decoder for separate graph-conditioned and NMR-conditioned passes</title>
+      <g id="shared-decoder">
+        <rect id="shared-decoder-box" x="840" y="468" width="200" height="144" class="box shared"/>
+        <text id="shared-decoder-label-1" x="940" y="504.8" class="center">Shared</text>
+        <text id="shared-decoder-label-2" x="940" y="540.8" class="center">conditioning</text>
+        <text id="shared-decoder-label-3" x="940" y="576.8" class="center">+ decoder</text>
       </g>
     </a>
-    <g id="graph-decoder-loss">
-      <title>Source link pending: the training-only KL and off-support loss is not included in magnet-deploy.</title>
-      <rect id="graph-decoder-loss-box" x="1080" y="326" width="160" height="96" class="box "/>
-      <text id="graph-decoder-loss-label-1" x="1160.0" y="366.8" class="center">Decoder</text>
-      <text id="graph-decoder-loss-label-2" x="1160.0" y="400.8" class="center">loss</text>
+    <g id="decoder-loss">
+      <title>Apply the same KL and off-support loss separately to each branch's predictions. The training-only loss is not included in magnet-deploy.</title>
+      <rect id="decoder-loss-box" x="1080" y="468" width="160" height="144" class="box"/>
+      <text id="decoder-loss-label-1" x="1160" y="504.8" class="center">Decoder</text>
+      <text id="decoder-loss-label-2" x="1160" y="540.8" class="center">loss</text>
+      <text id="decoder-loss-label-3" x="1160" y="576.8" class="center edge-label">per branch</text>
     </g>
-    <!-- The prefix and target distribution are prepared once per reference
-         and consumed by both training branches. A gap in the prefix bus
-         distinguishes its crossing of the graph feature flow. -->
-    <path id="shared-prefix-to-graph" d="M 810 152 H 822 V 286 H 940 V 326" class="flow" data-from="common-prefix" data-to="graph-decoder"/>
-    <path id="shared-prefix-to-spectral" d="M 822 286 V 366 M 822 382 V 638 H 940 V 658" class="flow" data-from="common-prefix" data-to="spectral-decoder"/>
-    <circle cx="822" cy="286" r="4" fill="#263747"/>
-    <path id="shared-target-to-graph-loss" d="M 1240 152 H 1258 V 308 H 1160 V 326" class="flow" data-from="common-target" data-to="graph-decoder-loss"/>
-    <path id="shared-target-to-spectral-loss" d="M 1258 308 V 638 H 1160 V 658" class="flow" data-from="common-target" data-to="spectral-decoder-loss"/>
-    <circle cx="1258" cy="308" r="4" fill="#263747"/>
+    <path id="shared-prefix-to-decoder" d="M 810 152 H 940 V 468" class="flow" data-from="common-prefix" data-to="shared-decoder"/>
+    <path id="shared-target-to-loss" d="M 1120 194 V 278 H 1160 V 468" class="flow" data-from="common-target" data-to="decoder-loss"/>
+    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L124-L126" target="_blank" rel="noopener noreferrer">
+      <title>Instantiate one decoder whose parameters are reused in the two training passes</title>
+      <text id="shared-pass-label" x="1040" y="652" class="center note">Separate graph / NMR passes</text>
+    </a>
     <path id="graph-encoder-to-features" d="M 620 374 H 650" class="flow" data-from="graph-encoder" data-to="graph-features"/>
-    <path id="graph-features-to-decoder" d="M 805 374 H 840" class="flow" data-from="graph-features" data-to="graph-decoder"/>
-    <path id="graph-prediction-to-loss" d="M 1040 374 H 1080" class="flow" data-from="graph-decoder" data-to="graph-decoder-loss"/>
+    <path id="graph-features-to-decoder" d="M 805 374 H 822 V 498 H 840" class="flow" data-from="graph-features" data-to="shared-decoder" data-branch="graph"/>
+    <path id="graph-prediction-to-loss" d="M 1040 498 H 1080" class="flow" data-from="shared-decoder" data-to="decoder-loss" data-branch="graph"/>
     <g id="training-sigreg">
       <title>Apply SIGReg separately to graph node features and NMR slot features; the diagram does not combine their representations.</title>
-      <rect id="training-sigreg-box" x="650" y="514" width="155" height="54" class="box shared"/>
-      <text id="training-sigreg-label" x="727.5" y="550.8" class="center">SIGReg</text>
+      <rect id="training-sigreg-box" x="650" y="492" width="155" height="96" class="box shared"/>
+      <text id="training-sigreg-label" x="727.5" y="532.8" class="center">SIGReg</text>
+      <text id="training-sigreg-scope" x="727.5" y="566.8" class="center edge-label">per branch</text>
     </g>
-    <path id="graph-features-to-sigreg" d="M 727.5 422 V 514" class="flow" data-from="graph-features" data-to="training-sigreg"/>
+    <path id="graph-features-to-sigreg" d="M 727.5 422 V 492" class="flow" data-from="graph-features" data-to="training-sigreg"/>
     <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py#L366-L374" target="_blank" rel="noopener noreferrer">
       <title>Build training atom inventory from aligned reference graph identities</title>
       <g id="training-inventory">
@@ -159,32 +162,12 @@
         <text id="spectral-features-label-2" x="727.5" y="732.8" class="center">features</text>
       </g>
     </a>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py#L836-L858" target="_blank" rel="noopener noreferrer">
-      <title>Training decoder: conditioned layer loop and output token logits</title>
-      <g id="spectral-decoder">
-        <rect id="spectral-decoder-box" x="840" y="658" width="200" height="96" class="box shared"/>
-        <text id="spectral-decoder-label-1" x="940.0" y="698.8" class="center">Conditioning</text>
-        <text id="spectral-decoder-label-2" x="940.0" y="732.8" class="center">+ decoder</text>
-      </g>
-    </a>
-    <g id="spectral-decoder-loss">
-      <title>Source link pending: the training-only KL and off-support loss is not included in magnet-deploy.</title>
-      <rect id="spectral-decoder-loss-box" x="1080" y="658" width="160" height="96" class="box "/>
-      <text id="spectral-decoder-loss-label-1" x="1160.0" y="698.8" class="center">Decoder</text>
-      <text id="spectral-decoder-loss-label-2" x="1160.0" y="732.8" class="center">loss</text>
-    </g>
     <path id="training-peaks-to-encoder" d="M 200 706 H 240" class="flow" data-from="training-peaks" data-to="training-peak-encoder"/>
     <path id="training-peak-features-to-slots" d="M 400 706 H 440" class="flow" data-from="training-peak-encoder" data-to="training-slot-refinement"/>
     <path id="training-initialized-slots-to-refinement" d="M 530 608 V 658" class="flow" data-from="training-slot-init" data-to="training-slot-refinement"/>
     <path id="training-refinement-to-features" d="M 620 706 H 650" class="flow" data-from="training-slot-refinement" data-to="spectral-features"/>
-    <path id="spectral-features-to-decoder" d="M 805 706 H 840" class="flow" data-from="spectral-features" data-to="spectral-decoder"/>
-    <path id="spectral-prediction-to-loss" d="M 1040 706 H 1080" class="flow" data-from="spectral-decoder" data-to="spectral-decoder-loss"/>
-    <path id="spectral-features-to-sigreg" d="M 727.5 658 V 568" class="flow" data-from="spectral-features" data-to="training-sigreg"/>
-    <path id="decoder-parameter-sharing" d="M 1040 408 H 1058 V 672 H 1040" class="sharing"/>
-    <a href="https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py#L124-L126" target="_blank" rel="noopener noreferrer">
-      <title>Instantiate the single decoder shared by graph and spectral training routes</title>
-      <text id="sharing-label-1" x="1080" y="505" class="note">Shared</text>
-      <text id="sharing-label-2" x="1080" y="537" class="note">weights</text>
-    </a>
+    <path id="spectral-features-to-decoder" d="M 805 706 H 822 V 582 H 840" class="flow" data-from="spectral-features" data-to="shared-decoder" data-branch="nmr"/>
+    <path id="spectral-prediction-to-loss" d="M 1040 582 H 1080" class="flow" data-from="shared-decoder" data-to="decoder-loss" data-branch="nmr"/>
+    <path id="spectral-features-to-sigreg" d="M 727.5 658 V 588" class="flow" data-from="spectral-features" data-to="training-sigreg"/>
   </g>
 </svg>
