@@ -314,10 +314,10 @@ and structure-browsing tools.%
     The saved configuration sets
     \texttt{add\_ordinary\_hydrogens=false}.
     %
-    Preprocessing first writes the molecule
-    as canonical, isomeric \SMILES,
-    parses that string back into a molecule
-    and adds explicit hydrogen atoms.%
+    Preprocessing parses the source \SMILES into an RDKit molecule,
+    then normalizes it by writing canonical, isomeric \SMILES,
+    parsing that string again, and adding explicit hydrogen atoms.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L80-L99}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/mol/mol_and_smiles.py\#L50-L77}
     %
     For the encoder graph, it then calls RDKit's
