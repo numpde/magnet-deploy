@@ -10,7 +10,7 @@
         Generated sequences                        & \num{1280}  & \num{1280}  & \num{1280}  & \num{1280}  \\
         End-token emitted                        & \num{1279}  & \num{1280}  & \num{1279}  & \num{1280}  \\
         RDKit parsing succeeded                        & \num{1222}  & \num{1235}  & \num{1116}  & \num{1216}  \\
-        Sum of per-reference distinct canonicalized candidates
+        Sum of per-reference distinct canonical \SMILES
         & \num{842}  & \num{406}  & \num{893}  & \num{479}  \\
         \bottomrule
     \end{tabular}
@@ -18,8 +18,8 @@
         \begin{review}{toreview}
             Archived generation diagnostics for ten attempts
             per reference molecule (128 references per panel).
-            The final row counts distinct, non-null canonicalized
-            candidate molecules within each reference
+            The final row counts distinct, non-null canonical isomeric
+            \SMILES strings within each reference molecule's candidate pool
             and then sums these counts.
             It does not deduplicate candidates across references.
         \end{review}

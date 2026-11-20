@@ -1055,20 +1055,22 @@ and ignoring stereochemistry separately.
 
 %
 
-Reconstruction loss has also been used
-to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
-our diagnostic instead compares molecular structures
-generated without teacher forcing.
-%
-Reconstruction from the reference molecular graph
-but not from \NMR peaks and an atom inventory
-shows that the decoder can generate
-the molecule with graph-derived conditioning.
-%
-The two-branch generation comparison uses
-the same reference molecules, decoding settings
-and per-molecule seeds for both branches.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
+\begin{review}{toreview}
+    Reconstruction loss has also been used
+    to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
+    our diagnostic instead compares molecular structures
+    generated without teacher forcing.
+    %
+    If the molecular-graph branch reconstructs a molecule
+    that the \NMR-conditioned branch misses,
+    the decoder can generate that molecule
+    from graph-derived conditioning.
+    %
+    The two-branch generation comparison uses
+    the same reference molecules, decoding settings
+    and per-molecule seeds for both branches.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
+\end{review}
 
 \paragraph*{Recorded per-draw results.}
 
@@ -1088,9 +1090,9 @@ and per-molecule seeds for both branches.%
     the stereochemistry-ignored measurements
     and the NMR-conditioned matching-draw counts.
     %
-    The latter are not called graph-conditioned reconstruction:
-    they use reported peak annotations and reference-derived
-    atom inventories rather than the known connectivity.
+    The NMR-conditioned branch receives reported peak annotations
+    and reference-derived atom inventories,
+    without the known connectivity.
 \end{review}
 
 \input{tables/evaluation-per-draw}
@@ -1168,7 +1170,7 @@ In each panel, \num{1279} sequences emitted an end-token.
 \begin{review}{toreview}
     The \NMR-conditioned evaluation received
     atom inventories from the reference graphs,
-    including formal-charge identities and isotope labels.
+    including atom formal charges and isotope labels.
     %
     \Tab{t:evaluation-inventory-subgroups}
     reports how many reference inventories contain
@@ -1209,7 +1211,7 @@ In each panel, \num{1279} sequences emitted an end-token.
     \]
     With $n = 128$ and stereochemistry-sensitive NMR any-hit counts
     $k = 64$ and $k = 33$,
-    the stored recounter yields
+    the recount script yields
     \SIrange{41.47}{58.53}{\percent} for the NMRexp panel
     and \SIrange{18.99}{33.99}{\percent} for NMRBank
     (rounded to two decimal places).
@@ -1219,16 +1221,18 @@ In each panel, \num{1279} sequences emitted an end-token.
 
 %
 
-The unit is the reference molecule,
-not one of the 1,280 generated sequences.
-%
-These are nominal binomial intervals for the recorded
-panel counts; they exclude systematic selection effects,
-molecular-reference errors, possible training overlap,
-and run-to-run variation.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\begin{review}{toreview}
+    The unit is the reference molecule,
+    not one of the 1,280 generated sequences.
+    %
+    These are nominal binomial intervals for the recorded
+    panel counts; they do not account for systematic selection effects,
+    molecular-reference errors, possible training overlap,
+    and run-to-run variation.
+    %
+    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
+    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
