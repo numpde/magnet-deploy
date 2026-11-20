@@ -165,12 +165,12 @@ and hydrogens and single bonds implicit.
 %
 Both carbon atoms emit an initial \smiles{C}.
 %
-Starting at the terminal carbon leads to \smiles{CCO};
+Starting at the methyl carbon leads to \smiles{CCO};
 starting at the carbon bonded to oxygen
 leads to \smiles{C(C)O} or \smiles{C(O)C}.
 %
 Although both choices produce the prefix \smiles{C},
-their successor states have different next-token choices:
+their successor states have different possible next-token texts:
 \smiles{C} from the first and \smiles{(} from the second.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}
 
@@ -209,10 +209,11 @@ as possible starting points.
 The next-token choices are therefore \smiles{C} and \smiles{(}.
 %
 Selecting \smiles{C} gives the prefix \smiles{CC};
-only the traversal from the terminal carbon remains,
+only the traversal from the methyl carbon remains,
 and \smiles{O} completes \smiles{CCO}.
 %
-Selecting \smiles{(} instead gives the prefix \smiles{C(},
+Selecting \smiles{(} as the second token instead
+gives the prefix \smiles{C(},
 from which both \smiles{C(C)O} and \smiles{C(O)C}
 remain possible.
 
