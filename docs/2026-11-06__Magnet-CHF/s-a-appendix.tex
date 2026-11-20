@@ -232,8 +232,8 @@ without repeating the scientific calculation.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    For one molecular structure,
-    \NMRexp contains a \IH record at \SI{500}{\mega\hertz}
+    One molecular structure in \NMRexp
+    has a \IH record at \SI{500}{\mega\hertz}
     and a \IC record at \SI{126}{\mega\hertz}.
     %
     Both list CDCl$_3$ as the solvent
@@ -268,8 +268,8 @@ without repeating the scientific calculation.%
     a tie goes to the lower source entry index.
     %
     Proton and carbon records are paired by molecular structure;
-    their publications, solvents and acquisition conditions
-    need not match.%
+    they may come from different publications
+    or have different solvents and acquisition conditions.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 \end{review}
 
@@ -303,8 +303,8 @@ without repeating the scientific calculation.%
     The saved configuration sets
     \texttt{add\_ordinary\_hydrogens=false}.
     %
-    Preprocessing therefore normalizes the molecule
-    and calls RDKit's \texttt{RemoveHs}
+    Preprocessing normalizes the molecule
+    and, with this setting, calls RDKit's \texttt{RemoveHs}
     with \texttt{implicitOnly=False}
     before counting the graph nodes.
     %
@@ -331,10 +331,10 @@ without repeating the scientific calculation.%
     for observation frequency,
     and $|J| \leq \SI{1000}{\hertz}$ for couplings.
     %
-    For \IC, the corresponding limits are
-    \SIinterval{-200}{400}{\ppm},
-    \SIinterval{0}{300}{\mega\hertz},
-    and $|J| \leq \SI{500}{\hertz}$.
+    For \IC, the checks use
+    \SIinterval{-200}{400}{\ppm} for shift-range endpoints,
+    \SIinterval{0}{300}{\mega\hertz} for observation frequency,
+    and $|J| \leq \SI{500}{\hertz}$ for couplings.
     %
     A reported shift range wider than \SI{5}{\ppm}
     fails the numerical check for either nucleus.%
@@ -356,10 +356,10 @@ without repeating the scientific calculation.%
     infinite values, reversed shift ranges,
     and measurements outside the limits are marked invalid.
     %
-    A nonmissing zero-valued coupling slot is marked absent,
-    including an unused slot filled with zero.
+    Nonmissing coupling slots containing zero are marked absent;
+    this includes zero-filled unused slots.
     %
-    This is an input-encoding rule,
+    The status is an input-encoding convention,
     not evidence that a physical coupling is absent.
     %
     We do not require the sum of proton integrals
