@@ -111,8 +111,8 @@
     <path id="inference-features-to-decoder" d="M 788 248 H 848" class="flow" data-from="inference-features" data-to="inference-decoder"/>
     <path id="inference-prefix-to-decoder" d="M 948 120 V 200" class="flow" data-from="inference-prefix" data-to="inference-decoder"/>
     <path id="inference-prediction-to-sampling" d="M 1048 248 H 1088" class="flow" data-from="inference-decoder" data-to="token-sampler"/>
-    <path id="sampled-token-to-prefix" d="M 1168 200 V 160 H 1008 V 120" class="flow" data-from="token-sampler" data-to="inference-prefix"/>
-    <text id="append-token-label" x="1104" y="147" class="edge-label center">append token</text>
+    <path id="sampled-token-to-prefix" d="M 1168 200 V 180 H 984 V 120" class="flow" data-from="token-sampler" data-to="inference-prefix"/>
+    <text id="append-token-label" x="1088" y="156" class="edge-label center">append token</text>
     <path id="accumulated-sequence-to-smiles" d="M 1028 72 H 1088" class="flow" data-from="inference-prefix" data-to="candidate-smiles"/>
     <text id="stop-edge-label" x="1058" y="52" class="edge-label center">stop</text>
   </g>
