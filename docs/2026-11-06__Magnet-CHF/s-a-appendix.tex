@@ -424,7 +424,7 @@ exact and conservative \SMILES-token inventories,
 and \texttt{PrepareMol}/\texttt{PreparedMol}
 for reusable prepared molecular data.
 %
-These inventories concern \GRIMACE tokens,
+These inventories concern \texttt{grimace-py} tokens,
 not the molecular atom inventory supplied to Magnet-CHF.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L256-L318}%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L37-L69}
@@ -451,7 +451,7 @@ Implicit bonds emit no token.
 
 %
 
-For example, \GRIMACE serializes \smiles{C(=O)Cl}
+For example, \texttt{grimace-py} serializes \smiles{C(=O)Cl}
 as the following sequence of tokens:
 \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
 
@@ -487,10 +487,10 @@ under RDKit's randomized SMILES serialization.%
 The package distinguishes molecular equivalence
 from exact agreement with RDKit's \SMILES serialization output:
 a string may parse as the intended molecule but
-lie outside the serializations GRIMACE produces
+lie outside the serializations \texttt{grimace-py} produces
 for the selected settings.
 %
-GRIMACE's serialization set differs from RDKit's output
+The package's serialization support differs from RDKit's output
 in documented coupled directional-stereo
 and ring-closure cases.%
 \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/correctness-contracts.md\#L5-L38}%
