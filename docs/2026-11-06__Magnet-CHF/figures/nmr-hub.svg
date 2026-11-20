@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="40.8mm" viewBox="0 0 1280 408" role="img" aria-labelledby="figure-title figure-description">
   <title id="figure-title">NMR Hub access and scientific execution</title>
-  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The Hub manages Project access and records scientific requests, execution attempts and returned results. Provider runtimes discover Jobs and report execution through a separate provider API. They perform structure inference and NMR prediction.</desc>
+  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The Hub manages Project access and records scientific requests, execution attempts and returned results. Provider runtimes discover Jobs and report status and results through a separate provider API. They perform structure inference and NMR prediction.</desc>
   <defs>
     <style>
       text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
@@ -72,6 +72,7 @@
     <text x="932" y="170" class="label center">Provider API</text>
     <path d="M 816 216 H 1048" class="interaction" data-from="nmr-hub" data-to="providers"/>
     <text x="932" y="266" class="detail center">Discover Jobs</text>
-    <text x="932" y="304" class="detail center">Report execution</text>
+    <text id="provider-report-status" x="932" y="304" class="detail center">Report status</text>
+    <text id="provider-report-results" x="932" y="338" class="detail center">and results</text>
   </g>
 </svg>
