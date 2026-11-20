@@ -136,8 +136,8 @@ for a reference molecule and fixed writer settings are:
     the distinct next-token texts that still permit
     a supported completion, together with their successor states.
     %
-    With these settings, after the ethanol prefix \smiles{C},
-    the choices are \smiles{(} and \smiles{C}.%
+    With these settings, after the ethanol prefix \tokenbox{\smiles{C}},
+    the choices are \tokenbox{\smiles{(}} and \tokenbox{\smiles{C}}.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
     \item
@@ -177,12 +177,12 @@ a reference molecule nor reports its permitted continuations.%
 For example, \smiles{CCN} is a valid \SMILES for ethylamine.
 %
 With ethanol as the reference, the \GRIMACE diagnostic
-accepts the prefix \smiles{CC}, identifies \smiles{N}
+accepts the prefix \smiles{CC}, identifies \tokenbox{\smiles{N}}
 as the first incompatible text,
-and reports \smiles{O} as the permitted next token.
+and reports \tokenbox{\smiles{O}} as the permitted next token.
 %
 A candidate ending at \smiles{CC} is reported as incomplete:
-the ethanol serialization still needs \smiles{O}.%
+the ethanol serialization still needs \tokenbox{\smiles{O}}.%
 \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
 
 %
@@ -214,11 +214,11 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     and leaving hydrogens and single bonds implicit.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L215-L230}
     %
-    Starting at either carbon writes \smiles{C}.
+    Starting at either carbon writes \tokenbox{\smiles{C}}.
     %
-    After visiting the methyl carbon, the next token text is \smiles{C}.
+    After visiting the methyl carbon, the next token text is \tokenbox{\smiles{C}}.
     %
-    After visiting the carbon bonded to oxygen, it is \smiles{(}:
+    After visiting the carbon bonded to oxygen, it is \tokenbox{\smiles{(}}:
     one of the two remaining neighbours must be written in a branch.
 \end{review}
 
@@ -231,10 +231,10 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     each choice pairs token text with a successor decoder state.
     %
     \texttt{MolToSmilesDecoder} initially offers
-    three choices for ethanol: \smiles{C}, \smiles{C} and \smiles{O}
+    three choices for ethanol: \tokenbox{\smiles{C}}, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
     (Appendix~\ref{app:grimace-continuations}).
     %
-    Selecting a \smiles{C} choice fixes the starting carbon
+    Selecting a \tokenbox{\smiles{C}} choice fixes the starting carbon
     and returns a decoder state with that one traversal state.
     %
     The package calls this interface \emph{branch-preserving}
@@ -262,31 +262,31 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 %
 
 \begin{review}{toreview}
-    For ethanol, this interface initially offers \smiles{C} and \smiles{O} once each.
+    For ethanol, this interface initially offers \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}} once each.
     %
-    Its \smiles{C} choice retains two traversal states,
+    Its \tokenbox{\smiles{C}} choice retains two traversal states,
     one for each starting carbon.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L924-L930}
     %
-    The next tokens are therefore \smiles{C} and \smiles{(}.
+    The next tokens are therefore \tokenbox{\smiles{C}} and \tokenbox{\smiles{(}}.
     %
-    A second \smiles{C} produces a single successor traversal state:
+    A second \tokenbox{\smiles{C}} produces a single successor traversal state:
     the traversal started at the methyl carbon,
     both carbons have now been visited, and the prefix is \smiles{CC}.
     %
-    The next token \smiles{O} completes \smiles{CCO}.
+    The next token \tokenbox{\smiles{O}} completes \smiles{CCO}.
     %
-    A second token \smiles{(} instead advances the traversal
+    A second token \tokenbox{\smiles{(}} instead advances the traversal
     from the carbon bonded to oxygen,
     producing two successor traversal states with prefix \smiles{C(}.
     %
     One will write the methyl carbon inside the branch;
     the other will write oxygen there.
     %
-    The next tokens from these states are \smiles{C} and \smiles{O},
+    The next tokens from these states are \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}},
     respectively, leading to \smiles{C(C)O} and \smiles{C(O)C}.
     %
-    The branch-preserving interface offers two separate \smiles{(} choices,
+    The branch-preserving interface offers two separate \tokenbox{\smiles{(}} choices,
     one leading to each successor state.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L981-L1018}
 \end{review}

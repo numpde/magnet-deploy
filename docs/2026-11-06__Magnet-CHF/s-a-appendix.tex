@@ -470,10 +470,10 @@ must also agree before they can share a continuation subgraph.
 \TODO{cf. above; this needs to be explained with care in the main, here probably no need to rehash}
 With all starting atoms included for ethanol,
 \texttt{MolToSmilesDecoder} exposes
-\smiles{C}, \smiles{C} and \smiles{O} as first-token choices.
+\tokenbox{\smiles{C}}, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}} as first-token choices.
 %
 \texttt{MolToSmilesDeterminizedDecoder} instead exposes
-\smiles{C} and \smiles{O}, with local branch counts two and one.
+\tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}, with local branch counts two and one.
 %
 A branch count is neither the number of complete
 serializations after that token nor its probability
