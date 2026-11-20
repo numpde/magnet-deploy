@@ -114,48 +114,74 @@ for example, both represent ethanol.
 \label{s:grimace-related}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Randomized \SMILES augment training data
-with alternative serializations of the same molecule~\cite{Bjerrum-2017-SMILESEnumeration,ArusPous-2019-RandomizedSMILES}.
-%
-A variational autoencoder
-that jointly encodes several equivalent \SMILES
-and learns to decode different strings for the same molecule
-was presented in~\cite[All SMILES VAE]{Alperstein-2023-AllSMILES}.
-%
-Another translation model learns molecular descriptors
-by mapping
-randomized \SMILES to canonical \SMILES~\cite[CDDD]{Winter-2019-MolecularDescriptors}.
-%
-In a separate retrieval benchmark,
-candidate \SMILES were ranked
-by embedding similarity to a query \SMILES.
-%
-The tested chemical language models sometimes ranked
-a string for a different molecule
-above an alternative \SMILES for the query molecule~\cite[AMORE]{Ganeeva-2024-AMORE}.
-%
-The molecular string representation SELFIES
-guarantees that decoded graphs
-satisfy its encoded valence constraints~\cite{Krenn-2020-SELFIES}.
-%
-However, in comparative experiments,
-disabling these constraints during decoding
-and discarding invalid outputs
-brought the distribution of generated molecules
-closer to the training distribution,
-as measured by the Fréchet ChemNet distance~\cite{Skinnider-2024-InvalidSMILES}.
+\begin{review}{toreview}
+    Randomized \SMILES augment training data
+    with alternative serializations of the same molecule~%
+    \cite[p.~2]{Bjerrum-2017-SMILESEnumeration},
+    \cite[Methods, Fig.~1]{ArusPous-2019-RandomizedSMILES}.
+    %
+    The All SMILES VAE jointly encodes several equivalent \SMILES
+    and is trained to decode a disjoint set of \SMILES
+    for the same molecule~%
+    \cite[\S4.1]{Alperstein-2023-AllSMILES}.
+    %
+    CDDD learns continuous molecular descriptors
+    by translating randomized or canonical input \SMILES
+    into canonical \SMILES~%
+    \cite[\S\S2.1--2.2]{Winter-2019-MolecularDescriptors}.
+\end{review}
 
 %
 
-The original \GRIMACE construction collected
-sampled randomized \SMILES in a prefix tree
-and merged identical suffix subgraphs~%
-\cite[\S2.7]{Andreev-2025-NMRTransformers}.
+\begin{review}{toreview}
+    AMORE tests how learned embeddings reflect molecular equivalence.
+    %
+    In its retrieval benchmark,
+    candidate \SMILES are ranked
+    by their embedding distance from a query \SMILES.
+    %
+    The tested chemical language models sometimes ranked
+    a string for a different molecule
+    above an alternative \SMILES for the query molecule~%
+    \cite[\S2, \S4.1, Tables~1--2]{Ganeeva-2024-AMORE}.
+\end{review}
+
 %
-Here, \texttt{grimace-py} derives next-token choices
-and successor states directly from the molecular graph
-as serialization proceeds,
-without first enumerating complete strings~\cite{RA-2026-GrimacePy}.
+
+\begin{review}{toreview}
+    Chemical validity is a separate property
+    from membership in a reference molecule's serialization set.
+    %
+    The molecular string representation SELFIES
+    guarantees that decoded graphs
+    satisfy its encoded valence constraints~%
+    \cite[\S2, Fig.~2]{Krenn-2020-SELFIES}.
+    %
+    In experiments with language models trained on ChEMBL,
+    decoding sampled SELFIES without these constraints
+    and discarding invalid outputs
+    reduced the Fréchet ChemNet distance
+    between the retained novel molecules and the training set,
+    relative to default SELFIES decoding~%
+    \cite[Fig.~3a]{Skinnider-2024-InvalidSMILES}.
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    The original \GRIMACE construction represented
+    next-token alternatives for a reference molecule
+    by inserting sampled, tokenized \SMILES into a prefix tree
+    and merging identical suffix subtrees~%
+    \cite[\S2.7]{Andreev-2025-NMRTransformers}.
+    %
+    Here, \texttt{grimace-py} derives next-token choices
+    and successor states directly from the molecular graph
+    as serialization proceeds,
+    without first enumerating complete strings~%
+    \cite{RA-2026-GrimacePy}.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
