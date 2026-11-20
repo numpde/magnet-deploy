@@ -1044,21 +1044,26 @@ and per-molecule seeds for both branches.%
 
 \paragraph*{Recorded per-draw results.}
 
-The per-draw graph-conditioned reconstruction rates
-were instead 796/1280 (\SI{62.2}{\percent}) on \NMRexp
-and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\begin{review}{toreview}
+    Under the stereochemistry-sensitive comparison,
+    the per-draw graph-conditioned reconstruction rates
+    were 796/1280 (\SI{62.2}{\percent}) on \NMRexp
+    and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
+    %
+    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+\end{review}
 
 %
 
-\Tab{t:evaluation-per-draw} adds
-the stereochemistry-ignored measurements
-and the NMR-conditioned matching-draw counts.
-%
-The latter are not called graph-conditioned reconstruction:
-they use measured peak annotations and reference-derived
-atom inventories rather than the known connectivity.
+\begin{review}{toreview}
+    \Tab{t:evaluation-per-draw} adds
+    the stereochemistry-ignored measurements
+    and the NMR-conditioned matching-draw counts.
+    %
+    The latter are not called graph-conditioned reconstruction:
+    they use reported peak annotations and reference-derived
+    atom inventories rather than the known connectivity.
+\end{review}
 
 \input{tables/evaluation-per-draw}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
@@ -1069,17 +1074,21 @@ atom inventories rather than the known connectivity.
 \label{app:evaluation-identity}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The archived comparison uses RDKit,
-a cheminformatics toolkit~\cite{Landrum-2013-RDKit},
-to parse generated \SMILES into molecular structures.
-%
-It adds explicit hydrogens before
-computing molecular registration hashes
-with \texttt{RegistrationHash.HashScheme}.
-%
-The \texttt{ALL\_LAYERS} comparison retains stereochemistry;
-\texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
+\begin{review}{toreview}
+    The archived comparison parses generated \SMILES
+    with RDKit's \texttt{MolFromSmiles}~\cite{Landrum-2013-RDKit}.%
+    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/evaluation.py\#L45-L94}
+    %
+    It adds explicit hydrogens to both the candidate
+    and reference molecules, constructs their registration layers
+    with \texttt{GetMolLayers}, and compares
+    \texttt{GetMolHash} results.
+    %
+    The \texttt{RegistrationHash} scheme
+    \texttt{ALL\_LAYERS} retains stereochemistry;
+    \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
+    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
+\end{review}
 
 %
 
@@ -1108,14 +1117,16 @@ In each panel, \num{1279} sequences emitted an end-token.
 \label{app:evaluation-branch-overlap}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\Tab{t:evaluation-branch-overlap} compares
-the branches at the level of reference molecules,
-using their archived stereochemistry-sensitive
-any-hit flags over the full ten-candidate pools.
-%
-Although both branches use the same reference molecules
-and a common per-molecule seed, their generated
-candidates and inferred evidence are different.
+\begin{review}{toreview}
+    \Tab{t:evaluation-branch-overlap} compares
+    the branches at the level of reference molecules,
+    using their archived stereochemistry-sensitive
+    any-hit flags over the full ten-candidate pools.
+    %
+    Both branches use the same reference molecules
+    and a common per-molecule seed,
+    but their conditioning inputs and generated candidates differ.
+\end{review}
 
 \input{tables/evaluation-branch-overlap}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
@@ -1126,14 +1137,19 @@ candidates and inferred evidence are different.
 \label{app:evaluation-inventory-subgroups}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The \NMR-conditioned evaluation received
-atom inventories from the reference graphs,
-including formal-charge identities and isotope labels.
-%
-\Tab{t:evaluation-inventory-subgroups}
-describes the archived inputs and outcomes among
-the references carrying nonzero formal charge,
-not a test with formula-derived inventories.
+\begin{review}{toreview}
+    The \NMR-conditioned evaluation received
+    atom inventories from the reference graphs,
+    including formal-charge identities and isotope labels.
+    %
+    \Tab{t:evaluation-inventory-subgroups}
+    reports how many reference inventories contain
+    an atom with nonzero formal charge or a nonzero isotope label,
+    and NMR recovery among references with at least one charged atom.
+    %
+    These results do not measure the effect
+    of substituting formula-derived inventories.
+\end{review}
 
 \input{tables/evaluation-inventory-subgroups}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
@@ -1144,32 +1160,34 @@ not a test with formula-derived inventories.
 \label{app:evaluation-intervals}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For a panel of $n$ reference molecules,
-let $k$ be the number recovered
-among ten generation attempts,
-and let $\hat p \defas k / n$.
-%
-The descriptive two-sided Wilson interval
-used in \Tab{t:recovery} is
-\[
-    \frac{
-        \hat p + z^2 / (2 n)
-        \pm z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
-    }{
-        1 + z^2 / n
-    }
-    ,
-    \qquad z = 1.959963984540054
-    .
-\]
-With $n = 128$ and stereochemistry-sensitive NMR any-hit counts
-$k = 64$ and $k = 33$,
-the stored recounter yields
-\SIrange{41.47}{58.53}{\percent} for the NMRexp panel
-and \SIrange{18.99}{33.99}{\percent} for NMRBank
-(rounded to two decimal places).
-%
-The main-text intervals round to one decimal place.
+\begin{review}{toreview}
+    For a panel of $n$ reference molecules,
+    let $k$ be the number recovered
+    among ten generation attempts,
+    and let $\hat p \defas k / n$.
+    %
+    The descriptive two-sided \SI{95}{\percent} Wilson interval
+    reported in \S\ref{s:results} is
+    \[
+        \frac{
+            \hat p + z^2 / (2 n)
+            \pm z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
+        }{
+            1 + z^2 / n
+        }
+        ,
+        \qquad z = 1.959963984540054
+        .
+    \]
+    With $n = 128$ and stereochemistry-sensitive NMR any-hit counts
+    $k = 64$ and $k = 33$,
+    the stored recounter yields
+    \SIrange{41.47}{58.53}{\percent} for the NMRexp panel
+    and \SIrange{18.99}{33.99}{\percent} for NMRBank
+    (rounded to two decimal places).
+    %
+    The main-text intervals round to one decimal place.
+\end{review}
 
 %
 
