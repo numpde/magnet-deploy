@@ -11,9 +11,11 @@
         One sampled \SMILES token sequence per molecular example, using uniform
         next-token selection; a maximum of 255 \GRIMACE tokens. \\
         Muon parameter group &
-        Selected rank-two matrix parameters, excluding embeddings,
-        output head, normalization parameters and
-        \texttt{node\_slack\_bank} parameters. \\
+        \begin{review}{toreview}
+            Selected two-dimensional parameter tensors, excluding embeddings,
+            output head, normalization parameters and
+            \texttt{node\_slack\_bank} parameters.
+        \end{review} \\
         Muon optimizer &
         Learning rate $9.765625 \times 10^{-6}$;
         momentum 0.95; weight decay 0.01; decoupled weight decay,

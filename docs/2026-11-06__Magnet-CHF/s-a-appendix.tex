@@ -707,60 +707,69 @@ Softmax then gives the model's next-token probability distribution.%
 \label{app:training-stages}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We first trained on eligible molecules in the training partition:
-those with proton and carbon spectrum records,
-at most 32 preprocessed graph nodes
-(\S\ref{s:nmr}), and successful computational preprocessing.
-Its initial example count is recorded in \Tab{t:training-cohorts}.
-%
-Training continued on this full eligible population
-before switching to fixed \SI{20}{\percent} and then
-\SI{50}{\percent} subsets of the original training partition.
-%
-The \SI{20}{\percent} subset was contained
-within the \SI{50}{\percent} subset.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
-%
-Subset membership was determined before
-filtering for available spectrum records
-and successful molecular-structure preprocessing.
-%
-Thus, \SI{20}{\percent} and \SI{50}{\percent} refer
-to the training partition before those filters,
-not to fractions of the eligible population.
+\begin{review}{toreview}
+    We first trained on eligible molecules in the training partition:
+    those with proton and carbon spectrum records,
+    at most 32 preprocessed graph nodes
+    (\S\ref{s:nmr}), and successful computational preprocessing.
+    The initial example count is recorded in \Tab{t:training-cohorts}.
+    %
+    Training continued on this full eligible population
+    before switching to fixed \SI{20}{\percent} and then
+    \SI{50}{\percent} subsets of the original training partition.
+    %
+    The \SI{20}{\percent} subset was contained
+    within the \SI{50}{\percent} subset.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
+    %
+    Subset membership was determined before
+    filtering for available spectrum records
+    and successful molecular-structure preprocessing.
+    %
+    Thus, \SI{20}{\percent} and \SI{50}{\percent} refer
+    to the training partition before those filters,
+    not to fractions of the eligible population.
+\end{review}
 
 %
 
-Each resumed training stage started
-from the preceding model weights with a new optimizer.
-%
-The final checkpoint therefore descends
-from weights trained on the full eligible population,
-not just its final subset.
-%
-The final-stage per-epoch
-training and validation counts
-are given in \Tab{t:training-cohorts}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
-%
-These are per-epoch counts, not the total number
-of distinct molecules seen across all training stages.
+\begin{review}{toreview}
+    Continuation runs loaded a selected parent checkpoint's
+    model weights and initialized a new optimizer.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/notes/20260815-025041_training_paired_recap32_family_01.txt\#L70-L76}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L580-L583}
+    %
+    The final checkpoint therefore descends
+    from weights trained on the full eligible population,
+    not just its final subset.
+    %
+    The final-stage per-epoch
+    training and validation counts
+    are given in \Tab{t:training-cohorts}.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
+    %
+    These are per-epoch counts, not the total number
+    of distinct molecules seen across all training stages.
+\end{review}
 
 \input{tables/training-cohorts}
 
-The archived lineage records a full-eligible checkpoint,
-a fixed \SI{20}{\percent} subset stage
-and its descendant on a fixed \SI{50}{\percent}
-subset (subset seed 20260815), followed by further
-\SI{50}{\percent} training and the deployed E02 checkpoint.
-%
-This establishes saved-parameter ancestry,
-not a complete list of all optimizer updates
-or unique molecular exposures.
-%
-Some intermediate checkpoints and optimizer states
-are unavailable; the detailed journal
-is the source for these stage identities.
+\begin{review}{toreview}
+    The archived journal records a full-eligible checkpoint,
+    a fixed \SI{20}{\percent} subset stage
+    and its descendant on a fixed \SI{50}{\percent}
+    subset (subset seed 20260815), followed by further
+    \SI{50}{\percent} training and the deployed E02 checkpoint.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
+    %
+    This record identifies selected parent checkpoints,
+    not a complete list of all optimizer updates
+    or unique molecular exposures.
+    %
+    Some intermediate checkpoint files are unavailable,
+    preventing independent verification of every recorded link.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L197-L204}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -777,7 +786,8 @@ with an additional off-support penalty.
 The active coefficients are in \Tab{t:active-losses}.
 
 \input{tables/active-losses}
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -791,7 +801,9 @@ with the configured cap shown in \Tab{t:training-settings}.
 %
 This sequence provides multiple supervised
 token positions for both conditioning branches;
-truncated sequences have no end-token target.
+truncated sequences have no end-token target.%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
+\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}
 %
 The final training stage used Muon
 for selected matrix parameters
