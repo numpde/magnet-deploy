@@ -1,0 +1,209 @@
+003 - Strict editing workflow for the Magnet-CHF manuscript
+==========================================================
+
+Date: 2026-11-20
+Repository: numpde/magnet-deploy
+Branch: docs
+Scope: docs/2026-11-06__Magnet-CHF/
+Status: Standing manuscript editing procedure.
+
+Purpose
+-------
+
+Make the smallest justified change within the requested scope, preserve
+the author's scientific meaning and voice, and make every substantive
+revision traceable.
+
+Use this procedure with the repository instructions and the current
+task. The user's latest instructions define the authorized work.
+Once an action is authorized, proceed without requesting the same
+permission again.
+
+1. Establish the source and the scope
+------------------------------------
+
+Read the latest authoritative source on the correct branch, including
+the surrounding argument and applicable repository instructions.
+Check for concurrent changes before writing.
+
+Distinguish the requested activity:
+
+- Read and rate: assess the text; make no edits.
+- Workshop in chat: develop and assess proposals in chat.
+- Apply agreed changes: implement those changes precisely.
+- Formatting only: preserve wording, punctuation, commands, equations,
+  citations, links, comments, environments and paragraph boundaries.
+
+Keep an assessment separate from an implementation. An instruction to
+apply specific fixes authorizes those fixes, not a broader rewrite.
+Preserve unrelated work, including changes made since an earlier draft.
+
+2. Preserve the author's work
+----------------------------
+
+Retain strong passages, useful repetition, conceptual distinctions and
+intentional human signposting. Expressions such as "Normally",
+"By contrast", "Naturally" and "of course" are not defects merely because
+they sound conversational.
+
+Each edit needs a concrete reason: incorrect meaning, ambiguity,
+grammatical trouble, awkward reading, redundancy, or a mismatch with the
+passage's purpose. An alternative phrasing is not automatically better.
+Distinguish necessary repairs from optional preferences.
+
+Keep the user's latest wording as the starting point. Do not restore an
+older version simply because an earlier audit gave it a high score.
+
+3. Preserve scientific meaning
+------------------------------
+
+A language or formatting pass must preserve methods, results, numerical
+values, assumptions and evidential limits. Identify substantive scientific
+changes explicitly and handle them within the requested scope.
+
+Keep unresolved TODOs and deferred decisions until the user authorizes
+addressing them. Follow the user's own edits and removals; do not restore
+a TODO that the user has removed. Missing evidence must remain missing,
+rather than being replaced by an invented method or an unperformed
+experiment.
+
+Verify technical claims against the appropriate implementation or primary
+source. Cite precise sections or source locations where needed.
+Keep citations attached to the claims they establish when moving text.
+Distinguish historical implementations from the package version being
+described.
+
+4. Respect editorial states
+---------------------------
+
+Honor existing review scopes and author-set states.
+
+- Text inside \begin{review}{protected} requires explicit authorization
+  to change.
+- Preserve existing revised and toreview states during agreed local
+  corrections; do not relabel paragraphs merely because they were touched.
+- Mark new substantive draft passages for inspection with per-paragraph
+  \begin{review}{toreview} scopes.
+- toreview uses DarkGreen. The markers must not introduce boxes, labels,
+  spacing or other layout changes.
+
+An auditor's score does not authorize a change of editorial state.
+Source reflow alone does not turn an existing paragraph into a new
+substantive draft.
+
+5. Follow the manuscript's own style
+-----------------------------------
+
+Use the upstream reference and nearby good passages as the style standard.
+For the established prose and LaTeX reference, see numpde/protein-pharm/tex;
+two relevant openings are linked at the end of this note.
+
+Preserve phrase-aligned LaTeX source, deliberate paragraph separation,
+established macros, mathematical spacing and the author's \item formatting.
+Avoid gratuitous \textbf. Use token boxes where tokens are being shown,
+following the existing manuscript conventions.
+
+Use plain, specific English. Avoid generic disclaimers, invented
+terminology and vague qualifiers such as "supported", "admitted" and
+"reviewed" in authored prose. Preserve meaningful technical distinctions;
+do not perform mechanical global substitutions.
+
+For this manuscript, prefer molecular serialization terminology.
+Keep literal public API names unchanged when revising the surrounding
+prose.
+
+6. Define criteria before substantive workshops
+----------------------------------------------
+
+Choose criteria appropriate to the passage. For section introductions,
+the established nine are:
+
+- Purpose: state the section's task and why it matters.
+- Roadmap: explain the actual progression through its contents.
+- Precision: preserve the scientific and computational distinctions.
+- Specificity: name concrete objects, operations and roles.
+- Clarity: make the explanation understandable on first reading.
+- Natural English: use direct, idiomatic scientific prose.
+- Flow: connect sentences and ideas coherently.
+- Proportion: orient the reader without retelling the section.
+- Context: connect the passage to its surrounding argument.
+
+Define the scale before grading. A score of 10/10 means no concrete
+remaining defect for the passage's intended function. It does not mean
+that no alternative wording could work.
+
+7. Obtain independent criticism
+------------------------------
+
+For substantive prose workshops, use three independent critical
+natural-English auditors alongside technical and structural assessment.
+
+Give auditors the relevant text and enough context for their assigned
+criteria. Use fresh or partial-context readers where appropriate.
+Do not prime them with authorship, previous grades, other auditors'
+conclusions or the score desired by the author.
+
+Require explicit x/10 scores, exact problematic phrases, reasons for
+deductions and proportionate repairs. Technical assessment should use
+the relevant primary sources. A first-reading assessment should test
+what a reader can understand from the passage itself.
+
+Keep disagreements visible. An auditor's preference is not automatically
+a defect, and a proposed repair still needs editorial judgment.
+
+8. Iterate on defects, not on scores
+-----------------------------------
+
+Revise where criticism identifies a real problem, then assess the exact
+revised text. Work toward the requested threshold without pressuring
+auditors, averaging away a lower assessment or inventing consensus.
+
+If a grade has no stated defect, ask the auditor to explain the deduction
+and its grading standard. Do not request a higher number as a substitute
+for a better passage. Report remaining issues honestly if the requested
+threshold has not been reached.
+
+Small, already agreed corrections receive a focused check. They do not
+restart the entire workshop. Apply the same restraint when recording an
+already agreed procedure in a note.
+
+9. Verify the actual change
+--------------------------
+
+Inspect the diff and confirm that it contains the intended edits.
+Check the affected citations, references, mathematical meaning,
+editorial scopes and TODOs. Confirm that the delivered prose matches
+the exact revision assessed by the auditors.
+
+For formatting-only work, establish that the text and TeX structure are
+preserved. Use the repository's existing build workflow and render when
+layout is materially affected. Do not add tests that merely freeze
+incidental prose or turn a small correction into a broad test campaign.
+
+Report exactly what was checked, what was not run, and whether a PDF
+was rebuilt. Do not describe source checks as a successful rendered build.
+
+10. Commit each meaningful revision promptly
+-------------------------------------------
+
+Make a small commit after each coherent, meaningful round rather than
+accumulating all revisions until the end. A meaningful round is a unit of
+editorial work, not necessarily a single sentence. Assessment-only work
+does not require a manuscript commit.
+
+Use a sentence-case title and a body explaining the problem, rationale,
+change, meaningful verification and material limits. Keep unrelated
+changes out of the commit.
+
+Verify the committed result and send the commit link promptly. Later
+authorized revisions can improve earlier wording; the audit trail is
+there to make those decisions inspectable.
+
+Style references
+----------------
+
+Design opening, lines 6-29:
+https://github.com/numpde/protein-pharm/blob/6ca06bf05216f070750b26f27141ce7798b3e841/tex/c-2-design.tex#L6-L29
+
+Training opening, lines 6-35:
+https://github.com/numpde/protein-pharm/blob/6ca06bf05216f070750b26f27141ce7798b3e841/tex/c-3-training.tex#L6-L35
