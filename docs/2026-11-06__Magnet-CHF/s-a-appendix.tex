@@ -229,7 +229,7 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    One molecular structure in \NMRexp
+    For example, one compound in \NMRexp
     has a \IH record at \SI{500}{\mega\hertz}
     and a \IC record at \SI{126}{\mega\hertz}.
     %
@@ -256,10 +256,11 @@ and structure-browsing tools.%
     for the same molecular structure,
     we choose one per nucleus by a reproducible hash ranking.
     %
-    Each candidate receives a SHA-256 digest
-    of a compact JSON array containing
-    the selection seed, epoch, molecular identity,
-    source nucleus ID and source entry index.
+    For each candidate record, we calculate
+    the SHA-256 digest of a compact JSON array containing
+    the selection seed, selection epoch, the molecule's \SMILES,
+    source nucleus ID and source entry index.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_select_nmr_source_entries.py\#L54-L74}
     %
     We select the record with the largest digest;
     a tie goes to the lower source entry index.
@@ -373,8 +374,8 @@ and structure-browsing tools.%
     Nonmissing coupling slots containing zero are marked absent;
     this includes zero-filled unused slots.
     %
-    The status is an input-encoding convention,
-    not evidence that a physical coupling is absent.
+    The label \enquote{absent} is an input-encoding convention;
+    it does not establish that a physical coupling is absent.
     %
     We do not require the sum of proton integrals
     to equal the molecular hydrogen count.%
