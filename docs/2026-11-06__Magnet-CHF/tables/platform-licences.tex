@@ -1,11 +1,16 @@
 \begin{table}[htbp]
     \centering
-    \footnotesize
-    \setlength{\tabcolsep}{3pt}
-    \renewcommand{\arraystretch}{1.12}
-    \begin{tabular}{@{}p{0.18\linewidth}p{0.36\linewidth}p{0.41\linewidth}@{}}
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \small
+    \begin{tabular}{@{}
+        >{\raggedright\arraybackslash}p{0.18\linewidth}
+        >{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}
+        >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.55\linewidth-2\tabcolsep\relax}
+        @{}}
         \toprule
-        Offering & Implementation or scientific reference & Licence evidence \\
+        \emph{Offering} & \emph{Implementation or scientific reference} & \emph{Licence evidence} \\
         \midrule
         NMRNet++ &
         \cite{Jin-2026-LiteratureShifts} &
@@ -28,14 +33,17 @@
         SECS &
         \cite{Mirza-2026-SECS} &
         \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE}{LICENSE file: AGPLv3};
-        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{package metadata: MIT} (conflict) \\
+        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml}{package metadata: MIT} (conflict);
+        \begin{review}{toreview}
+            model-artifact licence not established in the inspected sources.
+        \end{review} \\
         \bottomrule
     \end{tabular}
     \caption{%
         Inspected implementation and licence evidence
         for the scientific offerings in \Tab{t:platform-analyses}.
-        The two NMRPeak offerings share
-        the same inspected source-code and model-deposit references.
+        Both NMRPeak offerings share
+        the inspected source-code and model-deposit references.
     }
     \label{t:platform-licences}
 \end{table}
