@@ -905,21 +905,23 @@ after accounting for molecule size
 and structural similarity to training molecules?
 
 \paragraph*{Which spectral measurements carry discriminative information?}
-For the selected constitutional-isomer pairs,
-recovery was higher on average under each reference's
-own complete \IH/\IC records than under its partner's
-(\S\ref{s:results}).
+For the sampled constitutional-isomer pairs,
+the \NMR-conditioned branch recovered each reference
+more often on average from its own
+\IH and \IC records than from its partner's
+(\S\ref{s:results-isomer-swap}).
 %
-Which record fields drive this difference?
-The swap changed peak annotations and acquisition
-metadata together, so their contributions remain unresolved.
+Both nuclei's peak annotations and acquisition metadata
+changed together, so the comparison does not identify
+which fields account for the difference.
 %
-A test on selected isomer pairs does not measure
-the population-wide benefit of adding \NMR to training.
-That requires a comparison with the same molecular examples
-and a fixed training budget,
-between peak-conditioned training and training
-from atom inventories alone.
+This fixed-checkpoint comparison does not measure
+whether training with \NMR records improves recovery
+over training from atom inventories alone.
+%
+That requires comparing models trained on the same molecules
+with the same training budget, with and without \NMR input,
+on the same evaluation panel.
 %
 How much recovery is attributable to the atom inventory,
 each nucleus, multiplicities and $J$ couplings?
