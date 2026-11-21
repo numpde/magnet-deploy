@@ -819,7 +819,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     We sampled 400 eligible groups from the \NMRexp test partition,
     each defined by a molecular formula and encoded atom inventory,
     and selected one constitutional-isomer pair per group.%
-    \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L538-L583}
+    \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
     %
     For each pair, the \NMR-conditioned branch generated
     256 sequences from each member's selected \IH and \IC records.
@@ -843,8 +843,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     The mean own-minus-partner recovery difference,
     giving each isomer and group equal weight,
     was \num{29.05} percentage points
-    (approximate \SI{95}{\percent} group-level Student-$t$ interval:
-    \num{26.43}--\num{31.66} percentage points).%
+    (approximate \SI{95}{\percent} group-level Student-$t$
+    confidence interval: \num{26.43}--\num{31.66} percentage points).%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
 \end{review}
 
@@ -919,9 +919,10 @@ This fixed-checkpoint comparison does not measure
 whether training with \NMR records improves recovery
 over training from atom inventories alone.
 %
-That requires comparing models trained on the same molecules
-with the same training budget, with and without \NMR input,
-on the same evaluation panel.
+That requires comparing models trained
+with and without \NMR input on the same molecules
+under the same training budget,
+and evaluating them on the same panel.
 %
 How much recovery is attributable to the atom inventory,
 each nucleus, multiplicities and $J$ couplings?
