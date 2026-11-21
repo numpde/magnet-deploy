@@ -812,29 +812,37 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Discrimination between constitutional isomers}
+\label{s:results-isomer-swap}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    We sampled 400 eligible formula/inventory groups
-    from the \NMRexp test split,
-    selecting one constitutional-isomer pair per group;
-    each pair shares its formula and encoded atom inventory.%
+    We sampled 400 eligible groups from the \NMRexp test partition,
+    each defined by a molecular formula and encoded atom inventory,
+    and selected one constitutional-isomer pair per group.%
     \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L538-L583}
     %
-    Holding the checkpoint, atom inventory and per-pair seed fixed,
-    we generated 256 sequences under each isomer's complete
-    \IH/\IC records, including acquisition metadata.%
+    For each pair, the \NMR-conditioned branch generated
+    256 sequences from each member's selected \IH and \IC records.
+    %
+    The swap exchanged both nuclei's peak annotations
+    and record metadata, including solvent and spectrometer frequency;
+    the checkpoint, atom inventory, decoding settings
+    and per-pair seed remained unchanged.%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
     %
-    Counting all generation attempts
-    under the stereochemistry-ignored molecular comparison,
+    Under the stereochemistry-ignored molecular comparison,
     recovery of isomer $A$ was \SI{27.24}{\percent}
     with its own records and \SI{0.31}{\percent} with $B$'s;
-    the corresponding rates for $B$ were
-    \SI{31.21}{\percent} and \SI{0.05}{\percent}.%
+    for $B$, the rates were \SI{31.21}{\percent}
+    with its own records and \SI{0.05}{\percent} with $A$'s.
+    %
+    All attempts, including unparseable and repeated sequences,
+    enter these fractions.%
     \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
     %
-    The mean own-record advantage was \num{29.05} percentage points
+    The mean own-minus-partner recovery difference,
+    giving each isomer and group equal weight,
+    was \num{29.05} percentage points
     (approximate \SI{95}{\percent} group-level Student-$t$ interval:
     \num{26.43}--\num{31.66} percentage points).%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
