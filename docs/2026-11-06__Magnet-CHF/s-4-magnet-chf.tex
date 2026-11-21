@@ -848,6 +848,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 \subsection{Open scientific questions}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{toreview}
 \paragraph*{What does distributional next-token supervision contribute?}
 One-hot supervision assigns
 the next-token label to the one token
@@ -864,6 +865,8 @@ this conditional label-sampling variance,
 not variation due to sampled prefixes
 or training runs.
 %
+\TODO{Cite: In neural knowledge distillation, agreement with teacher
+probabilities and generalization can diverge~\cite{Stanton-2021-KnowledgeDistillation}.}
 The additional off-support penalty must be treated separately.
 %
 Defining its allowed tokens by one sampled
@@ -881,6 +884,7 @@ answer different questions.
 %
 Does the additional off-support penalty improve
 recovery beyond \KL supervision alone?
+\end{review}
 
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
 At a fixed number of spectral training examples,
