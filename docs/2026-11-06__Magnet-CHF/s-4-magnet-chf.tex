@@ -166,15 +166,8 @@ least one atom with a nonzero formal charge.%
 For an unknown compound, the atom inventory must
 instead be supplied or constructed
 from available composition and charge information;
-the model does not infer it.
-%
-We have not yet measured recovery
-when the atom inventory is restricted to
-information available from the formula
-and reported charge evidence.%
+the model does not infer it.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
-
-\TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -907,20 +900,29 @@ after accounting for molecule size
 and structural similarity to training molecules?
 
 \begin{review}{toreview}
-\paragraph*{Which spectral measurements carry discriminative information?}
+\paragraph*{Which parts of the input matter for recovery?}
 For the sampled constitutional-isomer pairs,
-the \NMR-conditioned branch recovered each reference
-more often on average from its own
-\IH and \IC records than from its partner's
+changing the \IH and \IC records while keeping
+the atom inventory fixed changed the recovery rates
 (\S\ref{s:results-isomer-swap}).
 %
 Both nuclei's peak annotations and acquisition metadata
-changed together, so the comparison does not identify
-which fields account for the difference.
+changed together.
 %
 How much of the difference comes from
 each nucleus, chemical shifts, multiplicities, $J$ couplings
-and acquisition metadata?
+or acquisition metadata?
+
+%
+
+The evaluations above used atom inventories
+derived from the reference structures.
+%
+How does recovery change when we construct these inventories
+using only reported molecular formulas and charge evidence,
+without consulting the reference structures?
+%
+\TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 \end{review}
 
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
