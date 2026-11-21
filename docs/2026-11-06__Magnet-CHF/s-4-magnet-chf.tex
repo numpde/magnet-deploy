@@ -917,24 +917,9 @@ Both nuclei's peak annotations and acquisition metadata
 changed together, so the comparison does not identify
 which fields account for the difference.
 %
-This fixed-checkpoint comparison does not measure
-whether training with \NMR records improves recovery
-over training from atom inventories alone.
-%
-That requires comparing models trained
-with and without \NMR input on the same molecules
-under the same training budget,
-and evaluating them on the same panel.
-%
-How much recovery is attributable to the atom inventory,
-each nucleus, multiplicities and $J$ couplings?
-%
-Does distinguishing unreported measurements,
-values failing numerical checks and unused
-coupling positions improve recovery relative to numerical imputation?
-%
-How does selecting proton and carbon records
-from different publications or solvents affect recovery?
+How much of the difference comes from
+each nucleus, chemical shifts, multiplicities, $J$ couplings
+and acquisition metadata?
 
 \paragraph*{How does recovery transfer beyond the sampled test populations?}
 How does recovery change
