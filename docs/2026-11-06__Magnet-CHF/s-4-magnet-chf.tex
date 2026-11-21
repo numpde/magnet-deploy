@@ -886,6 +886,62 @@ Does the additional off-support penalty improve
 recovery beyond \KL supervision alone?
 \end{review}
 
+\begin{review}{toreview}
+\paragraph*{Does full-distribution supervision improve molecular uncertainty?}
+A \GRIMACE target describes next-token choices
+for a known reference molecule,
+not uncertainty about which molecule produced an \NMR spectrum.
+%
+Different \SMILES strings can represent the same molecule,
+so entropy in these next-token targets does not by itself
+measure uncertainty over molecular identity.
+%
+In neural distillation, calibrated teachers can improve student
+calibration under some training regimes,
+but students can also become more confident than their teachers.%
+\TODO{Cite: Calibration transfer and student overconfidence
+depend on the distillation setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+%
+Matching the mean prediction of an ensemble also loses
+information about disagreement among its members;
+distribution-aware objectives aim to retain that information.%
+\TODO{Cite: Ensemble-distribution distillation
+and its flow-matching extension~\cite{Malinin-2020-EnsembleDistributionDistillation,Park-2025-EnsembleFlowDistillation}.}
+
+%
+
+Molecular confidence would require probabilities
+over structures, not individual \SMILES strings.
+%
+For model input $x$, molecule $M$ and complete
+generated string $s$, the model-induced probability is
+\[
+    P_\theta(M \given x)
+    \defas
+    \sum_{s:\,\operatorname{mol}(s) = M}
+        P_\theta(s \given x)
+    .
+\]
+The probability of one string does not give this sum;
+estimating it under the decoder remains an open problem.
+
+%
+
+At comparable held-out molecular recovery,
+does full-distribution supervision improve
+confidence calibration, identification of likely errors
+through abstention, or the response of confidence
+to missing or degraded \NMR evidence?
+%
+Reliability diagrams can compare molecular confidence with correctness.
+%
+Negative log-likelihood and Brier scores could assess
+molecular probabilities once defined,
+but measure refinement as well as calibration.%
+\TODO{Cite: Reliability diagrams and proper-score
+calibration/refinement distinctions~\cite{Guo-2017-Calibration,Popordanoska-2024-ProperCalibrationErrors}.}
+\end{review}
+
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
 At a fixed number of spectral training examples,
 does adding reconstruction from reference molecular graphs
