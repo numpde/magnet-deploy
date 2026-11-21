@@ -887,7 +887,7 @@ recovery beyond \KL supervision alone?
 \end{review}
 
 \begin{review}{toreview}
-\paragraph*{Does full-distribution supervision improve molecular uncertainty?}
+\paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
 A \GRIMACE target describes next-token choices
 for a known reference molecule,
 not uncertainty about which molecule produced an \NMR spectrum.
@@ -910,11 +910,12 @@ and its flow-matching extension~\cite{Malinin-2020-EnsembleDistributionDistillat
 
 %
 
-Molecular confidence would require probabilities
-over structures, not individual \SMILES strings.
+To derive a molecular-identity probability
+from model-generated \SMILES probabilities,
+we must sum over all strings encoding that molecule.
 %
 For model input $x$, molecule $M$ and complete
-generated string $s$, the model-induced probability is
+generated string $s$, this probability is
 \[
     P_\theta(M \given x)
     \defas
