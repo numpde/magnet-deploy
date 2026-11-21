@@ -896,17 +896,14 @@ after accounting for molecule size
 and structural similarity to training molecules?
 
 \paragraph*{Which spectral measurements carry discriminative information?}
-For held-out constitutional isomers
-with the same encoded atom inventory,
-does exchanging the \IH/\IC records increase
-the fraction of generated sequences matching
-the reference isomer associated with those records?
-The test must specify which signal attributes
-and acquisition metadata are exchanged or held fixed,
-rather than leaving \enquote{only the peaks} undefined.
+For the selected constitutional-isomer pairs,
+recovery was higher on average under each reference's
+own complete \IH/\IC records than under its partner's
+(\S\ref{s:results}).
 %
-This counts reference-structure matches,
-not a separate spectral-fit score.
+Which record fields drive this difference?
+The swap changed peak annotations and acquisition
+metadata together, so their contributions remain unresolved.
 %
 A test on selected isomer pairs does not measure
 the population-wide benefit of adding \NMR to training.
