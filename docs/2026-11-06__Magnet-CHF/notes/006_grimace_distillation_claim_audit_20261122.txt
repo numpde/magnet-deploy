@@ -71,6 +71,14 @@ L2. The full target removes conditional next-label sampling variance,
     which is already zero when there is just one legal choice. It does not
     remove prefix-path sampling, molecule selection, minibatch variation,
     optimization variation, or automatically imply faster learning.
+    A two-step algebraic counterexample illustrates the distinction:
+    let Y be equally likely 0 or 1, current-token p=0.7, q=0.5.
+    The full-target first-step gradient is 0.2; the one-hot gradient
+    is 0.7-Y. If the later path gradient is Y-0.5, the full-target
+    total gradient ranges from -0.3 to 0.7 (variance 0.25),
+    whereas the one-hot total is 0.2 (variance zero). This is only
+    an algebraic counterexample, not an E02 empirical result;
+    joint covariance can defeat a global variance claim.
 L3. In the restored E02 checkpoint, both gnn_grimace and nmr_grimace losses
     are active. Each has KL and off-support coefficients 1.0. For a
     meaningful full-versus-one-hot experiment, set the off-support term
