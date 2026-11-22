@@ -899,15 +899,14 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-    A \GRIMACE target assigns probabilities to next-token choices
-    for one known reference molecule.
+    \GRIMACE targets assign probabilities to available next tokens
+    for a known molecule.
     %
-    Every completed continuation encodes that same molecule;
-    the target does not describe uncertainty over which molecule
-    produced an \NMR spectrum.
+    In \Fig{f:ethanol}, different choices yield different
+    \SMILES strings for ethanol, not different molecules.
     %
-    Matching it therefore does not establish
-    calibrated molecular confidence.
+    Matching these targets therefore does not establish
+    calibrated confidence about molecular identity.
 
     %
 
