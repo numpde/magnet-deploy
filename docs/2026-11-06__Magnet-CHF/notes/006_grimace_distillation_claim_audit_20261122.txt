@@ -1,0 +1,152 @@
+006 - GRIMACE supervision, learning efficiency, and molecular confidence: claim audit
+================================================================================
+
+Date: 22 November 2026
+Repository/branch: numpde/magnet-deploy, docs
+Scope: s-3-grimace.tex, "From continuations to training targets"; s-4-magnet-chf.tex,
+the first two "Open scientific questions" passages. Nearby methods and results
+are context only. Protected abstract and introduction remain untouched.
+Nature: source-level scientific and editorial audit, not a new experiment,
+an independent-subagent panel, or a rendered manuscript qualification.
+
+Purpose
+-------
+Establish which statements are identities, implemented facts, published
+empirical observations, or hypotheses. An attractive distillation analogy
+must not be mistaken for a measurement of improved molecular recovery or
+calibrated molecular uncertainty.
+
+Criteria and priority
+---------------------
+P0: scientific correctness, implementation fidelity, claim-to-source precision;
+P1: mathematical conditions, experimental controls, inferential scope;
+P2: specificity of language, natural-English comprehension, contextual flow;
+P3: proportion, LaTeX conventions, editorial TODO/review ownership.
+The first group is mandatory even when the prose is compact. Do not manufacture
+high scores or independent reviewers: this record is one source-based audit.
+
+Claim ledger
+------------
+G1. GRIMACE operates on a known reference molecule under fixed writer options.
+    Its emitted set is the configured serializer's supported language, not
+    every imaginable SMILES representation. Determinized choices merge
+    same-text transitions. Source: grimace-py docs/concepts.md, docs/runtime.md,
+    docs/api/python.md at f7f4782ca034cd7d42fdf975903b69efe0c68526.
+G2. The evaluated E02 setting is uniform_token: every distinct next-token
+    choice at a sampled prefix receives mass 1/k. The E02 transform stores
+    sparse choice_ids, choice_counts and choice_probs; all other next-token
+    probabilities are implicitly zero. Source: magnet:
+    15a1cbda47e47f7b7590a692ddef9e5def34ddc1,
+    src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py, 92-153;
+    retained config.yaml has sample_grimace.sampling_mode=uniform_token.
+G3. One of those choices is sampled to extend the prefix. All choices and
+    probabilities at that prefix are recorded as supervision. Thus "full
+    distribution" is at each sampled prefix; no exhaustive prefix census,
+    complete-string enumeration or independent choice-label uncertainty
+    is implied. Source: same transform and E02 collator.py, 30-175.
+G4. GRIMACE uses existing molecular reference labels and does not introduce
+    new reference molecular structures; this says nothing about how often
+    each example is re-presented during training. The NMR-conditioned route
+    has no reference graph or molecule-specific teacher choices at inference.
+    Source: model graph/GRIMACE target path and
+    magnet/stairway/e_02_ch_nmrexp/inference.py, 395-427.
+    Qualification: the model still receives a supplied atom inventory;
+    some evaluations derive this inventory from the known reference.
+G5. Lopez-Paz, Bottou, Schoelkopf & Vapnik (ICLR 2016) describe an auxiliary
+    privileged-feature representation unavailable at test time and a *learned*
+    teacher mapping that representation to soft labels. GRIMACE is only
+    analogous in its train/inference information asymmetry: its targets
+    are calculated deterministically from the labelled reference graph.
+    The Lopez-Paz paper is not evidence of a GRIMACE learning benefit.
+
+L1. At a fixed prefix and decoder logits z, let p=softmax(z) and q be the
+    GRIMACE distribution. Then grad_z KL(q||p)=p-q. If a one-hot label
+    Y is sampled according to q, E[grad_z(-log p_Y)]=p-E[e_Y]=p-q.
+    This holds for fixed q, prefix and decoder prediction and for the KL
+    term alone. A 4-class numerical calculation reproduced the identity
+    to 5.6e-17 in double precision. The entropy H(q) is a parameter-free
+    constant in this fixed-q comparison; do not equate raw KL and CE
+    loss values. Source: magnet/objectives/logit_supervision.py, 220-246.
+L2. The full target removes conditional next-label sampling variance,
+    which is already zero when there is just one legal choice. It does not
+    remove prefix-path sampling, molecule selection, minibatch variation,
+    optimization variation, or automatically imply faster learning.
+L3. In the restored E02 checkpoint, both gnn_grimace and nmr_grimace losses
+    are active. Each has KL and off-support coefficients 1.0. For a
+    meaningful full-versus-one-hot experiment, set the off-support term
+    aside in the intended comparison, declare which branch is changed,
+    retain other objectives, match the prefixes and training exposure,
+    declare whether the one-hot label is the path token or a separate
+    draw, and specify the held-out identity/recovery rule and budget.
+    Source: restored
+    runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml,
+    model.terms.gnn_grimace and .nmr_grimace, 805-835.
+L4. More faithful matching of a neural teacher does not invariably
+    improve test generalization. Stanton et al., NeurIPS 2021, is
+    direct evidence for that claim in neural distillation, not a GRIMACE
+    study. Learning efficiency and downstream accuracy need measurement.
+
+U1. q(t|M,p) describes legal serialization continuations of *one*
+    known molecule under the chosen writer settings. Its entropy
+    is neither a conditional distribution over molecular identities
+    given NMR nor a calibrated confidence in a particular structure.
+    Perfectly matching these targets does not establish molecular
+    identification calibration.
+U2. The generator emits scored token sequences. Its output projection
+    joins visible token texts into SMILES. Different sequences or SMILES
+    can resolve to one molecular identity. To define a probability
+    on that identity from decoder probabilities, marginalize the
+    token-sequence events mapping to it, under a declared stereo/
+    identity comparator; state how invalid or unfinished outputs
+    and normalization are treated.
+    Sources: magnet/generation.py, 93-264; E02
+    generation/evaluation.py, 58-101.
+U3. GeneratedCandidate.log_probability uses static permitted-vocabulary
+    model logits, not the top-p truncation or ranking score; the latter
+    is the log probability divided by sequence length. A future
+    confidence estimator must declare whether it models the underlying
+    decoder distribution or the actual sampling policy and what mass
+    the finite candidate pool leaves unobserved. Source:
+    magnet/generation.py, 113-259; full_record.yaml has top_p=0.95.
+    Neither current score is a measured calibrated molecular confidence.
+U4. Hebbalaguppe et al. (ACCV 2024) study student classification
+    calibration transferred from teachers calibrated with adaptive/
+    dynamic methods. Nagarajan et al. (NeurIPS 2023) find systematic
+    confidence exaggeration in student-vs-teacher neural distillation on
+    image and language tasks. These findings illustrate competing
+    possibilities, not conclusions about GRIMACE's targets.
+U5. Guo et al. (ICML 2017) define confidence calibration through
+    predicted confidence versus empirical correctness; reliability
+    diagrams assess this relationship. Selective error identification
+    and response to withheld peaks are separate useful questions.
+    None has been measured for Magnet-CHF at molecular-identity level.
+U6. Additional references to ensemble distribution distillation,
+    flow-matching and proper calibration-error estimators remain in
+    references.bib but do not belong in this short main-text argument
+    unless the method actually transfers ensemble disagreement or
+    produces a scored molecular-identity distribution.
+
+Writing and review decisions
+----------------------------
+- Explain current full-target training before the hypothetical one-hot arm.
+- Place the learning-efficiency question and its original experiment TODO
+  together. Retain off-support as a separate contribution question.
+- Explain token/molecule confidence distinction once. No decorative
+  probability equation or general uncertainty literature survey.
+- Mark all revised substantive paragraphs with existing
+  \begin{review}{toreview} ... \end{review} states.
+- Retain \TODO{Cite: ...} for Lopez-Paz, Stanton, Hebbalaguppe,
+  Nagarajan, and Guo, each adjacent to its particular claim.
+- Leave protected abstract/intro and unrelated experiments untouched.
+- Work on concrete defects; a higher self-score without a defect is not
+  a reason to keep rewriting.
+
+Verification boundaries
+-----------------------
+Reviewed the actual pinned GRIMACE/E02 paths and original paper
+publication records. Source and bibliographic consistency checks can
+establish wording and references, but do not independently reproduce
+training, evaluate held-out recovery, compute molecular calibration or
+prove the PDF layout. No real independent review panel or scientific
+experiment was run during these revisions. The user's requested
+one-hour duration must be checked separately against actual timestamps.
