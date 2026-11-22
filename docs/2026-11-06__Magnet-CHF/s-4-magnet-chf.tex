@@ -848,14 +848,17 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision improve learning efficiency?}
-At a fixed reference-derived \SMILES prefix,
-the gradient of the \KL loss against the complete
-\GRIMACE target equals the expected gradient
-from cross-entropy with a one-hot label sampled from that target.
+At a sampled reference-derived \SMILES prefix,
+we can supervise the decoder with the full \GRIMACE
+next-token distribution or with one token drawn from it.
 %
-Using the complete target removes variation from sampling
-one next-token label at that prefix,
-but not from sampling prefixes or training molecules.
+For the \KL term, the gradient using the full distribution
+equals the expected cross-entropy gradient
+using a sampled one-hot label at the same prefix.
+%
+The full distribution therefore removes
+this source of label-sampling variation,
+but not variation from selecting molecules or prefixes.
 
 %
 
