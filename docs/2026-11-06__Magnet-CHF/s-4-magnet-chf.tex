@@ -884,29 +884,33 @@ held-out molecular recovery beyond \KL supervision alone?
 \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
 \GRIMACE targets describe next-token choices
 for one known reference molecule,
-not uncertainty over molecules consistent with an \NMR spectrum.
+not uncertainty over which molecule produced an \NMR spectrum.
 %
-Several \SMILES strings can encode the same molecule,
-so molecular confidence derived from decoder probabilities
-must combine equivalent strings.
+The decoder assigns probabilities to token sequences.
 %
-In neural distillation, student calibration can improve,
-but students can also become more confident than their teachers.
+To derive molecular confidence from these probabilities,
+we must combine different \SMILES strings encoding the same molecule
+and specify how invalid or unfinished outputs are treated.
 %
-\TODO{Cite: Calibration transfer and confidence exaggeration
-depend on the training setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+In neural distillation, appropriately calibrated teachers
+have produced better-calibrated students under some conditions,
+while students in other studies have systematically
+exaggerated their teachers' confidence.
+%
+\TODO{Cite: Calibration transfer and student confidence
+depend on the distillation setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
 %
 At comparable held-out molecular recovery,
-does full-distribution supervision improve molecular calibration
-or identify likely errors?
+does full-distribution supervision improve confidence
+in the predicted molecular identity or help identify likely errors?
 %
-How does confidence change when informative \NMR peaks are removed?
+Does that confidence change when reported \NMR peaks are withheld?
 %
-Calibration requires comparing defined molecular confidence
-with observed correctness.
+To assess calibration, we must compare predicted confidence
+with the observed frequency of correct molecular identifications.
 %
-\TODO{Cite: Reliability diagrams compare predicted confidence
-with observed accuracy~\cite{Guo-2017-Calibration}.}
+\TODO{Cite: Reliability diagrams compare confidence
+with empirical correctness~\cite{Guo-2017-Calibration}.}
 \end{review}
 
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
