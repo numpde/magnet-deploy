@@ -882,6 +882,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     and require the same training/evaluation split for both arms,
     with no overlap under that identity rule.
     Keep the model architecture, optimizer and learning-rate schedule fixed.
+    Start both arms from identical weights and declare shared pretraining.
     Match data order and augmentation streams, with a separate random stream
     for one-hot label draws.
     Specify the unit of training exposure before running the comparison,
