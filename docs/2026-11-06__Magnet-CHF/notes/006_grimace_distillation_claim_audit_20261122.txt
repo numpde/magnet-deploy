@@ -337,3 +337,35 @@ margin-note placement and bibliography layout remain uninspected.
 Consequence: retain the present boundaries and stop editing for score
 alone. The open experimental design and missing rendered qualification
 must be reported, not hidden behind an unsupported claim of 10/10.
+
+Single-reviewer teach-back and misreading tests
+-----------------------------------------------
+These are separate reading lenses applied by one reviewer, not an
+independent human/subagent panel.
+
+Cheminformatics first read: The known reference graph defines a
+writer-specific set of next tokens. A sampled serialization path
+visits only some prefixes; the E02 training pipeline uses all
+permissible visible next tokens at those visited prefixes. No new
+molecular structure or inference-time graph is supplied.
+Misreading checked: “full” does not mean enumerate all SMILES strings.
+
+Machine-learning first read: For one fixed forward pass, gradients
+from the full q target equal the expected one-hot CE gradient at
+that prefix. Conditional label noise is removed at multi-choice
+positions. The shared decoder, graph branch, path RNG and off-support
+penalty create other mechanisms, so held-out learning efficiency
+needs an actual controlled experiment. The existing TODO names them.
+Misreading checked: no claimed speedup or whole-training variance bound.
+
+Spectroscopy/statistics first read: GRIMACE's q is about ways to write
+one labelled molecule, not P(molecule | spectral evidence). The E02
+decoder's induced molecular probability would require sequence-event
+aggregation under a declared identity rule; a separate candidate
+score could be calibrated empirically without computing that exact
+marginal. Missing-peak changes and calibration need held-out tests.
+Misreading checked: successful structural recovery is not itself
+evidence of calibrated identification confidence.
+
+No new scientific defect was found by these readings beyond the
+probability-versus-calibrated-score qualification corrected in §4.
