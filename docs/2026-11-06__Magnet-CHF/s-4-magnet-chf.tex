@@ -911,10 +911,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
     The decoder assigns probabilities to token sequences.
     %
-    Its probability for a molecular identity requires summing
-    probabilities over all sequences decoding to that identity,
-    under a stated comparison rule, while accounting
-    for invalid or unfinished outputs.
+    Under a stated molecular-identity rule, the model's probability
+    for that identity requires summing over complete token sequences
+    encoding the molecule.
+    %
+    Probability mass assigned to invalid or unfinished outputs
+    must be accounted for separately.
     %
     A candidate-ranking score need not equal
     a probability of molecular identity.
