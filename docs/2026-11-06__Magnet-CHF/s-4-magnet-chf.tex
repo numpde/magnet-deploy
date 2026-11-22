@@ -874,7 +874,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \TODO{Experiment: compare full next-token distributions
     with sampled one-hot labels at identical reference-derived \SMILES prefixes,
     with off-support penalties disabled in both arms.
-    Specify which branch losses change; keep other objectives fixed.
+    Apply the comparison to both GRIMACE-supervised decoder
+    passes (graph-conditioned and NMR-conditioned), keeping
+    the remaining objectives fixed.
+    %
+    A single-branch ablation would answer a narrower question.
+    %
     Use the same sampled walks and prefixes in both arms,
     taking the path's next token as the one-hot label.
     Treat independently drawn one-hot labels, if tested,
