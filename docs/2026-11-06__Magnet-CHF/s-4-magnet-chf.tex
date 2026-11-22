@@ -927,12 +927,14 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     %
 
-    In neural distillation, selected teacher-calibration methods
-    improved student calibration on image-classification tasks.
+    In image-classification experiments, teachers calibrated
+    using dynamic label smoothing yielded better-calibrated students.
     %
-    A separate study found systematic student--teacher confidence
-    deviations on image and language tasks,
-    without measuring calibration against correct outcomes.
+    A separate study found that students exaggerated teachers'
+    confidence on image and language tasks.
+    %
+    That comparison was with the teachers,
+    not with observed correctness.
     %
     \TODO{Cite: calibration transfer and student--teacher confidence
     deviations~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
