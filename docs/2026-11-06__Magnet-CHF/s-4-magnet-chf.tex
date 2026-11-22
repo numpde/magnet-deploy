@@ -869,7 +869,14 @@ Does this allow the \NMR-conditioned model
 to reach a given held-out molecular recovery rate
 with fewer training updates or molecule presentations?
 %
-\TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
+\TODO{Experiment: compare complete next-token target distributions
+with sampled one-hot labels on identical reference-derived \SMILES prefixes,
+with the off-support penalty disabled.
+Specify whether the intervention changes the NMR-conditioned loss,
+the graph-conditioned loss or both; keep the other objectives fixed.
+Specify the unit of training exposure before running the comparison,
+and control that exposure, training seeds and the number
+of generated candidates per molecule.}
 
 %
 
