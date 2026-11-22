@@ -903,9 +903,10 @@ calibrated confidence about molecular identity.
 The decoder assigns probabilities to token sequences.
 %
 To derive molecular confidence from these probabilities,
-we must combine \SMILES strings representing the same identity,
-under a stated molecular comparison rule,
-and specify how invalid or unfinished outputs are treated.
+we must aggregate token-sequence probabilities
+that decode to the same molecular identity
+under a stated comparison rule,
+and account for invalid or unfinished outputs.
 %
 In image-classification experiments, teachers calibrated
 using adaptive methods produced better-calibrated students.
