@@ -859,9 +859,11 @@ For fixed decoder probabilities at that prefix,
 the full-target \KL gradient equals the expected
 cross-entropy gradient from a sampled one-hot label.
 %
-The full distribution therefore removes
-this source of label-sampling variation,
-but not variation from selecting molecules or prefixes.
+The full target removes the direct randomness
+of selecting a one-hot label at that prefix.
+%
+Training still samples molecules and paths
+through their possible \SMILES serializations.
 
 %
 
