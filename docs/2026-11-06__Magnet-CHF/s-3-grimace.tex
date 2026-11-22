@@ -554,16 +554,20 @@ for the supplied molecule.%
     not every possible prefix or every complete \SMILES string.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
-    \GRIMACE derives these choices algorithmically
-    from the known reference molecular graph;
-    it does not add training molecules.
+    \GRIMACE computes the targets from the known
+    reference molecular graph, rather than a trained teacher.
     %
-    The NMR-conditioned decoder does not receive
-    that graph at inference.
+    These targets describe alternative serializations
+    of the same training molecule;
+    they do not introduce new molecular structures.
     %
-    \TODO{Cite: This use of training-only structural information
-    resembles learning with privileged information
-    in generalized distillation~\cite{LopezPaz-2016-GeneralizedDistillation}.}
+    The NMR-conditioned branch receives neither
+    the reference graph nor its next-token choices at inference.
+    %
+    \TODO{Cite: This training/inference distinction resembles
+    the use of privileged training information in generalized
+    distillation, although the teacher here is algorithmic
+    ~\cite{LopezPaz-2016-GeneralizedDistillation}.}
 \end{review}
 
 %
