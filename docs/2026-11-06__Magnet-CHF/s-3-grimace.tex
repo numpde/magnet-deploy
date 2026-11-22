@@ -554,10 +554,15 @@ for the supplied molecule.%
     not every possible prefix or every complete \SMILES string.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
-    \TODO{Cite: The known molecular graph provides training targets
-    that are unavailable to the NMR-conditioned decoder at inference;
-    this resembles privileged-information learning
-    within generalized distillation~\cite{LopezPaz-2016-GeneralizedDistillation}.}
+    The teacher derives these choices from the reference
+    molecular graph, without adding new training molecules.
+    %
+    The NMR-conditioned decoder does not receive
+    that graph at inference.
+    %
+    \TODO{Cite: This use of training-only structural information
+    resembles learning with privileged information
+    in generalized distillation~\cite{LopezPaz-2016-GeneralizedDistillation}.}
 \end{review}
 
 %
