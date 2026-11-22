@@ -874,11 +874,13 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \TODO{Experiment: compare full next-token distributions
     with sampled one-hot labels at identical reference-derived \SMILES prefixes,
     with off-support penalties disabled in both arms.
-    Specify which branch losses change and whether one-hot labels
-    follow the sampled path or use independent draws; keep other objectives fixed.
+    Specify which branch losses change; keep other objectives fixed.
+    Use the same sampled walks and prefixes in both arms,
+    taking the path's next token as the one-hot label.
+    Treat independently drawn one-hot labels, if tested,
+    as a separate condition with its own random stream.
     Match initial weights and pretraining, architecture, optimizer,
-    learning-rate schedule, data order and augmentation randomness;
-    use a separate random stream for one-hot labels.
+    learning-rate schedule, data order and augmentation randomness.
     If shared pretraining used full targets, interpret this as a continuation ablation.
     Predefine a disjoint training/evaluation split under the chosen
     molecular-identity rule, the recovery metric and training-exposure unit.
