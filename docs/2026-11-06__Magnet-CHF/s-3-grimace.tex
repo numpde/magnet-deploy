@@ -553,17 +553,13 @@ for the supplied molecule.%
     or every complete \SMILES string.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
-    \GRIMACE derives these choices from the known
-    reference molecular graph; the training pipeline
-    assigns their probabilities without a learned teacher.
+    This additional supervision comes from the known
+    reference molecule, not from a separately trained teacher
+    or additional molecular structures.
     %
-    The targets expose alternative next tokens
-    for the same reference molecule;
-    they introduce no new molecular structures.
-    %
-    The NMR-conditioned branch receives neither
+    At inference, the NMR-conditioned branch receives neither
     the reference graph nor its molecule-specific
-    next-token choices at inference.
+    next-token choices.
     %
     \TODO{Cite: training-only information and generalized
     distillation~\cite{LopezPaz-2016-GeneralizedDistillation}.}
