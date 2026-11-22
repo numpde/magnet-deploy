@@ -899,8 +899,9 @@ held-out molecular recovery beyond \KL supervision alone?
 
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-\GRIMACE assigns equal probabilities to valid next tokens
-for one known reference molecule.
+For a known reference molecule and fixed serialization settings,
+the \GRIMACE training target assigns equal probability
+to each permissible next token.
 %
 These probabilities do not describe uncertainty
 over which molecule produced an \NMR spectrum.
