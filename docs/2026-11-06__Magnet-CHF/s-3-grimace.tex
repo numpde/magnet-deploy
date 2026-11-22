@@ -554,8 +554,9 @@ for the supplied molecule.%
     not every possible prefix or every complete \SMILES string.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
-    The teacher derives these choices from the reference
-    molecular graph, without adding new training molecules.
+    \GRIMACE derives these choices algorithmically
+    from the known reference molecular graph;
+    it does not add training molecules.
     %
     The NMR-conditioned decoder does not receive
     that graph at inference.
