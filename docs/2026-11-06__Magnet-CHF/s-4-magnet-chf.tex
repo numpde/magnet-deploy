@@ -916,8 +916,11 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     under a stated comparison rule, while accounting
     for invalid or unfinished outputs.
     %
-    Other candidate scores can be calibrated against correctness,
-    but need not equal the decoder's molecular probability.
+    A candidate-ranking score need not equal
+    a probability of molecular identity.
+    %
+    The recovery metric above records whether any generated candidate
+    matches the reference; it is not itself a confidence estimate.
     %
     In image-classification experiments, teachers calibrated
     with dynamic label smoothing produced better-calibrated students.
@@ -936,8 +939,10 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     How does confidence change when selected reported \NMR peaks
     are removed from the inference input?
     %
-    To assess calibration, we must compare predicted confidence
-    with the observed frequency of correct molecular identifications.
+    A calibration test must first define the predicted event,
+    such as the correctness of a selected candidate,
+    and then compare its assigned confidence
+    with the observed frequency of that event.
     %
     \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
 \end{review}
