@@ -914,9 +914,10 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
     The decoder assigns probabilities to token sequences.
     %
-    Under a stated molecular-identity rule, the model's probability
-    for that identity requires summing over complete token sequences
-    encoding the molecule.
+    For a specified molecular comparison rule,
+    the decoder's probability of an identity is the sum
+    of the probabilities of all end-token-terminated sequences
+    encoding that identity.
     %
     Probability mass assigned to invalid or unfinished outputs
     must be accounted for separately.
@@ -950,7 +951,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     or help identify likely errors?
     %
     How does confidence change when selected reported \NMR peaks
-    are removed from the inference input?
+    are withheld, with the atom inventory and acquisition metadata fixed?
     %
     A calibration test must first define the predicted event,
     such as the correctness of a selected candidate,
