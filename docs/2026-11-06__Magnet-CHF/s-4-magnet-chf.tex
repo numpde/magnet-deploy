@@ -859,8 +859,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     the full-target \KL gradient equals the expected
     cross-entropy gradient from a sampled one-hot label.
     %
-    The full target removes the direct randomness
-    of selecting a one-hot label at that prefix.
+    Where several next tokens are permissible,
+    the full target removes the direct one-hot label-sampling noise.
     %
     Training still samples molecules and paths
     through their possible \SMILES serializations.
