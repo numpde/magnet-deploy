@@ -872,6 +872,8 @@ with fewer training updates or molecule presentations?
 \TODO{Experiment: compare complete next-token target distributions
 with sampled one-hot labels on identical reference-derived \SMILES prefixes,
 with the off-support penalty disabled.
+For the one-hot arm, specify whether the label is
+the sampled path's next token or an independent draw.
 Specify whether the intervention changes the NMR-conditioned loss,
 the graph-conditioned loss or both; keep the other objectives fixed.
 Predefine the held-out molecular-identity rule
