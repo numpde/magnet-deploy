@@ -899,42 +899,36 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-    A \GRIMACE target describes next-token choices
+    A \GRIMACE target assigns probabilities to next-token choices
     for one known reference molecule.
     %
-    Every completed continuation encodes that molecule;
-    the target does not assign probabilities to
-    alternative molecular identities.
+    Every completed continuation encodes that same molecule;
+    the target does not describe uncertainty over which molecule
+    produced an \NMR spectrum.
     %
-    Matching the target therefore does not establish
+    Matching it therefore does not establish
     calibrated molecular confidence.
 
     %
 
-    To obtain the decoder's probability of a molecular identity,
-    we would sum the probabilities of all end-token-terminated
-    sequences encoding that identity under a specified comparison rule.
+    A decoder-derived molecular probability would sum over all
+    end-token-terminated sequences encoding the same identity,
+    under a specified comparison rule, while keeping
+    invalid or unfinished output mass separate.
     %
-    Probability assigned to invalid or unfinished outputs
-    must remain separate.
-    %
-    A length-normalized candidate score is not a molecular probability.
-    %
-    Candidate frequencies also depend on top-$p$ sampling
-    (Appendix~\ref{app:evaluation-generation}),
-    while the recovery metric records only whether
-    any generated candidate matches the reference.
+    Neither a length-normalized candidate score nor the any-hit
+    recovery rate is a molecular probability;
+    observed candidate frequencies also depend on top-$p$ sampling
+    (Appendix~\ref{app:evaluation-generation}).
 
     %
 
     In image-classification experiments, teachers calibrated
     using dynamic label smoothing yielded better-calibrated students.
     %
-    A separate study found that students exaggerated teachers'
-    confidence on image and language tasks.
-    %
-    That comparison was with the teachers,
-    not with observed correctness.
+    A separate study found exaggerated student confidence
+    relative to teachers on image and language tasks;
+    that comparison did not measure calibration against correctness.
     %
     \TODO{Cite: calibration transfer and student--teacher confidence
     deviations~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
@@ -942,15 +936,14 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
 
     At comparable held-out molecular recovery,
-    does full-distribution supervision improve
-    calibration of confidence in the predicted molecular identity
-    or help identify likely errors?
+    does full-distribution supervision improve confidence calibration
+    or help identify likely molecular errors?
     %
     How does confidence change when selected reported \NMR peaks
     are withheld, with atom inventory and acquisition metadata fixed?
     %
-    A calibration test must specify a prediction event
-    and an associated confidence score, then compare that confidence
+    A calibration test first specifies the prediction event
+    and its confidence score, then compares the latter
     with the event's observed frequency.
     %
     \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
