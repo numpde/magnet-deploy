@@ -848,9 +848,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision improve learning efficiency?}
-At a sampled reference-derived \SMILES prefix,
-we can supervise the decoder with the full \GRIMACE
-next-token distribution or with one token drawn from it.
+The current training uses the full \GRIMACE
+next-token distribution at each sampled,
+reference-derived \SMILES prefix.
+%
+A one-hot comparison would instead use
+one token sampled from that distribution at the same prefix.
 %
 For the \KL term, the gradient using the full distribution
 equals the expected cross-entropy gradient
