@@ -848,12 +848,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision improve learning efficiency?}
-    Training for the evaluated Magnet-CHF checkpoint used
-    the full distribution over \GRIMACE next-token choices
-    at each sampled nonterminal reference-derived \SMILES prefix.
+    For the evaluated checkpoint, training used
+    the full \GRIMACE next-token distribution
+    at each nonterminal prefix visited by a sampled serialization.
     %
-    A one-hot comparison would instead use
-    one token sampled from that distribution at the same prefix.
+    A one-hot comparison would supervise the same prefixes
+    with one token sampled from that distribution.
     %
     For the same model forward pass and prefix,
     the full-target \KL gradient equals the expected
