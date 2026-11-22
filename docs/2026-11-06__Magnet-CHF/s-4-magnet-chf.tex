@@ -855,9 +855,9 @@ reference-derived \SMILES prefix.
 A one-hot comparison would instead use
 one token sampled from that distribution at the same prefix.
 %
-For the \KL term, the gradient using the full distribution
-equals the expected cross-entropy gradient
-using a sampled one-hot label at the same prefix.
+For fixed decoder probabilities at that prefix,
+the full-target \KL gradient equals the expected
+cross-entropy gradient from a sampled one-hot label.
 %
 The full distribution therefore removes
 this source of label-sampling variation,
