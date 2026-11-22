@@ -899,64 +899,57 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-    For a known reference molecule and fixed serialization settings,
-    the \GRIMACE training target assigns equal probability
-    to each permissible next token.
+    A \GRIMACE target describes next-token choices
+    for one known reference molecule.
     %
-    Every completed continuation still serializes
-    that same molecule.
+    Every completed continuation encodes that molecule;
+    the target does not assign probabilities to
+    alternative molecular identities.
     %
-    The target describes choices among serializations,
-    not uncertainty over which molecule produced an \NMR spectrum.
+    Matching the target therefore does not establish
+    calibrated molecular confidence.
+
     %
-    Matching it therefore does not establish
-    calibrated confidence about molecular identity.
+
+    To obtain the decoder's probability of a molecular identity,
+    we would sum the probabilities of all end-token-terminated
+    sequences encoding that identity under a specified comparison rule.
     %
-    The decoder assigns probabilities to token sequences.
+    Probability assigned to invalid or unfinished outputs
+    must remain separate.
     %
-    For a specified molecular comparison rule,
-    the decoder's probability of an identity is the sum
-    of the probabilities of all end-token-terminated sequences
-    encoding that identity.
+    A length-normalized candidate score is not a molecular probability.
     %
-    Probability mass assigned to invalid or unfinished outputs
-    must be accounted for separately.
-    %
-    A candidate-ranking score need not equal
-    a probability of molecular identity.
-    %
-    The evaluated generation also uses top-$p$ sampling
+    Candidate frequencies also depend on top-$p$ sampling
     (Appendix~\ref{app:evaluation-generation}),
-    so sampled candidate frequencies refer to that decoding policy,
-    not the unfiltered decoder distribution.
+    while the recovery metric records only whether
+    any generated candidate matches the reference.
+
     %
-    The recovery metric above records whether any generated candidate
-    matches the reference; it is not itself a confidence estimate.
+
+    In neural distillation, selected teacher-calibration methods
+    improved student calibration on image-classification tasks.
     %
-    In image-classification experiments, teachers calibrated
-    with dynamic label smoothing produced better-calibrated students.
+    A separate study found systematic student--teacher confidence
+    deviations on image and language tasks,
+    without measuring calibration against correct outcomes.
     %
-    A separate study of image and language tasks found that students
-    systematically exaggerated their teachers' confidence.
+    \TODO{Cite: calibration transfer and student--teacher confidence
+    deviations~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+
     %
-    This measured deviation from the teacher, not
-    calibration against the correct outcomes.
-    %
-    \TODO{Cite: calibration transfer and confidence deviations
-    in distillation~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
-    %
+
     At comparable held-out molecular recovery,
-    does full-distribution supervision improve calibration
-    of confidence in the predicted molecular identity
+    does full-distribution supervision improve
+    calibration of confidence in the predicted molecular identity
     or help identify likely errors?
     %
     How does confidence change when selected reported \NMR peaks
-    are withheld, with the atom inventory and acquisition metadata fixed?
+    are withheld, with atom inventory and acquisition metadata fixed?
     %
-    A calibration test must first define the predicted event,
-    such as the correctness of a selected candidate,
-    and then compare its assigned confidence
-    with the observed frequency of that event.
+    A calibration test must specify a prediction event
+    and an associated confidence score, then compare that confidence
+    with the event's observed frequency.
     %
     \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
 \end{review}
