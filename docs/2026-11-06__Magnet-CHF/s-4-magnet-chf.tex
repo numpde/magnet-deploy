@@ -903,10 +903,13 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     the \GRIMACE training target assigns equal probability
     to each permissible next token.
     %
-    These probabilities do not describe uncertainty
-    over which molecule produced an \NMR spectrum.
+    Every completed continuation still serializes
+    that same molecule.
     %
-    Matching these targets therefore does not establish
+    The target describes choices among serializations,
+    not uncertainty over which molecule produced an \NMR spectrum.
+    %
+    Matching it therefore does not establish
     calibrated confidence about molecular identity.
     %
     The decoder assigns probabilities to token sequences.
