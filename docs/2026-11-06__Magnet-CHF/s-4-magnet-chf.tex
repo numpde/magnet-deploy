@@ -472,8 +472,6 @@ We also weight graph-conditioned and \NMR-conditioned decoder losses equally.
 %
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 
-\TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Auxiliary molecular reconstruction and regularization}
@@ -849,41 +847,33 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-\paragraph*{What does distributional next-token supervision contribute?}
-One-hot supervision assigns
-the next-token label to the one token
-sampled at that reference-derived \SMILES prefix.
-%
-At a fixed prefix, cross-entropy
-with the complete next-token target distribution
+\paragraph*{Does full-distribution supervision improve learning efficiency?}
+At a fixed reference-derived \SMILES prefix,
+the \KL loss against the complete \GRIMACE target
 has the same expected gradient as cross-entropy
-with a one-hot label
-sampled from that distribution.
+against a token sampled from that target.
 %
-Using the complete distribution removes
-this conditional label-sampling variance,
-not variation due to sampled prefixes
-or training runs.
+Using the complete target removes variation from sampling
+one next-token label at that prefix,
+but not from sampling prefixes or training molecules.
+
 %
-\TODO{Cite: In neural knowledge distillation, agreement with teacher
-probabilities and generalization can diverge~\cite{Stanton-2021-KnowledgeDistillation}.}
-The additional off-support penalty must be treated separately.
+
+Does this allow the \NMR-conditioned model
+to reach a given held-out molecular recovery rate
+with fewer training updates or molecule presentations?
 %
-Defining its allowed tokens by one sampled
-label would penalize other next tokens
-that can also continue to the reference molecule.
+\TODO{Experiment: compare complete next-token target distributions with sampled one-hot labels on identical reference-derived SMILES prefixes, with the off-support penalty disabled. Specify the unit of training exposure before running the comparison, and control that exposure, training seeds and the number of generated candidates per molecule.}
+
 %
-Does supervising all allowed next tokens
-at the sampled prefixes improve recovery or learning
-efficiency compared with sampled one-hot labels?
-A comparison must state its budget
-in molecular examples, supervised token positions,
-optimizer updates or elapsed time;
-equal exposure and equal computational cost
-answer different questions.
+
+In neural distillation, closer agreement with a teacher
+does not necessarily improve generalization.%
+\TODO{Cite: Teacher fidelity and student generalization
+can diverge~\cite{Stanton-2021-KnowledgeDistillation}.}
 %
 Does the additional off-support penalty improve
-recovery beyond \KL supervision alone?
+held-out molecular recovery beyond \KL supervision alone?
 \end{review}
 
 \begin{review}{toreview}
