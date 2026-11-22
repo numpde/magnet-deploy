@@ -93,6 +93,14 @@ L3. In the restored E02 checkpoint, both gnn_grimace and nmr_grimace losses
     cumulative_error_penalty=false; the simple fixed-q gradient
     comparison assumes the same loss reduction/weighting. A future
     one-hot arm must not inadvertently change those choices.
+    Source follow-up: all nineteen linked original saved ProArt run
+    configurations from hc_paired_recap32_fresh_01 through the selected
+    hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01 declare
+    uniform_token in four phase views and both graph/NMR GRIMACE sparse
+    supervision objectives. This confirms the *declaration* throughout
+    that chain, not that the actual runtime loaded every claimed
+    ancestor checkpoint. The restored original run files were added
+    at magnet commit 703e30237.
 L4. More faithful matching of a neural teacher does not invariably
     improve test generalization. Stanton et al., NeurIPS 2021, is
     direct evidence for that claim in neural distillation, not a GRIMACE
