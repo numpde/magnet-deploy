@@ -114,6 +114,10 @@ U2. The generator emits scored token sequences. Its output projection
     and normalization are treated.
     Sources: magnet/generation.py, 93-264; E02
     generation/evaluation.py, 58-101.
+    Existing evaluate_candidate_identities() can still match a
+    parseable candidate that did not emit EOS; a probability estimator
+    must not silently equate this recovery rule with EOS-gated sequence
+    events. The evaluator records termination separately.
 U3. GeneratedCandidate.log_probability uses static permitted-vocabulary
     model logits, not the top-p truncation or ranking score; the latter
     is the log probability divided by sequence length. A future
