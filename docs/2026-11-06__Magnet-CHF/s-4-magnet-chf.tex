@@ -878,27 +878,36 @@ held-out molecular recovery beyond \KL supervision alone?
 
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-\GRIMACE probabilities describe next-token choices
+A \GRIMACE target describes next-token choices
 for one known reference molecule,
-not uncertainty about which molecule produced an \NMR spectrum.
+not probabilities over molecular identities
+compatible with an \NMR spectrum.
 %
-Several \SMILES strings can represent the same molecule,
-so a string's probability is not its molecular probability.
+Multiple \SMILES strings can encode the same molecule,
+so the probability of one string need not equal
+the model's probability of that molecule.
 %
-In neural distillation, student calibration can improve,
-but students can also become more confident than their teachers.%
+Studies of neural distillation find both improved student
+calibration under particular training regimes
+and exaggerated student confidence.%
 \TODO{Cite: Calibration transfer and confidence exaggeration
 depend on the training setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
 %
 At comparable held-out molecular recovery,
-does full-distribution supervision improve
-molecular-confidence calibration, identification of likely errors,
-or confidence when informative peaks are removed?
+does full-distribution supervision yield better-calibrated
+molecular confidence or help identify likely errors?
 %
-Any confidence estimate derived from decoder probabilities
-must account for different \SMILES strings of the same molecule.
+Does that confidence decrease when informative \NMR peaks are removed?
+
 %
-We can then compare confidence with observed correctness.%
+
+A test first needs a molecular-confidence estimate.
+%
+If derived from decoder probabilities,
+it must aggregate the probabilities of equivalent \SMILES strings.
+%
+Calibration then compares predicted confidence with
+the observed frequency of correct predictions.%
 \TODO{Cite: Reliability diagrams compare predicted confidence
 with observed accuracy~\cite{Guo-2017-Calibration}.}
 \end{review}
