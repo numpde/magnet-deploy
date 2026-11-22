@@ -135,7 +135,9 @@ U2. The generator emits scored token sequences. Its output projection
     on that identity from decoder probabilities, marginalize the
     token-sequence events mapping to it, under a declared stereo/
     identity comparator; state how invalid or unfinished outputs
-    and normalization are treated.
+    and normalization are treated. A different candidate score can
+    instead be calibrated on empirical correctness without computing
+    this exact marginal, provided its predictive event is defined.
     Sources: magnet/generation.py, 93-264; E02
     generation/evaluation.py, 58-101.
     Existing evaluate_candidate_identities() can still match a
@@ -250,9 +252,13 @@ to test accuracy varies with distillation regime.
 "Off-support": additional mass penalty beyond KL. Both arms of the
 full-vs-one-hot test must disable it, and any independent off-support
 benefit remains an unperformed experiment.
-"Molecular confidence": probability assigned to a declared molecular
-identity event, not just the teacher next-token entropy, one visible
-SMILES score or a generator's length-normalized rank.
+"Molecular confidence": an estimated probability that a declared
+molecular identification event is correct. It may be obtained as the
+decoder's probability mass for that identity (requiring aggregation
+of equivalent token sequences), or by empirically calibrating another
+score against correctness. The latter need not equal the decoder
+marginal. Neither is established by teacher next-token entropy or a
+raw SMILES score alone.
 "Sequence probability": product of token probabilities along a decoder
 path under a declared model/sampling law. Distinct token sequences can
 yield one SMILES text and multiple texts one molecular identity.
