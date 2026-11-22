@@ -186,7 +186,7 @@ U6. Additional references to ensemble distribution distillation,
 
 Writing and review decisions
 ----------------------------
-- Explain current full-target training before the hypothetical one-hot arm.
+- Explain the evaluated checkpoint's full-target training before the hypothetical one-hot arm.
 - Place the learning-efficiency question and its original experiment TODO
   together. Retain off-support as a separate contribution question.
 - Explain token/molecule confidence distinction once. No decorative
@@ -375,3 +375,40 @@ evidence of calibrated identification confidence.
 
 No new scientific defect was found by these readings beyond the
 probability-versus-calibrated-score qualification corrected in §4.
+
+Final scope and elapsed-time qualification
+------------------------------------------
+The first observed review-time reading was 2026-11-22 11:28:15
+(UTC+03:00). The final observation before closing this note was
+2026-11-22 12:33:05 (UTC+03:00), a verifiable elapsed interval
+of 64 minutes 50 seconds in this single conversation turn.
+The first manuscript commit of this workshop was 08383966e262cae0
+at 2026-11-22 08:33:03 UTC. The closing commit is made after
+2026-11-22 09:33:05 UTC, so the GitHub timestamp interval from
+first manuscript commit to closing evidence is also at least one hour.
+(Verify the exact closing-commit timestamp against GitHub metadata.)
+
+The review was interactive, source-based and performed in this
+conversation. The checked scope comprises §3's training-target
+description and §4's learning-efficiency and molecular-confidence
+open questions. Only their TeX source and this audit note were
+changed. The separate Results text and other open questions were
+kept, and the protected abstract and introduction were untouched.
+
+Final evidence checks: the referenced citations exist in the
+bibliography; the local q/expected-one-hot gradient identity and
+the two-step variance counterexample were independently calculated
+within this session; historical uniform_token is declared in all
+nineteen linked saved training configurations; review environments,
+display math, TeX braces and the preserved Results section were
+checked in source. The experiment TODO retains matched prefixes,
+symmetrical off-support handling, graph/NMR branch scope, path versus
+independent one-hot target policy, initialization/pretraining,
+optimizer and RNG controls, an identity-disjoint held-out split,
+paired decoding budgets and recovery-versus-exposure measurement.
+
+Not performed: the full-versus-one-hot training experiment; a
+molecular confidence estimator or calibration evaluation; an
+independent human/subagent review panel; an end-to-end historical
+weight-lineage replay; a XeLaTeX/Biber build or rendered PDF inspection.
+These are not replaced by self-assessment scores or time elapsed.
