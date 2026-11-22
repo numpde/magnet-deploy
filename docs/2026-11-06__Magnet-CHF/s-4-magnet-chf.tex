@@ -875,7 +875,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     with sampled one-hot labels at identical reference-derived \SMILES prefixes,
     with off-support penalties disabled in both arms.
     Apply the comparison to both GRIMACE-supervised decoder
-    passes (graph-conditioned and NMR-conditioned), keeping
+    passes (graph-conditioned and NMR-conditioned), with identical
+    per-position loss reductions and coefficients; keep
     the remaining objectives fixed.
     %
     A single-branch ablation would answer a narrower question.
