@@ -109,6 +109,10 @@ U3. GeneratedCandidate.log_probability uses static permitted-vocabulary
     the finite candidate pool leaves unobserved. Source:
     magnet/generation.py, 113-259; full_record.yaml has top_p=0.95.
     Neither current score is a measured calibrated molecular confidence.
+    At inference the E02 decoder_sources() default reads the NMR posterior
+    mean rather than drawing latent samples (model/model.py, 270-305);
+    decoder sequence probabilities under that readout do not alone
+    quantify uncertainty over the latent representation.
 U4. Hebbalaguppe et al. (ACCV 2024) study student classification
     calibration transferred from teachers calibrated with adaptive/
     dynamic methods. Nagarajan et al. (NeurIPS 2023) find systematic
