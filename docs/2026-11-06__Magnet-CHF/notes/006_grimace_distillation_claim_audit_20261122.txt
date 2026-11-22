@@ -189,3 +189,81 @@ training, evaluate held-out recovery, compute molecular calibration or
 prove the PDF layout. No real independent review panel or scientific
 experiment was run during these revisions. The user's requested
 one-hour duration must be checked separately against actual timestamps.
+
+Phrase-by-phrase final scrutiny (22 November 2026)
+---------------------------------------------------
+This maps the scope's consequential words to specific meanings.
+It is one review of inspectable sources, not independent consensus.
+
+"Known reference molecule": one labelled training molecular graph under
+the configured serializer, not a proposed molecule inferred from NMR.
+"No new structures": alternative serializations preserve that reference
+identity; this does not establish new molecule coverage or optimizer
+exposure counts.
+"Possible next tokens": the configured GRIMACE writer's supported,
+determinized next-token set at the current prefix, not all syntactically
+valid SMILES tokens and not arbitrary molecular successors.
+"Full distribution": all nonzero next-token target probabilities at
+sampled prefixes, carried as sparse choice IDs/counts/probabilities;
+not all reachable prefixes and not a probability over possible molecules.
+"Uniform": equal weights among distinct visible permissible next
+tokens (uniform_token), not uniform weighting of complete SMILES strings.
+"Sampled path": the selected token becomes the next prefix's extension;
+sampling the next-token label affects later path states.
+"Algorithmic teacher": GRIMACE evaluates the known graph at a prefix.
+It is not the learned privileged-feature teacher in Lopez-Paz 2016.
+"Privileged information": a bounded analogy about training-only
+structural information; the target graph is a known output label,
+not a separate test-time input or an external set of additional labels.
+"Inference": the NMR encoder sees spectrum records and an atom inventory,
+but not the reference graph or its GRIMACE support. The decoder still
+has a static vocabulary/legality mask; the manuscript does not claim
+unrestricted token generation.
+"Evaluated checkpoint": the 19 saved parent-linked ProArt configurations
+declare uniform_token training and active GRIMACE losses, but their
+links do not independently attest every runtime-loaded weight.
+"One-hot arm": a proposed experiment, not an observed baseline; it must
+specify whether its target is the trajectory token or an independent
+sample, given the induced covariance with later prefixes.
+"Expected gradient": equality for full-target KL and expected one-hot
+cross-entropy at the same reference prefix and model forward pass,
+with fixed q and the same weighting/reduction. It is not equality of
+their loss values or independent stochastic training updates.
+"Noise removal": direct next-label sampling variance vanishes in the
+full-target KL gradient, while molecule/path/augmentation variance
+and possible covariance changes remain. The whole training trajectory
+need not have lower variance or faster learning.
+"Learning efficiency": updates and unique molecule presentations to a
+predeclared held-out recovery target; compute time and supervised token
+positions are distinct resource measures, not automatic synonyms.
+"Held-out": disjoint under the stated registration/identity criterion,
+not merely the original hash split if stereo handling differs.
+"Fidelity": agreement with neural teacher probabilities in Stanton
+et al.; it is not equal to held-out molecular recovery and its relation
+to test accuracy varies with distillation regime.
+"Off-support": additional mass penalty beyond KL. Both arms of the
+full-vs-one-hot test must disable it, and any independent off-support
+benefit remains an unperformed experiment.
+"Molecular confidence": probability assigned to a declared molecular
+identity event, not just the teacher next-token entropy, one visible
+SMILES score or a generator's length-normalized rank.
+"Sequence probability": product of token probabilities along a decoder
+path under a declared model/sampling law. Distinct token sequences can
+yield one SMILES text and multiple texts one molecular identity.
+"Invalid/unfinished": the published E02 recovery evaluator can score a
+parseable prefix without EOS, whereas probabilistic confidence requires
+an explicit event/normalization policy for truncated or invalid output.
+"Calibration": predicted identity confidence compared with frequency of
+correct predictions for that event. It cannot be inferred merely from
+teacher fidelity, recovery rates, or an abstract distributional objective.
+"Dynamic label smoothing": the specific calibration-transfer regime in
+Hebbalaguppe et al., ACCV 2024; not arbitrary teacher calibration.
+"Confidence exaggeration": Nagarajan et al., NeurIPS 2023, find that
+students may deviate toward less confidence on low-confidence cases
+and greater confidence on high-confidence cases; not uniformly higher.
+"Withheld peaks": an envisioned controlled deletion from inference
+inputs; no information ablation, acceptance/validity or confidence
+change has been measured for this manipulation.
+"Evidence": primary papers motivate the hypotheses, the pinned code
+establishes implementation mechanics, saved configurations establish
+declared history, and no source proves improved efficiency or calibration.
