@@ -104,7 +104,13 @@ U1. q(t|M,p) describes legal serialization continuations of *one*
     is neither a conditional distribution over molecular identities
     given NMR nor a calibrated confidence in a particular structure.
     Perfectly matching these targets does not establish molecular
-    identification calibration.
+    identification calibration. Even with a single certain molecule,
+    many serialization choices can give nonzero token entropy; conversely,
+    a chemically ambiguous spectrum can be labelled with one reference
+    molecule whose legal next-token choice is unique at a given prefix.
+    Thus token-target entropy and uncertainty over molecular identity
+    can vary independently. This is a logical construction, not a
+    measured property of the E02 checkpoint.
 U2. The generator emits scored token sequences. Its output projection
     joins visible token texts into SMILES. Different sequences or SMILES
     can resolve to one molecular identity. To define a probability
