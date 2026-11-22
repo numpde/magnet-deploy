@@ -879,37 +879,28 @@ held-out molecular recovery beyond \KL supervision alone?
 
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-A \GRIMACE target describes next-token choices
+\GRIMACE targets describe next-token choices
 for one known reference molecule,
-not probabilities over molecular identities
-compatible with an \NMR spectrum.
+not uncertainty over molecules consistent with an \NMR spectrum.
 %
-Multiple \SMILES strings can encode the same molecule,
-so the probability of one string need not equal
-the model's probability of that molecule.
+Several \SMILES strings can encode the same molecule,
+so molecular confidence derived from decoder probabilities
+must combine equivalent strings.
 %
-Studies of neural distillation find both improved student
-calibration under particular training regimes
-and exaggerated student confidence.
+In neural distillation, student calibration can improve,
+but students can also become more confident than their teachers.
 %
 \TODO{Cite: Calibration transfer and confidence exaggeration
 depend on the training setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
 %
 At comparable held-out molecular recovery,
-does full-distribution supervision yield better-calibrated
-molecular confidence or help identify likely errors?
+does full-distribution supervision improve molecular calibration
+or identify likely errors?
 %
-How does that confidence change when informative \NMR peaks are removed?
-
+How does confidence change when informative \NMR peaks are removed?
 %
-
-A test first needs a molecular-confidence estimate.
-%
-If derived from decoder probabilities,
-it must aggregate the probabilities of equivalent \SMILES strings.
-%
-Calibration then compares predicted confidence with
-the observed frequency of correct predictions.
+Calibration requires comparing defined molecular confidence
+with observed correctness.
 %
 \TODO{Cite: Reliability diagrams compare predicted confidence
 with observed accuracy~\cite{Guo-2017-Calibration}.}
