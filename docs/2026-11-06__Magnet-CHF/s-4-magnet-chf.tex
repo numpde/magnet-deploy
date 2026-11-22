@@ -871,23 +871,17 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     to reach a given held-out molecular recovery rate
     with fewer training updates or molecule presentations?
     %
-    \TODO{Experiment: compare complete next-token target distributions
-    with sampled one-hot labels on identical reference-derived \SMILES prefixes,
-    with the off-support penalty disabled.
-    For the one-hot arm, specify whether the label is
-    the sampled path's next token or an independent draw.
-    Specify whether the intervention changes the NMR-conditioned loss,
-    the graph-conditioned loss or both; keep the other objectives fixed.
-    Predefine the molecular-identity comparison and recovery metric,
-    and require the same training/evaluation split for both arms,
-    with no overlap under that identity rule.
-    Keep the model architecture, optimizer and learning-rate schedule fixed.
-    Start both arms from identical weights and declare shared pretraining.
-    Match data order and augmentation streams, with a separate random stream
-    for one-hot label draws.
-    Specify the unit of training exposure before running the comparison,
-    and control that exposure, training seeds and the number
-    of generated candidates per molecule.}
+    \TODO{Experiment: compare full next-token distributions
+    with sampled one-hot labels at identical reference-derived \SMILES prefixes,
+    with off-support disabled.
+    Specify which branch losses change and whether one-hot labels
+    follow the sampled path or use independent draws; keep other objectives fixed.
+    Match initial weights and pretraining, architecture, optimizer,
+    learning-rate schedule, data order and augmentation randomness;
+    use a separate random stream for one-hot labels.
+    Predefine a disjoint training/evaluation split under the chosen
+    molecular-identity rule, the recovery metric and training-exposure unit.
+    Match exposure, training seeds and generated candidates per molecule.}
 
     %
 
