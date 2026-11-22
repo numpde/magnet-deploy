@@ -540,16 +540,17 @@ for the supplied molecule.%
 %
 
 \begin{review}{toreview}
-    At each sampling step, training records
-    the complete next-token target distribution
-    and samples one token from it to extend the prefix.
+    At each sampled prefix, training records
+    every possible next-token choice and its target probability,
+    then draws one token to extend the prefix.
     %
-    The sampled token determines the next prefix,
-    while the recorded target remains the full distribution.
+    The draw determines the next prefix,
+    while all recorded choices at the current prefix
+    form its training target.
     %
-    Thus, the supervision covers all allowed
-    next tokens at sampled prefixes,
-    not every possible prefix or every complete \SMILES string.%
+    Thus, supervision covers the next-token alternatives
+    at sampled prefixes, not every possible prefix
+    or every complete \SMILES string.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
     \GRIMACE computes the targets from the known
