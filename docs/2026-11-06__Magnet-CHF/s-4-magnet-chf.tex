@@ -849,9 +849,9 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision improve learning efficiency?}
 At a fixed reference-derived \SMILES prefix,
-the \KL loss against the complete \GRIMACE target
-has the same expected gradient as cross-entropy
-against a token sampled from that target.
+the gradient of the \KL loss against the complete
+\GRIMACE target equals the expected gradient
+from cross-entropy with a one-hot label sampled from that target.
 %
 Using the complete target removes variation from sampling
 one next-token label at that prefix,
@@ -899,7 +899,7 @@ At comparable held-out molecular recovery,
 does full-distribution supervision yield better-calibrated
 molecular confidence or help identify likely errors?
 %
-Does that confidence decrease when informative \NMR peaks are removed?
+How does that confidence change when informative \NMR peaks are removed?
 
 %
 
