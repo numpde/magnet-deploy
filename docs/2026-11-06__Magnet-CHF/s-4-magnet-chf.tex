@@ -911,11 +911,13 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
     The decoder assigns probabilities to token sequences.
     %
-    To derive molecular confidence from these probabilities,
-    we must aggregate token-sequence probabilities
-    that decode to the same molecular identity
-    under a stated comparison rule,
-    and account for invalid or unfinished outputs.
+    Its probability for a molecular identity requires summing
+    probabilities over all sequences decoding to that identity,
+    under a stated comparison rule, while accounting
+    for invalid or unfinished outputs.
+    %
+    Other candidate scores may also be calibrated,
+    but they are not that molecular probability.
     %
     In image-classification experiments, teachers calibrated
     with dynamic label smoothing produced better-calibrated students.
