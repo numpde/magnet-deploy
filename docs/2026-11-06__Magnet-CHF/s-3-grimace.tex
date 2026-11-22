@@ -553,8 +553,9 @@ for the supplied molecule.%
     or every complete \SMILES string.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
-    \GRIMACE computes the targets from the known
-    reference molecular graph, rather than a trained teacher.
+    \GRIMACE derives these choices from the known
+    reference molecular graph; the training pipeline
+    assigns their probabilities without a learned teacher.
     %
     The targets expose alternative next tokens
     for the same reference molecule;
