@@ -74,7 +74,13 @@ L1. At a fixed prefix and decoder logits z, let p=softmax(z) and q be the
     constant in this fixed-q comparison; do not equate raw KL and CE
     loss values. Source: magnet/objectives/logit_supervision.py, 220-246.
 L2. The full target removes conditional next-label sampling variance,
-    which is already zero when there is just one legal choice. It does not
+    which is already zero when there is just one legal choice. More
+    precisely, for a categorical one-hot label Y~q, the logit-gradient
+    random part is -e_Y, with covariance diag(q)-q q^T. Its trace is
+    1-sum_i q_i^2, or 1-1/k for uniform support size k. Thus the
+    direct logit-gradient noise is zero at k=1 and increases with k;
+    this formula is not a parameter-gradient variance claim.
+    It does not
     remove prefix-path sampling, molecule selection, minibatch variation,
     optimization variation, or automatically imply faster learning.
     A two-step algebraic counterexample illustrates the distinction:
