@@ -220,8 +220,9 @@ the configured serializer, not a proposed molecule inferred from NMR.
 identity; this does not establish new molecule coverage or optimizer
 exposure counts.
 "Possible next tokens": the configured GRIMACE writer's supported,
-determinized next-token set at the current prefix, not all syntactically
-valid SMILES tokens and not arbitrary molecular successors.
+determinized next-token set at a nonterminal prefix, not all syntactically
+valid SMILES tokens and not arbitrary molecular successors. A completed
+walk has a separate EOS target inserted by the E02 collator.
 "Full distribution": all nonzero next-token target probabilities at
 sampled prefixes, carried as sparse choice IDs/counts/probabilities;
 not all reachable prefixes and not a probability over possible molecules.
