@@ -876,8 +876,9 @@ For the one-hot arm, specify whether the label is
 the sampled path's next token or an independent draw.
 Specify whether the intervention changes the NMR-conditioned loss,
 the graph-conditioned loss or both; keep the other objectives fixed.
-Predefine the held-out molecular-identity rule
-and recovery metric.
+Predefine the molecular-identity comparison and recovery metric,
+and require the same training/evaluation split for both arms,
+with no overlap under that identity rule.
 Specify the unit of training exposure before running the comparison,
 and control that exposure, training seeds and the number
 of generated candidates per molecule.}
