@@ -895,9 +895,11 @@ held-out molecular recovery beyond \KL supervision alone?
 
 \begin{review}{toreview}
 \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-\GRIMACE targets describe next-token choices
-for one known reference molecule,
-not uncertainty over which molecule produced an \NMR spectrum.
+\GRIMACE assigns equal probabilities to valid next tokens
+for one known reference molecule.
+%
+These probabilities do not describe uncertainty
+over which molecule produced an \NMR spectrum.
 %
 Matching these targets therefore does not establish
 calibrated confidence about molecular identity.
