@@ -889,20 +889,22 @@ not uncertainty over which molecule produced an \NMR spectrum.
 The decoder assigns probabilities to token sequences.
 %
 To derive molecular confidence from these probabilities,
-we must combine different \SMILES strings encoding the same molecule
+we must combine \SMILES strings representing the same identity,
+under a stated molecular comparison rule,
 and specify how invalid or unfinished outputs are treated.
 %
 In neural distillation, appropriately calibrated teachers
 have produced better-calibrated students under some conditions,
-while students in other studies have systematically
-exaggerated their teachers' confidence.
+while a separate study found students systematically
+more confident than their teachers.
 %
 \TODO{Cite: Calibration transfer and student confidence
 depend on the distillation setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
 %
 At comparable held-out molecular recovery,
-does full-distribution supervision improve confidence
-in the predicted molecular identity or help identify likely errors?
+does full-distribution supervision improve calibration
+of confidence in the predicted molecular identity
+or help identify likely errors?
 %
 Does that confidence change when reported \NMR peaks are withheld?
 %
