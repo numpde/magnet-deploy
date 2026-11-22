@@ -924,6 +924,11 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     A candidate-ranking score need not equal
     a probability of molecular identity.
     %
+    The evaluated generation also uses top-$p$ sampling
+    (Appendix~\ref{app:evaluation-generation}),
+    so sampled candidate frequencies refer to that decoding policy,
+    not the unfiltered decoder distribution.
+    %
     The recovery metric above records whether any generated candidate
     matches the reference; it is not itself a confidence estimate.
     %
