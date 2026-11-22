@@ -172,7 +172,12 @@ U5. Guo et al. (ICML 2017) define confidence calibration through
     predicted confidence versus empirical correctness; reliability
     diagrams assess this relationship. Selective error identification
     and response to withheld peaks are separate useful questions.
-    None has been measured for Magnet-CHF at molecular-identity level.
+    A learned mapping from candidate score to identity confidence
+    requires a calibration/fitting set disjoint from the final test
+    population under the declared molecular-identity rule. Simply
+    fitting and assessing calibration on the same selected molecules
+    would risk optimistic evaluation. None of these tests has been
+    measured for Magnet-CHF at molecular-identity level.
 U6. Additional references to ensemble distribution distillation,
     flow-matching and proper calibration-error estimators remain in
     references.bib but do not belong in this short main-text argument
