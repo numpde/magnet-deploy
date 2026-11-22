@@ -896,13 +896,14 @@ we must combine \SMILES strings representing the same identity,
 under a stated molecular comparison rule,
 and specify how invalid or unfinished outputs are treated.
 %
-In neural distillation, appropriately calibrated teachers
-have produced better-calibrated students under some conditions,
-while a separate study found students systematically
-more confident than their teachers.
+In image-classification experiments, teachers calibrated
+using adaptive methods produced better-calibrated students.
 %
-\TODO{Cite: Calibration transfer and student confidence
-depend on the distillation setting~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+Other experiments on image and language tasks found students
+systematically more confident than their teachers.
+%
+\TODO{Cite: Calibration transfer under adaptive teacher calibration
+and student--teacher confidence differences~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
 %
 At comparable held-out molecular recovery,
 does full-distribution supervision improve calibration
