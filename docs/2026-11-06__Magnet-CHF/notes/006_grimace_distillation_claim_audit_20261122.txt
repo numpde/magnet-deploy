@@ -89,6 +89,10 @@ L3. In the restored E02 checkpoint, both gnn_grimace and nmr_grimace losses
     Source: restored
     runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml,
     objective.terms.gnn_grimace and .nmr_grimace, 805-835.
+    Both use mean-per-position KL reductions, compensate_p=null and
+    cumulative_error_penalty=false; the simple fixed-q gradient
+    comparison assumes the same loss reduction/weighting. A future
+    one-hot arm must not inadvertently change those choices.
 L4. More faithful matching of a neural teacher does not invariably
     improve test generalization. Stanton et al., NeurIPS 2021, is
     direct evidence for that claim in neural distillation, not a GRIMACE
