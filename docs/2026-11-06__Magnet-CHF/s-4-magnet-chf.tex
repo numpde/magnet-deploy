@@ -916,10 +916,10 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     %
 
-    A decoder-derived molecular probability would sum over all
-    end-token-terminated sequences encoding the same identity,
-    under a specified comparison rule, while keeping
-    invalid or unfinished output mass separate.
+    At a specified generation limit, a decoder-derived molecular
+    probability would sum over end-token-terminated sequences
+    encoding the same identity under a stated comparison rule,
+    keeping invalid or unfinished output mass separate.
     %
     Neither a length-normalized candidate score nor the any-hit
     recovery rate is a molecular probability;
