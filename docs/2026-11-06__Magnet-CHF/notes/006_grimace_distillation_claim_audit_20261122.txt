@@ -264,6 +264,13 @@ and greater confidence on high-confidence cases; not uniformly higher.
 "Withheld peaks": an envisioned controlled deletion from inference
 inputs; no information ablation, acceptance/validity or confidence
 change has been measured for this manipulation.
+"Input provenance": a future calibration comparison must hold the
+selected NMR records and atom-inventory construction rule fixed across
+training arms, and distinguish inventories obtained from the answer
+molecule from those constructible from reported composition evidence.
+Otherwise a change in input information could masquerade as a
+supervision effect. These inventory questions are already elsewhere
+in §4 and should not be repeated inside the concise confidence passage.
 "Evidence": primary papers motivate the hypotheses, the pinned code
 establishes implementation mechanics, saved configurations establish
 declared history, and no source proves improved efficiency or calibration.
