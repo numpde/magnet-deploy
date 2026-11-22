@@ -847,98 +847,98 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-\paragraph*{Does full-distribution supervision improve learning efficiency?}
-Training for the evaluated Magnet-CHF checkpoint used
-the full \GRIMACE next-token distribution
-at each sampled reference-derived \SMILES prefix.
-%
-A one-hot comparison would instead use
-one token sampled from that distribution at the same prefix.
-%
-For the same model forward pass and prefix,
-the full-target \KL gradient equals the expected
-cross-entropy gradient from a sampled one-hot label.
-%
-The full target removes the direct randomness
-of selecting a one-hot label at that prefix.
-%
-Training still samples molecules and paths
-through their possible \SMILES serializations.
+    \paragraph*{Does full-distribution supervision improve learning efficiency?}
+    Training for the evaluated Magnet-CHF checkpoint used
+    the full \GRIMACE next-token distribution
+    at each sampled reference-derived \SMILES prefix.
+    %
+    A one-hot comparison would instead use
+    one token sampled from that distribution at the same prefix.
+    %
+    For the same model forward pass and prefix,
+    the full-target \KL gradient equals the expected
+    cross-entropy gradient from a sampled one-hot label.
+    %
+    The full target removes the direct randomness
+    of selecting a one-hot label at that prefix.
+    %
+    Training still samples molecules and paths
+    through their possible \SMILES serializations.
 
-%
+    %
 
-Does this allow Magnet-CHF's \NMR-conditioned branch
-to reach a given held-out molecular recovery rate
-with fewer training updates or molecule presentations?
-%
-\TODO{Experiment: compare complete next-token target distributions
-with sampled one-hot labels on identical reference-derived \SMILES prefixes,
-with the off-support penalty disabled.
-For the one-hot arm, specify whether the label is
-the sampled path's next token or an independent draw.
-Specify whether the intervention changes the NMR-conditioned loss,
-the graph-conditioned loss or both; keep the other objectives fixed.
-Predefine the molecular-identity comparison and recovery metric,
-and require the same training/evaluation split for both arms,
-with no overlap under that identity rule.
-Keep the model architecture, optimizer and learning-rate schedule fixed.
-Match data order and augmentation streams, with a separate random stream
-for one-hot label draws.
-Specify the unit of training exposure before running the comparison,
-and control that exposure, training seeds and the number
-of generated candidates per molecule.}
+    Does this allow Magnet-CHF's \NMR-conditioned branch
+    to reach a given held-out molecular recovery rate
+    with fewer training updates or molecule presentations?
+    %
+    \TODO{Experiment: compare complete next-token target distributions
+    with sampled one-hot labels on identical reference-derived \SMILES prefixes,
+    with the off-support penalty disabled.
+    For the one-hot arm, specify whether the label is
+    the sampled path's next token or an independent draw.
+    Specify whether the intervention changes the NMR-conditioned loss,
+    the graph-conditioned loss or both; keep the other objectives fixed.
+    Predefine the molecular-identity comparison and recovery metric,
+    and require the same training/evaluation split for both arms,
+    with no overlap under that identity rule.
+    Keep the model architecture, optimizer and learning-rate schedule fixed.
+    Match data order and augmentation streams, with a separate random stream
+    for one-hot label draws.
+    Specify the unit of training exposure before running the comparison,
+    and control that exposure, training seeds and the number
+    of generated candidates per molecule.}
 
-%
+    %
 
-In neural distillation, closer agreement with a teacher
-does not necessarily improve generalization.
-%
-\TODO{Cite: teacher fidelity and generalization~\cite{Stanton-2021-KnowledgeDistillation}.}
-%
-Does the additional off-support penalty improve
-held-out molecular recovery beyond \KL supervision alone?
+    In neural distillation, closer agreement with a teacher
+    does not necessarily improve generalization.
+    %
+    \TODO{Cite: teacher fidelity and generalization~\cite{Stanton-2021-KnowledgeDistillation}.}
+    %
+    Does the additional off-support penalty improve
+    held-out molecular recovery beyond \KL supervision alone?
 \end{review}
 
 \begin{review}{toreview}
-\paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-For a known reference molecule and fixed serialization settings,
-the \GRIMACE training target assigns equal probability
-to each permissible next token.
-%
-These probabilities do not describe uncertainty
-over which molecule produced an \NMR spectrum.
-%
-Matching these targets therefore does not establish
-calibrated confidence about molecular identity.
-%
-The decoder assigns probabilities to token sequences.
-%
-To derive molecular confidence from these probabilities,
-we must aggregate token-sequence probabilities
-that decode to the same molecular identity
-under a stated comparison rule,
-and account for invalid or unfinished outputs.
-%
-In image-classification experiments, teachers calibrated
-using adaptive methods produced better-calibrated students.
-%
-Other experiments on image and language tasks found
-systematic exaggeration of teacher confidence by students.
-%
-\TODO{Cite: calibration transfer and confidence deviations
-in distillation~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
-%
-At comparable held-out molecular recovery,
-does full-distribution supervision improve calibration
-of confidence in the predicted molecular identity
-or help identify likely errors?
-%
-Does that confidence change when reported \NMR peaks are withheld?
-%
-To assess calibration, we must compare predicted confidence
-with the observed frequency of correct molecular identifications.
-%
-\TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
+    \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
+    For a known reference molecule and fixed serialization settings,
+    the \GRIMACE training target assigns equal probability
+    to each permissible next token.
+    %
+    These probabilities do not describe uncertainty
+    over which molecule produced an \NMR spectrum.
+    %
+    Matching these targets therefore does not establish
+    calibrated confidence about molecular identity.
+    %
+    The decoder assigns probabilities to token sequences.
+    %
+    To derive molecular confidence from these probabilities,
+    we must aggregate token-sequence probabilities
+    that decode to the same molecular identity
+    under a stated comparison rule,
+    and account for invalid or unfinished outputs.
+    %
+    In image-classification experiments, teachers calibrated
+    using adaptive methods produced better-calibrated students.
+    %
+    Other experiments on image and language tasks found
+    systematic exaggeration of teacher confidence by students.
+    %
+    \TODO{Cite: calibration transfer and confidence deviations
+    in distillation~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+    %
+    At comparable held-out molecular recovery,
+    does full-distribution supervision improve calibration
+    of confidence in the predicted molecular identity
+    or help identify likely errors?
+    %
+    Does that confidence change when reported \NMR peaks are withheld?
+    %
+    To assess calibration, we must compare predicted confidence
+    with the observed frequency of correct molecular identifications.
+    %
+    \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
 \end{review}
 
 \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
