@@ -39,6 +39,12 @@ G2. The evaluated E02 setting is uniform_token: every distinct next-token
     15a1cbda47e47f7b7590a692ddef9e5def34ddc1,
     src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py, 92-153;
     retained config.yaml has sample_grimace.sampling_mode=uniform_token.
+    The historical token-inventory resource names grimace-py 0.1.10,
+    whereas the package interface consulted above is pinned at 0.1.18.
+    This source audit does not establish byte-for-byte equivalence of
+    every historical allowed-next-token set between those versions.
+    Appendix reproducibility already retains the version discrepancy
+    as an unresolved TODO; do not silently conflate them.
 G3. One of those choices is sampled to extend the prefix. All choices and
     probabilities at that prefix are recorded as supervision. Thus "full
     distribution" is at each sampled prefix; no exhaustive prefix census,
