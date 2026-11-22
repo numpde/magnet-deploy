@@ -555,17 +555,17 @@ for the supplied molecule.%
     \GRIMACE computes the targets from the known
     reference molecular graph, rather than a trained teacher.
     %
-    These targets describe alternative serializations
-    of the same training molecule;
-    they do not introduce new molecular structures.
+    The targets expose alternative next tokens
+    for the same reference molecule;
+    they introduce no new molecular structures.
     %
     The NMR-conditioned branch receives neither
     the reference graph nor its next-token choices at inference.
     %
-    \TODO{Cite: The training-only information is analogous
-    to privileged information; here the targets come from
-    the labelled molecule and an algorithm, rather than
-    a learned teacher~\cite{LopezPaz-2016-GeneralizedDistillation}.}
+    \TODO{Cite: This training-only use of the reference molecule
+    resembles learning with privileged information,
+    but GRIMACE computes these targets algorithmically,
+    rather than with a learned teacher~\cite{LopezPaz-2016-GeneralizedDistillation}.}
 \end{review}
 
 %
