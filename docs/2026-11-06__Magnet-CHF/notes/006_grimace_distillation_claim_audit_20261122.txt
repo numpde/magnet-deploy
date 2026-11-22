@@ -274,3 +274,48 @@ in §4 and should not be repeated inside the concise confidence passage.
 "Evidence": primary papers motivate the hypotheses, the pinned code
 establishes implementation mechanics, saved configurations establish
 declared history, and no source proves improved efficiency or calibration.
+
+Self-audit against the nine manuscript criteria
+-----------------------------------------------
+These are the judgments of one source-aware reviewer, not independent
+panel scores. “10” would mean no concrete defect in the task's scope;
+a lower score identifies an inspectable limitation rather than an
+invitation to rewrite passages merely to increase numbers.
+
+Scientific accuracy: 9.5/10. Claims distinguish implemented local
+supervision, a mathematical expectation identity, cited neural
+distillation observations and unperformed molecular recovery tests.
+Remaining limit: no direct E02 ablation or calibration experiment.
+Implementation fidelity: 9.5/10. The GRIMACE/E02 sampling, KL,
+decoder and two-branch objective have pinned implementation evidence.
+Historical train-chain details are configuration evidence, not
+independent runtime-loaded-weight verification.
+Citation precision: 9.5/10. Lopez-Paz is an analogy only; Stanton's
+fidelity/generalization findings are non-universal; ACCV and NeurIPS
+calibration results are described by their experimental settings.
+All keys exist. The paper cannot support a measured GRIMACE effect.
+Experimental specificity: 9/10. The one-hot comparison now controls
+prefixes, branch scope, initialization, shared pretraining, RNG,
+optimizer, exposure, split/identity, off-support, output budget and
+cost. The confidence estimator and valid masked-input policy are
+open method-design tasks, explicitly not defined.
+Conceptual clarity: 9.5/10. Permissible tokens, target probabilities,
+stochastic paths, molecular identities and confidence are distinct.
+The main text deliberately omits unnecessary probability-sum algebra.
+Natural English: 9/10. The argument is more direct than the original
+survey-like passage, but the long red experiment TODO remains dense.
+That density represents retained decisions, not a prose paragraph to
+polish or a rationale for adding another report.
+Narrative integration: 9.5/10. §3 teaches graph-derived supervision;
+§4 first asks about efficiency and then confidence; neither duplicates
+the Results or discussion sections. Abstract/intro untouched.
+Proportion: 9.5/10. Ensemble diversity, flow matching and detailed
+proper-score discussion were removed from the main questions; their
+bibliographic records remain for future work.
+LaTeX/editorial discipline: 9/10. Source braces, environments, source
+indentation, citation keys and TODO scopes can be checked; PDF rendering,
+margin-note placement and bibliography layout remain uninspected.
+
+Consequence: retain the present boundaries and stop editing for score
+alone. The open experimental design and missing rendered qualification
+must be reported, not hidden behind an unsupported claim of 10/10.
