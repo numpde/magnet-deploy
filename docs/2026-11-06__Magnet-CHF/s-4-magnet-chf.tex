@@ -843,71 +843,106 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
+    \subsubsection{Serialization and next-token supervision}
+    \label{s:results-serialization}
+    In a separate four-arm comparison, we trained models
+    from fresh weights for eight epochs on the same
+    \num{828579} molecules using seed 42.
+    %
+    Three conditions used canonical \SMILES,
+    one fixed random serialization per molecule,
+    or a new random serialization per molecule and epoch,
+    with one-hot next-token targets.
+    %
+    The fourth used the same resampling policy
+    with full \GRIMACE next-token distributions.
+    %
+    Both decoder branches used unit-weight \KL supervision;
+    the additional off-support penalty was disabled
+    in every condition.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/1939d0c76b2cc741d3ab25323573bc7418906603/docs/2026-11-06__Magnet-CHF/notes/007_four_arm_early_training_results_20261123.txt}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    At epoch 8, the full-distribution condition reconstructed
+    34 of 64 validation molecules from graph input,
+    compared with 23 under resampled one-hot supervision,
+    a difference of \num{17.2} percentage points
+    (\Tab{t:serialization-supervision}).
+    %
+    Recovery required at least one matching structure
+    among ten sampled candidates, ignoring stereochemistry.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \NMR-conditioned recovery remained low
+    across all four conditions (1--3 of 64 molecules).
+    %
+    This early comparison leaves the effect on \NMR recovery
+    after longer training open; additional seeds
+    are needed to assess reproducibility.
+\end{review}
+
+\input{tables/serialization-supervision}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsection{Open scientific questions}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
+\begin{review}{draft}
     \paragraph*{Does full-distribution supervision improve learning efficiency?}
-    For the evaluated checkpoint, training used
-    the full \GRIMACE next-token distribution
-    at each nonterminal prefix visited by a sampled serialization.
-    %
-    A one-hot comparison would supervise the same prefixes
-    with one token sampled from that distribution.
-    %
     For the same model forward pass and prefix,
     the full-target \KL gradient equals the expected
-    cross-entropy gradient from a sampled one-hot label.
+    cross-entropy gradient from a one-hot label sampled
+    from that target distribution.
     %
     Where several next tokens are permissible,
     the full target removes the direct one-hot label-sampling noise.
     %
     Training still samples molecules and paths
     through their possible \SMILES serializations.
+\end{review}
 
-    %
+%
 
-    Does this allow Magnet-CHF's \NMR-conditioned branch
-    to reach a given held-out molecular recovery rate
-    with fewer training updates or molecule presentations?
+\begin{review}{draft}
+    The eight-epoch comparison showed an early
+    graph-reconstruction advantage for the full-distribution
+    condition (\S\ref{s:results-serialization}).
     %
-    \TODO{Experiment: compare full next-token distributions
-    with sampled one-hot labels at identical reference-derived \SMILES prefixes,
-    with off-support penalties disabled in both arms.
-    Apply the comparison to both GRIMACE-supervised decoder
-    passes (graph-conditioned and NMR-conditioned), with identical
-    per-position loss reductions and coefficients; keep
-    the remaining objectives fixed.
+    Does this advantage persist across seeds and with longer training?
     %
-    A single-branch ablation would answer a narrower question.
+    Does full-distribution supervision reduce the exposure needed
+    to reach a specified \NMR-conditioned recovery rate?
     %
-    Use the same sampled walks and prefixes in both arms,
-    taking the path's next token as the one-hot label.
-    Treat independently drawn one-hot labels, if tested,
-    as a separate condition with its own random stream.
-    Match initial weights and pretraining, architecture, optimizer,
-    learning-rate schedule, data order and augmentation randomness.
-    If shared pretraining used full targets, interpret this as a continuation ablation.
-    Predefine a disjoint training/evaluation split under the chosen
-    molecular-identity rule, the recovery metric and training-exposure unit.
-    Compare recovery at matched exposure checkpoints with paired seeds
-    and equal generated-candidate budgets; do not compare raw
-    KL and sampled one-hot cross-entropy losses directly:
-    even their expectations differ by target entropy.
-    Report supervised-position counts, the fraction with multiple
-    next-token choices, and compute time.}
+    \TODO{Experiment: extend training and replicate across seeds
+    on a larger fixed generation panel.
+    Compare at common molecule-exposure checkpoints
+    with equal candidate budgets.
+    For the resampled one-hot/full-target pair, match realized walks,
+    per-position loss reductions, data order and augmentation randomness.
+    Report supervised-position counts and compute time.}
+\end{review}
 
-    %
+%
 
+\begin{review}{toreview}
     In neural distillation, closer agreement with a teacher
     does not necessarily improve generalization.
     %
     \TODO{Cite: teacher fidelity and generalization~\cite{Stanton-2021-KnowledgeDistillation}.}
-    %
-    An off-support penalty computed from the one-hot label alone
-    would also penalize other permissible next tokens.
-    %
-    Does the additional off-support penalty improve
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Does an additional off-support penalty improve
     held-out molecular recovery beyond \KL supervision alone?
 \end{review}
 

@@ -1,0 +1,51 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+            >{\raggedright\arraybackslash}p{0.32\linewidth}
+            >{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            \emph{Training serialization} &
+            \emph{Next-token target} &
+            \shortstack[r]{\emph{Graph}\\\emph{reconstruction}} &
+            \shortstack[r]{\emph{NMR}\\\emph{recovery}} \\
+            \midrule
+            Canonical & One-hot &
+            6/64 (\SI{9.4}{\percent}) & 1/64 (\SI{1.6}{\percent}) \\
+            \addlinespace[3pt]
+            Fixed random & One-hot &
+            24/64 (\SI{37.5}{\percent}) & 2/64 (\SI{3.1}{\percent}) \\
+            \addlinespace[3pt]
+            Resampled each epoch & One-hot &
+            23/64 (\SI{35.9}{\percent}) & 3/64 (\SI{4.7}{\percent}) \\
+            \addlinespace[3pt]
+            Resampled each epoch & Full distribution &
+            34/64 (\SI{53.1}{\percent}) & 2/64 (\SI{3.1}{\percent}) \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Molecular recovery after eight epochs from fresh weights
+            (training seed 42).
+            Entries count validation molecules with at least one
+            matching structure among ten sampled candidates,
+            ignoring stereochemistry.
+            %
+            The graph branch receives the reference connectivity;
+            the \NMR branch receives peaks and an atom inventory.
+            %
+            Generation used temperature 1, top-$p$ 0.95,
+            and at most 96 new tokens per candidate;
+            panel selection used seed 12345.
+        \end{review}
+    }
+    \label{t:serialization-supervision}
+\end{table}
