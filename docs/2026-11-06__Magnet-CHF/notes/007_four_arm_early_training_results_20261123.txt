@@ -1,0 +1,118 @@
+007 - Four-arm serialization and supervision: early training results
+===================================================================
+
+Evidence date: 2026-11-23
+Manuscript branch: docs
+Scope: a separate eight-epoch comparison from fresh weights.
+
+Evidence
+--------
+
+The source is the experiment summary
+20261123-195518_four_arm_serialization_and_supervision_results.txt,
+supplied for the manuscript, together with the study author's verification
+of the saved loss configurations. The summary reports one completed
+four-arm comparison at training seed 42.
+
+All four runs record clean source revision:
+3644e95ead8265da6c06593d8382c92d8b878cb6
+
+Run directories under runs/proart/ in the experiment checkout:
+- 20261122-204852__canonical_seed42_01_competence/
+- 20261123-040046__fixed_random_seed42_01_competence/
+- 20261123-073554__resampled_seed42_01_competence/
+- 20261123-095743__grimace_seed42_01_competence/
+
+The source summary uses Artifacts.EpochSummary statistics emitted by
+successful DagKernel.complete events in dag.jsonl.zst. It excludes
+incomplete attempts and does not infer final status from pending jobs
+in the initial DAG snapshot.
+
+Training conditions and exposure
+--------------------------------
+
+Condition       Training serialization                  Next-token target
+canonical       Canonical SMILES                        Emitted token
+fixed_random    One fixed random walk per molecule      Emitted token
+resampled       New random walk per molecule and epoch  Emitted token
+grimace         Same walk policy as resampled           Full distribution
+
+Random walks choose uniformly among permissible next tokens. This is
+not uniform sampling over all complete equivalent SMILES strings.
+The first three conditions use the emitted token as a one-hot target.
+
+All conditions use eight continuous epochs from fresh weights, the
+common split-v1 partition and cohort policy, paired proton/carbon data,
+cap32 graph admission, canonical GRIMACE compatibility admission, and
+stereo-free writer settings. Each epoch contains 828,579 training
+molecules, with one sampled training view per molecule. Both conditioning
+branches see that population. Eight epochs therefore give 6,628,632
+molecule presentations, not that many distinct molecules.
+
+The common competence recipe uses Muon matrix learning rate 0.005
+and AdamW-rest learning rate 0.000075. Validation has 104,032 molecules.
+
+Loss controls
+-------------
+
+The study author verified the following in all four saved configurations,
+for both graph- and NMR-conditioned decoder branches:
+    kl: 1.0
+    off_support: 0.0
+
+The additional off-support loss term was disabled in every condition.
+For one-hot targets, target-to-prediction KL equals cross-entropy.
+Disabling the additional term does not remove the KL/CE training pressure
+to assign probability to the target tokens. Off-support diagnostics and
+their differing support definitions are separate from that disabled term;
+they are not used as evidence for the reconstruction comparison.
+
+The note establishes the same configured resampling policy for resampled
+and grimace, rather than verifying identical realized training walks.
+
+Generation endpoint
+-------------------
+
+The configured probe requests 64 validation molecules with panel seed 12345.
+Every completed run reports n_samples = 64. Each branch samples ten
+candidates per molecule with temperature = 1, top_p = 0.95, num_beams = 1,
+and max_new_tokens = 96.
+
+Recovery is at least one reference-matching structure among the ten
+sampled candidates, ignoring stereochemistry (is_match_no_stereo/top-10).
+The denominator is 64 reference molecules, not 640 generated candidates.
+The endpoint is epoch 8 for every arm; it is not selected separately
+using each arm's best generation epoch.
+
+Condition       Graph recovered / 64     NMR recovered / 64
+canonical                  6  ( 9.4%)              1  (1.6%)
+fixed_random              24  (37.5%)              2  (3.1%)
+resampled                 23  (35.9%)              3  (4.7%)
+grimace                   34  (53.1%)              2  (3.1%)
+
+The graph-conditioned difference between grimace and resampled is
+11/64 = 17.1875 percentage points, reported as 17.2 percentage points.
+
+Interpretation and remaining work
+---------------------------------
+
+This is an early-training comparison. The full-distribution condition
+has higher graph-conditioned reconstruction at the common endpoint.
+NMR-conditioned recovery is still low (1-3/64 across arms); the comparison
+does not settle the effect on NMR recovery after longer training.
+
+Only one training seed is complete. Longer matched runs, additional seeds
+and a larger fixed generation panel are needed to assess reproducibility
+and learning efficiency. Equal molecule exposure does not establish
+equal compute or a recovery threshold reached with less training.
+
+Teacher-forced validation uses random serializations, full-distribution
+targets and seed=None in every arm. It shares an evaluation policy but
+does not freeze the realized validation walks. The canonical arm is
+therefore evaluated on random routes. Training losses have differing
+target and route definitions. Neither kind of loss is the manuscript's
+primary evidence for the reconstruction result.
+
+This manuscript evidence record was checked against the supplied summary
+and the author's saved-config verification. The raw run files were not
+independently fetched and no training or generation was rerun here.
