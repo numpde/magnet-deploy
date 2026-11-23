@@ -83,6 +83,30 @@
 
 %
 
+\begin{figure}[htb]
+    \centering
+    \begin{review}{toreview}%
+        \includegraphics[width=\linewidth]{figures/nmr-hub.pdf}%
+    \end{review}%
+    \caption{%
+        \begin{review}{toreview}
+            Browser users and programmatic clients submit Jobs
+            and read records through the same client API,
+            subject to Project permissions.
+            %
+            The hub retains each Job's fixed scientific specification
+            and its execution history.
+            %
+            Provider runtimes perform the calculations
+            and use a separate provider API to discover Jobs
+            and report execution status and results.
+        \end{review}
+    }
+    \label{f:platform}
+\end{figure}
+
+%
+
 \begin{review}{protected}
     In cheminformatics,
     a molecular graph is serialized as \SMILES text~\cite{Weininger-1988-SMILES}.

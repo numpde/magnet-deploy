@@ -37,28 +37,6 @@
     and the provider boundary.
 \end{review}
 
-\begin{figure}[htb]
-    \centering
-    \begin{review}{toreview}%
-        \includegraphics[width=\linewidth]{figures/nmr-hub.pdf}%
-    \end{review}%
-    \caption{%
-        \begin{review}{toreview}
-            Browser users and programmatic clients submit Jobs
-            and read records through the same client API,
-            subject to Project permissions.
-            %
-            The hub retains each Job's fixed scientific specification
-            and its execution history.
-            %
-            Provider runtimes perform the calculations
-            and use a separate provider API to discover Jobs
-            and report execution status and results.
-        \end{review}
-    }
-    \label{f:platform}
-\end{figure}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Scientific methods}
@@ -68,20 +46,22 @@
     of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
 \end{review}
 
-Implementation sources and artifact-specific
-licence evidence are given in Appendix~\ref{app:hub}.
+\begin{review}{draft}
+    Implementation sources and artifact-specific
+    licence evidence are given in Appendix~\ref{app:hub}.
+\end{review}
 
-%
-
-NMRNet++ predicts each supplied coordinate record separately,
-without averaging over conformers~\cite{Jin-2026-LiteratureShifts}.%
-\codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
-%
-NMRPeak can interpret free-form submission text
-in addition to structured inputs~\cite{Xu-2026-CrossModalNMR}.%
-\codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
 %
 \begin{review}{draft}
+
+    NMRNet++ predicts each supplied coordinate record separately,
+    without averaging over conformers~\cite{Jin-2026-LiteratureShifts}.%
+    \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
+    %
+    NMRPeak can interpret free-form submission text
+    in addition to structured inputs~\cite{Xu-2026-CrossModalNMR}.%
+    \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
+    %
     The ChefNMR2 provider accepts a molecular formula,
     unassigned \IC chemical shifts and \IH peaks
     with shifts, integrals and multiplicities.
@@ -94,14 +74,14 @@ in addition to structured inputs~\cite{Xu-2026-CrossModalNMR}.%
     not the separate ChefNMR2-Agent reasoning system.%
     \codelink{https://github.com/numpde/chefnmr2-repro/blob/845cc66382a1f0f9d30c0d02f601e5f2b26fe7bb/README.md}%
     \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md}
+    %
+    SECS retrieves initial molecular candidates from an index
+    and refines them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
+    %
+    Its current \NMR API offering does
+    not expose every spectroscopy modality described by the original method.%
+    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 \end{review}
-%
-SECS retrieves initial molecular candidates from an index
-and refines them by a graph genetic algorithm~\cite{Mirza-2026-SECS}.
-%
-Its current \NMR API offering does
-not expose every spectroscopy modality described by the original method.%
-\codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
