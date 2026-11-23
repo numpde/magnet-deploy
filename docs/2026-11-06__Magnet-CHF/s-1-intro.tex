@@ -45,7 +45,7 @@
     \cite[3DNMR]{Han-2024-3DNMR},
     \cite[IMPRESSIONG2]{Yiu-2025-IMPRESSIONG2}.
     %
-    \TODO{select}
+    \TODO{triage}
     %
     Inference candidates can be ranked by agreement between
     predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions}.
@@ -100,21 +100,23 @@
     which is in fact software-dependent.
     %
     Instead,
-    \GRIMACE identifies all reasonable alternatives
+    \GRIMACE
+    (graph representation integrating multiple alternate chemical equivalents)
+    identifies all reasonable alternatives
     so they can be used together as a training target~\cite{Andreev-2025-NMRTransformers}.
     %
     The Rust-backed Python package \texttt{grimace-py}~\cite{RA-2026-GrimacePy}
     takes a molecule and serialization settings
-    to determine the reasonable next tokens
-    that serialize the molecule into a \SMILES string,
+    to determine the next tokens
+    that serialize the molecule into a reasonable \SMILES string,
     \emph{without} first enumerating or sampling complete strings
     (\S\ref{s:grimace}).
     %
     Each choice leaves at least one way
     to complete (or ``terminate'') the \SMILES.
     %
-    Language model supervision with \GRIMACE is akin to distillation
-    \TODO{Ref/s},
+    Language model supervision with \GRIMACE is akin to distillation%
+    ~\cite{Hinton-2014-Knowledge,LopezPaz-2016-GeneralizedDistillation},
     in that
     the next-token target in each decoding step
     is a distribution of a handful of still-valid tokens.
@@ -123,7 +125,7 @@
 %
 
 \begin{review}{protected}
-    Magnet-CHF
+    ``Magnet-CHF''
     is a model trained by applying
     \GRIMACE next-token teacher-forced supervision
     to molecular \SMILES generation
@@ -137,22 +139,53 @@
     %
     The atom inventory counts atoms by element,
     isotope and formal charge.
+    %
     For example, nitrogen atoms with formal charges 0 and +1
     are counted separately.
-    A molecular formula and net charge do not generally
-    determine this breakdown.
+    \TODO{why matters}
     %
+    A molecular formula and net charge do not generally
+    determine this breakdown,
+    but they can still be used
+    (the inventory is advisory, not a constraint).
+
+    %
+
     During training, an \NMR-conditioned branch
     and
-    a branch that reconstructs known molecules from their graphs
+    a \GNN branch that reconstructs known molecules from their graphs
     \emph{share a decoder},
     the final part of the model that autoregressively chooses
-    which token to write next.
+    the next token.
+    %
+    The join was originally inspired by JEPA \TODO{refs},
+    but we were not able to align the NMR branch latent
+    to the \GNN latent on a large training set.
     %
     Naturally,
     \NMR-conditioned generation at inference time
     uses peaks and atom inventory
     without the reference molecule.
+
+    %
+
+    We believe, but defer conclusive verification to future work,
+    that this combination of \GRIMACE-supervision and decoder-sharing
+    allows to estimate both
+    \begin{itemize}
+        \item
+        aleatoric uncertainty (stochastic model output),
+        because the model can serialize the same molecule
+        in different ways when it is confident,
+        and
+
+        \item
+        epistemic uncertainty (off-distribution samples),
+        because passing inference candidates
+        back through the \GNN branch
+        reveals whether the decoder ``recognizes'' them.
+    \end{itemize}
+
 \end{review}
 
 %
@@ -172,5 +205,5 @@
     about \SI{25.8}{\percent} of the time
     from the external NMRBank dataset~\cite{Wang-2025-NMRExtractor}
     \emph{excluding} any \NMRexp molecules
-    (\S\ref{s:results}, \S\ref{s:evaluation}).
+    (\S\ref{s:evaluation}, \S\ref{s:results}).
 \end{review}
