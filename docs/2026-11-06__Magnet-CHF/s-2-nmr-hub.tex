@@ -39,48 +39,56 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Scientific methods}
+\subsection{Currently available scientific methods}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\begin{review}{draft}
-    The hub offers scientific methods for both directions
-    of the molecule--spectrum relationship (\Tab{t:platform-analyses}).
+
+\begin{review}{protected}
+    The hub offers computational methods for
+    forward and inverse inference (\Tab{t:platform-analyses}).
+    %
+    As of this note:
+    %
+    %
+    \begin{itemize}
+        \item
+        Given a molecular formula and a dense one-dimensional \IH spectrum,
+        the SECS provider~\cite{Mirza-2026-SECS}
+        retrieves candidates from a molecular index
+        and refines them with a graph genetic algorithm.%
+        \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
+
+        \item
+        The NMRPeak provider~\cite{Xu-2026-CrossModalNMR}
+        generates candidate \SMILES strings from a molecular formula
+        and peak annotations.
+        %
+        It accepts these inputs as structured data or uses a separate
+        language model to extract them from free-form text.%
+        \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
+
+        \item
+        The ChefNMR2 provider~\cite{Xiong-2026-ChefNMR2}
+        samples atomic coordinates using \IH and \IC chemical shifts
+        together with \IH peak integrals and multiplicities, and
+        a separate routine reconstructs bonds from those coordinates.%
+        \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}%
+        \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/chem/bonds.py}
+
+        \item
+        The NMRNet++ provider~\cite{Jin-2026-LiteratureShifts}
+        predicts chemical shifts for each molecular geometry,
+        without averaging across conformers.%
+        \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
+    \end{itemize}
 \end{review}
+
+%
 
 \begin{review}{draft}
     Implementation sources and artifact-specific
     licence evidence are given in Appendix~\ref{app:hub}.
 \end{review}
 
-%
-
-\begin{review}{draft}
-    The NMRNet++ provider~\cite{Jin-2026-LiteratureShifts}
-    predicts chemical shifts for each molecular geometry,
-    without averaging across conformers.%
-    \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
-    %
-    The NMRPeak provider~\cite{Xu-2026-CrossModalNMR}
-    generates candidate \SMILES strings from a molecular formula
-    and peak annotations.
-    %
-    It accepts these inputs as structured data or uses a separate
-    language model to extract them from free-form text.%
-    \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
-    %
-    Given a molecular formula and a dense one-dimensional \IH spectrum,
-    the SECS provider~\cite{Mirza-2026-SECS}
-    retrieves candidates from a molecular index
-    and refines them with a graph genetic algorithm.%
-    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
-    %
-    The ChefNMR2 provider~\cite{Xiong-2026-ChefNMR2}
-    samples atomic coordinates using \IH and \IC chemical shifts
-    together with \IH peak integrals and multiplicities.
-    %
-    A separate routine reconstructs bonds from those coordinates.%
-    \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}%
-    \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/chem/bonds.py}
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
