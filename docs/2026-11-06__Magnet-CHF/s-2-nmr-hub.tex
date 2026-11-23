@@ -52,8 +52,16 @@
     \begin{itemize}
         \item
         \begin{review}{draft}
-            \TODO{Magnet suite}
-        \end{draft}
+            The inverse models in the Magnet suite generate candidate
+            \SMILES strings one token at a time
+            from atom counts and annotations for unassigned \NMR peaks.
+            %
+            E01 uses \IH data;
+            Magnet-CHF (E02; \S\ref{s:magnet-chf})
+            uses both \IH and \IC data.%
+            \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/inference.py}%
+            \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py}
+        \end{review}
 
         \item
         Given a molecular formula and a dense one-dimensional \IH spectrum,
