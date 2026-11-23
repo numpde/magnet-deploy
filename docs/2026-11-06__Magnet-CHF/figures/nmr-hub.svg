@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128mm" height="40.8mm" viewBox="0 0 1280 408" role="img" aria-labelledby="figure-title figure-description">
-  <title id="figure-title">NMR Hub access and scientific execution</title>
-  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The Hub applies Project permissions and records scientific requests, provider work and status, and provider outputs. Provider runtimes discover Jobs and report execution status and results through a separate provider API. They perform structure inference and NMR prediction.</desc>
+  <title id="figure-title">Molecular debugger access and scientific execution</title>
+  <desc id="figure-description">Browser and programmatic clients submit Jobs and read shared records through the client API. The hub applies Project permissions and records scientific requests, provider work and status, and provider outputs. Provider runtimes discover Jobs and report execution status and results through a separate provider API. They perform structure inference and NMR prediction.</desc>
   <defs>
     <style>
       text { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 28px; fill: #17212b; }
       .center { text-anchor: middle; }
       .heading { font-size: 32px; font-weight: bold; }
+      .platform-heading { font-size: 27px; }
       .label { font-weight: bold; }
       .detail { font-size: 26px; fill: #354352; }
       .box { fill: #fff; stroke: #536170; stroke-width: 2; }
@@ -36,9 +37,9 @@
   </g>
 
   <g id="nmr-hub">
-    <title>The Hub retains Job specifications, execution records and provider outputs</title>
+    <title>The hub retains Job specifications, execution records and provider outputs</title>
     <rect x="432" y="24" width="360" height="360" class="box hub"/>
-    <text x="612" y="68" class="heading center">NMR Hub</text>
+    <text x="612" y="68" class="heading center platform-heading">Molecular debugger</text>
     <text id="project-permissions-label" x="612" y="102" class="detail center">Project permissions</text>
     <line x1="456" y1="122" x2="768" y2="122" class="divider"/>
     <text x="612" y="166" class="label center">Jobs</text>
