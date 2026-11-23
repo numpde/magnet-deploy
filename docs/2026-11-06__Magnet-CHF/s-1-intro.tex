@@ -6,7 +6,7 @@
     %
     We present three components for this work:
     the Molecular debugger, a shared hub for molecular-analysis methods;
-    \GRIMACE, a method for teaching molecular structures to generative models;
+    \GRIMACE, a method for teaching molecular structures to language models;
     and
     Magnet-CHF,
     an \NMR-conditioned \SMILES generator
@@ -16,7 +16,7 @@
 %
 
 \begin{review}{protected}
-    Classical approaches to computational \NMR structure inference
+    Classical approaches to computational \NMR molecular \emph{inference}
     include library retrieval and structure assembly
     under explicit spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
     %
@@ -35,20 +35,26 @@
     \cite[PRISM]{Hoque-2026-PRISM}.
     %
     Another neural approach generates atomic coordinates
-    before bond assignment;
-    it requires a molecular formula
-    and is trained on experimental and simulated spectra~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
+    before bond assignment~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
     %
-    Neural forward predictors can estimate chemical shifts
-    from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts};
-    candidates can be ranked by agreement between
+    Some neural \emph{forward} predictors estimate chemical shifts
+    from 3D structures,
+    \eg,
+    \cite[NMRNet++]{Jin-2026-LiteratureShifts},
+    \cite[IMPRESSION]{Gerrard-2020-IMPRESSION},
+    \cite[3DNMR]{Han-2024-3DNMR},
+    \cite[IMPRESSIONG2]{Yiu-2025-IMPRESSIONG2}.
+    %
+    \TODO{select}
+    %
+    Inference candidates can be ranked by agreement between
     predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions}.
 \end{review}
 
 %
 
 \begin{review}{protected}
-    The Molecular debugger is intended
+    The ``Molecular debugger'' is intended
     to give people and agents
     access to such analyses through a common workspace (\S\ref{s:nmr-hub}).
     %
@@ -58,18 +64,21 @@
     or through a programmatic self-describing API.
     %
     Separately and independently implemented
-    providers perform the scientific calculations
+    analysis \emph{providers} perform the scientific calculations
     asynchronously.
     %
-    We aim to connect as many providers as possible,
-    which means porting open source code or collaborating
+    We aim to connect as many providers as possible
+    by porting open source code or collaborating
     with existing APIs,
     subject to the applicable licenses.
     %
     People and agents can be analyses providers too (or in tandem, of course).
     %
     The hub manages the work and records which method produced each result,
-    while each provider defines its scientific inputs and outputs.
+    while each provider defines the scientific inputs and outputs.
+    %
+    To facilitate data entry, an LLM converts free-form text
+    into the expected format for each method.
 \end{review}
 
 %
@@ -82,8 +91,8 @@
     and the number of possible representations grows combinatorially
     with the size of the molecule.
     %
-    A next-token target taken from one spelling records only one choice,
-    even when other tokens after the same partial string
+    The next character or token from \emph{one} spelling variant records only one choice,
+    even when other choices after the same partial string
     can lead to the same molecule.
     %
     Frequently, machine learning models are trained
@@ -104,10 +113,11 @@
     Each choice leaves at least one way
     to complete (or ``terminate'') the \SMILES.
     %
-    Supervision with \GRIMACE is akin to distillation,
+    Language model supervision with \GRIMACE is akin to distillation
+    \TODO{Ref/s},
     in that
     the next-token target in each decoding step
-    is a distribution of a handful of tokens.
+    is a distribution of a handful of still-valid tokens.
 \end{review}
 
 %
