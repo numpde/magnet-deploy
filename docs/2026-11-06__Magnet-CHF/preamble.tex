@@ -49,22 +49,21 @@
 % draft: incomplete; toreview: needs critical review; revised: changes under review.
 % verified: evidence checked; protected: no unauthorized edits; final: approved.
 \ExplSyntaxOn
-\msg_new:nnn { magnet-chf } { unknown-review-state }
-    { Unknown~review~state~'#1'.~Use~draft,~toreview,~revised,~verified,~protected,~or~final. }
-\newenvironment{review}[1]
-    {
-        \str_case:nnF {#1}
-            {
-                {draft}     { \color{DarkRed} }
-                {toreview}  { \color{DarkGreen} }
-                {revised}   { \color{DarkOrange} }
-                {verified}  { \color{RoyalBlue} }
-                {protected} { \color{DarkBlue} }
-                {final}     { \normalcolor }
-            }
-            { \msg_error:nnn { magnet-chf } { unknown-review-state } {#1} }
+\msg_new:nnn { magnet-chf } { unknown-review-state } {
+    Unknown~review~state~'#1'.~Use~draft,~toreview,~revised,~verified,~protected,~or~final.
+}
+\newenvironment{review}[1] {
+    \str_case:nnF {#1} {
+            {draft}     { \color{DarkRed} }
+            {toreview}  { \color{DarkGreen} }
+            {revised}   { \color{DarkOrange} }
+            {verified}  { \color{RoyalBlue} }
+            {protected} { \color{DarkBlue} }
+            {final}     { \normalcolor }
+    } {
+        \msg_error:nnn { magnet-chf } { unknown-review-state } {#1}
     }
-    {}
+}{ }
 \ExplSyntaxOff
 
 \usepackage{graphicx}
