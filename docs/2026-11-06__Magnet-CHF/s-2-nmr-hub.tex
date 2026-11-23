@@ -55,35 +55,32 @@
 
 \begin{review}{draft}
     The NMRNet++ provider~\cite{Jin-2026-LiteratureShifts}
-    returns chemical-shift predictions for each molecular geometry
-    separately, without averaging across conformers.%
+    predicts chemical shifts separately for each molecular geometry,
+    without averaging across conformers.%
     \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
     %
     The NMRPeak provider~\cite{Xu-2026-CrossModalNMR}
-    accepts structured inputs directly or uses a language model
-    to convert free-form submissions into model inputs.%
+    accepts structured inputs or uses a language model
+    to extract peak and formula data from free-form submissions.%
     \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
     %
-    ChefNMR2~\cite{Xiong-2026-ChefNMR2} uses a molecular formula,
-    unassigned \IC chemical shifts and \IH peaks
-    with shifts, proton integrals and multiplicities.
+    Given a molecular formula and a dense one-dimensional \IH spectrum,
+    the SECS provider~\cite{Mirza-2026-SECS}
+    retrieves candidates from a molecular index
+    and refines them with a graph genetic algorithm.%
+    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
     %
-    Its inference pipeline samples atomic coordinates,
-    reconstructs bonds and ranks structures by sampling frequency
+    ChefNMR2~\cite{Xiong-2026-ChefNMR2}, a planned addition to the hub,
+    uses \IH peak integrals and multiplicities
+    alongside \IH and \IC chemical shifts.%
+    \codelink{https://github.com/numpde/chefnmr2-repro/blob/845cc66382a1f0f9d30c0d02f601e5f2b26fe7bb/notes/001_chefnmr2_provider_plan_20261122.txt}
+    %
+    Its generative model samples atomic coordinates,
+    from which bonds are reconstructed;
+    candidate structures are then ranked by sampling frequency
     after removing stereochemistry.%
     \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}%
     \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/chem/bonds.py}
-    %
-    Integration of its generative model into the hub is planned.%
-    \codelink{https://github.com/numpde/chefnmr2-repro/blob/845cc66382a1f0f9d30c0d02f601e5f2b26fe7bb/notes/001_chefnmr2_provider_plan_20261122.txt}
-    %
-    SECS~\cite{Mirza-2026-SECS} retrieves initial candidates
-    from a molecular index and refines them
-    with a graph genetic algorithm.
-    %
-    The hub's SECS provider uses a molecular formula
-    and a dense one-dimensional \IH spectrum.%
-    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
