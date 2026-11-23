@@ -86,9 +86,10 @@ in addition to structured inputs~\cite{Xu-2026-CrossModalNMR}.%
     unassigned \IC chemical shifts and \IH peaks
     with shifts, integrals and multiplicities.
     %
-    Its generative model proposes atomic coordinates before
-    bond assignment and ranks the resulting planar structures
-    by their frequency among generated samples~\cite{Xiong-2026-ChefNMR2}.
+    Its generative model proposes atomic coordinates, assigns bonds
+    and ranks the resulting candidate structures
+    by sampling frequency, grouping structures
+    without regard to stereochemistry~\cite{Xiong-2026-ChefNMR2}.
     %
     The Hub exposes ChefNMR2's candidate structures,
     not the separate ChefNMR2-Agent reasoning system.%
