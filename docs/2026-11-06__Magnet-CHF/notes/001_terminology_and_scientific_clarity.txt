@@ -9,6 +9,18 @@ Reviewed manuscript: docs/2026-11-06__Magnet-CHF/main.tex
 Manuscript Git blob: 6b5ea306f224b00beffa82c44d21944147cfcf7a
 Status: Source-level clarification pass complete; rendered PDF qualification open.
 
+Canonical model names (2026-11-24)
+---------------------------------
+
+Use Magnet-HF for the proton-conditioned inverse model, Magnet-CHF for
+the proton-and-carbon-conditioned inverse model, and Magnet-Forward for
+the forward predictor. These are the reader-facing names throughout the
+manuscript, including ordinary appendix prose, tables, captions and figures.
+Do not append internal model codes as short names or parenthetical aliases.
+Literal code identifiers may appear only when an appendix discusses actual
+implementation code. Preserve code paths, URLs, filenames and hashes
+verbatim so technical references remain valid.
+
 Implementation progress
 -----------------------
 
