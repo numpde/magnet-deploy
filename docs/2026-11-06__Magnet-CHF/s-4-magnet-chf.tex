@@ -846,9 +846,10 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 \begin{review}{draft}
     \subsubsection{Serialization and next-token supervision}
     \label{s:results-serialization}
-    In a separate four-arm comparison, we trained models
+    In two four-arm comparisons, we trained models
     from fresh weights for eight epochs on the same
-    \num{828579} molecules using seed 42.
+    \num{828579} molecules per epoch,
+    using training seeds 42 and 43.
     %
     Three conditions used canonical \SMILES,
     one fixed random serialization per molecule,
@@ -860,18 +861,27 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
     Both decoder branches used unit-weight \KL supervision;
     the additional off-support penalty was disabled
-    in every condition.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/1939d0c76b2cc741d3ab25323573bc7418906603/docs/2026-11-06__Magnet-CHF/notes/007_four_arm_early_training_results_20261123.txt}
+    in all eight runs.
+    %
+    Source revisions, data-loading settings and GPU assignments
+    varied among the seed-43 runs.%
+    \codelink{https://github.com/numpde/magnet/blob/85a1f695d27a47fb1d1c80560a82526c2318359d/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    At epoch 8, the full-distribution condition reconstructed
-    34 of 64 validation molecules from graph input,
-    compared with 23 under resampled one-hot supervision,
-    a difference of \num{17.2} percentage points
+    At epoch 8, each random-serialization condition reconstructed
+    more validation molecules from graph input
+    than canonical training in both comparisons
     (\Tab{t:serialization-supervision}).
+    %
+    Full-distribution supervision recovered 34/64 molecules
+    at seed 42 and 18/64 at seed 43,
+    compared with 23/64 and 16/64
+    under resampled one-hot supervision.
+    %
+    Fixed random serialization led at seed 43, recovering 23/64.
     %
     Recovery required at least one matching structure
     among ten sampled candidates, ignoring stereochemistry.
@@ -881,11 +891,10 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{draft}
     \NMR-conditioned recovery remained low
-    across all four conditions (1--3 of 64 molecules).
+    across all four conditions and both seeds (1--3 of 64 molecules).
     %
-    This early comparison leaves the effect on \NMR recovery
-    after longer training open; additional seeds
-    are needed to assess reproducibility.
+    These eight-epoch comparisons leave the effect on \NMR recovery
+    after longer training open.
 \end{review}
 
 \input{tables/serialization-supervision}
@@ -912,17 +921,19 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %
 
 \begin{review}{draft}
-    The eight-epoch comparison showed an early
-    graph-reconstruction advantage for the full-distribution
-    condition (\S\ref{s:results-serialization}).
+    The ranking among random-serialization conditions differed
+    between the two eight-epoch comparisons
+    (\S\ref{s:results-serialization}).
     %
-    Does this advantage persist across seeds and with longer training?
+    Does full-distribution supervision improve graph reconstruction
+    across additional seeds under a common execution setup
+    and with longer training?
     %
-    Does full-distribution supervision reduce the exposure needed
+    Does it reduce the exposure needed
     to reach a specified \NMR-conditioned recovery rate?
     %
-    \TODO{Experiment: extend training and replicate across seeds
-    on a larger fixed generation panel.
+    \TODO{Experiment: extend training and replicate across additional seeds
+    under a common execution setup on a larger fixed generation panel.
     Compare at common molecule-exposure checkpoints
     with equal candidate budgets.
     For the resampled one-hot/full-target pair, match realized walks,

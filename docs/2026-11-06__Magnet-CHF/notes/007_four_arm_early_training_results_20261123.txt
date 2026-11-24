@@ -1,27 +1,39 @@
 007 - Four-arm serialization and supervision: early training results
 ===================================================================
 
-Evidence date: 2026-11-23
+Evidence date: 2026-11-24
 Manuscript branch: docs
-Scope: a separate eight-epoch comparison from fresh weights.
+Scope: two separate eight-epoch comparisons from fresh weights.
 
 Evidence
 --------
 
-The source is the experiment summary
+The primary source is the experiment summary
 20261123-195518_four_arm_serialization_and_supervision_results.txt,
-supplied for the manuscript, together with the study author's verification
-of the saved loss configurations. The summary reports one completed
-four-arm comparison at training seed 42.
+now reporting two completed four-arm comparisons, at training seeds
+42 and 43. This update reads the note at numpde/magnet revision
+85a1f695d27a47fb1d1c80560a82526c2318359d:
 
-All four runs record clean source revision:
+https://github.com/numpde/magnet/blob/85a1f695d27a47fb1d1c80560a82526c2318359d/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt
+
+The four seed-42 runs and canonical at seed 43 record clean revision:
 3644e95ead8265da6c06593d8382c92d8b878cb6
+
+The seed-43 fixed_random and resampled runs record clean revision:
+35e33a226c8c5281ab4d75bbbff1d923acc763d7
+
+The seed-43 grimace run records clean revision:
+f2d58756ddcb2e244f23cdffe69f2a74a84c6a17
 
 Run directories under runs/proart/ in the experiment checkout:
 - 20261122-204852__canonical_seed42_01_competence/
 - 20261123-040046__fixed_random_seed42_01_competence/
 - 20261123-073554__resampled_seed42_01_competence/
 - 20261123-095743__grimace_seed42_01_competence/
+- 20261123-114701__canonical_seed43_01_competence/
+- 20261123-163610__fixed_random_seed43_01_competence/
+- 20261123-183648__resampled_seed43_01_competence/
+- 20261123-191443__grimace_seed43_01_competence/
 
 The source summary uses Artifacts.EpochSummary statistics emitted by
 successful DagKernel.complete events in dag.jsonl.zst. It excludes
@@ -41,7 +53,7 @@ Random walks choose uniformly among permissible next tokens. This is
 not uniform sampling over all complete equivalent SMILES strings.
 The first three conditions use the emitted token as a one-hot target.
 
-All conditions use eight continuous epochs from fresh weights, the
+All eight runs use eight continuous epochs from fresh weights, the
 common split-v1 partition and cohort policy, paired proton/carbon data,
 cap32 graph admission, canonical GRIMACE compatibility admission, and
 stereo-free writer settings. Each epoch contains 828,579 training
@@ -52,31 +64,57 @@ molecule presentations, not that many distinct molecules.
 The common competence recipe uses Muon matrix learning rate 0.005
 and AdamW-rest learning rate 0.000075. Validation has 104,032 molecules.
 
+Execution differences
+---------------------
+
+The four seed-42 runs and canonical at seed 43 use RAM memoization and
+streamed batches. The other three seed-43 runs use disk memoization and
+full-epoch batch preloading, with memoize=false on preload_epoch so each
+epoch is rebuilt. The seed-43 resampled run also swaps train/validation
+GPU assignments. Thus resampled and grimace at seed 43 have different
+source revisions and train on different GPUs.
+
+The resolved configurations retain the scientific recipe and cohort policy.
+The cache, loading, device and source-revision differences remain part of
+the evidence. The manuscript does not describe all eight runs as differing
+only in supervision, or attribute the changed ranking to these execution
+differences.
+
 Loss controls
 -------------
 
-The study author verified the following in all four saved configurations,
+The experiment note reports verification in all eight saved configurations,
 for both graph- and NMR-conditioned decoder branches:
     kl: 1.0
     off_support: 0.0
 
-The additional off-support loss term was disabled in every condition.
-For one-hot targets, target-to-prediction KL equals cross-entropy.
-Disabling the additional term does not remove the KL/CE training pressure
-to assign probability to the target tokens. Off-support diagnostics and
-their differing support definitions are separate from that disabled term;
-they are not used as evidence for the reconstruction comparison.
+Both branch-level term weights are also 1.0. The additional off-support
+loss term was disabled in every condition. For one-hot targets,
+target-to-prediction KL equals cross-entropy.
 
-The note establishes the same configured resampling policy for resampled
-and grimace, rather than verifying identical realized training walks.
+Disabling the additional term does not remove the KL/CE training pressure
+to assign probability to the target tokens. The diagnostic off-support
+mass uses the supplied sparse target: the single emitted token for the
+three one-hot conditions, and the full permissible next-token set for
+the full-distribution condition. These are different support definitions,
+not a common invalid-token probability. A logged nonzero diagnostic
+does not imply a nonzero contribution from the additional penalty.
+
+The source note establishes the same configured resampling policy for
+resampled and grimace, rather than verifying identical realized walks.
 
 Generation endpoint
 -------------------
 
-The configured probe requests 64 validation molecules with panel seed 12345.
-Every completed run reports n_samples = 64. Each branch samples ten
-candidates per molecule with temperature = 1, top_p = 0.95, num_beams = 1,
-and max_new_tokens = 96.
+The probe selects a deterministic 2,048-source-row subset of the validation
+partition with subsample seed 2. After preprocessing and admission filters,
+reservoir sampling requests 64 surviving molecules with panel seed 12345.
+Every completed run reports n_samples = 64. This establishes a shared
+selection policy; identities of the realized panels have not been
+independently compared for this manuscript update.
+
+Each branch samples ten candidates per molecule with temperature = 1,
+top_p = 0.95, num_beams = 1, and max_new_tokens = 96.
 
 Recovery is at least one reference-matching structure among the ten
 sampled candidates, ignoring stereochemistry (is_match_no_stereo/top-10).
@@ -84,35 +122,48 @@ The denominator is 64 reference molecules, not 640 generated candidates.
 The endpoint is epoch 8 for every arm; it is not selected separately
 using each arm's best generation epoch.
 
-Condition       Graph recovered / 64     NMR recovered / 64
-canonical                  6  ( 9.4%)              1  (1.6%)
-fixed_random              24  (37.5%)              2  (3.1%)
-resampled                 23  (35.9%)              3  (4.7%)
-grimace                   34  (53.1%)              2  (3.1%)
+Condition       Graph / 64              NMR / 64
+                seed 42   seed 43       seed 42   seed 43
+canonical          6         7             1         2
+fixed_random      24        23             2         1
+resampled         23        16             3         2
+grimace           34        18             2         1
 
 The graph-conditioned difference between grimace and resampled is
-11/64 = 17.1875 percentage points, reported as 17.2 percentage points.
+11/64 = 17.1875 percentage points at seed 42, and 2/64 = 3.125 percentage
+points at seed 43. Relative to fixed_random, the corresponding count
+differences are +10 and -5. Results are not pooled across training seeds.
 
 Interpretation and remaining work
 ---------------------------------
 
-This is an early-training comparison. The full-distribution condition
-has higher graph-conditioned reconstruction at the common endpoint.
-NMR-conditioned recovery is still low (1-3/64 across arms); the comparison
-does not settle the effect on NMR recovery after longer training.
+All three random-serialization conditions reconstruct more molecules
+from graph input than canonical training at the common epoch-8 endpoint
+in both comparisons. Full-distribution supervision exceeds resampled
+one-hot supervision by 11 and two recovered molecules, respectively.
+The highest graph-reconstruction count among random-serialization
+conditions changes from full distribution at seed 42 to fixed random
+at seed 43. These two comparisons do not establish a stable ranking
+among random-serialization conditions.
 
-Only one training seed is complete. Longer matched runs, additional seeds
-and a larger fixed generation panel are needed to assess reproducibility
+NMR-conditioned recovery remains low (1-3/64 across all eight runs).
+These are early-training results; they do not establish an NMR recovery
+benefit from resampling or full-distribution supervision, or settle the
+effect after longer training.
+
+Longer runs, additional seeds under a common execution setup and a larger,
+explicitly fixed generation panel are needed to assess reproducibility
 and learning efficiency. Equal molecule exposure does not establish
 equal compute or a recovery threshold reached with less training.
 
 Teacher-forced validation uses random serializations, full-distribution
-targets and seed=None in every arm. It shares an evaluation policy but
-does not freeze the realized validation walks. The canonical arm is
-therefore evaluated on random routes. Training losses have differing
-target and route definitions. Neither kind of loss is the manuscript's
-primary evidence for the reconstruction result.
+targets and seed=None in every arm. Its evaluation rule is shared;
+realized validation walks are not frozen. The canonical arm is evaluated
+on random routes, rather than matched canonical routes. Training losses,
+separately, have differing target and route definitions. Neither kind of
+loss is the manuscript's primary evidence for the reconstruction result.
 
-This manuscript evidence record was checked against the supplied summary
-and the author's saved-config verification. The raw run files were not
-independently fetched and no training or generation was rerun here.
+This manuscript evidence record was checked against the pinned primary
+summary, which reports checks of all saved configurations and epoch
+statistics. The raw run artifacts were not independently fetched and
+no training or generation was rerun for this update.

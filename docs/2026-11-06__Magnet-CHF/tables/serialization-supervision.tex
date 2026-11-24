@@ -6,38 +6,39 @@
     \captionsetup{singlelinecheck=false}
     \begin{review}{draft}
         \begin{tabular}{@{}
-            >{\raggedright\arraybackslash}p{0.32\linewidth}
-            >{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
-            >{\raggedleft\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
-            >{\raggedleft\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
+            >{\raggedright\arraybackslash}p{0.30\linewidth}
+            >{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
             @{}}
             \toprule
             \emph{Training serialization} &
             \emph{Next-token target} &
-            \shortstack[r]{\emph{Graph}\\\emph{reconstruction}} &
-            \shortstack[r]{\emph{NMR}\\\emph{recovery}} \\
+            \multicolumn{2}{c}{\shortstack{\emph{Graph}\\\emph{reconstruction}}} &
+            \multicolumn{2}{c}{\shortstack{\emph{NMR}\\\emph{recovery}}} \\
+            \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+            & & \emph{Seed 42} & \emph{Seed 43} &
+            \emph{Seed 42} & \emph{Seed 43} \\
             \midrule
-            Canonical & One-hot &
-            6/64 (\SI{9.4}{\percent}) & 1/64 (\SI{1.6}{\percent}) \\
+            Canonical & One-hot & 6 & 7 & 1 & 2 \\
             \addlinespace[3pt]
-            Fixed random & One-hot &
-            24/64 (\SI{37.5}{\percent}) & 2/64 (\SI{3.1}{\percent}) \\
+            Fixed random & One-hot & 24 & 23 & 2 & 1 \\
             \addlinespace[3pt]
-            Resampled each epoch & One-hot &
-            23/64 (\SI{35.9}{\percent}) & 3/64 (\SI{4.7}{\percent}) \\
+            Resampled each epoch & One-hot & 23 & 16 & 3 & 2 \\
             \addlinespace[3pt]
-            Resampled each epoch & Full distribution &
-            34/64 (\SI{53.1}{\percent}) & 2/64 (\SI{3.1}{\percent}) \\
+            Resampled each epoch & Full distribution & 34 & 18 & 2 & 1 \\
             \bottomrule
         \end{tabular}
     \end{review}
     \caption{%
         \begin{review}{draft}
             Molecular recovery after eight epochs from fresh weights
-            (training seed 42).
-            Entries count validation molecules with at least one
-            matching structure among ten sampled candidates,
-            ignoring stereochemistry.
+            at training seeds 42 and 43.
+            Each entry counts recovered molecules out of 64.
+            Recovery requires at least one matching structure
+            among ten sampled candidates, ignoring stereochemistry.
             %
             The graph branch receives the reference connectivity;
             the \NMR branch receives peaks and an atom inventory.
