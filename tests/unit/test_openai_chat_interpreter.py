@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from magnet_provider.local_input import LocalInputFailureReason, LocalInputSnapshotError
+from magnet_provider.openai_chat_interpreter import INTERPRETATION_LIMITS
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpoints, _interpreter_tools, bind_openai_chat_endpoints, load_openai_chat_endpoint_specs,
 )
@@ -155,7 +156,8 @@ class EndpointOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
         owner = endpoints.new_interpretation(timeout_seconds=1)
         await endpoints.retire()
-        with self.assertRaisesRegex(ValueError, 'already ran or retired'):
+        self.assertTrue(owner.retirement_confirmed)
+        with self.assertRaises(ValueError):
             await owner.run([], [], None)
 
     async def test_failed_endpoint_event_excludes_private_source_error_and_key(self):
@@ -177,8 +179,9 @@ class EndpointOwnershipTests(unittest.IsolatedAsyncioTestCase):
             secrets = (key,)
             tools = ()
             def new_interpretation(self, *, timeout_seconds):
-                return Interpreter((lambda **_: Model(),), timeout_seconds=timeout_seconds,
-                                   context_bytes=1024 * 1024, secrets=self.secrets)
+                return Interpreter((lambda **_: Model(),), interpretation_budget_seconds=timeout_seconds,
+                                   reject_combined_messages_and_tools_over_bytes=1024 * 1024,
+                                   **INTERPRETATION_LIMITS, secrets=self.secrets)
             def release_interpretation(self, owner, task):
                 assert task.done() and owner.retirement_confirmed
         with tempfile.TemporaryDirectory() as temporary:

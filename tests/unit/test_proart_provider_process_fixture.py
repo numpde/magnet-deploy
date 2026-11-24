@@ -15,13 +15,13 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from provider_core.attempt_request import complete_body
+from provider_core.adapters.nmr.v1.attempt_request import complete_body
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from provider_core.attempt_request import progress_body
-from provider_core.attempt_request import start_body
+from provider_core.adapters.nmr.v1.attempt_request import progress_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.provider_process import _read_configured_hello_offerings
-from provider_core.hello import hello_body
+from provider_core.adapters.nmr.v1.hello import hello_body
 from magnet_provider_products.proart import PRODUCT
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v2 import parse_e01_binding_config_v2
 from magnet_provider_bindings.e_02_ch_nmrexp.binding_config_v2 import parse_binding_config_v2 as parse_e02

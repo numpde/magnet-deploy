@@ -15,10 +15,10 @@ from provider_core.api import ProviderAPI
 from provider_core.controller import AttemptController, ControllerFailed
 from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
 from provider_core.execution import AttemptExecutor
-from provider_core.job_feed import DiscoveredJob
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA, RESPONSE_SCHEMA, VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA, RESPONSE_SCHEMA, VerifiedJobInput
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits, LiveCapacityFull
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpResponse
 
 from magnet_provider.analysis_contract import AnalysisFailurePolicy, AnalysisFailureRule, RunAuthority
@@ -412,7 +412,7 @@ class LiveAttemptControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_intake_full_then_lost_ack_retries_identical_handoff(self):
         from provider_core.api_config import ApiPublicationMaterial
         from provider_core.attempt_record import TerminalOperation
-        from provider_core.attempt_request import fail_body
+        from provider_core.adapters.nmr.v1.attempt_request import fail_body
         from provider_core.delivery_handoff import DeliveryHandoff
         from provider_core.delivery_store import DeliveryOutcome, DeliveryQueue, QueueLimits
         from provider_core.shared_delivery_client import SharedDeliveryClient

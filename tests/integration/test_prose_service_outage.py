@@ -23,9 +23,9 @@ from provider_core.api import ProviderAPI
 from provider_core.api_config import https_trust
 from provider_core.chat import ChatEndpointSpec
 from provider_core.delivery_client import DeliveryClient, DeliveryEndpoint
-from provider_core.job_input import INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_input import INPUT_SCHEMA
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 
 from magnet_provider.analysis_contract import AnalysisFailed, AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity

@@ -39,10 +39,12 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID, ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from provider_core.attempt_request import progress_body, start_body, read_complete_body, read_fail_body
+from provider_core.adapters.nmr.v1.attempt_request import progress_body, start_body
+from provider_core.validation.upstream.nmr.v1.attempt_request import read_complete_body, read_fail_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
-from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
-from provider_core.hello import AnalysisOffering, hello_body
+from provider_core.validation.upstream.nmr.v1.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
+from provider_core.adapters.nmr.v1.hello import hello_body
 from magnet_provider_bindings.g_01_nmr_forward.binding import IMPLEMENTATION
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.g_01_nmr_forward.processor import RESULT_SCHEMA_ID

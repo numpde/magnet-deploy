@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 
 from dataclasses import fields
 from datetime import UTC, datetime
@@ -26,7 +26,7 @@ from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import (
     is_attempt_progress_condition_code,
 )
-from provider_core.job_input import VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 

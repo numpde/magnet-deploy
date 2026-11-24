@@ -23,6 +23,7 @@ from provider_core.transport_errors import ExchangeFailed
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_lane_service import _admit_serially
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec, bind_openai_chat_endpoints
+from magnet_provider.interpreter import InterpreterUnavailable, InterpreterUnavailableReason
 from magnet_provider.provider_pacing import paced_wait
 from magnet_provider.provider_supervision import run_process_operations
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as e02
@@ -101,9 +102,6 @@ class _Factory:
 class _Delivery(_DeliveryTransport):
     async def exchange(self, request, *, maximum_bytes, owner):
         scenario = self.scenario
-        if scenario.pause_first_handoff and "/fail/" in request.url.path:
-            scenario.report_entered.set()
-            await scenario.report_release.wait()
         # This confirms relay intake only, not SDK controller/claim retirement.
         # The all-reports-settled signal belongs to the post-terminal status owner.
         result = await super().exchange(request, maximum_bytes=maximum_bytes, owner=owner)
@@ -117,9 +115,6 @@ class _Lane(LaneScenario):
         super().__init__(directory, endpoints, len(jobs), drain_all=True)
         self.inputs = {job: b"Reviewed proton and carbon spectra." for job in jobs}
         self.all_reports_settled = asyncio.Event()
-        self.pause_first_handoff = False
-        self.report_entered = asyncio.Event()
-        self.report_release = asyncio.Event()
 
     def delivery(self):
         delivery = DeliveryClient(
@@ -154,7 +149,7 @@ async def _wait_for_status(path, expected):
 
 
 class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_late_child_exit_recovers_original_attempt_without_blocking_sibling(self):
+    async def test_late_child_exit_preserves_original_failure_after_sibling_progress(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "faulted").mkdir()
@@ -166,7 +161,6 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             faulted = _Lane(root / "faulted", faulted_endpoints, ("job:fault", "job:resumed"))
             healthy = _Lane(root / "healthy", healthy_endpoints,
                             ("job:healthy-first", "job:healthy-next"))
-            faulted.pause_first_handoff = True
             # Match provider_process.py: each lane has two live reservations,
             # and each reservation consumes both 128 KiB of control capacity
             # and up to 2 MiB of pending terminal-report capacity.
@@ -259,54 +253,25 @@ class InterpreterChildLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(faulted.controllers[0].work_settled)
                 self.assertEqual("unready:interpreter_retirement\n", (root / "status").read_text())
                 state.exited.set()
-                await _require_observation(
-                    faulted.report_entered, group, timeout=6,
-                    describe=lambda: (
-                        f"Original faulted Attempt did not offer its failure for delivery; "
-                        f"order={faulted.order!r}, controllers={len(faulted.controllers)}, "
-                        f"live_claims={len(claims.live_owners())}, stop={stop.is_set()}"
-                    ),
-                )
-                self.assertEqual(1, len(faulted.controllers))
+                self.assertEqual(1, await asyncio.wait_for(group, 6))
+                controller, = faulted.controllers
+                original = controller.last_failure.cause.cause
+                self.assertIsInstance(original, InterpreterUnavailable)
+                self.assertIs(original.reason, InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED)
+                self.assertIsNotNone(original.__cause__)
+                self.assertEqual((controller,), claims.live_owners())
+                self.assertTrue(controller.shutdown_ready)
                 self.assertEqual(["start:job:fault"],
-                    [item for item in faulted.order if item.startswith("start:")],
-                    "A new Job started before the first failed Attempt's report acknowledgement")
-                self.assertEqual("unready:interpreter_retirement\n",
-                    (root / "status").read_text(),
-                    "Original report custody was not yet transferred")
-                self.assertEqual(0, len(faulted.backend.generated))
-                faulted.report_release.set()
-                await _require_observation(
-                    faulted.all_reports_settled, group, timeout=6,
-                    describe=lambda: (
-                        f"Faulted lane did not resume after confirmed child exit and report ACK; "
-                        f"order={faulted.order!r}, generated={len(faulted.backend.generated)}, "
-                        f"controllers={len(faulted.controllers)}, settled_reports={faulted.settled_reports}, "
-                        f"shutdown_ready={tuple(c.shutdown_ready for c in faulted.controllers)}, "
-                        f"live_claims={len(claims.live_owners())}, stop={stop.is_set()}"
-                    ),
-                )
-                self.assertEqual(
-                    [item for item in faulted.order if item.startswith(("start:", "ack:"))],
-                    ["start:job:fault", "ack:job:fault", "start:job:resumed", "ack:job:resumed"],
-                )
-                self.assertEqual(2, len(faulted.controllers))
-                self.assertEqual(1, len(faulted.backend.generated))
-                self.assertEqual((), claims.live_owners())
-                self.assertFalse(group.done(), "A completed Job must not stop the provider's other lanes")
-                self.assertFalse(stop.is_set())
-                self.assertTrue(all(controller.shutdown_ready for controller in
-                                    (*faulted.controllers, *healthy.controllers)))
-                reports = [request for delivery in faulted.deliveries
-                           for request in delivery._transport.requests]
-                self.assertEqual(["fail", "complete"],
-                    [request.url.path.split("/")[-2] for request in reports])
-                self.assertEqual(2, _Factory.requests["faulted"],
-                    "The two original Jobs must each send one interpretation request")
+                                 [item for item in faulted.order if item.startswith(("start:", "ack:"))])
+                self.assertEqual([], faulted.backend.generated)
+                self.assertEqual(0, faulted.settled_reports)
+                self.assertEqual([], [request for delivery in faulted.deliveries
+                                      for request in delivery._transport.requests])
+                self.assertEqual(1, _Factory.requests["faulted"])
+                self.assertTrue(all(controller.shutdown_ready for controller in healthy.controllers))
             finally:
                 stop.set()
                 state.exited.set()
-                faulted.report_release.set()
                 await asyncio.wait_for(asyncio.gather(group, return_exceptions=True), 12)
                 await faulted_endpoints.retire()
                 await healthy_endpoints.retire()

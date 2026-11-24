@@ -95,7 +95,8 @@ from magnet_provider.provider_process import (
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.chat import ChatFailed
-from provider_core.hello import AnalysisOffering, HelloAccepted
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering, HelloAccepted
+from provider_core.validation.upstream.nmr.v1.credential import CredentialRejected
 from provider_core.transport import HttpResponse, HttpTransport
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
@@ -110,9 +111,7 @@ from magnet_provider.provider_product import (
 from magnet_provider.provider_status import ProviderStatusBoard
 from magnet_provider.provider_supervision import run_process_operations
 from magnet_provider_products.default import PRODUCT
-from provider_core.credential import (
-    ProviderCredential,
-)
+from provider_core.validation.upstream.nmr.v1.credential import ProviderCredential
 from magnet_provider.signing_identity import ProviderSigningIdentity
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
@@ -190,9 +189,9 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
         loop = asyncio.get_running_loop()
         with patch("magnet_provider.provider_process._load_signing_credential", return_value=(_signing_credential(), b"credential")), patch(
             "provider_core.api_config.HttpTransport", wraps=HttpTransport,
-        ) as transport, patch("magnet_provider.provider_process.ProviderAPI", wraps=ProviderAPI) as api, patch(
+        ) as transport, patch("provider_core.provider_clients.ProviderAPI", wraps=ProviderAPI) as api, patch(
             "magnet_provider.provider_process.run_with_shutdown_drain", new=AsyncMock(return_value=0),
-        ), patch.object(AnalysisLaneService, "prepare"), patch.object(loop, "add_signal_handler"), patch.object(loop, "remove_signal_handler"):
+        ), patch.object(AnalysisLaneService, "prepare"), _signal_registration():
             result = await _run_provider(PRODUCT, self.config_path, maximum_shutdown_drain_seconds=330)
 
         self.assertEqual(result, 0)
@@ -205,7 +204,7 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
 
     async def test_outbox_receives_original_startup_credential_and_ca_after_files_change(self):
         from provider_core.attempt_record import TerminalOperation
-        from provider_core.attempt_request import fail_body
+        from provider_core.adapters.nmr.v1.attempt_request import fail_body
         from provider_core.delivery_store import DeliveryOutcome, DeliveryQueue, QueueLimits
         from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliverySocket
 
@@ -256,7 +255,7 @@ class ProviderProxyConfigurationTests(_ProviderProcessTestCase):
             try:
                 with patch("magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH", credential_path), patch.object(
                     AnalysisLaneService, "prepare",
-                ), patch.object(loop, "add_signal_handler"), patch.object(loop, "remove_signal_handler"), patch(
+                ), _signal_registration(), patch(
                     "magnet_provider.provider_process.run_with_shutdown_drain", side_effect=submit_after_replacement,
                 ), patch("magnet_provider.provider_process._read_regular_file", wraps=_read_regular_file) as reads:
                     self.assertEqual(await _run_provider(PRODUCT, config_path, maximum_shutdown_drain_seconds=330), 0)
@@ -427,7 +426,7 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                 ), patch("magnet_provider.provider_process._prepare_api_settings"), patch(
                     "magnet_provider.analysis_lane_service._load_failure_policy", return_value=_FIXTURE_FAILURE_POLICY,
                 ), patch("magnet_provider.provider_process.ProviderLifetime") as lifetime, patch(
-                    "magnet_provider.provider_process.ProviderAPI",
+                    "provider_core.provider_clients.ProviderAPI",
                 ) as api, patch("magnet_provider.provider_process._publish_provider_hello") as hello:
                     with self.assertRaises(ScientificRetryPolicyError):
                         await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
@@ -446,10 +445,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
         async def run(*_arguments, **_options):
             loop = asyncio.get_running_loop()
             with _startup_patches(events, spec), patch.object(AnalysisLaneService, "prepare"), patch(
-                "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
-            ), patch("magnet_provider.provider_process.run_with_shutdown_drain", return_value=0), patch.object(
-                loop, "add_signal_handler",
-            ), patch.object(loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove")):
+                "provider_core.provider_clients.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
+            ), patch("magnet_provider.provider_process.run_with_shutdown_drain", return_value=0), _signal_registration(events=events):
                 with patch("magnet_provider.provider_process.asyncio.sleep", side_effect=_yield_cleanup_retry):
                     return await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
 
@@ -500,10 +497,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
         async def run(*_arguments, **_options):
             loop = asyncio.get_running_loop()
             with _startup_patches(events, spec), patch.object(AnalysisLaneService, "prepare"), patch(
-                "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
-            ), patch.object(AnalysisLaneService, "run", park_lane), patch.object(
-                loop, "add_signal_handler",
-            ), patch.object(loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove")):
+                "provider_core.provider_clients.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
+            ), patch.object(AnalysisLaneService, "run", park_lane), _signal_registration(events=events):
                 return await _run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330)
 
         with patch("magnet_provider.provider_process._run_provider", side_effect=run), patch(
@@ -542,7 +537,8 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                 _level, fields = _logged_event(logs.records[0])
                 self.assertEqual(fields["error.stage"], "signing_credential")
                 self.assertIn("signing credential", fields["error.detail"])
-                self.assertIn("PEM", fields["error.detail"])
+                self.assertIn("private_key_pkcs8_pem", fields["error.detail"])
+                self.assertIn("decode", fields["error.detail"])
                 self.assertNotIn(marker, "\n".join(logs.output))
                 self.assertNotIn(temporary, "\n".join(logs.output))
 
@@ -1405,8 +1401,10 @@ class ProviderStartupInputTests(_ProviderProcessTestCase):
                     credential_ref="credential:run-magnet-pa-a-ed25519",
                 )
             )
-            with self.assertRaisesRegex(ValueError, "do not match"):
+            with self.assertRaises(CredentialRejected) as rejected:
                 _load_signing_credential(path)
+            self.assertIn("derived_public_key_sha256", str(rejected.exception))
+            self.assertIn("issued_public_key_sha256", str(rejected.exception))
 
 
 class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
@@ -1432,13 +1430,11 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
                 outcome = AsyncMock(side_effect=interruption) if when == "before_cleanup" else AsyncMock(return_value=0)
                 loop = asyncio.get_running_loop()
                 with _startup_patches(events, _process_plan(drain_timeout=330).lanes[0]), patch.object(AnalysisLaneService, "prepare"), patch(
-                    "magnet_provider.provider_process.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
+                    "provider_core.provider_clients.ProviderAPI", side_effect=_process_api_factory(events, hello=api),
                 ), patch("magnet_provider.provider_process.run_with_shutdown_drain", outcome), patch(
                     "magnet_provider.provider_process.ProviderEventLogging.load",
                     return_value=Mock(emit=Mock(side_effect=OSError(5, "private-reporting-marker"))),
-                ), patch.object(loop, "add_signal_handler"), patch.object(
-                    loop, "remove_signal_handler", side_effect=lambda _signal: events.append("signal_remove"),
-                ), patch("magnet_provider.provider_process.asyncio.sleep", side_effect=_yield_cleanup_retry):
+                ), _signal_registration(events=events), patch("magnet_provider.provider_process.asyncio.sleep", side_effect=_yield_cleanup_retry):
                     task = asyncio.create_task(_run_provider(_product(), Path("/unused"), maximum_shutdown_drain_seconds=330))
                     await asyncio.wait_for(retiring.wait(), 1)
                     if when == "during_cleanup":
@@ -1549,9 +1545,7 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
                     _load_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
                     _construct_run_authority=Mock(return_value=_fixture_authority(spec.implementation)),
                     paced_wait=pace,
-                ), patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, value: statuses.append(value)), patch.object(
-                    loop, "add_signal_handler", side_effect=lambda _signal, callback: signals.append(callback)
-                ), patch.object(loop, "remove_signal_handler"), self.assertLogs("magnet_provider", logging.INFO) as logs:
+                ), patch("magnet_provider.provider_status._replace_status", side_effect=lambda _path, value: statuses.append(value)), _signal_registration(callbacks=signals), self.assertLogs("magnet_provider", logging.INFO) as logs:
                     operation = asyncio.create_task(_run_provider(_product(spec.implementation), Path("/unused"),
                         maximum_shutdown_drain_seconds=330))
                     try:
@@ -1968,32 +1962,19 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
 
     async def test_partial_signal_registration_is_unwound(self) -> None:
         primary = RuntimeError("private signal registration failure")
-        events: list[str] = []
-        loop = asyncio.get_running_loop()
-
-        def remove_handler(_handled_signal: signal.Signals) -> bool:
-            events.append("signal_remove")
-            return True
-
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
             return_value=(_process_plan(drain_timeout=330), _signing_credential(), b"credential"),
-        ), patch.object(AnalysisLaneService, "prepare"), patch.object(
-            loop, "add_signal_handler", side_effect=(None, primary),
-        ), patch.object(
-            loop, "remove_signal_handler", side_effect=remove_handler,
-        ) as remove_signal, patch(
-            "magnet_provider.provider_process.ProviderAPI",
-        ) as construct:
+        ), patch.object(AnalysisLaneService, "prepare"), patch(
+            "provider_core.process_signals.signal.signal", side_effect=(signal.SIG_DFL, primary, None),
+        ) as handlers, patch("provider_core.provider_clients.ProviderAPI") as construct:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
                     _product(), Path("/unused"), maximum_shutdown_drain_seconds=330,
                 )
-
         self.assertIs(raised.exception, primary)
-        remove_signal.assert_called_once_with(signal.SIGINT)
+        self.assertEqual(handlers.call_args, call(signal.SIGINT, signal.SIG_DFL))
         construct.assert_not_called()
-        self.assertEqual(events, ["signal_remove"])
 
 
 class ProviderLaneServiceCompositionTests(_ProviderProcessTestCase):
@@ -2095,6 +2076,18 @@ def _hello_failure(status, code=None):
         response=HttpResponse(status, (), b""))
     failure.problem_code = code
     return failure
+
+
+def _signal_registration(*, events=None, callbacks=None):
+    """Observe SDK handler ownership without modifying the test runner's signals."""
+    def install(number, handler):
+        if callable(handler):
+            if callbacks is not None:
+                callbacks.append(lambda: handler(number, None))
+        elif events is not None:
+            events.append("signal_remove")
+        return signal.SIG_DFL
+    return patch("provider_core.process_signals.signal.signal", side_effect=install)
 
 
 def _mock_hello_api(outcomes):
@@ -2430,8 +2423,7 @@ async def _run_with_implementation(
         tempfile.TemporaryDirectory() as outbox_parent,
         _startup_patches(events, spec),
         _implementation_process_patches(admit, events, implementation),
-        patch.object(loop, "add_signal_handler"),
-        patch.object(loop, "remove_signal_handler"),
+        _signal_registration(),
     ):
         return await _run_provider(
             _product(implementation),
@@ -2501,6 +2493,8 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
         stack.enter_context(
             patch("magnet_provider.provider_status._replace_status")
         )
+        if "ProviderAPI" in process:
+            stack.enter_context(patch("provider_core.provider_clients.ProviderAPI", process["ProviderAPI"]))
         if process:
             stack.enter_context(
                 patch.multiple("magnet_provider.provider_process", **process)

@@ -9,7 +9,7 @@ from __future__ import annotations
 from magnet_provider_bindings.e_01_jvae_nmrexp import processor as tool_owner
 from magnet_provider.openai_chat_interpreter import _interpreter_tools
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 
 from provider_core.result_verbosity import ResultVerbosity
 
@@ -27,9 +27,9 @@ from magnet_provider.analysis_contract import RunAuthority
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from provider_core.analysis import AnalysisFailure, AnalysisSuccess
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
-from provider_core.attempt_request import start_body
-from provider_core.attempt_response import AttemptAdmission
-from provider_core.attempt_request import complete_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
+from provider_core.adapters.nmr.v1.attempt_request import complete_body
 from base64 import b64decode
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
@@ -42,7 +42,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
     RUNNER_SOCKET_PATH,
 )
 from provider_core.interpreter import Interpreter
-from provider_core.job_input import VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import POLICY_PATH, parse_e01_analysis_failure_policy
 
 

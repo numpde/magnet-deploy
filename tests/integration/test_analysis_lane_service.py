@@ -93,10 +93,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
 from magnet_provider.analysis_runtime import AnalysisRuntimeOwner, PreparedRuntimeActivation
 
 
-from provider_core.job_feed import DiscoveredJob
-from provider_core.job_feed import JobPage
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob
+from provider_core.validation.upstream.nmr.v1.job_feed import JobPage
 from provider_core.api import ApiFailure, ProviderAPI
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpResponse
 
 
@@ -118,7 +118,7 @@ def _live_service_unavailable_response():
     }))
 
 
-from provider_core.job_input import FeedInputFacts
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts
 
 
 from magnet_provider.local_input import (
@@ -146,9 +146,7 @@ from magnet_provider.provider_status import (
 )
 
 
-from provider_core.credential import (
-    ProviderCredential,
-)
+from provider_core.validation.upstream.nmr.v1.credential import ProviderCredential
 
 
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity

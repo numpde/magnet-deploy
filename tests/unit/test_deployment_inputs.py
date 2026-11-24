@@ -23,7 +23,8 @@ from magnet_provider.deployment_inputs import (
 )
 from magnet_provider_products.default import PRODUCT
 import magnet_provider.deployment_inputs as deployment_inputs
-from provider_core.credential import parse_provider_credential
+from provider_core.api_config import MAX_CREDENTIAL_BYTES
+from provider_core.validation.upstream.nmr.v1.credential import parse_provider_credential
 
 
 def _credential(provider_ref="provider:selected"):
@@ -126,9 +127,12 @@ class DeploymentInputsTests(unittest.TestCase):
     def test_nonprivate_credential_and_symlink_refuse_before_output(self):
         credential = self.grants / 'private/credential.json'
         credential.chmod(0o644)
-        with self.assertRaisesRegex(ProviderInputFreezeRefused, '0400 or 0600'):
+        with self.assertRaises(ProviderInputFreezeRefused) as caught:
             self.freeze()
         self.assert_no_outputs()
+        self.assertIn("0o644", str(caught.exception))
+        self.assertIn("0o400", str(caught.exception))
+        self.assertIn("0o600", str(caught.exception))
         credential.unlink()
         credential.symlink_to(self.api)
         with self.assertRaises(ProviderInputFreezeRefused):
@@ -171,7 +175,8 @@ class DeploymentInputsTests(unittest.TestCase):
         with patch.object(deployment_inputs, 'freeze_provider_inputs', side_effect=freeze_with_grants), redirect_stderr(error):
             status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle)])
         self.assertEqual(2, status)
-        self.assertIn('PEM', error.getvalue())
+        self.assertIn('private_key_pkcs8_pem', error.getvalue())
+        self.assertIn('decode', error.getvalue())
         self.assertNotIn('PRIVATE_KEY_MARKER', error.getvalue())
         self.assertNotIn(str(self.root), error.getvalue())
         self.assert_no_outputs()
@@ -179,7 +184,7 @@ class DeploymentInputsTests(unittest.TestCase):
     def test_private_identity_and_socket_fields_cannot_be_injected_into_policy(self):
         policy = tomllib.loads(self.policy.read_text())
         api = self.api_document['api']
-        credential = parse_provider_credential(self.credential)
+        credential = parse_provider_credential(self.credential, maximum_bytes=MAX_CREDENTIAL_BYTES)
         grants = SharedGrants('fixture-delivery', 65531)
         for field in ('server_a', 'signing_identity', 'schema_id'):
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):

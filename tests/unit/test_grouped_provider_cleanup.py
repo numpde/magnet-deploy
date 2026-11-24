@@ -158,7 +158,7 @@ class GroupedProviderCleanupTests(unittest.IsolatedAsyncioTestCase):
                 patch('magnet_provider.provider_process.ProviderEventLogging.load', return_value=Mock()), \
                 patch('magnet_provider.provider_process.asyncio.sleep', new=hold_retry):
             task = asyncio.create_task(_finish_provider_lifetime(
-                lifetime, claims, (), None, Mock(), (), {}, {},
+                lifetime, claims, (), None, {}, {},
             ))
             waiter = asyncio.create_task(sleeping.wait())
             try:

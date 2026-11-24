@@ -1,6 +1,7 @@
 """Author in-process endpoint ports with real product tools and no external I/O."""
 import json
 
+from magnet_provider.openai_chat_interpreter import INTERPRETATION_LIMITS
 from magnet_provider.openai_chat_interpreter import _interpreter_tools
 
 
@@ -49,8 +50,10 @@ def authored_endpoints(configuration_id, model, complete, *, tool_owner):
         def new_interpretation(self, *, timeout_seconds):
             endpoint = SimpleNamespace(identity=context.identity, complete=send,
                                        retire=context.retire, retirement_confirmed=True)
-            return Interpreter((lambda **grant: endpoint,), timeout_seconds=timeout_seconds,
-                               context_bytes=1024 * 1024, secrets=())
+            return Interpreter((lambda **grant: endpoint,), interpretation_budget_seconds=timeout_seconds,
+                               reject_combined_messages_and_tools_over_bytes=1024 * 1024,
+                               **INTERPRETATION_LIMITS,
+                               secrets=())
 
         def release_interpretation(self, owner, run_task):
             assert run_task.done() and owner.retirement_confirmed

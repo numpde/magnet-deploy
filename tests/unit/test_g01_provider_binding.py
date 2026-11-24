@@ -22,8 +22,9 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
 )
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
-from provider_core.attempt_request import fail_body
-from provider_core.hello import AnalysisOffering, hello_body
+from provider_core.adapters.nmr.v1.attempt_request import fail_body
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
+from provider_core.adapters.nmr.v1.hello import hello_body
 from provider_core.chat import ChatEndpointSpec
 from magnet_provider.text_provenance import ProviderDiagnosticText
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpointSpec

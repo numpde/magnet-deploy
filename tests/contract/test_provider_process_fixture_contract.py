@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from provider_core.job_feed import JobPage, jobs_query, read_jobs_page
+from provider_core.validation.upstream.nmr.v1.job_feed import JobPage, read_jobs_page
+from provider_core.adapters.nmr.v1.discovery import jobs_query
 
 _FIXTURE_PATH = Path(
     "/reviewed-root/products/default/provider/proof/"

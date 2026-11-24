@@ -11,7 +11,8 @@ import tomllib
 
 import tomli_w
 from provider_core.api_config import ApiConfigurationRejected, require_api_fields
-from provider_core.credential import MAX_CREDENTIAL_BYTES, CredentialRejected, ProviderCredential, parse_provider_credential
+from provider_core.api_config import MAX_CREDENTIAL_BYTES
+from provider_core.validation.upstream.nmr.v1.credential import CredentialRejected, ProviderCredential, parse_provider_credential
 from provider_core.diagnostics import failure_evidence
 from provider_core.shared_grants import SharedGrants
 from provider_core.startup_file import StartupFileRejected, read_startup_file
@@ -30,7 +31,7 @@ class ProviderInputFreezeRefused(RuntimeError):
 
 def _read_input(path, maximum_bytes, label, *, secret=False):
     try:
-        return read_startup_file(path, maximum_bytes=maximum_bytes, label=label, secret=secret)
+        return read_startup_file(path, maximum_bytes=maximum_bytes, secret=secret)
     except StartupFileRejected as cause:
         raise ProviderInputFreezeRefused(f"Cannot freeze {label}: {cause}") from cause
 
@@ -132,7 +133,7 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
         input_root / Path(api["credential_file"]).relative_to("/"), MAX_CREDENTIAL_BYTES,
         "the selected API signing credential", secret=True,
     )
-    credential = parse_provider_credential(credential_bytes)
+    credential = parse_provider_credential(credential_bytes, maximum_bytes=MAX_CREDENTIAL_BYTES)
     policy = runtime_policy_bytes(_read_input(policy_path, 65536, "provider policy"), api, credential, grants)
     product.configure(policy)
     composition = json.dumps(delivery_compose(grants, runtime_bundle, has_ca="ca_file" in api)).encode() + b"\n"

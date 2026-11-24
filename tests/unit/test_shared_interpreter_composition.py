@@ -12,6 +12,7 @@ from provider_core.interpreter import Interpreter
 from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider import interpreter
 from magnet_provider.interpreter import InterpreterRetirementError, InterpreterUnavailable, InterpreterUnavailableReason, interpret
+from magnet_provider.openai_chat_interpreter import INTERPRETATION_LIMITS
 from magnet_provider.openai_chat_interpreter import _interpreter_tools
 from magnet_provider.runner_session import NativeWorkerExited
 from magnet_provider.text_provenance import UserProvidedText
@@ -48,7 +49,10 @@ class _Endpoints:
 
     def new_interpretation(self, *, timeout_seconds):
         factories = tuple((lambda model: lambda **grant: model)(model) for model in self.models)
-        self.owner = Interpreter(factories, timeout_seconds=timeout_seconds, context_bytes=1024 * 1024, secrets=self.secrets)
+        self.owner = Interpreter(factories, interpretation_budget_seconds=timeout_seconds,
+                                 reject_combined_messages_and_tools_over_bytes=1024 * 1024,
+                                 **INTERPRETATION_LIMITS,
+                                 secrets=self.secrets)
         return self.owner
 
     def release_interpretation(self, owner, task):

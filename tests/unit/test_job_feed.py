@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import unittest
 
-from provider_core.job_feed import DiscoveredJob, JobPage
-from provider_core.job_input import FeedInputFacts
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob, JobPage
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts
 from magnet_provider.job_feed import (
     JobFeedError, JobFeedExhausted, JobFeedPageBudgetReached, traverse_job_feed,
 )

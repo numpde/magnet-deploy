@@ -19,10 +19,10 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
-from provider_core.attempt_request import complete_body, fail_body
+from provider_core.adapters.nmr.v1.attempt_request import complete_body, fail_body
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from provider_core.attempt_request import progress_body
-from provider_core.attempt_request import start_body
+from provider_core.adapters.nmr.v1.attempt_request import progress_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.text_provenance import ProviderDiagnosticText
 

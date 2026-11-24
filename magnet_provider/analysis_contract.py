@@ -18,7 +18,7 @@ from magnet_provider.attempt_outcome import (
 from magnet_provider.attempt_progress import (
     is_attempt_progress_condition_code,
 )
-from provider_core.job_input import VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from provider_core.analysis import AnalysisOutcomeUnresolved, AnalysisSession
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.text_provenance import (

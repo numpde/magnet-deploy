@@ -1,7 +1,7 @@
 """Project scientific policy examples through synthetic shared socket grants."""
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from provider_core.credential import ProviderCredential
+from provider_core.validation.upstream.nmr.v1.credential import ProviderCredential
 from provider_core.shared_grants import SharedGrants
 
 from magnet_provider.deployment_inputs import runtime_policy_bytes

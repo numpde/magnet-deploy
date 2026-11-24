@@ -9,7 +9,7 @@ import re
 from typing import TypeAlias
 
 from provider_core.api import ProviderAPI
-from provider_core.job_feed import DiscoveredJob
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob
 from magnet_provider.run_generation import RunGenerationIdentity, run_generation_admits
 
 

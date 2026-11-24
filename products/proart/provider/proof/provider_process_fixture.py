@@ -33,7 +33,8 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from provider_core.attempt_request import progress_body, start_body, read_complete_body
+from provider_core.adapters.nmr.v1.attempt_request import progress_body, start_body
+from provider_core.validation.upstream.nmr.v1.attempt_request import read_complete_body
 from magnet_provider.canonical_json import (
     canonical_json_bytes,
 )
@@ -42,8 +43,9 @@ from magnet_provider_bindings.e_02_ch_nmrexp.processor import InterpretationCapa
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import encode_model_input as encode_e01
 from magnet_runner_contracts.runner_e_02_ch_nmrexp.session import encode_model_input as encode_e02
 from magnet_runner_contracts.runner_g_01_nmr_forward import session as g01_session
-from provider_core.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
-from provider_core.hello import AnalysisOffering, hello_body
+from provider_core.validation.upstream.nmr.v1.job_input import RESPONSE_SCHEMA, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
+from provider_core.adapters.nmr.v1.hello import hello_body
 from magnet_provider_products.proart import PRODUCT
 
 

@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import re
 import tomllib
+from types import MappingProxyType
 from typing import Never
 from provider_core.api_config import https_trust
 from provider_core.chat import ChatEndpointSpec
@@ -34,6 +35,15 @@ _RETIREMENT_SECONDS = 5
 _REQUIRED_CONFIG_FIELDS = {"url", "key_file", "model"}
 _OPTIONAL_CONFIG_FIELDS = {"reasoning_effort", "ca_file"}
 _REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+# Keep Magnet's interpretation bounds when upgrading from the SDK's former policy.
+INTERPRETATION_LIMITS = MappingProxyType({
+    "end_model_visit_after_turns": 12,
+    "end_model_visit_after_rejections": 3,
+    "total_http_attempts_per_turn": 2,
+    "connection_timeout_seconds": 10,
+    "retain_history_up_to_bytes": 1024 * 1024,
+    "retain_history_up_to_records": 48,
+})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -78,8 +88,9 @@ class OpenAIChatEndpoints:
             raise RuntimeError("Cannot start interpretation: the analysis runtime is stopping.")
 
         owner = Interpreter(self._prose_services,
-                            timeout_seconds=timeout_seconds,
-                            context_bytes=min(service.context_bytes for service in self._prose_services),
+                            interpretation_budget_seconds=timeout_seconds,
+                            reject_combined_messages_and_tools_over_bytes=min(service.context_bytes for service in self._prose_services),
+                            **INTERPRETATION_LIMITS,
                             secrets=self.secrets)
         self._interpretations.add(owner)
         return owner

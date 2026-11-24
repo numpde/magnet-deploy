@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-import signal
 
 from provider_core.api import ProviderAPI
 from provider_core.task_boundary import contain_task_exit
@@ -262,25 +261,3 @@ async def _close_analysis_runtimes(
             )
         raise cancellation
     return tuple(resource_failures)
-
-
-def remove_signal_handlers(
-    loop: asyncio.AbstractEventLoop,
-    handlers: tuple[signal.Signals, ...],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: dict[CleanupFailureKey, BaseException],
-    diagnostics: dict[CleanupFailureKey, Exception],
-) -> None:
-    """Remove handlers after the process owner confirms resource settlement."""
-    for handled_signal in reversed(handlers):
-        try:
-            loop.remove_signal_handler(handled_signal)
-        except Exception as error:
-            report_cleanup_failure(
-                failures,
-                cause=error,
-                diagnostics=diagnostics,
-                event_logging=event_logging,
-                operation="signal_handler_remove",
-            )

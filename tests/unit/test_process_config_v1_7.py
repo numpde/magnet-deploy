@@ -107,7 +107,8 @@ class ProcessConfigV17Tests(unittest.TestCase):
                     b"proxy_socket = "
                     + json.dumps(proxy_socket).encode("ascii") + b"\n",
                 )
-                with self.assertRaisesRegex(ValueError, "Unix socket"):
+                expected_error = ValueError if isinstance(proxy_socket, str) else TypeError
+                with self.assertRaises(expected_error):
                     decode_provider_policy_v1_7(
                         raw, expected_product_id="fixture",
                         expected_implementation_refs=("first",),

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import signal
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -11,7 +10,6 @@ from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_cleanup import (
     close_server_and_services,
     join_cleanup_task,
-    remove_signal_handlers,
     report_cleanup_failure,
 )
 
@@ -286,43 +284,6 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retained, [(first_failure,), (later_failure,), ()])
         self.assertIs(failures[("first", "intake_api", "intake_api_retire")], first_failure)
         self.assertIs(diagnostics[("first", "intake_api", "intake_api_retire_event")], sink_failure)
-        event_logging.emit.assert_called_once()
-
-    def test_signal_removal_failure_does_not_strand_later_handlers(self) -> None:
-        events: list[signal.Signals] = []
-        loop = Mock()
-        failure = RuntimeError("private signal failure")
-        def remove(handled: signal.Signals) -> None:
-            events.append(handled)
-            if handled is signal.SIGTERM:
-                raise failure
-        loop.remove_signal_handler.side_effect = remove
-        event_logging = _event_logging()
-        failures = {}
-        diagnostics = {}
-        remove_signal_handlers(
-            loop, (signal.SIGINT, signal.SIGTERM), event_logging=event_logging, failures=failures, diagnostics=diagnostics,
-        )
-        self.assertEqual(set(failures), {(None, None, "signal_handler_remove")})
-        self.assertIs(failures[(None, None, "signal_handler_remove")], failure)
-        self.assertEqual(events, [signal.SIGTERM, signal.SIGINT])
-        event_logging.emit.assert_called_once_with(CleanupFailed(operation="signal_handler_remove"))
-
-    def test_signal_and_event_failures_are_retained_independently(self) -> None:
-        first_failure = OSError(5, "private first signal failure")
-        later_failure = OSError(13, "private later signal failure")
-        sink_failure = RuntimeError("private signal reporting failure")
-        loop = Mock(remove_signal_handler=Mock(side_effect=(first_failure, later_failure)))
-        event_logging = _event_logging()
-        event_logging.emit.side_effect = sink_failure
-        failures, diagnostics = {}, {}
-        remove_signal_handlers(
-            loop, (signal.SIGINT, signal.SIGTERM), event_logging=event_logging,
-            failures=failures, diagnostics=diagnostics,
-        )
-        self.assertIs(failures[(None, None, "signal_handler_remove")], first_failure)
-        self.assertIs(diagnostics[(None, None, "signal_handler_remove_event")], sink_failure)
-        self.assertEqual(loop.remove_signal_handler.call_count, 2)
         event_logging.emit.assert_called_once()
 
     async def test_cancelled_runtime_cleanup_joins_peers_and_preserves_independent_failures(self) -> None:

@@ -17,7 +17,7 @@ from __future__ import annotations
 from magnet_provider_bindings.g_01_nmr_forward import processor as tool_owner
 from magnet_provider.openai_chat_interpreter import _interpreter_tools
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 
 import asyncio
 from datetime import UTC, datetime
@@ -32,15 +32,15 @@ from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy, ClassifiedAnalysisFailure, RunAuthority,
 )
-from provider_core.attempt_request import fail_body
+from provider_core.adapters.nmr.v1.attempt_request import fail_body
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from provider_core.analysis import AnalysisFailure, AnalysisSuccess
 from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
-from provider_core.attempt_request import start_body
-from provider_core.attempt_response import AttemptAdmission
+from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes, parse_canonical_json_bytes
 from magnet_provider.failure_message import MAX_FAILURE_MESSAGE_CHARS
-from provider_core.job_input import VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from provider_core.interpreter import Interpreter
 from magnet_provider.runner_session import RunnerTerminalOutcome
 from magnet_provider.text_provenance import ProviderDiagnosticText

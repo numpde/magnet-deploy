@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from provider_core.analysis import AnalysisFailure, AnalysisSuccess, PreparedAnalysis
 from provider_core.attempt_record import AcknowledgedAttempt, LocalExecutionPhase, RecoveryScope, StartPending
-from provider_core.attempt_request import start_body
-from provider_core.attempt_response import AttemptAdmission
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA, VerifiedJobInput
+from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA, VerifiedJobInput
 from provider_core.result_verbosity import ResultVerbosity
 
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput

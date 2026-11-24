@@ -12,7 +12,7 @@ from enum import StrEnum
 
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.attempt_record import AcknowledgedAttempt, RecoveryScope, StartPending
-from provider_core.attempt_request import start_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
 from provider_core.controller import (
     ActiveStartReplayHeld, AttemptController, ControllerFailed, LiveStartPolicy, StartDeferred,
 )
@@ -21,7 +21,7 @@ from provider_core.execution import (
     AttemptExecutor, ConditionRecovery, ExecutionFailed, ExecutionStopped,
     ObservationGapExpired, ObservationRecovery,
 )
-from provider_core.job_feed import DiscoveredJob
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob
 from provider_core.ownership import AttemptClaims, LiveCapacityFull
 from provider_core.producer_checkpoint import DeliveryAcceptedCheckpoint, checkpoint_acknowledgement
 from provider_core.task_boundary import contain_task_exit

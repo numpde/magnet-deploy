@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from provider_core.controller import AttemptController, ControllerFailed
-from provider_core.job_feed import DiscoveredJob, JobPage
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob, JobPage
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 
 from magnet_provider.analysis_lane_service import _admit_serially

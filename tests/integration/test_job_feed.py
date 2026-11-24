@@ -7,11 +7,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from provider_core.job_feed import DiscoveredJob
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob
 from magnet_provider.job_feed import JobFeedExhausted, traverse_job_feed
-from provider_core.job_input import FeedInputFacts
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts
 from provider_core.api import ProviderAPI
-from provider_core.signing import SigningIdentity
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.transport import HttpResponse
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 

@@ -19,7 +19,7 @@ from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from provider_core.result_verbosity import ResultVerbosity
 from provider_core.chat import ChatEndpointFactory
 from provider_core.chat_errors import ChatFailed
-from provider_core.interpreter import Interpreter, MODEL_TURNS, ModelReportedInterpretationProblem
+from provider_core.interpreter import Interpreter, ModelReportedInterpretationProblem
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.interpreter import (
     InterpretationCapability,
@@ -28,6 +28,7 @@ from magnet_provider.interpreter import (
     _ReportedInputProblem,
     interpret,
 )
+from magnet_provider.openai_chat_interpreter import INTERPRETATION_LIMITS
 from magnet_provider.openai_chat_interpreter import (
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
@@ -417,7 +418,7 @@ def _load_variant(
     max_turns = expect["max_turns"]
     if (
         type(max_turns) is not int
-        or not 1 <= max_turns <= MODEL_TURNS
+        or not 1 <= max_turns <= INTERPRETATION_LIMITS["end_model_visit_after_turns"]
     ):
         raise ValueError("invalid case turn limit")
     forbidden = _text_list(
@@ -668,8 +669,9 @@ async def _observe(
         def new_interpretation(self, *, timeout_seconds):
             def factory(**grants):
                 return observed_call.bind(endpoint.factory(**grants))
-            owner = Interpreter((factory,), timeout_seconds=timeout_seconds,
-                                context_bytes=endpoint.factory.context_bytes, secrets=self.secrets)
+            owner = Interpreter((factory,), interpretation_budget_seconds=timeout_seconds,
+                                reject_combined_messages_and_tools_over_bytes=endpoint.factory.context_bytes,
+                                **INTERPRETATION_LIMITS, secrets=self.secrets)
             owners.add(owner)
             return owner
         def release_interpretation(self, owner, run_task):

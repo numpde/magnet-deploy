@@ -95,7 +95,7 @@ class ProviderLifetimeTests(unittest.IsolatedAsyncioTestCase):
         return asyncio.create_task(_finish_provider_lifetime(
             self.original, self.scenario.claims,
             ((self.service, self.scenario.intake),), None,
-            asyncio.get_running_loop(), (), {}, {},
+            {}, {},
         ))
 
     async def test_original_pending_ack_keeps_process_guard_until_ack_and_resource_cleanup(self):

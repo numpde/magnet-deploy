@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 from interpreter_endpoint_fixture import authored_endpoints
 from magnet_provider_bindings.e_02_ch_nmrexp import processor as tool_owner
 
@@ -27,7 +27,7 @@ from magnet_provider.analysis_contract import (
     AnalysisUnavailable,
     ClassifiedAnalysisFailure,
 )
-from provider_core.attempt_request import fail_body
+from provider_core.adapters.nmr.v1.attempt_request import fail_body
 from magnet_provider.interpreter import (
     InterpretationResult,
     InterpreterProtocolError,
@@ -35,7 +35,7 @@ from magnet_provider.interpreter import (
     InterpreterUnavailableReason,
 )
 from magnet_provider.text_provenance import ProviderDiagnosticText
-from provider_core.job_input import VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
 )

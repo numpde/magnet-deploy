@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from provider_core.api import ApiFailure, ProviderAPI
-from provider_core.job_feed import DiscoveredJob
+from provider_core.validation.upstream.nmr.v1.job_feed import DiscoveredJob
 
 import magnet_provider.analysis_lane_hold as _lane_hold
 import magnet_provider.analysis_processor_readiness as _processor_readiness
@@ -52,7 +52,7 @@ from magnet_provider.provider_status import (
     require_analysis_lane_status_board,
 )
 from magnet_provider.run_generation import RunGenerationIdentity
-from provider_core.credential import ProviderCredential
+from provider_core.validation.upstream.nmr.v1.credential import ProviderCredential
 
 
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024

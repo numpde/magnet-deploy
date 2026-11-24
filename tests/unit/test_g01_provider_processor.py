@@ -26,7 +26,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from provider_core.analysis import AnalysisFailure, AnalysisSuccess
-from provider_core.attempt_request import start_body
+from provider_core.adapters.nmr.v1.attempt_request import start_body
 from magnet_provider.analysis_contract import AnalysisOutcomeUnresolved
 from test_g01_embedded_live_sessions import _admission, _authority
 from magnet_provider_bindings.g_01_nmr_forward.analysis_failure_policy import POLICY_PATH, parse_analysis_failure_policy

@@ -3,7 +3,7 @@
 from enum import Enum
 from typing import TypeGuard
 
-from provider_core.attempt_request import progress_body
+from provider_core.adapters.nmr.v1.attempt_request import progress_body
 
 
 def is_attempt_progress_condition_code(value: object) -> TypeGuard[str]:
@@ -13,7 +13,7 @@ def is_attempt_progress_condition_code(value: object) -> TypeGuard[str]:
         return False
     try:
         progress_body("preparing", value)
-    except ValueError:
+    except (TypeError, ValueError):
         return False
     return True
 

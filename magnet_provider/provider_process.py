@@ -14,7 +14,6 @@ import logging
 import math
 from pathlib import Path
 import re
-import signal
 import sys
 
 
@@ -22,14 +21,16 @@ from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from provider_core.lifetime import ProviderLifetime
 from provider_core.controller import ControllerFailed
 from provider_core.execution import AttemptExecutor, ExecutionFailed, ExecutionRefused, ExecutionStopped, ObservationGapExpired
-from provider_core.shared_delivery_client import SharedDeliveryClient
+from provider_core.provider_clients import ProviderClients
+from provider_core.process_signals import termination_signals
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import core_failure_diagnostic
 from provider_core.api import ApiFailure, ProviderAPI
 from provider_core.task_boundary import contain_task_exit
 from provider_core.api_config import ApiPublicationMaterial, ApiSettings, HttpsSettings, https_settings
-from provider_core.signing import SigningIdentity
-from provider_core.hello import AnalysisOffering, hello_body
+from provider_core.adapters.nmr.v1.signing import SigningIdentity
+from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
+from provider_core.adapters.nmr.v1.hello import hello_body
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity, ScientificRetryPolicyError
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
@@ -48,7 +49,6 @@ from magnet_provider.provider_event_logging import (
 from magnet_provider.provider_cleanup import (
     CleanupFailureKey,
     close_server_and_services,
-    remove_signal_handlers,
     join_cleanup_task,
 )
 
@@ -76,11 +76,8 @@ from magnet_provider.provider_supervision import (
     run_process_operations,
     run_with_shutdown_drain,
 )
-from provider_core.credential import (
-    MAX_CREDENTIAL_BYTES,
-    ProviderCredential,
-    parse_provider_credential,
-)
+from provider_core.api_config import MAX_CREDENTIAL_BYTES
+from provider_core.validation.upstream.nmr.v1.credential import ProviderCredential, parse_provider_credential
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 PROVIDER_CONFIG_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
@@ -262,15 +259,11 @@ async def _run_provider(
     for service in services:
         service.prepare(credential)
     delivery = configured.shared.delivery
-    def new_attempt_api():
-        return ProviderAPI(
-            api_settings.identity, api_settings.http.new_transport(),
-            expected_topology=api_settings.expected_topology,
-        )
-
-    def new_delivery_client():
-        return SharedDeliveryClient(delivery.endpoint, publication, exchange_seconds=delivery.exchange_seconds,
-                                    retirement_seconds=delivery.retirement_seconds)
+    clients = ProviderClients(
+        api_settings, publication, delivery.endpoint,
+        delivery_exchange_seconds=delivery.exchange_seconds,
+        delivery_retirement_seconds=delivery.retirement_seconds,
+    )
 
     maximum_attempts = 2 * len(configured.lanes)
     claims = AttemptClaims.live(limits=LiveAttemptLimits(
@@ -290,8 +283,6 @@ async def _run_provider(
         ),
         stop_event,
     )
-    loop = asyncio.get_running_loop()
-    installed_signal_handlers: list[signal.Signals] = []
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup failure is recorded once and publication is attempted once.
     cleanup_failures: dict[CleanupFailureKey, BaseException] = {}
@@ -299,126 +290,121 @@ async def _run_provider(
     cancellation: asyncio.CancelledError | None = None
     forced_shutdown = asyncio.Event()
 
-    try:
-        lifetime.open()
-        for handled_signal in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(handled_signal, stop_event.set)
-            installed_signal_handlers.append(handled_signal)
-        hello_api = ProviderAPI(
-            api_settings.identity, api_settings.http.new_transport(),
-            expected_topology=api_settings.expected_topology,
-        )
-        for service in services:
-            intake_api = new_attempt_api()
-            lane_resources.append((service, intake_api))
-        operations = (
-            (
-                "provider-lifecycle",
-                partial(
-                    _run_provider_lifecycle,
-                    configured=configured,
-                    credential=credential,
-                    lane_resources=tuple(lane_resources),
-                    status_board=status_board,
-                    forced_shutdown=forced_shutdown,
-                    new_attempt_api=new_attempt_api,
-                    new_delivery_client=new_delivery_client,
-                    claims=claims,
+    with termination_signals(stop_event.set):
+        try:
+            lifetime.open()
+            hello_api = clients.new_api()
+            for service in services:
+                intake_api = clients.new_api()
+                lane_resources.append((service, intake_api))
+            operations = (
+                (
+                    "provider-lifecycle",
+                    partial(
+                        _run_provider_lifecycle,
+                        configured=configured,
+                        credential=credential,
+                        lane_resources=tuple(lane_resources),
+                        status_board=status_board,
+                        forced_shutdown=forced_shutdown,
+                        new_attempt_api=clients.new_api,
+                        new_delivery_client=clients.new_delivery,
+                        claims=claims,
+                    ),
                 ),
-            ),
-            (
-                "hello",
-                partial(
-                    _publish_provider_hello,
-                    configured=configured,
-                    provider_ref=credential.provider_ref,
-                    hello_api=hello_api,
-                    stop_event=stop_event,
-                    status_board=status_board,
+                (
+                    "hello",
+                    partial(
+                        _publish_provider_hello,
+                        configured=configured,
+                        provider_ref=credential.provider_ref,
+                        hello_api=hello_api,
+                        stop_event=stop_event,
+                        status_board=status_board,
+                    ),
                 ),
-            ),
-        )
+            )
 
-        async def force_close() -> None:
-            forced_shutdown.set()
-            # Forced interruption is its own cleanup campaign. A fresh snapshot
-            # may differ from the later final-cleanup policy without splitting
-            # the related failures reported within either campaign.
-            event_logging = ProviderEventLogging.load()
-            cleanup = asyncio.create_task(
-                contain_task_exit(close_server_and_services,
-                    tuple(lane_resources),
-                    event_logging=event_logging,
-                    failures=cleanup_failures,
-                    diagnostics=cleanup_diagnostics,
-                    interrupt_runtime=True,
-                    hello_api=hello_api,
+            async def force_close() -> None:
+                forced_shutdown.set()
+                # Forced interruption is its own cleanup campaign. A fresh snapshot
+                # may differ from the later final-cleanup policy without splitting
+                # the related failures reported within either campaign.
+                event_logging = ProviderEventLogging.load()
+                cleanup = asyncio.create_task(
+                    contain_task_exit(close_server_and_services,
+                        tuple(lane_resources),
+                        event_logging=event_logging,
+                        failures=cleanup_failures,
+                        diagnostics=cleanup_diagnostics,
+                        interrupt_runtime=True,
+                        hello_api=hello_api,
+                    ),
+                    name="provider-forced-cleanup",
+                )
+                try:
+                    await join_cleanup_task(cleanup)
+                finally:
+                    if not cleanup.cancelled() and cleanup.exception() is None:
+                        cleanup.result()
+
+            try:
+                exit_code = await run_with_shutdown_drain(
+                    partial(
+                        run_process_operations,
+                        operations=operations,
+                        stop_event=stop_event,
+                    ),
+                    pace=paced_wait,
+                    task_name="provider-operations",
+                    status_board=status_board,
+                    shutdown_drain_timeout=(
+                        configured.shared.shutdown_drain_timeout_seconds
+                    ),
+                    force_close=force_close,
+                )
+            except ProcessOperationFailed:
+                exit_code = 1
+        except asyncio.CancelledError as error:
+            cancellation = error
+            raise
+        finally:
+            # Repeated signals remain idempotent stop requests. External task
+            # cancellation waits for owned cleanup. Normal deployment commands do
+            # not force this supervisor to exit while that cleanup remains pending.
+            finalizer = asyncio.create_task(
+                contain_task_exit(_finish_provider_lifetime,
+                    lifetime, claims, tuple(lane_resources), hello_api,
+                    cleanup_failures, cleanup_diagnostics,
                 ),
-                name="provider-forced-cleanup",
+                name="provider-final-cleanup",
             )
             try:
-                await join_cleanup_task(cleanup)
-            finally:
-                if not cleanup.cancelled() and cleanup.exception() is None:
-                    cleanup.result()
-
-        try:
-            exit_code = await run_with_shutdown_drain(
-                partial(
-                    run_process_operations,
-                    operations=operations,
-                    stop_event=stop_event,
-                ),
-                pace=paced_wait,
-                task_name="provider-operations",
-                status_board=status_board,
-                shutdown_drain_timeout=(
-                    configured.shared.shutdown_drain_timeout_seconds
-                ),
-                force_close=force_close,
-            )
-        except ProcessOperationFailed:
-            exit_code = 1
-    except asyncio.CancelledError as error:
-        cancellation = error
-        raise
-    finally:
-        # Repeated signals remain idempotent stop requests. External task
-        # cancellation waits for owned cleanup. Normal deployment commands do
-        # not force this supervisor to exit while that cleanup remains pending.
-        finalizer = asyncio.create_task(
-            contain_task_exit(_finish_provider_lifetime,
-                lifetime, claims, tuple(lane_resources), hello_api, loop,
-                tuple(installed_signal_handlers), cleanup_failures, cleanup_diagnostics,
-            ),
-            name="provider-final-cleanup",
-        )
-        try:
-            await join_cleanup_task(finalizer)
-        except asyncio.CancelledError as error:
+                await join_cleanup_task(finalizer)
+            except asyncio.CancelledError as error:
+                if cancellation is None:
+                    cancellation = error
+            retained = finalizer.result()
             if cancellation is None:
-                cancellation = error
-        retained = finalizer.result()
-        if cancellation is None:
-            cancellation = next((failure for failure in retained
-                                 if isinstance(failure, asyncio.CancelledError)), None)
-        independent = [failure for failure in retained if failure is not cancellation]
-        if cancellation is not None and cancellation.__cause__ is not None:
-            cause = cancellation.__cause__
-            if all(cause is not failure for failure in independent):
-                independent.insert(0, cause)
-        if independent:
-            failure = independent[0] if len(independent) == 1 else BaseExceptionGroup(
-                "Provider cleanup retained independent resource or diagnostic failures.", independent,
-            )
+                cancellation = next((failure for failure in retained
+                                     if isinstance(failure, asyncio.CancelledError)), None)
+            independent = [failure for failure in retained if failure is not cancellation]
+            if cancellation is not None and cancellation.__cause__ is not None:
+                cause = cancellation.__cause__
+                if all(cause is not failure for failure in independent):
+                    independent.insert(0, cause)
+            if independent:
+                failure = independent[0] if len(independent) == 1 else BaseExceptionGroup(
+                    "Provider cleanup retained independent resource or diagnostic failures.", independent,
+                )
+                if cancellation is not None:
+                    raise cancellation from failure
+                raise failure
             if cancellation is not None:
-                raise cancellation from failure
-            raise failure
-        if cancellation is not None:
-            raise cancellation
-    if cleanup_failures:
-        return 1
-    return exit_code
+                raise cancellation
+        if cleanup_failures:
+            return 1
+        return exit_code
 
 
 def _owned_attempts(claims, lane_resources):
@@ -463,7 +449,7 @@ async def _settle_attempts(claims, lane_resources, failures):
 
 
 async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
-                                    loop, installed_signal_handlers, cleanup_failures, cleanup_diagnostics):
+                                    cleanup_failures, cleanup_diagnostics):
     """Keep the lifetime until original work and terminal duties permit exit.
 
     First failures survive later successful retirement. They affect the outward
@@ -484,8 +470,6 @@ async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
                 unexpected_cleanup = error
             resource_failures = (error,)
         if owners_ready and not resource_failures:
-            remove_signal_handlers(loop, installed_signal_handlers, event_logging=logging,
-                                   failures=cleanup_failures, diagnostics=cleanup_diagnostics)
             lifetime.close()
             retained = []
             observed = (*owner_failures.values(), *cleanup_failures.values(), *cleanup_diagnostics.values())
@@ -694,9 +678,9 @@ def _load_server_https_settings(config: ProviderSharedPolicy) -> tuple[HttpsSett
 
     ca_bytes = None
 
-    def read_file(path, *, maximum_bytes, label):
+    def read_file(path, *, maximum_bytes):
         nonlocal ca_bytes
-        ca_bytes = _read_regular_file(Path(path), maximum_bytes=maximum_bytes, purpose=label)
+        ca_bytes = _read_regular_file(Path(path), maximum_bytes=maximum_bytes, purpose="Server A TLS")
         return ca_bytes
 
     try:
@@ -737,7 +721,7 @@ def _load_signing_credential(path: Path) -> tuple[ProviderCredential, bytes]:
         maximum_bytes=MAX_CREDENTIAL_BYTES,
         purpose="provider signing credential",
     )
-    return parse_provider_credential(raw), raw
+    return parse_provider_credential(raw, maximum_bytes=MAX_CREDENTIAL_BYTES), raw
 
 
 def _read_regular_file(

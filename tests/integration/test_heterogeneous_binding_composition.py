@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
+from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA
 from provider_core.analysis import AnalysisSession, AnalysisSuccess, PreparedAnalysis
 from provider_core.attempt_record import (
     AcknowledgedAttempt, ProtectedEvidence, RecoveryScope, StartPending,
     acknowledge_start,
 )
-from provider_core.attempt_request import start_body
-from provider_core.attempt_response import AttemptAdmission
+from provider_core.adapters.nmr.v1.attempt_request import start_body
+from provider_core.validation.upstream.nmr.v1.attempt_response import AttemptAdmission
 
 from provider_core.delivery_client import DeliveryEndpoint
 
@@ -44,7 +44,7 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
 )
-from provider_core.job_input import VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -59,7 +59,7 @@ from magnet_provider.provider_product import (
 from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider.signing_identity import ProviderSigningIdentity
-from provider_core.credential import ProviderCredential
+from provider_core.validation.upstream.nmr.v1.credential import ProviderCredential
 from magnet_provider_bindings.embedded_fixture.binding import (
     EMBEDDED_FIXTURE_IMPLEMENTATION,
 )
