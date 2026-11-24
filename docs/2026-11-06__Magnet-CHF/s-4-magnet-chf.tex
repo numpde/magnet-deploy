@@ -893,8 +893,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \NMR-conditioned recovery remained low
     across all four conditions and both seeds (1--3 of 64 molecules).
     %
-    These eight-epoch comparisons leave the effect on \NMR recovery
-    after longer training open.
+    These eight-epoch comparisons leave open
+    how the conditions affect \NMR recovery after longer training.
 \end{review}
 
 \input{tables/serialization-supervision}
@@ -926,10 +926,11 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     (\S\ref{s:results-serialization}).
     %
     Does full-distribution supervision improve graph reconstruction
+    relative to resampled one-hot supervision
     across additional seeds under a common execution setup
     and with longer training?
     %
-    Does it reduce the exposure needed
+    Does it require fewer presentations of the training molecules
     to reach a specified \NMR-conditioned recovery rate?
     %
     \TODO{Experiment: extend training and replicate across additional seeds
