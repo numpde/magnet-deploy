@@ -19,13 +19,14 @@ import sys
 
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
 from provider_core.attempt_shutdown import drain_attempts
+from provider_core.hello_publisher import HelloPublisher
 from provider_core.lifetime import ProviderLifetime
 from provider_core.controller import ControllerFailed
 from provider_core.provider_clients import ProviderClients
 from provider_core.process_signals import termination_signals
 import magnet_provider.provider_events as _events
 from magnet_provider.diagnostic_text import core_failure_diagnostic
-from provider_core.api import ApiFailure, ProviderAPI
+from provider_core.api import ProviderAPI
 from provider_core.task_boundary import contain_task_exit
 from provider_core.api_config import ApiPublicationMaterial, ApiSettings, HttpsSettings, https_settings
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
@@ -139,60 +140,69 @@ async def _publish_provider_hello(
     if not isinstance(stop_event, asyncio.Event):
         raise TypeError("provider hello stop event is invalid")
     interval = configured.shared.hello_publication_interval_seconds
+
+    def retry(failure):
+        nonlocal interval
+        if failure.status == 404 and failure.problem_code == "resource_not_found":
+            status_board.set_hello_rejected(True)
+            interval = min(interval, _HELLO_REJECTION_RETRY_MAX_SECONDS)
+            ProviderEventLogging.load().emit(_events.ProviderHelloRejected(
+                analysis_kind_refs=tuple(
+                    lane.implementation.identity.analysis_kind_ref
+                    for lane in configured.lanes
+                ),
+                retry_interval_seconds=str(interval),
+                minimum_delay_seconds=(None if failure.retry_after_seconds is None
+                                       else str(failure.retry_after_seconds)),
+                detail=core_failure_diagnostic(failure),
+                description=(
+                    "Cannot publish the complete provider announcement: the API "
+                    "returned resource_not_found. Analysis lanes continue using "
+                    "their independent feed and Attempt authorization. The "
+                    "complete configured announcement will be retried."
+                ),
+            ))
+        elif hello_api.can_refresh_hello(failure):
+            ProviderEventLogging.load().emit(_events.ProviderHelloUnavailable(
+                detail=core_failure_diagnostic(failure),
+            ))
+        else:
+            raise failure
+        return interval
+
+    def published(accepted):
+        nonlocal interval
+        status_board.set_hello_rejected(False)
+        interval = configured.shared.hello_publication_interval_seconds
+        ProviderEventLogging.load().emit(
+            _events.ProviderHelloPublished(accepted_at=accepted.accepted_at)
+        )
+
+    async def wait(seconds, *, minimum_delay_seconds):
+        return await call_provider_pace(
+            pace, stop_event, seconds, minimum_delay_seconds=minimum_delay_seconds or None,
+        )
+
+    publisher = HelloPublisher(
+        hello_api, provider_ref=provider_ref,
+        display_name=configured.shared.hello_display_name,
+        description=configured.shared.hello_description,
+        offerings=lambda: _read_configured_hello_offerings(configured),
+        stopping=stop_event, retry_policy=retry, on_accepted=published,
+        owner=hello_api,
+    )
+    # Magnet refreshes its configured catalog on a jittered heartbeat. The SDK
+    # owns failed exchanges and samples the latest catalog for each allowed retry.
     while not stop_event.is_set():
-        offerings = _read_configured_hello_offerings(configured)
-        retry_after = None
         try:
-            accepted = await hello_api.publish_hello(
-                provider_ref=provider_ref,
-                display_name=configured.shared.hello_display_name,
-                description=configured.shared.hello_description,
-                analysis_offerings=offerings,
-                owner=hello_api,
-            )
-        except ApiFailure as failure:
-            try:
-                await hello_api.retire(owner=hello_api)
-            except Exception as retirement_error:
-                _report_hello_failure(retirement_error)
-                raise
-            retry_after = failure.retry_after_seconds
-            if failure.status == 404 and failure.problem_code == "resource_not_found":
-                status_board.set_hello_rejected(True)
-                interval = min(interval, _HELLO_REJECTION_RETRY_MAX_SECONDS)
-                ProviderEventLogging.load().emit(_events.ProviderHelloRejected(
-                    analysis_kind_refs=tuple(
-                        lane.implementation.identity.analysis_kind_ref
-                        for lane in configured.lanes
-                    ),
-                    retry_interval_seconds=str(interval),
-                    minimum_delay_seconds=None if not retry_after else str(retry_after),
-                    detail=core_failure_diagnostic(failure),
-                    description=(
-                        "Cannot publish the complete provider announcement: the API "
-                        "returned resource_not_found. Analysis lanes continue using "
-                        "their independent feed and Attempt authorization. The "
-                        "complete configured announcement will be retried."
-                    ),
-                ))
-            elif hello_api.can_refresh_hello(failure):
-                ProviderEventLogging.load().emit(_events.ProviderHelloUnavailable(
-                    detail=core_failure_diagnostic(failure),
-                ))
-            else:
-                _report_hello_failure(failure)
-                raise
+            if await publisher.refresh(retry_wait=wait) is None:
+                return 0
         except ValueError as error:
             raise _StartupValidationError(stage="provider_hello", detail=str(error)) from None
-        else:
-            status_board.set_hello_rejected(False)
-            interval = configured.shared.hello_publication_interval_seconds
-            ProviderEventLogging.load().emit(
-                _events.ProviderHelloPublished(accepted_at=accepted.accepted_at)
-            )
-        if await call_provider_pace(
-            pace, stop_event, interval, minimum_delay_seconds=retry_after or None,
-        ):
+        except Exception as failure:
+            _report_hello_failure(failure)
+            raise
+        if await call_provider_pace(pace, stop_event, interval):
             return 0
     return 0
 

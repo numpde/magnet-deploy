@@ -1591,22 +1591,24 @@ class ProviderProcessOwnershipTests(_ProviderProcessTestCase):
         self.assertIn("retry_interval_seconds='0.5'", logs.records[0].getMessage())
 
     async def test_hello_retry_after_is_a_floor_for_only_the_current_failure(self) -> None:
-        configured = _multi_implementation_plan(_multi_implementation_product())
-        failure = _hello_failure(429)
-        failure.response = HttpResponse(429, ((b"retry-after", b"120"),), b"")
-        client = _mock_hello_api((
-            failure, HelloAccepted(_SIGNING_IDENTITY.provider_ref, datetime(2026, 7, 29, tzinfo=UTC)),
-        ))
-        client.can_refresh_hello = lambda current: current is failure
-        pace = AsyncMock(side_effect=(False, True))
-        stop = asyncio.Event()
-        with patch("magnet_provider.provider_process._read_configured_hello_offerings", return_value=()):
-            await _publish_provider_hello(
-                pace, configured=configured, provider_ref=_SIGNING_IDENTITY.provider_ref,
-                hello_api=client, stop_event=stop, status_board=Mock(),
-            )
-        self.assertEqual(pace.await_args_list, [call(stop, 150), call(stop, 60)])
-        client.retire.assert_awaited_once_with(owner=client)
+        for floor, nominal in ((120, 150), (0, 60)):
+            with self.subTest(floor=floor):
+                configured = _multi_implementation_plan(_multi_implementation_product())
+                failure = _hello_failure(429)
+                failure.response = HttpResponse(429, ((b"retry-after", str(floor).encode()),), b"")
+                client = _mock_hello_api((
+                    failure, HelloAccepted(_SIGNING_IDENTITY.provider_ref, datetime(2026, 7, 29, tzinfo=UTC)),
+                ))
+                client.can_refresh_hello = lambda current: current is failure
+                pace = AsyncMock(side_effect=(False, True))
+                stop = asyncio.Event()
+                with patch("magnet_provider.provider_process._read_configured_hello_offerings", return_value=()):
+                    await _publish_provider_hello(
+                        pace, configured=configured, provider_ref=_SIGNING_IDENTITY.provider_ref,
+                        hello_api=client, stop_event=stop, status_board=Mock(),
+                    )
+                self.assertEqual(pace.await_args_list, [call(stop, nominal), call(stop, 60)])
+                client.retire.assert_awaited_once_with(owner=client)
 
     async def test_rejected_hello_reports_the_server_retry_floor(self) -> None:
         configured = _multi_implementation_plan(_multi_implementation_product())
